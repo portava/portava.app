@@ -72,7 +72,7 @@ export interface ReplayRow {
   msg_type: string | null;
   subtype: string | null;
   deleted_at: string | null;
-  reply_to_id?: string | null;
+  reply_to_id?: string | null; media_url?: string | null; media_type?: string | null; media_thumbnail_url?: string | null; media_duration_seconds?: number | null;
 }
 
 export type ReplayLookup =
@@ -94,7 +94,7 @@ export async function findIdempotentReplay(
   try {
     const { data, error } = await sc
       .from("messages")
-      .select("id, thread_id, sender_id, body, ciphertext, created_at, msg_type, subtype, deleted_at, reply_to_id")
+      .select("id, thread_id, sender_id, body, ciphertext, created_at, msg_type, subtype, deleted_at, reply_to_id, media_url, media_type, media_thumbnail_url, media_duration_seconds")
       .eq("thread_id", threadId)
       .eq("sender_id", senderId)
       .eq("idempotency_key", key)

@@ -53,7 +53,7 @@ describe('§4.3 — the location sheet is coarse by default', () => {
     );
     await fireEvent.press(screen.getByTestId('telegraph-typed-compose-send'));
     await waitFor(() =>
-      expect(onSubmit).toHaveBeenCalledWith('LOCATION', { label: 'An Thuong', precision: 'area' }),
+      expect(onSubmit).toHaveBeenCalledWith('LOCATION', { label: 'An Thuong', precision: 'area' }, expect.any(Function)),
     );
   });
 
@@ -67,7 +67,7 @@ describe('§4.3 — the location sheet is coarse by default', () => {
     );
     await fireEvent.press(screen.getByTestId('telegraph-typed-compose-send'));
     await waitFor(() =>
-      expect(onSubmit).toHaveBeenCalledWith('LOCATION', { label: 'The bridge', precision: 'exact' }),
+      expect(onSubmit).toHaveBeenCalledWith('LOCATION', { label: 'The bridge', precision: 'exact' }, expect.any(Function)),
     );
   });
 

@@ -46,6 +46,11 @@ import {
 
 export const EMERGENCY_CONTACTS_ROUTE = '/profile/edit/emergency-contacts';
 
+const STATUS_UNCONFIRMED = 'We could not confirm your status. Check the conversation before sending it again.';
+
+/** Either mark says that a status may be in the chat. Every other answer is a refusal, given before anything was stored. */
+const mayBeInChat = (failed: { error: string; unconfirmed?: true }) => failed.unconfirmed === true || failed.error === 'unconfirmed';
+
 /**
  * The login that sent the call for help has ended. After signing out, or in again, the same
  * person still needs the outcome. Another account is told nothing. The notice is a dialog,
@@ -78,7 +83,7 @@ export interface SafetyModeBarProps {
    * nothing up (re-verification R2 — in a group, "Someone asked for help" left
    * everybody asking who).
    */
-  senderLabel?: (userId: string) => string | null;
+  senderLabel?: (userId: string) => string | null; /** A status may be in the chat although no answer said so: read the chat again. */ onUnconfirmed?: () => void;
 }
 
 export function SafetyModeBar(props: SafetyModeBarProps) {
@@ -133,6 +138,7 @@ function ConversationSafetyBar({
   onLocationScope,
   onModeChange,
   senderLabel,
+  onUnconfirmed,
   onEmergencyHelp,
   onSafeReturn,
   safeReturnChecking,
@@ -204,19 +210,20 @@ function ConversationSafetyBar({
             label: kind === 'check_in' ? "I'm OK" : 'I need help',
           });
         } catch {
-          result = { ok: false, error: 'unconfirmed', message: 'We could not confirm your status. Check the conversation before sending it again.' };
+          result = { ok: false, error: 'unconfirmed', unconfirmed: true, message: STATUS_UNCONFIRMED };
         }
         if (login?.isCurrent() === false || currentAccountKey() !== account) {
-          if (kind === 'need_help') tellHelpAfterLogin(account, result.ok || result.error === 'unconfirmed');
+          if (kind === 'need_help') tellHelpAfterLogin(account, result.ok || mayBeInChat(result));
           return;
         }
         if (result.ok) {
           if (active.current && initialResponse === null) void load();
           return;
         }
-        // Only 'unconfirmed' may have gone out. Every other answer is a refusal, given before anything was stored.
-        const unconfirmed = result.error === 'unconfirmed';
-        const message = result.message ?? 'Your status was not sent.';
+        const unconfirmed = mayBeInChat(result);
+        // The words of a lost connection say nothing about the status, so an uncertain one has its own.
+        const message = unconfirmed ? STATUS_UNCONFIRMED : result.message ?? 'Your status was not sent.';
+        if (unconfirmed && active.current) onUnconfirmed?.();
         const failed = {
           text: message,
           help: kind !== 'need_help' ? null : unconfirmed
@@ -241,7 +248,7 @@ function ConversationSafetyBar({
         if (active.current) setStatusBusy(false);
       }
     },
-    [threadId, initialResponse, load, isTimerDialogOpen],
+    [threadId, initialResponse, load, isTimerDialogOpen, onUnconfirmed],
   );
 
   const failureText = (text: string) => (

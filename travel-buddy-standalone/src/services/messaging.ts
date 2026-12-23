@@ -265,14 +265,14 @@ import {
   E2EE_WELCOME_SUBTYPE,
   type CryptoPort,
 } from '../lib/e2ee/threadCrypto.ts';
-import { realCryptoPort } from '../lib/e2ee/realPort.ts'; import { isFinalRefusal } from './finalRefusal.ts'; import { parseRetryAfterSeconds } from '../features/telegraph/lifecycle/readState.ts';
+import { realCryptoPort } from '../lib/e2ee/realPort.ts'; import { isFinalRefusal } from './finalRefusal.ts'; import { mayHaveRun } from './mayHaveRun.ts'; import { CHANGE_ANSWER_MS, answerWithin } from '../lib/answerWithin.ts'; import { parseRetryAfterSeconds } from '../features/telegraph/lifecycle/readState.ts';
 
 export interface MsgResult<T> {
   ok: boolean;
   data: T | null;
   errorKind?: MsgErrorKind;
   retryable?: boolean;
-  message?: string; /** The server's own reason code, when it sent one. */ reason?: string; /** The server said no for good, whatever its code: `message` is its reason. */ refused?: true; /** Seconds the server asked the client to wait (HTTP 429 `Retry-After`); null when it gave none. */ retryAfterSeconds?: number | null; /** Set by the outbox: the message is still stored here and goes out later. */ held?: boolean;
+  message?: string; /** The server's own reason code, when it sent one. */ reason?: string; /** The server said no for good, whatever its code: `message` is its reason. */ refused?: true; /** Seconds the server asked the client to wait (HTTP 429 `Retry-After`); null when it gave none. */ retryAfterSeconds?: number | null; /** The request left the phone and nobody knows whether it was carried out. */ unconfirmed?: true; /** Set by the outbox: the message is still stored here and goes out later. */ held?: boolean;
 }
 
 function apiBase(): string {
@@ -349,7 +349,7 @@ async function apiPost<T>(path: string, body?: unknown, owner?: MessagingOwnerRe
     if (owner && !owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
     noteTelegraphRequest(res.status >= 500 ? 'server' : 'ok');
     if (!res.ok) {
-      const result = mapApiError<T>(res.status, await res.json().catch(() => ({})), res.headers?.get?.('Retry-After') ?? null);
+      const refusal = await res.json().catch(() => ({})); const result: MsgResult<T> = { ...mapApiError<T>(res.status, refusal, res.headers?.get?.('Retry-After') ?? null), ...(mayHaveRun(res.status, refusal?.error) ? { unconfirmed: true as const } : {}) };
       if (owner && !owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
       return result;
     }
@@ -358,8 +358,8 @@ async function apiPost<T>(path: string, body?: unknown, owner?: MessagingOwnerRe
     return { ok: true, data };
   } catch (e) {
     if (owner && !owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
-    noteTelegraphRequest(isNetworkError(e) ? 'network' : 'server'); if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    noteTelegraphRequest(isNetworkError(e) ? 'network' : 'server'); if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', unconfirmed: true };
+    return { ok: false, data: null, errorKind: 'db_error', unconfirmed: true, message: e instanceof Error ? e.message : 'Unknown' };
   }
 }
 
@@ -967,10 +967,10 @@ export async function sendMediaMessage(
     thumbnailUrl?: string | null;
     durationSeconds?: number | null;
     body?: string;
-    clientId?: string;
+    /** The same for every try of one chosen file: the server answers a repetition with the first message. */ clientId?: string;
   },
 ): Promise<MsgResult<Message>> {
-  return apiPost(`/api/threads/${threadId}/media`, opts);
+  return answerWithin<MsgResult<Message>, MsgResult<Message>>(CHANGE_ANSWER_MS, () => apiPost(`/api/threads/${threadId}/media`, opts), { ok: false, data: null, errorKind: 'network_unreachable', unconfirmed: true });
 }
 
 export async function deleteMessage(

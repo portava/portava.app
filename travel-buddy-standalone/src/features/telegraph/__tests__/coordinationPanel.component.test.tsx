@@ -388,6 +388,19 @@ describe('§30A.5 — the announcement, given a producer', () => {
     await waitFor(() => expect(screen.getByText('Not a member')).toBeTruthy());
     expect(screen.getByTestId('telegraph-announcement-title').props.value).toBe('Leaving at eight');
   });
+
+  it('a lost answer is not called not sent, keeps the words, and the chat is read again', async () => {
+    mockedSendTyped.mockResolvedValueOnce({ ok: false, error: 'network', message: 'Not sent.', unconfirmed: true } as any);
+    const onUnconfirmed = jest.fn();
+    await render(<CoordinationPanel threadId="t1" initialResponse={response({})} mayPostNotice onUnconfirmed={onUnconfirmed} />);
+    await fireEvent.press(screen.getByTestId('telegraph-announcement-open'));
+    await fireEvent.changeText(screen.getByTestId('telegraph-announcement-title'), 'Leaving at eight');
+    await fireEvent.press(screen.getByTestId('telegraph-announcement-send'));
+    expect(await screen.findByText(/could not confirm that the notice was sent/)).toBeTruthy();
+    expect(screen.queryByText('Not sent.')).toBeNull();
+    expect(screen.getByTestId('telegraph-announcement-title').props.value).toBe('Leaving at eight');
+    expect(onUnconfirmed).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('plans the server could not read are not "no plan"', () => {

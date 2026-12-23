@@ -9,7 +9,7 @@ jest.mock('../../lib/supabase.ts', () => ({ supabase: null, isSupabaseConfigured
 // NOTE: the real module reads the login; the service needs only a token.
 jest.mock('../apiToken.ts', () => ({ freshToken: jest.fn(async () => 'token') }));
 
-import { NO_ANSWER, createMeetup } from '../meetups.ts';
+import { NO_ANSWER, createMeetup, getMeetup } from '../meetups.ts';
 
 const savedFetch = globalThis.fetch;
 const savedBase = process.env.EXPO_PUBLIC_API_BASE_URL;
@@ -105,3 +105,9 @@ it('the first one was made and cancelled since: a new one is made', async () => 
   expect(b).toBe(a);
   expect(c).not.toBe(a);
 });
+
+it.each([[404, 'not_found', true], [403, 'not_member', undefined], [503, 'degraded_unavailable', undefined]])(
+  'a meetup that is read: only %s %s says that it is not there', async (status, error, missing) => {
+    answer(status, { error, message: 'Words of the server' });
+    expect((await getMeetup('m1')).missing).toBe(missing);
+  });

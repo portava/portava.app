@@ -26,10 +26,10 @@ import { MapPin, Users, X as XIcon } from 'lucide-react-native';
 import { mapChrome } from '../../theme/mapChrome.ts';
 import { space, radius, type as t } from '../../theme/tokens.ts';
 import { closeThenRun } from '../../lib/deferredNavigate.ts';
-import { showAlert } from '../../lib/showAlert.ts';
+import { showAlert } from '../../lib/showAlert.ts'; import { READ_ANSWER_MS, answerWithin } from '../../lib/answerWithin.ts';
 import { useIsOnScreen } from '../../hooks/useIsOnScreen.ts';
 import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
-import { NO_ANSWER, createMeetup, type MeetupVisibility } from '../../services/meetups.ts';
+import { NO_ANSWER, createMeetup, getMeetup, type MeetupVisibility } from '../../services/meetups.ts';
 import {
   MEET_REFUSAL_TEXT,
   meetTripId,
@@ -73,6 +73,8 @@ interface UnderWay {
   lastPress: object;
   /** onCreated has been called for it. */
   counted?: true;
+  /** Its answer is here: the meetup that was made. */
+  madeId?: string;
 }
 
 /**
@@ -94,13 +96,20 @@ function createOnce(account: string | undefined, meetup: NewMeetup, spot: string
   const first = underWay.get(key);
   if (first && Date.now() < first.until) { first.lastPress = press; return first; }
   const answer = createMeetup(meetup, spot).catch(() => null).then((res) => {
-    if (res?.ok) started.until = Date.now() + KEPT_MS;
+    if (res?.ok) { started.until = Date.now() + KEPT_MS; started.madeId = res.data?.id; }
     else forget(started);
     return res;
   });
   const started: UnderWay = { answer, until: Date.now() + LOST_AFTER_MS, lastPress: press };
   underWay.set(key, started);
   return started;
+}
+
+/** What became since then of a meeting point that a press before this one made. */
+async function lookAgain(meetupId: string): Promise<'there' | 'cancelled' | 'gone' | 'unknown'> {
+  const now = await answerWithin(READ_ANSWER_MS, () => getMeetup(meetupId), null).catch(() => null);
+  if (now?.ok && now.data) return now.data.status === 'cancelled' ? 'cancelled' : 'there';
+  return now?.missing ? 'gone' : 'unknown';
 }
 
 /** From here on the same meeting point pressed again is a new one. */
@@ -205,7 +214,7 @@ export function MeetHereSheet({
     setError(null);
     const press = {};
     const account = currentAccountKey();
-    const request = createOnce(account, {
+    const make = () => createOnce(account, {
       title: effectiveTitle,
       // The model already decided this is a legible label rather than a
       // coordinate pair, at a rung the subject permits.
@@ -213,7 +222,15 @@ export function MeetHereSheet({
       visibility: AUDIENCE_VISIBILITY[audience],
       ...(audience === 'crew' && crewTripId ? { tripId: crewTripId } : {}),
     }, JSON.stringify(proposal.subjectId ?? proposal.anchor), press);
-    const res = await request.answer;
+    let request = make();
+    // Made by a press before this one: it may have been cancelled since.
+    const before = request.madeId ? await lookAgain(request.madeId) : null;
+    if (before && currentAccountKey() !== account) {
+      if (mounted.current && latestTarget.current === target) { sending.current = false; setBusy(false); }
+      return;
+    }
+    if (before === 'cancelled' || before === 'gone') { forget(request); request = make(); }
+    const res = before === 'unknown' ? null : await request.answer;
     // Closed, or opened on something else, while the answer was on its way.
     const stillOpen = mounted.current && latestTarget.current === target;
     /** Still looking at the map. Over any other screen nothing may be opened (CB146). */
@@ -221,6 +238,12 @@ export function MeetHereSheet({
     const last = request.lastPress === press; // one answer is told once, to the last who asked
     if (stillOpen) setBusy(false);
 
+    if (before === 'unknown') {
+      const why = `You created \u201c${effectiveTitle}\u201d here a moment ago, and we could not check whether it is still there. Nothing new was created. ${LOOK_FIRST}`;
+      if (stillOpen) { sending.current = false; setError(why); }
+      if (last && !(stillOpen && here())) showAlert('Nothing new was created', why);
+      return;
+    }
     if (!res || !res.ok) {
       // Without an answer it may have been created, and another try would make a second one.
       const lost = !res || res.reason === NO_ANSWER;
@@ -247,9 +270,16 @@ export function MeetHereSheet({
       });
     }
     const tellCreated = () => {
-      if (last && currentAccountKey() === account) showAlert('Meeting point created', `\u201c${effectiveTitle}\u201d was created. You find it under Meetups.`);
+      if (!last || currentAccountKey() !== account) return;
+      if (before === 'there') showAlert('Already created', `You created \u201c${effectiveTitle}\u201d here a moment ago, so no second one was made. You find it under Meetups.`);
+      else if (before) showAlert('New meeting point created', `The \u201c${effectiveTitle}\u201d you created here a moment ago ${before === 'cancelled' ? 'was cancelled' : 'is not there any more'}, so a new one was created. You find it under Meetups.`);
+      else showAlert('Meeting point created', `\u201c${effectiveTitle}\u201d was created. You find it under Meetups.`);
     };
-    if (stillOpen && here()) forget(request);
+    if (stillOpen && here()) {
+      forget(request);
+      // The meetup that opens for friends says for itself that it is there.
+      if (before && !(before === 'there' && audience === 'friends')) tellCreated();
+    }
     else tellCreated();
     if (!stillOpen) return;
     // A crew gets a card in its chat. Friends get nothing, and no list shows it

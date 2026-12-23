@@ -21,7 +21,7 @@ export class RequestNotSentError extends Error {}
 export const requestNotSent = (error: unknown) => error instanceof RequestNotSentError;
 
 /** One initiating session and deadline for token, headers and body decoding. */
-export async function fetchOwnedApi(path: string, options: OwnedApiContext & { method?: string; body?: object; headers?: Record<string, string>; timeoutMs?: number } = {}): Promise<Pick<Response, 'ok' | 'status' | 'json'> & { headers?: Pick<Headers, 'get'>; timeToHeadersMs?: number }> {
+export async function fetchOwnedApi(path: string, options: OwnedApiContext & { method?: string; body?: object; headers?: Record<string, string>; timeoutMs?: number; /** Asked once, right before it leaves the phone; an answer to one that has left is still read. */ mayLeave?: () => boolean } = {}): Promise<Pick<Response, 'ok' | 'status' | 'json'> & { headers?: Pick<Headers, 'get'>; timeToHeadersMs?: number }> {
   const owner = options.owner ?? captureMessagingOwnerRequest();
   const controller = new AbortController();
   const deadline = Date.now() + (options.timeoutMs ?? 10_000);
@@ -73,7 +73,7 @@ export async function fetchOwnedApi(path: string, options: OwnedApiContext & { m
         } catch { /* a missing or unsupported profiler cannot change dispatch */ }
       }
     }
-    if (!token) throw new Error('Sign in again to continue.');
+    if (!token) throw new Error('Sign in again to continue.'); if (options.mayLeave?.() === false) throw new Error('Request cancelled.');
     const init: RequestInit = {
       method: options.method ?? 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal,
       headers: { ...options.headers, Authorization: `Bearer ${token}`, ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }) },

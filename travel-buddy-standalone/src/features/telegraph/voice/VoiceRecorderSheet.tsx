@@ -46,7 +46,10 @@ import {
   meteringToAmplitude,
   recordingShouldStop,
 } from './voicePolicy.ts';
-import { uploadVoiceRecording, sendVoiceMessage } from './voiceApi.ts'; import { keptBack } from '../sharing/sendSharedCard.ts';
+import { uploadVoiceRecording, sendVoiceMessage } from './voiceApi.ts'; import { keptBack, UNCONFIRMED } from '../sharing/sendSharedCard.ts';
+import { showAlert } from '../../../lib/showAlert.ts';
+import { newClientEventId } from '../../../services/clientEventId.ts';
+import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
 import { applyPlaybackAudioMode } from '../../../services/audio/playbackAudioMode.ts';
 
 /** The slice of `expo-av`'s `Audio.Recording` this sheet uses. */
@@ -112,12 +115,23 @@ export async function startExpoAvRecording(Audio: RecorderAudio): ReturnType<Rec
 
 type Phase = 'idle' | 'recording' | 'review' | 'sending';
 
+/** One recording on its way. Every try of it goes under the same id and says the same, so the server can answer a repeated one with the first. */
+interface VoiceAttempt {
+  clientId: string;
+  replyToId: string | null;
+  payload?: Parameters<typeof sendVoiceMessage>[1];
+  /** A try of it got no answer, so it may be in the chat, whatever a later try is told. */
+  unconfirmed?: true;
+}
+
 export interface VoiceRecorderSheetProps {
   visible: boolean;
   threadId: string;
   onClose: () => void;
-  /** Called after the message is written, so the thread can reload. */
-  onSent?: () => void;
+  /** Called after the message is written, so the thread can reload. `repliedTo` is the message it answers. */
+  onSent?: (repliedTo: string | null) => void;
+  /** The message may be in the chat although no answer said so: read the chat again. */
+  onUnconfirmed?: () => void;
   replyToId?: string | null;
   /** What the open chat was told; when it does not know, the server is asked before the recording leaves the phone. */
   encrypted?: boolean | null;
@@ -132,6 +146,7 @@ export function VoiceRecorderSheet({
   threadId,
   onClose,
   onSent,
+  onUnconfirmed,
   replyToId = null,
   encrypted = null,
   createRecorder,
@@ -152,6 +167,9 @@ export function VoiceRecorderSheet({
   const finalSecondsRef = React.useRef(0);
   // Guards the ceiling stop from re-entering while the async stop is running.
   const stoppingRef = React.useRef(false);
+  /** The recording in this sheet, from its first Send on. A discarded one, or one whose sheet was closed, is no longer it. */
+  const attemptRef = React.useRef<VoiceAttempt | null>(null);
+  React.useEffect(() => () => { attemptRef.current = null; }, []);
 
   const reset = React.useCallback(() => {
     setPhase('idle');
@@ -162,6 +180,7 @@ export function VoiceRecorderSheet({
     finalWaveRef.current = [];
     finalSecondsRef.current = 0;
     stoppingRef.current = false;
+    attemptRef.current = null;
   }, []);
 
   // A sheet that closes mid-recording must not leave the microphone open.
@@ -235,7 +254,7 @@ export function VoiceRecorderSheet({
 
   const onSend = React.useCallback(async () => {
     if (!localUri) return;
-    const seconds = Math.round(finalSecondsRef.current);
+    const seconds = Math.round(finalSecondsRef.current), waveform = finalWaveRef.current; // of this recording: the sheet can be closed, and another one made, during the upload
     if (!isSendableRecording(seconds)) {
       // A mis-tap on the mic button. Discard it rather than collecting a 400.
       setError('That recording was too short to send.');
@@ -245,39 +264,53 @@ export function VoiceRecorderSheet({
     }
     setPhase('sending');
     setError(null);
+    const attempt = (attemptRef.current ??= { clientId: newClientEventId(), replyToId });
+    const account = currentAccountKey();
+    const open = () => attemptRef.current === attempt;
+    /** Said in the sheet, or, when it was closed meanwhile, over what the person does now. Somebody else who signed in is told nothing. */
+    const tell = (title: string, message: string) => {
+      if (open()) { setError(message); setPhase('review'); }
+      else if (currentAccountKey() === account) showAlert(title, message);
+    };
     const kept = await keptBack(threadId, encrypted);
     if (kept) {
-      setError('message' in kept ? kept.message : null);
-      setPhase('review');
+      if ('message' in kept) tell(kept.title, kept.message);
+      else if (open()) setPhase('review');
       return;
     }
 
-    const uploaded = await upload(localUri, 'audio/mp4');
-    if (!uploaded.ok) {
-      setError(uploaded.message ?? 'The recording could not be uploaded.');
-      setPhase('review');
-      return;
-    }
-
-    const sent = await send(
-      threadId,
-      {
+    if (!attempt.payload) {
+      const uploaded = await upload(localUri, 'audio/mp4');
+      if (currentAccountKey() !== account) { if (open()) setPhase('review'); return; }
+      if (!uploaded.ok) { tell('Voice message not sent', uploaded.message ?? 'The recording could not be uploaded.'); return; }
+      attempt.payload = {
         url: uploaded.data.url,
         durationSeconds: seconds,
-        waveform: finalWaveRef.current,
+        waveform,
         mimeType: uploaded.data.mimeType,
         sizeBytes: uploaded.data.sizeBytes,
-      },
-      { replyToId },
-    );
+      };
+    }
+
+    const sent = await send(threadId, attempt.payload, { replyToId: attempt.replyToId, clientId: attempt.clientId });
+    if (currentAccountKey() !== account) { if (open()) setPhase('review'); return; }
     if (!sent.ok) {
-      setError(sent.message ?? 'The voice message could not be sent.');
-      setPhase('review');
+      // A repetition that is refused says nothing about the try before it, whose answer was lost.
+      if (sent.unconfirmed) attempt.unconfirmed = true;
+      if (attempt.unconfirmed) { tell(UNCONFIRMED.title, UNCONFIRMED.message); onUnconfirmed?.(); return; }
+      tell('Voice message not sent', sent.message ?? 'The voice message could not be sent.');
+      if (open()) attemptRef.current = null; // nothing of it is on the server: the next try is a new one
       return;
     }
-    onSent?.();
-    onClose();
-  }, [localUri, upload, send, threadId, replyToId, encrypted, onSent, onClose]);
+    if (sent.data.deleted) {
+      tell('Voice message not sent', `This voice message was sent here before and then removed from the chat, so nothing was sent now.${open() ? ' To send it as a new message, press Send again.' : ''}`);
+      if (open()) attemptRef.current = null;
+      onUnconfirmed?.();
+      return;
+    }
+    onSent?.(attempt.replyToId);
+    if (open()) onClose();
+  }, [localUri, upload, send, threadId, replyToId, encrypted, onSent, onUnconfirmed, onClose]);
 
   if (!visible) return null;
 

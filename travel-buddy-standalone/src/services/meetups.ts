@@ -115,7 +115,7 @@ export interface MeetupResult<T = null> {
   data: T | null;
   message?: string;
   /** The server's own word for a refusal; NO_ANSWER when nothing says what became of the request, so it may have been carried out. */
-  reason?: string;
+  reason?: string; /** The server says that there is no such meetup for this person. */ missing?: true;
 }
 
 export const NO_ANSWER = 'no_answer';
@@ -145,7 +145,7 @@ async function apiCall<T>(
     });
     if (!res.ok) {
       const b = await res.json().catch(() => ({}));
-      return { ok: false, data: null, message: b?.message ?? `API ${res.status}`, reason: mayHaveRun(res.status, b?.error) ? NO_ANSWER : b?.reason };
+      return { ok: false, data: null, message: b?.message ?? `API ${res.status}`, reason: mayHaveRun(res.status, b?.error) ? NO_ANSWER : b?.reason, ...(b?.error === 'not_found' ? { missing: true } : {}) };
     }
     if (res.status === 204) return { ok: true, data: null };
     return { ok: true, data: await res.json() };

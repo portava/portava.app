@@ -1,9 +1,10 @@
 /**
- * Alert.alert is an empty function in react-native-web, so a notice given with it
- * was never seen in a browser: a trip that was not saved, a chat that did not
- * open, a check-in that failed. In these files every notice (an alert without
- * buttons of its own) goes through showAlert, which the browser does show.
- * Questions (with buttons) are not covered here.
+ * Alert.alert is an empty function in react-native-web, so what was asked or told
+ * with it was never seen in a browser. app/_layout.tsx puts a dialog of the app in
+ * its place, for every notice and every question; that it does is checked first,
+ * and the dialog itself in components/__tests__/WebAlertHost.webrender.test.tsx.
+ * In the files below every notice (an alert without buttons of its own) goes
+ * through showAlert, which is also seen where that dialog is not mounted.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -21,6 +22,7 @@ const FILES = [
   'app/trip/new.tsx',
   'app/invite/[token].tsx',
   'src/components/DiscoveryCardMessage.tsx',
+  'src/components/MeetupCardMessage.tsx',
   'src/components/MessageMediaBubble.tsx',
   'src/components/TelegraphInboxScreen.tsx',
   'src/components/TripAvailabilitySection.tsx',
@@ -61,6 +63,12 @@ function silentNotices(name: string, source: string): string[] {
   visit(file);
   return found;
 }
+
+it('the root of the app puts its dialog in the place of Alert.alert, and draws it outside every gate', () => {
+  const layout = readFileSync(join(import.meta.dirname, '../../../app/_layout.tsx'), 'utf8');
+  assert.match(layout, /^installWebAlert\(\);$/m);
+  assert.match(layout, /export default function RootLayout\(\) \{\s*return \(\s*<><WebAlertHost \/><DeploymentGate /);
+});
 
 it('CONTROL: a notice is found, a question is not', () => {
   assert.equal(silentNotices('a.tsx', "Alert.alert('Error', why);").length, 1);

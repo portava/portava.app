@@ -1,0 +1,182 @@
+/**
+ * a recording whose answer was lost, sent again.
+ *
+ * The app repeats it under the same `clientId`; the chat must hold one voice
+ * message and the second request must be answered with it. The store below keeps
+ * the partial unique index of migration 2810 (thread, sender, key), because the
+ * index and not the lookup is what decides between two requests at once.
+ *
+ * Run: node --import tsx/esm --test src/test/telegraphVoiceIdentity.test.ts
+ */
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import express from "express";
+import { _setTestClient } from "../lib/http.js";
+import { _resetRateLimit } from "../lib/rateLimit.js";
+import telegraphVoiceRouter from "../routes/telegraphVoice.js";
+
+const ALICE = "aaaaaaaa-0000-4000-8000-000000000001";
+const BOB = "bbbbbbbb-0000-4000-8000-000000000002";
+const THREAD = "dddddddd-0000-4000-8000-00000000000d";
+const OTHER = "dddddddd-0000-4000-8000-00000000000e";
+const KEY = "0f0f0f0f-0000-4000-8000-000000000001";
+
+interface Options {
+  /** 2810 is not on this database. */
+  noColumn?: boolean;
+  /** `messages` cannot be read. */
+  unreadable?: boolean;
+  /** Every lookup that ran before the first insert found nothing: two requests at once. */
+  together?: number;
+}
+
+function store(options: Options = {}) {
+  const db: Record<string, any[]> = {
+    feature_flags: [], blocks: [], messages: [],
+    message_threads: [{ id: THREAD, is_e2ee: false }, { id: OTHER, is_e2ee: false }],
+    message_thread_members: [THREAD, OTHER].flatMap((t) => [ALICE, BOB].map((u) => ({ thread_id: t, user_id: u, left_at: null }))),
+    profiles: [ALICE, BOB].map((id) => ({ id, account_status: "active" })),
+  };
+  const missing = { code: "42703", message: "column messages.idempotency_key does not exist" };
+  let waiting: Array<() => void> = [];
+  const meet = async () => {
+    if (!options.together || db.messages!.length > 0) return;
+    await new Promise<void>((go) => { waiting.push(go); if (waiting.length === options.together) { for (const w of waiting) w(); waiting = []; } });
+  };
+  function from(table: string) {
+    const filters: Array<(r: any) => boolean> = [];
+    const asked = new Set<string>();
+    let insert: any = null; let update: any = null;
+    const rows = () => (db[table] ?? []).filter((r) => filters.every((f) => f(r)));
+    const run = async (): Promise<{ data: any; error: any }> => {
+      if (table === "messages" && insert) {
+        if (options.noColumn && "idempotency_key" in insert) return { data: null, error: { code: "PGRST204", message: "Could not find the 'idempotency_key' column of 'messages' in the schema cache" } };
+        if (insert.idempotency_key != null && db.messages!.some((m) => m.thread_id === insert.thread_id && m.sender_id === insert.sender_id && m.idempotency_key === insert.idempotency_key)) {
+          return { data: null, error: { code: "23505", message: 'duplicate key value violates unique constraint "messages_idempotency_uniq"' } };
+        }
+        const made = { id: `msg-${db.messages!.length + 1}`, deleted_at: null, ...insert };
+        db.messages!.push(made);
+        return { data: [made], error: null };
+      }
+      if (table === "messages" && asked.has("idempotency_key")) {
+        if (options.noColumn) return { data: null, error: missing };
+        if (options.unreadable) return { data: null, error: { code: "XX000", message: "injected" } };
+        const seen = rows();
+        await meet();
+        return { data: seen, error: null };
+      }
+      if (update) { for (const r of rows()) Object.assign(r, update); }
+      return { data: rows(), error: null };
+    };
+    const one = async () => { const r = await run(); return { data: r.data?.[0] ?? null, error: r.error }; };
+    const q: any = new Proxy({
+      insert(r: any) { insert = r; return q; },
+      update(p: any) { update = p; return q; },
+      eq(c: string, v: any) { asked.add(c); filters.push((r) => r[c] === v); return q; },
+      neq(c: string, v: any) { filters.push((r) => r[c] !== v); return q; },
+      in(c: string, v: any[]) { filters.push((r) => v.includes(r[c])); return q; },
+      is(c: string, v: any) { filters.push((r) => (v === null ? r[c] == null : r[c] === v)); return q; },
+      maybeSingle: one, single: one,
+      then(ok: any, no: any) { return run().then(ok, no); },
+    } as any, { get: (t, p) => (p in t ? t[p as string] : p === "catch" || p === "finally" ? undefined : () => q) });
+    return q;
+  }
+  _setTestClient({ from, rpc: async () => ({ data: null, error: { message: "not modelled" } }), auth: { getUser: async (id: string) => ({ data: { user: { id } }, error: null }) } } as any, true);
+  _resetRateLimit();
+  return db;
+}
+
+let server: ReturnType<typeof createServer>;
+let base = "";
+before(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => { (req as any).log = { error() {}, warn() {}, info() {}, debug() {} }; next(); });
+  app.use("/api", telegraphVoiceRouter);
+  server = createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+});
+after(() => new Promise<void>((resolve) => { server.close(() => resolve()); }));
+
+/** `path` is the uploaded recording; `body` goes over the request. */
+async function voice(body: Record<string, unknown> = {}, { as = ALICE, thread = THREAD, path = "1", seconds = 4 } = {}) {
+  const r = await fetch(`${base}/threads/${thread}/voice`, {
+    method: "POST", headers: { authorization: `Bearer ${as}`, "content-type": "application/json" },
+    body: JSON.stringify({ payload: { url: `post-media/${as}/voice/${path}.m4a`, durationSeconds: seconds, waveform: [0.2, 3], mimeType: "audio/mp4", sizeBytes: 9 }, replyToId: null, ...body }),
+  });
+  return { status: r.status, body: await r.json() as any };
+}
+
+describe("the same recording twice is one voice message", () => {
+  it("a repeated clientId is answered with the message the first request wrote", async () => {
+    const db = store();
+    const first = await voice({ clientId: KEY });
+    const second = await voice({ clientId: KEY });
+    assert.equal(first.status, 201);
+    assert.equal(second.status, 200);
+    assert.equal(db.messages!.length, 1);
+    const { idempotentReplay, ...answer } = second.body;
+    assert.equal(idempotentReplay, true);
+    assert.deepEqual(answer, first.body, "the app reads both answers the same way");
+  });
+
+  it("two at once: the index lets one win, and both hear of that one", async () => {
+    const db = store({ together: 2 });
+    const answers = await Promise.all([voice({ clientId: KEY }), voice({ clientId: KEY })]);
+    assert.equal(db.messages!.length, 1);
+    assert.deepEqual(answers.map((a) => a.status).sort(), [200, 201]);
+    assert.equal(answers[0]!.body.id, answers[1]!.body.id);
+  });
+
+  it("the key belongs to one sender in one chat: anybody else's recording is their own", async () => {
+    const db = store();
+    assert.equal((await voice({ clientId: KEY })).status, 201);
+    assert.equal((await voice({ clientId: KEY }, { as: BOB })).status, 201);
+    assert.equal((await voice({ clientId: KEY }, { thread: OTHER })).status, 201);
+    assert.equal(db.messages!.length, 3);
+  });
+
+  it("a key that was used for something else is refused, never answered with the wrong recording", async () => {
+    const db = store();
+    await voice({ clientId: KEY });
+    for (const other of [{ path: "2" }, { seconds: 5 }]) {
+      const r = await voice({ clientId: KEY }, other);
+      assert.equal(r.status, 409);
+      assert.equal(JSON.stringify(r.body).includes("msg-1"), false);
+    }
+    db.messages![0].msg_type = "text";
+    assert.equal((await voice({ clientId: KEY })).status, 409);
+    assert.equal(db.messages!.length, 1);
+  });
+
+  it("one that was removed from the chat since is not written again, and the answer says so", async () => {
+    const db = store();
+    await voice({ clientId: KEY });
+    assert.equal("deleted" in (await voice({ clientId: KEY })).body, false);
+    Object.assign(db.messages![0], { deleted_at: "2026-12-23T00:00:00Z", body: null });
+    const r = await voice({ clientId: KEY });
+    assert.deepEqual([r.status, r.body.id, r.body.deleted], [200, "msg-1", true]);
+    assert.equal(db.messages!.length, 1);
+  });
+
+  it("a store that cannot be read refuses, and does not write a possible second copy", async () => {
+    const db = store({ unreadable: true });
+    assert.equal((await voice({ clientId: KEY })).status, 503);
+    assert.equal(db.messages!.length, 0);
+  });
+
+  it("without the column (2810 not applied) a recording still goes out, without a key", async () => {
+    const db = store({ noColumn: true });
+    assert.equal((await voice({ clientId: KEY })).status, 201);
+    assert.equal("idempotency_key" in db.messages![0], false);
+  });
+
+  it("CONTROL: an older app sends no clientId, or an unusable one, and every recording is its own message", async () => {
+    const db = store();
+    for (const clientId of [undefined, undefined, "short", 7]) assert.equal((await voice({ clientId })).status, 201);
+    assert.equal(db.messages!.length, 4);
+    assert.ok(db.messages!.every((m) => !("idempotency_key" in m)));
+  });
+});

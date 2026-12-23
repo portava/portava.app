@@ -201,10 +201,10 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
     const res = await getMyThreads().catch(() => null);
     if (!isCurrentLoad()) return;
     if (res?.ok && Array.isArray(res.data?.threads)) {
-      const listed = res.data.threads.slice(0, 15);
+      const listed = res.data.threads; // all of them: the search below looks only here
       setThreads(listed);
       setMissing(res.data.degraded?.length ? 'some' : null);
-      // The chats that came back can push the chosen one off the list.
+      // The chosen one can be gone since.
       setSelectedId((id) => (listed.some((thread) => thread.id === id) ? id : null));
     } else setMissing((was) => was ?? 'all');
     setLoadingThreads(false);

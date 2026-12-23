@@ -49,8 +49,8 @@ import { TelegraphSystemNotice } from './TelegraphSystemNotice.tsx';
 import { TranslationSettingsSheet } from './TranslationSettingsSheet.tsx';
 import { TripMembersSheet } from './TripMembersSheet.tsx';
 import type { Message } from '../services/messaging.ts';
-import { deleteMessage, saveMessage, sendMediaMessage, muteThread, reportMessage, type MessageReportReasonCode } from '../services/messaging.ts'; import { ThreadActionSheets } from '../features/telegraph/messageActions/ThreadActionSheets.tsx'; import { canEditMessage, canViewEditHistory } from '../features/telegraph/messageActions/messageActionRules.ts'; // WP-08, one line: census cites this file by line
-import { useMessageMediaPicker } from '../hooks/useMessageMediaPicker.ts';
+import { deleteMessage, saveMessage, muteThread, reportMessage, type MessageReportReasonCode } from '../services/messaging.ts'; import { ThreadActionSheets } from '../features/telegraph/messageActions/ThreadActionSheets.tsx'; import { canEditMessage, canViewEditHistory } from '../features/telegraph/messageActions/messageActionRules.ts'; // WP-08, one line: census cites this file by line
+import { useMessageMediaPicker } from '../hooks/useMessageMediaPicker.ts'; import { useChosenMediaSend } from '../features/telegraph/media/useChosenMediaSend.ts'; import { showAlert } from '../lib/showAlert.ts'; import { tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts'; import { useFailedText } from '../features/telegraph/outbox/failedText.ts';
 import { MessageMediaBubble } from './MessageMediaBubble.tsx'; import { MeetupCard, parseMeetupCard } from './MeetupCardMessage.tsx';
 import { type ReasonCode } from '../services/reports.ts'; // the reason list below; the report itself goes to the Telegraph route (WP-08 TM-TEL-D4)
 import { getTripMembers, getCircleMembers, type FriendUser } from '../services/friends.ts';
@@ -462,9 +462,9 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
   const [threadMuted, setThreadMuted] = useState(false);
   const insets = useSafeAreaInsets();
   const { userId, sessionRevision } = useSession();
-  const { state, thread, messages, sending, errorMessage, reload, send, retrySend, cancelSend, notifyTyping, typingUserIds, edit } = useGroupChat(type, id); const [editingMsg, setEditingMsg] = useState<Message | null>(null); const [historyMsg, setHistoryMsg] = useState<Message | null>(null); const [safetyQuiet, setSafetyQuiet] = useState(false); const dataSaver = useDataSaver(); const { isEnabled: flagEnabled } = useFeatureFlags(); const linkPreviews = useLinkPreviews(thread?.id ?? null, messages, flagEnabled(LINK_PREVIEWS_FLAG) && !safetyQuiet && dataSaver.mayLoad('mediaPreview')); // WP-08; census T404 (Q-LP6): previews only with the flag on, outside safety mode and data saver
+  const { state, thread, messages, sending: textSending, errorMessage, reload, send, retrySend, cancelSend, notifyTyping, typingUserIds, edit } = useGroupChat(type, id); const [editingMsg, setEditingMsg] = useState<Message | null>(null); const [historyMsg, setHistoryMsg] = useState<Message | null>(null); const [safetyQuiet, setSafetyQuiet] = useState(false); const dataSaver = useDataSaver(); const { isEnabled: flagEnabled } = useFeatureFlags(); const linkPreviews = useLinkPreviews(thread?.id ?? null, messages, flagEnabled(LINK_PREVIEWS_FLAG) && !safetyQuiet && dataSaver.mayLoad('mediaPreview')); // WP-08; census T404 (Q-LP6): previews only with the flag on, outside safety mode and data saver
   const [input, setInput] = useState('');
-  const mediaPicker = useMessageMediaPicker();
+  const mediaPicker = useMessageMediaPicker(); const mediaSend = useChosenMediaSend(mediaPicker); const sending = textSending || mediaSend.sending;
   const [showMediaPickerSheet, setShowMediaPickerSheet] = useState(false);
 
   // Send button springs in/out with input content
@@ -477,7 +477,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
       tension: 120,
     }).start();
   }, [input, sendAnim, mediaPicker.media]);
-  const [sendFailed, setSendFailed] = useState(false);
+  const { sendFailed, setSendFailed, setLastSent, storedId } = useFailedText(messages, `${type}:${id}`);
   const [lastSentText, setLastSentText] = useState<string | undefined>(undefined);
   const mentionRef = useRef<MentionInputHandle>(null);
   const [mentionSuggestions, setMentionSuggestions] = useState<AnyMentionSuggestion[]>([]);
@@ -563,25 +563,25 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
     if (mediaPicker.media !== null && thread?.id) {
       notifyTyping(false);
       setSendFailed(false);
-      let uploadRes = mediaPicker.uploadResult;
-      if (!uploadRes) {
-        uploadRes = await mediaPicker.upload();
-      }
-      if (!uploadRes) return; // cancelled or failed
-      const res = await sendMediaMessage(thread.id, {
-        mediaUrl: uploadRes.url,
-        mediaType: uploadRes.mediaType,
-        thumbnailUrl: uploadRes.thumbnailUrl,
-        durationSeconds: uploadRes.durationSeconds,
-        body: text || undefined,
-      });
+      // One chosen file is one message, however often Send is pressed: every try
+      // carries the same id, and the server answers a repetition with the first
+      // message (useChosenMediaSend). A lost answer, a time-out or a broken server
+      // says nothing about whether the file arrived. That is what the person is
+      // told, and the chat is read again so that they can look.
+      //
+      // The "Failed to send" banner names the last TEXT, so it is not for a file:
+      // it stayed over the field and spoke about words that had long arrived.
+      const threadId = thread.id;
+      const res = await mediaSend.send(threadId, text);
+      // Cancelled or on its way already, or the upload failed (the field shows it).
+      if (!res) return;
       if (res.ok) {
-        mediaPicker.clearMedia();
-        if (text) setInput('');
+        if (res.removed) showAlert(res.removed.title, res.removed.message); else mediaPicker.clearMedia(); // only the file that was sent; another one stays, with its words
+        if (text && !res.removed) setInput((now) => (now.trim() === text ? '' : now));
         listRef.current?.scrollToEnd({ animated: true });
         reload();
       } else {
-        setSendFailed(true);
+        tellNotSent(res.why, threadId); void reload();
       }
       return;
     }
@@ -595,7 +595,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
     const currentReplyId = replyingTo?.id;
     setReplyingTo(null);
     const res = await send(text, currentReplyId);
-    if (!res?.ok) setSendFailed(true);
+    setLastSent(res); if (!res?.ok) setSendFailed(true);
     listRef.current?.scrollToEnd({ animated: true });
   }
 
@@ -738,7 +738,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           "at the top of EACH conversation". Renders nothing when the pair (or
           crew) shares no canonical mutual state, and nothing when the read
           failed. */}
-      {thread?.id ? <SafetyModeBar threadId={thread.id} refreshKey={messages[messages.length - 1]?.id ?? null} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onModeChange={(m) => setSafetyQuiet(m.deprioritizeEntertainment)} /> : null}{thread?.id ? <GroupSharedContext threadId={thread.id} /> : null}<TelegraphConnectionBanner />{/* §30A.15 */}
+      {thread?.id ? <SafetyModeBar threadId={thread.id} refreshKey={messages[messages.length - 1]?.id ?? null} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onModeChange={(m) => setSafetyQuiet(m.deprioritizeEntertainment)} onUnconfirmed={() => { void reload(); }} /> : null}{thread?.id ? <GroupSharedContext threadId={thread.id} /> : null}<TelegraphConnectionBanner />{/* §30A.15 */}
 
       <FlatList
         viewabilityConfig={CONVERSATION_VIEWABILITY}
@@ -904,7 +904,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           <Pressable
             style={styles.failedRetryBtn}
             onPress={() => {
-              const text = lastSentText;
+              const text = lastSentText; if (storedId) { void retrySend(storedId); return; }
               setSendFailed(false);
               setInput(text);
             }}

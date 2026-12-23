@@ -23,7 +23,7 @@ export type TypedComposeKind = 'LOCATION' | 'LOCATION_SCOPE' | 'MEMORY_NOTE'; //
 export interface TypedComposePromptProps {
   kind: TypedComposeKind | null;
   onCancel: () => void;
-  /** The sheet stays open, with the words in it, until this is done; false: they were not sent, so it stays. */ onSubmit: (kind: SendableKind, payload: unknown) => void | Promise<boolean>;
+  /** The sheet stays open, with the words in it, until this is done; false: they were not sent, so it stays. `cancelled` says whether Cancel was pressed since: what has not left the phone then must not leave it. */ onSubmit: (kind: SendableKind, payload: unknown, cancelled: () => boolean) => void | Promise<boolean>;
   /** Used as MEMORY_NOTE's authorId; the server re-derives the sender anyway. */
   authorId: string | null; /** §54 (GII-F10): the "meet at" action's structured share, PRE-FILLED — the sender still presses Send. */ initialLocation?: { label: string; placeId: string | null; precision: 'area' | 'venue' | 'exact' } | null;
 }
@@ -53,23 +53,23 @@ export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initial
 
   const submit = () => {
     const value = text.trim();
-    if (value.length === 0 || sending) return; let sent: void | Promise<boolean>;
+    if (value.length === 0 || sending) return; let sent: void | Promise<boolean>; const mine = turn.current, cancelled = () => turn.current !== mine;
     if (scoped) {
       // §12 location_shares: purpose, precision and EXPIRY — the expiry is what makes this a share, not a pin.
-      sent = onSubmit('LOCATION', { label: value, precision, purpose: scopedLocationPurpose(precision), expiresAt: new Date(Date.now() + minutes * 60_000).toISOString() });
+      sent = onSubmit('LOCATION', { label: value, precision, purpose: scopedLocationPurpose(precision), expiresAt: new Date(Date.now() + minutes * 60_000).toISOString() }, cancelled);
     } else if (kind === 'LOCATION') {
-      sent = onSubmit('LOCATION', { label: value, precision, ...(initialLocation?.placeId && value === initialLocation.label ? { placeId: initialLocation.placeId } : {}) }); // an edited label no longer names that place, so its id is dropped
+      sent = onSubmit('LOCATION', { label: value, precision, ...(initialLocation?.placeId && value === initialLocation.label ? { placeId: initialLocation.placeId } : {}) }, cancelled); // an edited label no longer names that place, so its id is dropped
     } else {
       sent = onSubmit('MEMORY_NOTE', {
         memoryNoteId: `note-${Date.now()}`,
         authorId: authorId ?? 'me',
         text: value,
         mediaAssetIds: [],
-      });
+      }, cancelled);
     }
     if (!sent) { close(); return; }
-    const mine = turn.current; setSending(true);
-    void sent.catch(() => false).then((done) => { if (turn.current !== mine) return; if (done) close(); else setSending(false); });
+    setSending(true);
+    void sent.catch(() => false).then((done) => { if (cancelled()) return; if (done) close(); else setSending(false); });
   };
 
   return (

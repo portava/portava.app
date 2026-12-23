@@ -91,7 +91,7 @@ it('a chat that turns out to be encrypted when it is asked gets nothing', async 
 
 it.each([
   ['a refusal', { ok: false as const, error: 'rate_limited', message: 'Slow down' }, ['Could not send', 'Slow down']],
-  ['a lost answer', { ok: false as const, error: 'network', message: 'Network request failed' }, ['Not confirmed', 'We could not confirm it. Look in the chat before sending again.']],
+  ['a lost answer', { ok: false as const, error: 'network', message: 'Network request failed', unconfirmed: true as const }, ['Not confirmed', 'We could not confirm it. Look in the chat before sending again.']],
 ])('%s is told once and keeps the words', async (_name, answer, told) => {
   sendMock.mockResolvedValue(answer);
   await write(false);

@@ -131,11 +131,13 @@ describe('an encrypted chat: what the message bar hands on (each behaviour has i
     expect(dm).toContain('gifsAvailable={gifProviderKey()!==null} encrypted={isE2ee}');
     expect(dm).toMatch(/<VoiceRecorderSheet[^>]*encrypted=\{chatEncrypted\}/);
     expect(dm).toMatch(/<GifPickerSheet[^>]*encrypted=\{chatEncrypted\}/);
-    expect(dm).toContain('await sendTypedFromChat(id, kind, payload, chatEncrypted)');
+    expect(dm).toContain('await sendTypedFromChat(id, kind, payload, chatEncrypted, cancelled)');
+    expect(dm).toContain('if (res.anyway) tellSentAnyway({ ...res, anyway: res.anyway }, kind, payload, () => void reload());');
     expect(dm).not.toMatch(/sendTypedMessage\(/);
     expect(dm).toContain('mayPostNotice={draftMayLeavePhone(conversationProjection)}');
   });
   it('a meetup card goes out as a card only in a chat known not to be encrypted', () => {
+    expect(dm).toMatch(/onCreated=\{\(meetup, closed\) => \{[\s\S]{0,200}if \(isScoped \|\| closed\) \{/); // closed meanwhile: no card
     expect(dm).toMatch(/if \(draftMayLeavePhone\(conversationProjection\)\) void send\(card, [^;]*; else void newMeetupIntoChat\(id, card, meetup, \{ encrypted: chatEncrypted,/);
   });
 });

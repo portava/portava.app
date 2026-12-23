@@ -17,7 +17,7 @@
  * recorded in `docs/BUILD-BACKLOG.md` rather than quietly matched.
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { freshToken } from '../../../services/apiToken.ts';
+import { freshToken } from '../../../services/apiToken.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts'; import { CHANGE_ANSWER_MS, answerWithin } from '../../../lib/answerWithin.ts';
 
 export interface VoiceUploadResult {
   url: string;
@@ -46,9 +46,11 @@ export interface VoiceMessage {
   mediaType: string;
   mediaDurationSeconds: number;
   clientId: string | null;
+  /** This recording was sent before, and the message has been removed from the chat since. Nothing was sent now. */
+  deleted?: boolean;
 }
 
-export type VoiceResult<T> = { ok: true; data: T } | { ok: false; error: string; message?: string };
+export type VoiceResult<T> = { ok: true; data: T } | { ok: false; error: string; message?: string; /** The message may be in the chat: its answer was lost, or says nothing about that. */ unconfirmed?: true };
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -109,15 +111,17 @@ export async function sendVoiceMessage(
     mimeType: string;
     sizeBytes?: number | null;
   },
-  opts?: { replyToId?: string | null; clientId?: string | null },
+  opts?: { replyToId?: string | null; /** The same for every try of one recording, so that the server answers a repeated one with the first. */ clientId?: string | null },
 ): Promise<VoiceResult<VoiceMessage>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'unconfigured' };
   const token = await freshToken();
   if (!token) return { ok: false, error: 'unauthenticated' };
 
-  try {
+  const lost: VoiceResult<VoiceMessage> = { ok: false, error: 'network', unconfirmed: true };
+  return answerWithin(CHANGE_ANSWER_MS, async (signal): Promise<VoiceResult<VoiceMessage>> => {
     const res = await fetch(`${apiBase()}/api/threads/${threadId}/voice`, {
       method: 'POST',
+      signal,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({
         payload,
@@ -127,10 +131,8 @@ export async function sendVoiceMessage(
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}) as any);
-      return { ok: false, error: String(body?.error ?? res.status), message: body?.message };
+      return { ok: false, error: String(body?.error ?? res.status), message: body?.message, ...(mayHaveRun(res.status, body?.error) ? { unconfirmed: true as const } : {}) };
     }
     return { ok: true, data: (await res.json()) as VoiceMessage };
-  } catch (e) {
-    return { ok: false, error: 'network', message: e instanceof Error ? e.message : undefined };
-  }
+  }, lost).catch(() => lost);
 }

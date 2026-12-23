@@ -54,7 +54,7 @@ export interface GroupChatData {
   errorMessage: string | null;
   typingUserIds: string[];
   reload: () => void;
-  send: (body: string, replyToId?: string) => Promise<{ ok: boolean }>;
+  /** `clientId`: the message in `messages` that this send made. */ send: (body: string, replyToId?: string) => Promise<{ ok: boolean; clientId?: string }>;
   retrySend: (clientId: string) => Promise<void>;
   cancelSend: (clientId: string) => Promise<void>;
   notifyTyping: (isTyping: boolean) => void;
@@ -283,7 +283,7 @@ export function useGroupChat(
     return () => clearInterval(timer);
   }, [state, silentRefresh]);
 
-  const send = useCallback(async (body: string, replyToId?: string): Promise<{ ok: boolean }> => {
+  const send = useCallback(async (body: string, replyToId?: string): Promise<{ ok: boolean; clientId?: string }> => {
     if (!canAct() || !thread || !body.trim() || sendingRef.current) return { ok: false };
     const requestIdentity = identityRef.current;
     sendingRef.current = true;
@@ -316,7 +316,7 @@ export function useGroupChat(
     let res: MsgResult<Message>;
     try { res = await sendMessage(thread.id, body.trim(), { clientId, ...(replyToId ? { replyToId } : {}) }); }
     catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: error instanceof Error ? error.message : 'Message could not be sent.' }; }
-    if (!canAct() || identityRef.current !== requestIdentity) return { ok: false };
+    if (!canAct() || identityRef.current !== requestIdentity) return { ok: false, clientId };
     sendingRef.current = false;
     if (res.ok && res.data) {
       setMessages((prev) => {
@@ -331,7 +331,7 @@ export function useGroupChat(
       );
     }
     setSending(false);
-    return { ok: res.ok };
+    return { ok: res.ok, clientId };
     // userId must be a dep: a stale null senderId makes the optimistic
     // message render as incoming instead of outgoing.
   }, [thread, userId, canAct]);

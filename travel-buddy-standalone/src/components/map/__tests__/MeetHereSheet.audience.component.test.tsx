@@ -12,8 +12,8 @@ import { Alert } from 'react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { render, screen, act, fireEvent, cleanup } from '@testing-library/react-native';
 
-// NOTE: the real module imports the Supabase client; createMeetup is all the sheet uses.
-jest.mock('../../../services/meetups.ts', () => ({ createMeetup: jest.fn(), NO_ANSWER: 'no_answer' }));
+// NOTE: the real module imports the Supabase client; createMeetup and getMeetup are all the sheet uses.
+jest.mock('../../../services/meetups.ts', () => ({ createMeetup: jest.fn(), getMeetup: jest.fn(), NO_ANSWER: 'no_answer' }));
 
 // NOTE: the real hook reads native insets, which do not exist under the test renderer.
 jest.mock('react-native-safe-area-context', () => ({
@@ -24,13 +24,14 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 
 import { router } from 'expo-router';
-import { createMeetup } from '../../../services/meetups.ts';
+import { createMeetup, getMeetup } from '../../../services/meetups.ts';
 import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import type { MeetTarget } from '../../../features/map/meet/meetHereModel.ts';
 import { point, type MapObject } from '../../../types/mapObjects.ts';
 import { MeetHereSheet } from '../MeetHereSheet.tsx';
 
 const mockCreate = createMeetup as jest.Mock;
+const mockRead = getMeetup as jest.Mock;
 const mockPush = router.push as jest.Mock;
 const on = (kind: MapObject['kind'], over: Partial<MapObject> = {}): MeetTarget => ({
   kind: 'object',
@@ -48,7 +49,7 @@ const selected = (label: string) => chip(label).props.accessibilityState?.select
 
 const afterClosing = () => act(async () => { jest.runOnlyPendingTimers(); });
 
-beforeEach(() => { jest.useFakeTimers(); mockCreate.mockResolvedValue({ ok: true, data: { id: 'm1' } }); });
+beforeEach(() => { jest.useFakeTimers(); mockRead.mockResolvedValue({ ok: true, data: { id: 'm1', status: 'active' } }); mockCreate.mockResolvedValue({ ok: true, data: { id: 'm1' } }); });
 afterEach(() => { cleanup(); jest.clearAllMocks(); jest.useRealTimers(); });
 
 describe('who is offered', () => {
@@ -372,6 +373,72 @@ describe('an answer that comes when the person is no longer there', () => {
     expect(onCreated).toHaveBeenCalledTimes(1);
     expect(mockPush.mock.calls).toEqual([['/meetup/m1']]);
     expect(alert).toHaveBeenCalledTimes(1);
+  });
+
+  // the meeting point kept from a press before can have been cancelled since.
+  describe.each([
+    ['the crew', { tripId: 't1' }, () => on('trip_stop', { id: 'trip:t1' }), 'Harbour steps', []],
+    ['friends', {}, () => ({ ...PIN }) as MeetTarget, 'Dropped pin', [['/meetup/m2']]],
+  ] as const)('the meeting point made a moment ago, for %s', (who, props, spot, title, opened) => {
+    async function madeBefore() {
+      const onCreated = jest.fn(); const onClose = jest.fn();
+      const view = await render(onMap(spot(), props));
+      await create();
+      await view.rerender(onMap(null, props));
+      await answer(OK);
+      alert.mockClear();
+      await view.rerender(onMap(spot(), { ...props, onCreated, onClose }));
+      return { view, onCreated, onClose };
+    }
+
+    it.each([
+      [{ ok: true, data: { id: 'm1', status: 'cancelled' } }, 'was cancelled'],
+      [{ ok: false, data: null, message: 'Meetup not found or access denied', missing: true }, 'is not there any more'],
+    ])('was cancelled or is gone: a new one is made, and the person reads both', async (now, what) => {
+      const { onCreated, onClose } = await madeBefore();
+      mockRead.mockResolvedValue(now);
+      await create();
+      expect(mockRead).toHaveBeenCalledWith('m1');
+      expect(mockCreate).toHaveBeenCalledTimes(2);
+      await answer({ ok: true, data: { id: 'm2' } }, 1);
+      await afterClosing();
+      expect(alert.mock.calls).toEqual([['New meeting point created', `The \u201c${title}\u201d you created here a moment ago ${what}, so a new one was created. You find it under Meetups.`]]);
+      expect(onCreated.mock.calls).toEqual([[expect.objectContaining({ meetupId: 'm2' })]]);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(mockPush.mock.calls).toEqual(opened);
+    });
+
+    it('is still there: no second one is made, and the person sees that', async () => {
+      const { onClose } = await madeBefore();
+      await create();
+      await afterClosing();
+      expect(mockCreate).toHaveBeenCalledTimes(1);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(mockPush.mock.calls).toEqual(who === 'friends' ? [['/meetup/m1']] : []);
+      expect(alert.mock.calls).toEqual(who === 'friends' ? [] : [['Already created', `You created \u201c${title}\u201d here a moment ago, so no second one was made. You find it under Meetups.`]]);
+    });
+
+    it('cannot be read: nothing is made, nothing is claimed, and it can be tried again', async () => {
+      const { onClose, onCreated } = await madeBefore();
+      mockRead.mockResolvedValueOnce({ ok: false, data: null, message: 'Network request failed', reason: 'no_answer' });
+      await create();
+      expect(screen.getByText(`You created \u201c${title}\u201d here a moment ago, and we could not check whether it is still there. Nothing new was created. Look under Meetups before you try again.`)).toBeTruthy();
+      expect([mockCreate.mock.calls.length, onClose.mock.calls.length, onCreated.mock.calls.length]).toEqual([1, 0, 0]);
+      await create();
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('is looked at for somebody who is not signed in any more: nothing is made in the name of the next person', async () => {
+      await madeBefore();
+      let read!: (v: unknown) => void;
+      mockRead.mockReturnValueOnce(new Promise((r) => { read = r; }));
+      await create();
+      setDiscoveryViewerFromSession('other');
+      await act(async () => { read({ ok: true, data: { id: 'm1', status: 'cancelled' } }); });
+      expect(mockCreate).toHaveBeenCalledTimes(1);
+      expect(alert).not.toHaveBeenCalled();
+      expect(mockPush).not.toHaveBeenCalled();
+    });
   });
 
   it('a pin at another spot has the same name and is another meeting point', async () => {

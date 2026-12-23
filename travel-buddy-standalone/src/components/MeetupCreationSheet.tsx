@@ -15,7 +15,7 @@
  * Time proposals:
  *   - Off (default) → single approximate date + time-of-day block
  *   - On  → up to 5 date+block slots; addTimeOption called after creation
- *           Any slot failures are surfaced and the sheet stays open.
+ *           Times that were not saved are told in an alert, and the sheet closes.
  *
  * Props:
  *   tripId        — pre-fill trip scope (optional)
@@ -23,7 +23,7 @@
  *   onCreated     — callback after successful creation + time-slot posting
  *   onDismiss     — close the sheet
  */
-import React, { useState, useEffect } from 'react'; import { showAlert } from '../lib/showAlert.ts';
+import React, { useState, useEffect, useRef } from 'react'; import { showAlert } from '../lib/showAlert.ts'; import { currentAccountKey } from '../services/observedOwnerSnapshot.ts';
 import {
   View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator,
   ScrollView,
@@ -56,11 +56,12 @@ const BLOCKS: { key: TimeBlock; label: string }[] = [
 ];
 
 interface TimeSlot { date: Date | null; block: TimeBlock | null; proposedTime: Date | null; }
+const slotText = ({ date, block, proposedTime }: TimeSlot) => [date?.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }), proposedTime ? proposedTime.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : BLOCKS.find((b) => b.key === block)?.label].filter(Boolean).join(', ');
 
 interface Props {
   tripId?: string;
   circleOwnerId?: string;
-  onCreated?: (meetup: MeetupSummary) => void;
+  /** `closed`: the sheet was closed while the meetup was being created. The person was told that it exists. */ onCreated?: (meetup: MeetupSummary, closed: boolean) => void;
   onDismiss: () => void;
   initialTitle?: string;
   initialLocation?: string;
@@ -191,7 +192,7 @@ export function MeetupCreationSheet({
   const [locationName, setLocationName] = useState(initialLocation ?? '');
   const [locationPickerVisible, setLocationPickerVisible] = useState(false);
   const [saving, setSaving]         = useState(false);
-  const [error, setError]           = useState<string | null>(null);
+  const [error, setError]           = useState<string | null>(null); const open = useRef(true); useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
 
   // ── Invite section ──
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -335,7 +336,7 @@ export function MeetupCreationSheet({
     const minAge = ageLimitEnabled && minAgeStr ? parseInt(minAgeStr) : undefined;
     const maxAge = ageLimitEnabled && maxAgeStr ? parseInt(maxAgeStr) : undefined;
 
-    const res = await createMeetup({
+    const account = currentAccountKey(), res = await createMeetup({
       title: trimmed,
       description:     description.trim() || undefined,
       locationName:    locationName.trim() || undefined,
@@ -353,7 +354,9 @@ export function MeetupCreationSheet({
       maxAge,
     });
 
+    if (!open.current && currentAccountKey() !== account) return; // somebody else uses the phone now
     if (!res.ok || !res.data) {
+      if (!open.current && res.reason === NO_ANSWER) showAlert('Meetup not confirmed', `You closed this while it was being created, and we don\u2019t know whether \u201c${trimmed}\u201d was created. Look under Meetups.`);
       setSaving(false);
       setError(res.reason === NO_ANSWER ? 'We don\u2019t know whether it was created. Look under Meetups before you try again.' : res.message ?? 'Could not create meetup');
       return;
@@ -361,13 +364,12 @@ export function MeetupCreationSheet({
 
     const meetupId = res.data.id;
 
-    // An alert, because most screens close this sheet as soon as the meetup exists.
+    // From here the meetup exists: whatever fails below is told in an alert, this sheet closes, and nothing creates it again.
     const notInvited = notInvitedNotice(res.data, (id) => {
       const person = invitable.find((u) => u.id === id);
       return person && (person.name || (person.handle ? `@${person.handle}` : null));
     });
-    if (notInvited) showAlert('Not everyone was invited', notInvited);
-
+    let heading = 'Not everyone was invited', told = notInvited ?? '';
     // Post each valid time slot; collect any failures
     if (proposeMode && validSlots.length > 0) {
       const slotResults = await Promise.all(
@@ -380,26 +382,25 @@ export function MeetupCreationSheet({
             proposedDate: toISODate(slot.date!),
             proposedTime,
             timeBlock: proposedTime ? undefined : (slot.block ?? undefined),
-          });
+          }).catch(() => ({ ok: false, reason: NO_ANSWER }));
         }),
       );
-
-      const failed = slotResults.filter((r) => !r.ok);
-      if (failed.length > 0) {
-        setSaving(false);
-        setError(
-          `Meetup created, but ${failed.length} time slot${failed.length > 1 ? 's' : ''} could not be saved. ` +
-          `You can add them from the meetup page.`,
-        );
-        // Still proceed — meetup exists; partial slot failures are recoverable
-        onCreated?.(res.data);
-        return;
+      const those = (unknown: boolean) => validSlots.filter((_, i) => !slotResults[i].ok && (slotResults[i].reason === NO_ANSWER) === unknown).map(slotText).join('; ');
+      const refused = those(false), unsure = those(true);
+      if (refused || unsure) {
+        const times = [refused && `These times could not be saved: ${refused}.`, unsure && `We don\u2019t know whether these times were saved: ${unsure}.`].filter(Boolean).join(' ');
+        heading = notInvited ? 'Not everything was saved' : refused ? 'Not every time was saved' : 'Check the times';
+        told = `${notInvited ?? 'Your meetup was created.'} ${times} Open the meetup to check its times.`;
       }
     }
+    const closed = !open.current;
+    if (closed && currentAccountKey() !== account) return;
+    if (closed) showAlert('The meetup was created', `You closed this while \u201c${trimmed}\u201d was being created, but it exists now. You find it under Meetups and can cancel it there.${told && ` ${told}`}`);
+    else if (told) showAlert(heading, told); // one alert, so that a second does not cover the first
 
-    setSaving(false);
-    onCreated?.(res.data);
-    onDismiss();
+    // `saving` stays on: the button must not work again while the screen takes this sheet away.
+    onCreated?.(res.data, closed);
+    if (!closed) onDismiss();
   }
 
   const inviteLabel = tripId ? 'Trip members' : circleOwnerId ? 'Circle members' : 'Friends';

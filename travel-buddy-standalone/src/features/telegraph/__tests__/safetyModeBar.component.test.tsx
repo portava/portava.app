@@ -314,11 +314,16 @@ const LOGIN_ENDS = Object.keys(LOGIN_ENDED) as LoginEnd[];
 function endLogin(how: LoginEnd) { mockSameLogin = false; mockAccount = LOGIN_ENDED[how]; }
 const EMERGENCY = 'If you’re in immediate danger, contact local emergency services.';
 
+/** `marked`: the way every other typed message says that it may be in the chat. */
+const failedAs = (outcome: string): Awaited<ReturnType<typeof sendTypedMessage>> => (outcome === 'marked'
+  ? { ok: false, error: 'network', unconfirmed: true, message: 'Private server detail' }
+  : { ok: false, error: outcome, message: 'Private server detail' });
+
 describe('help results outlive a conversation, but never reach another account', () => {
   afterEach(() => { mockSameLogin = true; mockAccount = 'u:me'; jest.restoreAllMocks(); });
 
   for (const change of ['unmount', 'switch', 'normal', 'covered'] as const) {
-    it.each(['not_sent', 'unconfirmed', 'throw', 'success'])('%s after ' + change, async (outcome) => {
+    it.each(['not_sent', 'unconfirmed', 'marked', 'throw', 'success'])('%s after ' + change, async (outcome) => {
       const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
       const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
       let finish!: () => void;
@@ -326,7 +331,7 @@ describe('help results outlive a conversation, but never reach another account',
         finish = () => {
           if (outcome === 'throw') return reject(new Error('lost reply'));
           if (outcome === 'success') return resolve({ ok: true, data: { id: 's1', msgType: 'safety', subtype: null } });
-          resolve({ ok: false, error: outcome, message: 'Private server detail' });
+          resolve(failedAs(outcome));
         };
       }));
       mockedFetch.mockResolvedValueOnce({ ok: true, data: resp() });
@@ -367,14 +372,14 @@ describe('help results outlive a conversation, but never reach another account',
   }
 
   for (const how of LOGIN_ENDS) for (const bar of ['still there', 'mounted again'] as const) {
-    it.each(['not_sent', 'forbidden', 'unconfirmed', 'throw', 'success'])(`%s after the login ended (${how}), with the bar ${bar}`, async outcome => {
+    it.each(['not_sent', 'forbidden', 'unconfirmed', 'marked', 'throw', 'success'])(`%s after the login ended (${how}), with the bar ${bar}`, async outcome => {
       const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
       let finish!: () => void;
       mockedSend.mockImplementationOnce(() => new Promise((resolve, reject) => {
         finish = () => {
           if (outcome === 'throw') return reject(new Error('lost reply'));
           if (outcome === 'success') return resolve({ ok: true, data: { id: 's1', msgType: 'safety', subtype: null } });
-          resolve({ ok: false, error: outcome, message: 'Private server detail' });
+          resolve(failedAs(outcome));
         };
       }));
       const view = await render(<SafetyModeBar threadId="first" initialResponse={resp()} />);
@@ -398,6 +403,18 @@ describe('help results outlive a conversation, but never reach another account',
       expect(buttons).toBeUndefined();
     });
   }
+
+  it.each([['is still there', 1], ['has gone', 0]] as const)('the chat is read again after an uncertain call for help only while the bar %s', async (where, reads) => {
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const onUnconfirmed = jest.fn();
+    let finish!: () => void;
+    mockedSend.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(failedAs('marked')); }));
+    const view = await render(<SafetyModeBar threadId="first" initialResponse={resp()} onUnconfirmed={onUnconfirmed} />);
+    await fireEvent.press(screen.getByTestId('telegraph-safety-affordance-CURRENT_STATUS-help'));
+    if (where === 'has gone') await view.rerender(<SafetyModeBar threadId="second" initialResponse={resp()} onUnconfirmed={onUnconfirmed} />);
+    await act(async () => { finish(); });
+    expect(onUnconfirmed).toHaveBeenCalledTimes(reads);
+  });
 
   it.each(LOGIN_ENDS)('a late "I\'m OK" stays quiet after the login ended (%s)', async how => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -462,7 +479,7 @@ describe('help results outlive a conversation, but never reach another account',
     mockedSend.mockResolvedValueOnce({ ok: false, error, message: 'Your status was not sent.' });
     const view = await render(<SafetyModeBar threadId="first" refreshKey="m1" />);
     await fireEvent.press(await screen.findByTestId(`telegraph-safety-affordance-CURRENT_STATUS-${kind === 'need_help' ? 'help' : 'ok'}`));
-    expect(screen.getByText('Your status was not sent.')).toBeTruthy();
+    expect(screen.getByText(error === 'unconfirmed' ? /^We could not confirm your status\./ : 'Your status was not sent.')).toBeTruthy();
     mockedFetch.mockResolvedValueOnce({ ok: true, data: resp({ mode: 'NORMAL', affordances: { promoted: [], deprioritized: [] } }) });
     await view.rerender(<SafetyModeBar threadId="first" refreshKey="m2" />);
     await waitFor(() => expect(screen.queryByTestId('telegraph-safety-mode-bar')).toBeNull());
@@ -494,4 +511,15 @@ describe('help results outlive a conversation, but never reach another account',
     expect(announce).toHaveBeenCalledTimes(Platform.OS === 'ios' ? 1 : 0);
     if (Platform.OS === 'ios') expect(screen.getByRole('alert')).toHaveTextContent(announce.mock.calls[0]![0]);
   });
+});
+
+// a status whose answer was lost may be in the chat. It was called not sent, and nobody looked.
+it.each([[true, 1], [undefined, 0]] as const)('a lost answer is not called not sent, and the chat is read again (unconfirmed: %s)', async (unconfirmed, reads) => {
+  mockedSend.mockResolvedValueOnce({ ok: false, error: 'network', message: 'Not sent.', unconfirmed } as never);
+  const onUnconfirmed = jest.fn();
+  await render(<SafetyModeBar threadId="t1" initialResponse={resp()} onUnconfirmed={onUnconfirmed} />);
+  await fireEvent.press(screen.getByTestId('telegraph-safety-affordance-CURRENT_STATUS-ok'));
+  expect(await screen.findByText(unconfirmed ? /could not confirm your status/ : 'Not sent.')).toBeTruthy();
+  if (unconfirmed) expect(screen.queryByText(/not sent/i)).toBeNull();
+  expect(onUnconfirmed).toHaveBeenCalledTimes(reads);
 });

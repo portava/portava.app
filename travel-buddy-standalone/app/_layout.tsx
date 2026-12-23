@@ -454,9 +454,9 @@ if (DEPLOYMENT_PROBLEM) console.error(`[deployment] refusing to start: ${DEPLOYM
 
 export default function RootLayout() {
   return (
-    <DeploymentGate problem={DEPLOYMENT_PROBLEM}>
+    <><WebAlertHost /><DeploymentGate problem={DEPLOYMENT_PROBLEM}>
       <RootLayoutApp />
-    </DeploymentGate>
+    </DeploymentGate></>
   );
 }
 
@@ -478,3 +478,10 @@ function RecoveryNavigation({ request }: { request: number }) {
   }, [request, loading, accountStatusLoaded, navigation?.key, userId, path]);
   return null;
 }
+
+// In a browser Alert.alert does nothing by itself (src/lib/webAlert.ts), so every question in the
+// app, "I need help" and block among them, was silent there. This puts a dialog in its place;
+// RootLayout above draws it outside every gate. On a phone both do nothing. At the foot, as above.
+import { installWebAlert } from '../src/lib/webAlert';
+import { WebAlertHost } from '../src/components/WebAlertHost';
+installWebAlert();

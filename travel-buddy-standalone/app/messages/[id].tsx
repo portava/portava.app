@@ -41,7 +41,7 @@ import { CallHistoryMessage } from '../../src/components/calls/CallHistoryMessag
 import { canShowThreadCallButtons, threadCallContextType } from '../../src/components/calls/callEntryGating';
 import { getBooking } from '../../src/services/rentABuddy';
 import { useThreadMessages, useLanguageSettings, useOutgoingRequestStatus } from '../../src/hooks/useMessaging';
-import { useConversationProjection } from '../../src/features/telegraph/conversation/useConversationProjection.ts'; import { ThreadNotificationSheet } from '../../src/features/telegraph/settings/ThreadNotificationSheet.tsx'; import { offersPlanControl, treatAsE2eeForEdit, draftMayLeavePhone, showsE2eeBadge, memberCountOf } from '../../src/features/telegraph/conversation/conversationProjection.ts'; // §24 / census T295: asked of the server, not read from raw tables
+import { useConversationProjection } from '../../src/features/telegraph/conversation/useConversationProjection.ts'; import { useEncryptionCheck } from '../../src/features/telegraph/conversation/useEncryptionCheck.ts'; import { ThreadNotificationSheet } from '../../src/features/telegraph/settings/ThreadNotificationSheet.tsx'; import { offersPlanControl, treatAsE2eeForEdit, draftMayLeavePhone, showsE2eeBadge, memberCountOf } from '../../src/features/telegraph/conversation/conversationProjection.ts'; // §24 / census T295: asked of the server, not read from raw tables
 import { useTrip } from '../../src/hooks/useBackend';
 import { useSession } from '../../src/context/SessionContext';
 import { color, space, radius, type as t, avatar, icon } from '../../src/theme/tokens';
@@ -82,7 +82,7 @@ import { primaryIdentityText } from '../../src/lib/displayIdentity.ts';
 import { useConversationHeader } from '../../src/features/telegraph/header/useConversationHeader.ts';
 import { ComposerPlusMenu } from '../../src/features/telegraph/composer/ComposerPlusMenu.tsx'; import { VoiceRecorderSheet } from '../../src/features/telegraph/voice/VoiceRecorderSheet.tsx'; // one line: census-telegraph cites this file at :253, :270, :844, :869, :1624, :1831, :1947, :1958, :2089, :2094, :2114, :2172, :2227, :2269 and :2376.
 import { TypedComposePrompt, type TypedComposeKind } from '../../src/features/telegraph/composer/TypedComposePrompt.tsx'; import { MeetAtActionBar } from '../../src/platform/input-assistance/social/MeetAtActionBar.tsx'; import type { TelegraphLocationDraft } from '../../src/platform/input-assistance/social/telegraphMeetAt.ts'; import { confirmShareObject } from '../../src/platform/input-assistance/social/confirmShareObject.ts'; import { newShareAttempts } from '../../src/features/telegraph/sharing/shareAttempts.ts'; // §54 GII-F10; G303 share_entity; one line: this file is cited by line
-import type { SendableKind } from '../../src/features/telegraph/kinds/kindsApi.ts'; import { sendTypedFromChat } from '../../src/features/telegraph/kinds/sendTypedFromChat.ts'; import { newMeetupIntoChat } from '../../src/features/telegraph/sharing/newMeetupIntoChat.ts';
+import type { SendableKind } from '../../src/features/telegraph/kinds/kindsApi.ts'; import { sendTypedFromChat } from '../../src/features/telegraph/kinds/sendTypedFromChat.ts'; import { tellOtherShares, tellSentAnyway } from '../../src/features/telegraph/kinds/otherShares.ts'; import { newMeetupIntoChat } from '../../src/features/telegraph/sharing/newMeetupIntoChat.ts';
 import { TelegraphRecommendationCard } from '../../src/components/TelegraphRecommendationCard';
 import { loadOwnedTripChoices, type PortavaTripIntent, type OwnedTripChoice } from '../../src/features/telegraph/composer/portavaTripPickerApi.ts';
 import type { TelegraphSuggestion, MeetupPrefill } from '../../src/services/telegraphChat';
@@ -100,7 +100,7 @@ import { checkCompassTelegraphAvailable, type CompassTelegraphCard } from '../..
 import { CompassCardMessage } from '../../src/components/CompassCardMessage';
 import { CircleStatusCardMessage } from '../../src/components/CircleStatusCardMessage';
 import { checkCircleMembership } from '../../src/services/circle';
-import { sendMessage, sendMediaMessage } from '../../src/services/messaging';
+import { sendMessage } from '../../src/services/messaging'; import { useChosenMediaSend } from '../../src/features/telegraph/media/useChosenMediaSend.ts'; import { showAlert } from '../../src/lib/showAlert.ts'; import { useFailedText } from '../../src/features/telegraph/outbox/failedText.ts';
 import { useMessageMediaPicker } from '../../src/hooks/useMessageMediaPicker';
 import { MessageMediaBubble } from '../../src/components/MessageMediaBubble';
 // Telegraph §22 — the two traveller-facing abuse controls. Both render what
@@ -901,7 +901,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const { data: langSettings } = useLanguageSettings();
   const [input, setInput] = useState('');
   const [lastSentMessage, setLastSentMessage] = useState<string | undefined>(undefined);
-  const [sendFailed, setSendFailed] = useState(false);
+  const { sendFailed, setSendFailed, setLastSent, storedId } = useFailedText(messages, id);
   const mentionRef = useRef<MentionInputHandle>(null);
   const [mentionSuggestions, setMentionSuggestions] = useState<AnyMentionSuggestion[]>([]);
   const [mentionLoading, setMentionLoading] = useState(false);
@@ -945,7 +945,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const viewport = useConversationViewport(id ?? null, userId, messages, listRef);
   useFocusEffect(useCallback(() => () => notifyTyping(false), [notifyTyping]));
   const shouldAnimateMessage = useMessageEntranceGate();
-  const mediaPicker = useMessageMediaPicker();
+  const mediaPicker = useMessageMediaPicker(); const mediaSend = useChosenMediaSend(mediaPicker);
   // Telegraph §16.2 / §17.4 — the degradation ladder. Consulted here for
   // media; the AI tray consults it for `ai`.
   const dataSaver = useDataSaver(); const { isEnabled: flagEnabled } = useFeatureFlags(); const linkPreviews = useLinkPreviews(id ?? null, messages, flagEnabled(LINK_PREVIEWS_FLAG) && !safetyQuiet && dataSaver.mayLoad('mediaPreview')); // census T404: off (the seed), a raised safety mode or data saver ⇒ no request and no preview (Q-LP6)
@@ -1232,7 +1232,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const [typedCompose, setTypedCompose] = useState<TypedComposeKind | null>(null); const [locationDraft, setLocationDraft] = useState<TelegraphLocationDraft | null>(null); const [showVoiceRecorder, setShowVoiceRecorder] = useState(false); // §6.2 VOICE — the sheet the + menu's Voice entry opens. Shares a line because census-telegraph cites every line below it.
 
   // Send button springs in/out with input content
-  const hasInput = input.trim().length > 0 || mediaPicker.media !== null;
+  const hasInput = input.trim().length > 0 || mediaPicker.media !== null; const encryptionCheck = useEncryptionCheck(conversationProjection.recheck, [id, input, mediaPicker.media, replyingTo], () => activeRoute.current); const sendBusy = sending || mediaSend.sending || encryptionCheck.checking;
   const sendAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.spring(sendAnim, {
@@ -1349,12 +1349,12 @@ function ThreadContent({ params, userId, sessionRevision }: {
   }, [reload]);
 
   async function handleSend() {
-    const text = input.trim();
-    if (conversationProjection.status !== 'ready' || conversationProjection.isE2ee === null) {
-      Alert.alert('Chat is reconnecting', 'Wait until this conversation’s encryption settings are verified, then try again.');
-      return;
+    const text = input.trim(); if (!text && mediaPicker.media === null) return;
+    const encrypted = chatEncrypted ?? await encryptionCheck.check(); // while it is not known, the server is asked once more
+    if (encrypted === null) {
+      return; // said by the check; the words stay in the field
     }
-    if (mediaPicker.media !== null && conversationProjection.isE2ee) {
+    if (mediaPicker.media !== null && encrypted) {
       Alert.alert('Media unavailable in encrypted chats', 'This message was not uploaded. You can send encrypted text in this conversation.');
       return;
     }
@@ -1363,28 +1363,28 @@ function ThreadContent({ params, userId, sessionRevision }: {
     if (mediaPicker.media !== null && id) {
       notifyTyping(false);
       setSendFailed(false);
-      let uploadRes = mediaPicker.uploadResult;
-      if (!uploadRes) {
-        uploadRes = await mediaPicker.upload();
-      }
-      if (!uploadRes) {
-        // upload was cancelled or failed — mediaPicker already set state to 'failed'
+      // One chosen file is one message, however often Send is pressed: every try
+      // carries the same id, and the server answers a repetition with the first
+      // message (useChosenMediaSend). A lost answer, a time-out or a broken server
+      // says nothing about whether the file arrived. That is what the person is
+      // told, and the chat is read again so that they can look.
+      //
+      // The "Failed to send" banner names the last TEXT, so it is not for a file:
+      // it stayed over the field and spoke about words that had long arrived.
+      //
+      const res = await mediaSend.send(id, text);
+      if (!res) {
+        // Cancelled or on its way already, or the upload failed: mediaPicker
+        // shows that itself, and the file stays in the field.
         return;
       }
-      const res = await sendMediaMessage(id, {
-        mediaUrl: uploadRes.url,
-        mediaType: uploadRes.mediaType,
-        thumbnailUrl: uploadRes.thumbnailUrl,
-        durationSeconds: uploadRes.durationSeconds,
-        body: text || undefined,
-      });
       reportThreadSend(id, res.ok); if (res.ok) { // §45 G320: a held New Telegraph pick, reported on its send (no-op without consent)
-        mediaPicker.clearMedia();
-        if (text) setInput('');
+        if (res.removed) showAlert(res.removed.title, res.removed.message); else mediaPicker.clearMedia(); // only the file that was sent; another one stays, with its words
+        if (text && !res.removed) setInput((now) => (now.trim() === text ? '' : now));
         listRef.current?.scrollToEnd({ animated: true });
         reload();
       } else {
-        setSendFailed(true);
+        tellNotSent(res.why, id); void reload();
       }
       return;
     }
@@ -1397,7 +1397,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
     setSendFailed(false);
     const currentReply = replyingTo;
     setReplyingTo(null);
-    const res = await send(text, { isE2ee: conversationProjection.isE2ee, ...(currentReply ? {
+    const res = await send(text, { isE2ee: encrypted, ...(currentReply ? {
       replyToId: currentReply.id,
       replyToBody: actionPreview(currentReply) ?? currentReply.displayBody ?? currentReply.body ?? null,
       replyToSenderName: currentReply.senderName ?? null,
@@ -1406,7 +1406,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
       && activeRoute.current && canSuggest && telegraphHeader.isCurrent()) {
       setSuggestionMessageId(res.data.id);
     }
-    if (!res?.ok) setSendFailed(true); reportThreadSend(id, !!res?.ok); // §45 G320: a held New Telegraph pick, reported on its send (no-op without consent)
+    setLastSent(res); if (!res?.ok) setSendFailed(true); reportThreadSend(id, !!res?.ok); // §45 G320: a held New Telegraph pick, reported on its send (no-op without consent)
     listRef.current?.scrollToEnd({ animated: true });
   }
 
@@ -1739,7 +1739,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
       {/* Telegraph §2.2 / §3: the Shared Context Rail sits between the header
           and the message stream. It renders nothing when there is no mutual
           canonical state, and nothing when the read failed. */}
-      {id ? <SafetyModeBar threadId={id} refreshKey={messages[messages.length - 1]?.id ?? null} onCall={canShowCallButtons ? () => { void startThreadCall('voice'); } : undefined} onBlockOrReport={() => setShowSafetySheet(true)} onLocationScope={() => setTypedCompose('LOCATION_SCOPE')} onModeChange={(s) => setSafetyQuiet(s.deprioritizeEntertainment)} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} /> : null}{id ? <SharedContextRail threadId={id} key={bookingTransitionKey ?? 'rail'} scrolled={railCollapsed} onOpenObject={item => void openSharedContextItem(item)} onSeeAll={() => setShowConversationContext(true)} /> : null}<TelegraphConnectionBanner />{/* §30A.15: says when messages cannot arrive; nothing while fine */}
+      {id ? <SafetyModeBar threadId={id} refreshKey={messages[messages.length - 1]?.id ?? null} onCall={canShowCallButtons ? () => { void startThreadCall('voice'); } : undefined} onBlockOrReport={() => setShowSafetySheet(true)} onLocationScope={() => setTypedCompose('LOCATION_SCOPE')} onModeChange={(s) => setSafetyQuiet(s.deprioritizeEntertainment)} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onUnconfirmed={() => void reload()} /> : null}{id ? <SharedContextRail threadId={id} key={bookingTransitionKey ?? 'rail'} scrolled={railCollapsed} onOpenObject={item => void openSharedContextItem(item)} onSeeAll={() => setShowConversationContext(true)} /> : null}<TelegraphConnectionBanner />{/* §30A.15: says when messages cannot arrive; nothing while fine */}
       {id ? <ConversationContext threadId={id} expanded={showConversationContext} onExpanded={setShowConversationContext} onOpenObject={item => void openSharedContextItem(item)} actions={{
         CREATE_PLAN: { label: 'Plan a meetup', run: handlePlanMeetupButton },
         ADD_TO_TRIP: { label: 'Plan a trip meetup', run: handlePlanMeetupButton },
@@ -1752,7 +1752,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
       {/* Telegraph §2.2's optional coordination panel / §9's coordination
           mode. Renders only while the thread is actually coordinating, or
           while a decision or commitment is unresolved. */}
-      {id ? <CoordinationPanel threadId={id} viewerId={userId ?? null} onOpenRecap={threadRecap.available ? () => setShowRecap(true) : undefined} onShareLocation={() => setTypedCompose('LOCATION_SCOPE')} refreshKey={messages[messages.length - 1]?.id ?? null} onDrawnIdsChange={setPanelDrawnIds} mayPostNotice={draftMayLeavePhone(conversationProjection)} /> : null}{id ? <SemanticLayersStrip threadId={id} viewerId={userId ?? null} messages={messages} refreshKey={messages[messages.length - 1]?.id ?? null} dataSaver={!dataSaver.mayLoad('mediaPreview')} onLayeredIdsChange={setLayeredIds} panelDrawnIds={panelDrawnIds} /> : null}
+      {id ? <CoordinationPanel threadId={id} viewerId={userId ?? null} onOpenRecap={threadRecap.available ? () => setShowRecap(true) : undefined} onShareLocation={() => setTypedCompose('LOCATION_SCOPE')} refreshKey={messages[messages.length - 1]?.id ?? null} onDrawnIdsChange={setPanelDrawnIds} mayPostNotice={draftMayLeavePhone(conversationProjection)} onUnconfirmed={() => void reload()} /> : null}{id ? <SemanticLayersStrip threadId={id} viewerId={userId ?? null} messages={messages} refreshKey={messages[messages.length - 1]?.id ?? null} dataSaver={!dataSaver.mayLoad('mediaPreview')} onLayeredIdsChange={setLayeredIds} panelDrawnIds={panelDrawnIds} /> : null}
 
       <ThreadSharePlaybackContext.Provider value={sharedPlayback.playback}>
       <FlatList
@@ -1968,7 +1968,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           <Pressable
             style={styles.failedRetryBtn}
             onPress={() => {
-              const text = lastSentMessage;
+              const text = lastSentMessage; if (storedId) { void retrySend(storedId); return; }
               setSendFailed(false);
               setInput(text);
             }}
@@ -2084,22 +2084,22 @@ function ThreadContent({ params, userId, sessionRevision }: {
         threadId={id ?? ''}
         replyToId={replyingTo?.id ?? null} encrypted={chatEncrypted}
         onClose={() => setShowVoiceRecorder(false)}
-        onSent={() => { setReplyingTo(null); void reload(); }}
+        onSent={(repliedTo) => { setReplyingTo((now) => (now?.id === repliedTo ? null : now)); void reload(); }} onUnconfirmed={() => void reload()}
       />
 
-      <GifPickerSheet visible={showGifPicker&&!safetyQuiet} threadId={id??''} encrypted={chatEncrypted} onClose={()=>setShowGifPicker(false)} onSent={()=>void reload()}/>
+      <GifPickerSheet visible={showGifPicker&&!safetyQuiet} threadId={id??''} encrypted={chatEncrypted} onClose={()=>setShowGifPicker(false)} onSent={()=>void reload()} onUnconfirmed={()=>void reload()}/>
 
       <TypedComposePrompt
         kind={typedCompose} initialLocation={locationDraft}
         authorId={userId ?? null}
         onCancel={() => { setTypedCompose(null); setLocationDraft(null); }}
-        onSubmit={async (kind: SendableKind, payload: unknown) => {
+        onSubmit={async (kind: SendableKind, payload: unknown, cancelled) => {
           const servedByMeetAt = locationDraft !== null; // §45 G320: only the "meet at" bar pre-fills this sheet
           if (!id) return true;
-          const res = await sendTypedFromChat(id, kind, payload, chatEncrypted); const ok = res.state === 'sent'; if (servedByMeetAt) reportMeetAtSend(ok); reportThreadSend(id, ok); // §45 G320 (no-op without consent)
+          const res = await sendTypedFromChat(id, kind, payload, chatEncrypted, cancelled); const ok = res.state === 'sent'; if (servedByMeetAt) reportMeetAtSend(ok); reportThreadSend(id, ok); // §45 G320 (no-op without consent)
           // One without a confirmation may be in the chat already.
           if (res.state === 'sent' || res.state === 'unconfirmed') void reload();
-          if (res.state === 'sent') return true;
+          if (res.state === 'sent') { if (res.anyway) tellSentAnyway({ ...res, anyway: res.anyway }, kind, payload, () => void reload()); else tellOtherShares(res.otherShares, () => void reload()); return true; }
           tellNotSent(res, id);
           return res.state === 'ended'; // false: the sheet stays open and keeps the words
         }}
@@ -2177,7 +2177,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           onBlur={() => notifyTyping(false)}
           onSubmitEditing={handleSend}
           returnKeyType="send"
-          editable={!sending && !isWaitingForReply}
+          editable={!sendBusy && !isWaitingForReply}
           multiline
           surface="message" mayAskServer={draftMayLeavePhone(conversationProjection)}
           onSuggestionsChange={(items, isLoading, trigger) => {
@@ -2193,13 +2193,13 @@ function ThreadContent({ params, userId, sessionRevision }: {
           }}
         >
           <Pressable
-            style={[styles.sendBtn, (hasInput && !sending && !isWaitingForReply) ? styles.sendBtnActive : styles.sendBtnDisabled]}
+            style={[styles.sendBtn, (hasInput && !sendBusy && !isWaitingForReply) ? styles.sendBtnActive : styles.sendBtnDisabled]}
             onPress={handleSend}
             accessibilityRole="button" accessibilityLabel="Send message"
-            accessibilityState={{ busy: sending }}
-            disabled={!hasInput || sending || isWaitingForReply}
+            accessibilityState={{ busy: sendBusy }}
+            disabled={!hasInput || sendBusy || isWaitingForReply}
           >
-            {sending ? (
+            {sendBusy ? (
               <ActivityIndicator size="small" color={palette.sentText} />
             ) : (
               <Send size={16} color={hasInput ? palette.sentText : palette.faint} />
@@ -2216,10 +2216,10 @@ function ThreadContent({ params, userId, sessionRevision }: {
           initialTitle={meetupSheetCtx.initialTitle}
           initialLocation={meetupSheetCtx.initialLocation}
           onDismiss={() => setMeetupSheetCtx(null)}
-          onCreated={(meetup) => {
+          onCreated={(meetup, closed) => {
             if (!id) return;
             const isScoped = Boolean(meetupSheetCtx?.tripId || meetupSheetCtx?.circleOwnerId);
-            if (isScoped) {
+            if (isScoped || closed) { // closed while it was being created: the person was told, and no card follows
               reload();
             } else {
               const card = JSON.stringify({

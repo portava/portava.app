@@ -38,7 +38,7 @@ import { requireUser, sendError } from "../lib/http.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { logger as rootLogger } from "../lib/logger.js";
 import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegraphThreadWrite.js"; import { textOfPayload } from "../domain/telegraph/policies/groupControlsPolicy.js"; import { sendBucketForKind } from "../domain/telegraph/policies/messageDoorPolicy.js";
-import { checkLocationShareWindow, writeThreadEnvelope } from "../services/telegraph/threadEnvelopeWrites.js";
+import { checkLocationShareWindow, writeThreadEnvelope } from "../services/telegraph/threadEnvelopeWrites.js"; import { findEarlierTyped, storedTypedAnswer } from "../services/telegraph/messageIdentity.js"; import { otherRunningShares } from "../services/telegraph/runningShares.js"; import { isIdempotencyConflict } from "../services/telegraphReliability.js";
 import {
   DRAWER_TABS,
   drawerTabFor,
@@ -275,7 +275,7 @@ router.post(
       sendThreadWriteRefusal(res, guard);
       return;
     } if (mediaRefsOf(validated.envelope).some((ref) => namesAnotherPersonsFile(ref, user.id))) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // the rule of POST /threads/:threadId/media; after the guard, so a non-member learns nothing about a file
-
+    const clientId = parsed.data.clientId ?? null, sent = { ...validated, nowMs }, again = () => findEarlierTyped(client, { threadId, senderId: user.id, clientId }, sent), earlier = await again(); const /* a timed location: which others of the sender still run here */ beside = async (id: string) => { const others = window.share ? await otherRunningShares(client, { threadId, senderId: user.id, exceptId: id, nowMs }, (err) => log.warn({ err, threadId }, "other running shares not read")) : []; return others?.length === 0 ? {} : { otherShares: others }; }; if (earlier.kind === "found") { res.status(200).json({ ...storedTypedAnswer(earlier.row, sent, clientId), ...(earlier.row.deleted_at ? {} : await beside(earlier.row.id)) }); return; } if (earlier.kind === "refused") { log.warn({ err: earlier.err, threadId, code: earlier.code }, "repeated typed message not answered"); sendError(res, earlier.code, earlier.message, { reason: earlier.reason }); return; } // the app repeats a message whose answer was lost under the same clientId; it gets the first one, without a second push, event or notice
     // §13.1 — the ONE writer this route and the command bus share.
     const written = await writeThreadEnvelope(client, {
       threadId,
@@ -284,9 +284,9 @@ router.post(
       msgType: validated.msgType,
       subtype: validated.subtype,
       nowMs,
-      locationShare: window.share,
+      locationShare: window.share, idempotencyKey: earlier.key,
     }, log);
-    if (!written.ok) {
+    if (!written.ok) { if (earlier.key && isIdempotencyConflict(written)) { const won = await again(); if (won.kind === "found") { res.status(200).json({ ...storedTypedAnswer(won.row, sent, clientId), ...(won.row.deleted_at ? {} : await beside(won.row.id)) }); return; } if (won.kind === "refused") { sendError(res, won.code, won.message, { reason: won.reason }); return; } } // two at once: the index lets one win, and the other is answered with it
       log.error({ threadId, kind: parsed.data.kind, message: written.message }, "typed message insert failed");
       sendError(res, "db_error", written.message);
       return;
@@ -303,7 +303,7 @@ router.post(
       kind: validated.envelope.kind,
       payload: (validated.envelope as any).payload,
       ...((validated.envelope as { schema?: string }).schema ? { schema: (validated.envelope as { schema?: string }).schema } : {}),
-      clientId: parsed.data.clientId ?? null,
+      clientId, ...await beside(String(m.id)),
     });
   }),
 );

@@ -69,7 +69,7 @@ import {
   voiceMessageRow,
   VOICE_MAX_DURATION_SECONDS,
   WAVEFORM_MAX_PEAKS,
-} from "../services/telegraph/voice.js";
+} from "../services/telegraph/voice.js"; import { findEarlierVoice } from "../services/telegraph/voiceIdentity.js"; import { isIdempotencyConflict } from "../services/telegraphReliability.js";
 
 const log = rootLogger.child({ route: "telegraphVoice" });
 const router = Router();
@@ -281,8 +281,8 @@ router.post(
     if (!guard.ok) {
       sendThreadWriteRefusal(res, guard);
       return;
-    }
-
+    } const clientId = typeof req.body?.clientId === "string" ? req.body.clientId.slice(0, 64) : null; const again = () => findEarlierVoice(client, { threadId, senderId: user.id, clientId, sent: payload });
+    const earlier = await again(); if (earlier.kind === "found") { res.status(200).json(earlier.answer); return; } if (earlier.kind === "refused") { log.warn({ err: earlier.err, threadId, code: earlier.code }, "repeated voice message not answered"); sendError(res, earlier.code, earlier.message); return; } // the app repeats a recording whose answer was lost under the same clientId, and gets the message the first request wrote
     const replyToIdRaw = req.body?.replyToId;
     const replyToId = typeof replyToIdRaw === "string" && UUID.test(replyToIdRaw) ? replyToIdRaw : null;
 
@@ -324,17 +324,17 @@ router.post(
         return;
       }
     }
-    const clientId = typeof req.body?.clientId === "string" ? req.body.clientId.slice(0, 64) : null;
+
 
     const now = new Date().toISOString();
     const { data: msg, error: msgErr } = await client
       .from("messages")
-      .insert(voiceMessageRow({ threadId, senderId: user.id, payload, createdAt: now, replyToId }))
+      .insert(voiceMessageRow({ threadId, senderId: user.id, payload, createdAt: now, replyToId, key: earlier.key }))
       .select(
         "id, thread_id, sender_id, body, created_at, msg_type, subtype, reply_to_id, media_url, media_type, media_duration_seconds",
       )
       .single();
-
+    if (msgErr && earlier.key && isIdempotencyConflict(msgErr)) { const won = await again(); if (won.kind === "found") { res.status(200).json(won.answer); return; } if (won.kind === "refused") { sendError(res, won.code, won.message); return; } } // two at once; the index lets one win, and the other is answered with it
     if (msgErr || !msg) {
       // ONE failure mode here is not a bug and must not read as one: migration
       // 2989 widens messages.media_type to admit 'audio', and until it is

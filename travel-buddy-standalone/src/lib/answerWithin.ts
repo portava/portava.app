@@ -6,6 +6,13 @@
  */
 import { timeoutSignal } from './timeoutSignal.ts';
 
+/**
+ * How long a request may take where its caller sets nothing else. A change gets longer than a read, because giving up on
+ * one leaves the person not knowing whether it was made. A payment gets more: the server waits up to 20 seconds for each
+ * answer of the payment provider. Uploads, and jobs that the server finishes before it answers, get more still.
+ */
+export const READ_ANSWER_MS = 15_000, CHANGE_ANSWER_MS = 30_000, PROVIDER_ANSWER_MS = 60_000, UPLOAD_ANSWER_MS = 120_000;
+
 export async function answerWithin<T, L>(ms: number, work: (signal: AbortSignal) => Promise<T>, late: L): Promise<T | L> {
   const signal = timeoutSignal(ms);
   let stop = () => {};

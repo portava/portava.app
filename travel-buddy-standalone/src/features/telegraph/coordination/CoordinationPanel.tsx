@@ -99,7 +99,7 @@ export interface CoordinationPanelProps {
    * that set changes — empty while loading and when a read failed — so the
    * layers strip draws any it took out of the stream that the panel is not.
    */
-  onDrawnIdsChange?: (ids: ReadonlySet<string>) => void; /** False in a chat that is encrypted, or not known not to be: an announcement would go to the server as it is written, only to be refused there. */ mayPostNotice?: boolean;
+  onDrawnIdsChange?: (ids: ReadonlySet<string>) => void; /** False in a chat that is encrypted, or not known not to be: an announcement would go to the server as it is written, only to be refused there. */ mayPostNotice?: boolean; /** A notice may be in the chat although no answer said so: read the chat again. */ onUnconfirmed?: () => void;
 }
 
 /** Holds Safe Return apart from the panel: an open form stays until the person closes it, whatever the next read of the plan says. */
@@ -117,7 +117,7 @@ export function CoordinationPanel(props: CoordinationPanelProps) {
 function PlanCoordination({
   threadId,
   initialResponse = null,
-  onChanged,
+  onChanged, onUnconfirmed,
   viewerId = null,
   onOpenRecap,
   onShareLocation,
@@ -226,7 +226,7 @@ function PlanCoordination({
       requiresAcknowledgement: noticeNeedsAck,
     });
     if (!r.ok) {
-      setNoticeError(r.message ?? r.error);
+      setNoticeError(r.unconfirmed ? 'We could not confirm that the notice was sent. Look in the chat before sending it again.' : r.message ?? r.error); if (r.unconfirmed) onUnconfirmed?.();
       return;
     }
     setNoticeError(null);
@@ -234,7 +234,7 @@ function PlanCoordination({
     setNoticeOpen(false);
     onChanged?.();
     if (initialResponse === null) void load();
-  }, [threadId, noticeTitle, noticeNeedsAck, onChanged, load, initialResponse]);
+  }, [threadId, noticeTitle, noticeNeedsAck, onChanged, onUnconfirmed, load, initialResponse]);
 
   const closeoutPlanId = data?.coordination.closeout?.planObjectId ?? null;
   useEffect(() => {

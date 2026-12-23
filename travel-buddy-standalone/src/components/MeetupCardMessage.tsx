@@ -3,7 +3,7 @@
  * (app/messages/[id].tsx) and the trip chat (GroupChatScreen.tsx).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Pressable, StyleSheet, Text, View, type AppStateStatus } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View, type AppStateStatus } from 'react-native';
 import { router } from 'expo-router';
 import { ArrowRight, CalendarClock, CalendarX, CheckCircle } from 'lucide-react-native';
 import { Avatar } from './ui/Avatar.tsx';
@@ -11,7 +11,7 @@ import { RsvpBar } from './RsvpBar.tsx';
 import { useSession } from '../context/SessionContext.tsx';
 import { useTelegraphStyles, useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
 import { showClock, showMeetupDay, showMeetupTime } from '../lib/meetupTime.ts';
-import { getMeetup, rsvpMeetup } from '../services/meetups.ts';
+import { getMeetup, rsvpMeetup } from '../services/meetups.ts'; import { ageRefusalPresentation } from '../lib/ageRefusal.ts'; import { showAlert } from '../lib/showAlert.ts';
 import type { AttendeePreview, MeetupCounts, MeetupCreator, MeetupTimeOption, RsvpStatus } from '../services/meetups.ts';
 import type { Message } from '../services/messaging.ts';
 import { icon, radius, space, type as t } from '../theme/tokens.ts';
@@ -253,7 +253,9 @@ export function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine
       } else {
         setMyRsvp(prev);
         setCounts(prevCounts);
-        Alert.alert('Error', res.message ?? 'Could not RSVP');
+        const age = ageRefusalPresentation(res.reason, res.message, 'meetup'); const act = age?.action;
+        if (!age) showAlert('Error', res.message ?? 'Could not RSVP');
+        else showAlert(age.title, age.body, act ? [{ text: 'Not now', style: 'cancel' }, { text: act.label, onPress: () => router.push(act.route as never) }] : undefined);
       }
     } finally {
       rsvpingLockRef.current = false;

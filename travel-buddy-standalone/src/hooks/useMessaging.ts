@@ -597,7 +597,7 @@ export function useThreadMessages(threadId: string | null) {
       let res: MsgResult<Message>;
       try { res = await sendMessage(threadId, trimmed, { ...opts, clientId }); }
       catch (error) { res = { ok: false, data: null, errorKind: 'db_error', message: error instanceof Error ? error.message : 'The message could not be sent.' }; }
-      if (readScope.current !== scope || scope.epoch !== epoch || activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return res;
+      if (readScope.current !== scope || scope.epoch !== epoch || activeThreadIdRef.current !== threadId || activeOwnerIdRef.current !== userId) return { ...res, clientId };
       if (res.ok && res.data) {
         const server = res.data as Message;
         setMessages((prev) => {
@@ -616,7 +616,7 @@ export function useThreadMessages(threadId: string | null) {
       }
       setSending(false);
       sendingRef.current = false;
-      return res;
+      return { ...res, clientId }; // the message in `messages` that this send made
     },
     // userId must be a dep: a stale null senderId makes the optimistic
     // message render as incoming instead of outgoing.

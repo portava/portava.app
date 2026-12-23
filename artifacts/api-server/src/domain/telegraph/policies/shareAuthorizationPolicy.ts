@@ -304,7 +304,7 @@ export interface DynamicShareProducer {
 export const TELEGRAPH_DYNAMIC_SHARE_PRODUCERS: readonly DynamicShareProducer[] = [
   { file: "artifacts/api-server/src/services/telegraph/shareIdentity.ts", produces: [],
     expression: "subtype: row.subtype", family: "OPERATIONAL", sourceDomain: null, writesMessages: false,
-    note: "Returns a stored share's existing subtype to the sender after matching the original message. Replaying the response writes no message." },
+    note: "Returns a stored share's existing subtype to the sender after matching the original message. Replaying the response writes no message." }, { file: "artifacts/api-server/src/services/telegraph/messageIdentity.ts", produces: [], expression: "subtype: row.subtype", family: "OPERATIONAL", sourceDomain: null, writesMessages: false, note: "Answers a repeated typed send with the sender's own message that is already stored; telegraphKinds.ts writes it. Creates no message and no new family." },
   { file: "artifacts/api-server/src/routes/groupChat.ts", produces: [],
     expression: "subtype: m.subtype ?? null", family: "OPERATIONAL", sourceDomain: null, writesMessages: false,
     note: "Projects an existing authorized message's subtype into the sender response; does not create a new message family." },

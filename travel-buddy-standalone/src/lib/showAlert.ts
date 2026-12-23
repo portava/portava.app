@@ -1,16 +1,18 @@
 /**
- * Alert.alert for a screen that also runs on web, where react-native-web's
- * Alert.alert is an empty function: a question asked with it was never seen, and
- * a refusal was never told. The phone gets exactly what Alert.alert gets; the
- * browser shows its own dialog.
+ * Alert.alert that is also seen in a browser when the app's own dialog is not
+ * there. react-native-web's Alert.alert is an empty function; app/_layout.tsx puts
+ * a dialog of the app in its place (webAlert.ts), so in the running app this is
+ * Alert.alert, on a phone and in a browser, and both may be used. Without that
+ * dialog, as in a test of one component, the browser's own question is asked.
  */
 import { Alert, Platform, type AlertButton } from 'react-native';
+import { webAlertInstalled } from './webAlert.ts';
 
 /** At most two buttons: a browser's question has only OK and Cancel. */
 type Buttons = [AlertButton] | [AlertButton, AlertButton];
 
 export function showAlert(...args: [title: string, message?: string, buttons?: Buttons]): void {
-  if (Platform.OS !== 'web') { Alert.alert(...args); return; }
+  if (Platform.OS !== 'web' || webAlertInstalled()) { Alert.alert(...args); return; }
   if (typeof window === 'undefined') return;
   const [title, message, buttons] = args;
   const text = message ? `${title}\n${message}` : title;

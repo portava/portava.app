@@ -26,7 +26,7 @@ import { uploadMediaResumable } from '../services/media.ts';
 import { uploadIdFor, abandonMessageMediaUpload } from '../services/media/messageMediaResumable.ts';
 import { deviceResumableTransport } from '../services/media/uploadHttp.ts';
 import type { PickedMedia } from '../services/media.ts';
-import { useMediaComposer } from './useMediaComposer.ts';
+import { useMediaComposer } from './useMediaComposer.ts'; import { showAlert } from '../lib/showAlert.ts';
 import { CAPTURE_QUALITY } from '../constants/mediaLimits.ts'; import { COMPATIBLE_LIBRARY_OPTIONS, normalizeForUpload } from '../lib/media/normalizeUpload.ts';
 
 export type PickerUploadState = 'idle' | 'picking' | 'previewing' | 'uploading' | 'done' | 'failed';
@@ -63,7 +63,7 @@ export interface UseMessageMediaPickerReturn {
   upload: () => Promise<MediaUploadResult | null>;
   cancel: () => void;
   retry: () => Promise<MediaUploadResult | null>;
-  clearMedia: () => void;
+  clearMedia: () => void; /** The file that Send was pressed for, until that is answered; useChosenMediaSend sets it. */ onItsWay: { current: PendingMediaAttachment | null };
 }
 
 /** User-facing messages for upload-specific error kinds in message threads. */
@@ -86,7 +86,7 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
-  const cancelledRef = useRef(false);
+  const running = useRef<{ cancelled: boolean } | null>(null); // the cancel mark of the latest upload: each has its own, so a later file never takes back that an earlier one was removed
   // census-telegraph T223: one upload id per picked file, reused by retry — the server lists what already
   // landed under it, so a retry after a dropped connection resumes instead of restarting the transfer.
   const uploadIdRef = useRef<{ key: string; id: string } | null>(null);
@@ -111,7 +111,7 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
         : null,
     [primaryItem],
   );
-
+  const held = useRef(media); held.current = media; const onItsWay = useRef<PendingMediaAttachment | null>(null); const taken = () => { if (held.current && onItsWay.current === held.current) showAlert('Still sending', `Your ${held.current.mediaType === 'video' ? 'video' : 'photo'} is still being sent. Choose the next one when it is in the chat.`); else if (held.current) showAlert('One file at a time', 'Remove the attached photo or video first, then choose another one.'); return held.current !== null; }; // the message field holds one file; a second one was dropped without a word
   // Transition to 'previewing' as soon as the composer receives its first item.
   useEffect(() => {
     if (mediaComposer.items.length > 0 && state === 'idle') {
@@ -159,7 +159,7 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
 
   // ── Public pick actions ───────────────────────────────────────────────────
 
-  const pickFromLibrary = useCallback(async () => {
+  const pickFromLibrary = useCallback(async () => { if (taken()) return;
     if (Platform.OS === 'web') {
       await pickViaFileInput('image/*,video/*');
       return;
@@ -184,7 +184,7 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
     }
   }, [mediaComposer.onPickResult]);
 
-  const pickFromCamera = useCallback(async () => {
+  const pickFromCamera = useCallback(async () => { if (taken()) return;
     if (Platform.OS === 'web') {
       await pickViaFileInput('image/*');
       return;
@@ -209,7 +209,7 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
     }
   }, [mediaComposer.onPickResult]);
 
-  const pickVideo = useCallback(async () => {
+  const pickVideo = useCallback(async () => { if (taken()) return;
     if (Platform.OS === 'web') {
       await pickViaFileInput('video/*');
       return;
@@ -243,7 +243,7 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
 
   const upload = useCallback(async (): Promise<MediaUploadResult | null> => {
     if (!media) return null;
-    cancelledRef.current = false;
+    const mine = { cancelled: false }; running.current = mine;
     setState('uploading');
     setUploadProgress(0.05); // show immediate feedback
 
@@ -262,7 +262,7 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
 
     // Simulate progress increments while upload runs (no native progress event)
     let progressTick: ReturnType<typeof setInterval> | null = setInterval(() => {
-      if (cancelledRef.current) return;
+      if (mine.cancelled) return;
       setUploadProgress((p) => Math.min(p + 0.1, 0.85));
     }, 400);
 
@@ -272,14 +272,14 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
       result = await uploadMediaResumable(
         pickedMedia, uploadIdRef.current.id, { surface: 'message' },
         // Real byte progress from the part transport; the simulated tick below only covers the single-request fallback.
-        (f) => { if (!cancelledRef.current) setUploadProgress((p) => Math.max(p, Math.min(0.95, f))); },
-        () => cancelledRef.current,
+        (f) => { if (!mine.cancelled) setUploadProgress((p) => Math.max(p, Math.min(0.95, f))); },
+        () => mine.cancelled,
       );
     } finally {
       if (progressTick) { clearInterval(progressTick); progressTick = null; }
     }
 
-    if (cancelledRef.current) return null;
+    if (mine.cancelled) return null;
 
     if (!result.ok || !result.url) {
       const msg =
@@ -317,7 +317,7 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
 
   const cancel = useCallback(() => {
     abandonParts();
-    cancelledRef.current = true;
+    if (running.current) running.current.cancelled = true;
     mediaComposer.clearAll();
     setUploadResult(null);
     setUploadProgress(0);
@@ -337,7 +337,7 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
 
   const clearMedia = useCallback(() => {
     abandonParts();
-    cancelledRef.current = true;
+    if (running.current) running.current.cancelled = true;
     mediaComposer.clearAll();
     setUploadResult(null);
     setUploadProgress(0);
@@ -357,6 +357,6 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
     upload,
     cancel,
     retry,
-    clearMedia,
+    clearMedia, onItsWay,
   };
 }

@@ -62,7 +62,7 @@ import { getServiceClient } from '../lib/supabase';
 import { resolveInteractionPermissions } from '../services/interactionPermissions.js';
 import { isKillSwitchEngaged } from '../lib/featureFlags.js';
 import { appStorageUrlInfo } from '../lib/mediaUrl.js';
-import { classifyMemoryMediaUrl } from '../services/memory/memoryMediaOrigin.js'; import { namesAnotherPersonsFile, storedFileAddress } from '../lib/mediaPathOwnership.js';
+import { findEarlierMedia, storedMediaAnswer } from '../services/telegraph/messageIdentity.js'; import { classifyMemoryMediaUrl } from '../services/memory/memoryMediaOrigin.js'; import { namesAnotherPersonsFile, storedFileAddress } from '../lib/mediaPathOwnership.js';
 import { messagingStopUnknownRefusal, refuseSendOverRate, refuseRestrictedSend, refuseRetainedTripThreadSend, resolveClientDiscriminator, refuseByGroupControls, threadAcceptsWrites, THREAD_ARCHIVED_MESSAGE } from '../lib/telegraphThreadWrite.js';
 import { isUuid } from '../lib/followDecisions'; import { REPORT_REASON_CODES, reportSeverityFor, type ReportReasonCode } from '../lib/reportReasons'; import { refuseEditOnEncryptedThread } from '../services/telegraph/editE2eeGate';
 import {
@@ -3340,7 +3340,7 @@ router.post('/threads/:threadId/media', async (req, res) => {
     return;
   }
 
-  const sc = client; if (await refuseRestrictedSend(req, res, getServiceClient() ?? client, threadId, user.id)) return; if (await refuseRetainedTripThreadSend(res, getServiceClient() ?? client, threadId, user.id)) return; if (await refuseByGroupControls(res, client, getServiceClient() ?? client, threadId, user.id, { contribution: 'post', media: true, text: body })) return; if (await refuseSendOverRate(req, res, getServiceClient() ?? client, user.id, threadId)) return; // §22: the burst limit was on the text door alone; census-trips §86: the trip's record, before the allowance is spent; §30A.12: a host's group controls before the allowance (lane T-GRP)
+  const sc = client; if (await refuseRestrictedSend(req, res, getServiceClient() ?? client, threadId, user.id)) return; if (await refuseRetainedTripThreadSend(res, getServiceClient() ?? client, threadId, user.id)) return; if (await refuseByGroupControls(res, client, getServiceClient() ?? client, threadId, user.id, { contribution: 'post', media: true, text: body })) return; const again = () => findEarlierMedia(sc, { threadId, senderId: user.id, clientId }, { mediaUrl, mediaType: mediaTypeRaw, body }); const earlier = await again(); if (earlier.kind === 'found') { res.status(200).json(storedMediaAnswer(earlier.row, clientId)); return; } if (earlier.kind === 'refused') { req.log.warn({ err: earlier.err, threadId, code: earlier.code }, 'repeated media message not answered'); sendError(res, earlier.code, earlier.message); return; } /* the app repeats a photo or video whose answer was lost under the same clientId; it gets the first message, and spends no allowance */ if (await refuseSendOverRate(req, res, getServiceClient() ?? client, user.id, threadId)) return; // §22: the burst limit was on the text door alone; census-trips §86: the trip's record, before the allowance is spent; §30A.12: a host's group controls before the allowance (lane T-GRP)
   const now = new Date().toISOString();
 
   const { data: msg, error: msgErr } = await sc
@@ -3354,12 +3354,12 @@ router.post('/threads/:threadId/media', async (req, res) => {
       media_url: mediaUrl,
       media_type: mediaTypeRaw,
       media_thumbnail_url: thumbnailUrl,
-      media_duration_seconds: durationSeconds,
+      media_duration_seconds: durationSeconds, ...(earlier.key ? { idempotency_key: earlier.key } : {}),
     })
     .select('id, thread_id, sender_id, body, created_at, msg_type, media_url, media_type, media_thumbnail_url, media_duration_seconds')
     .single();
 
-  if (msgErr || !msg) {
+  if (msgErr && earlier.key && isIdempotencyConflict(msgErr)) { const won = await again(); if (won.kind === 'found') { res.status(200).json(storedMediaAnswer(won.row, clientId)); return; } if (won.kind === 'refused') { sendError(res, won.code, won.message); return; } } if (msgErr || !msg) { // two at once: the index lets one win, and the other is answered with it
     req.log.error({ err: msgErr }, 'media message insert failed');
     sendError(res, 'db_error', msgErr?.message ?? 'Failed to insert media message');
     return;

@@ -847,9 +847,35 @@ describe('Telegraph safety messages', () => {
       fetchMock.mockResolvedValueOnce({ok:true,status:201,json:async()=>invalid});
     }
     for (let i=1;i<=wrong.length+1;i++) {
-      expect(await send()).toMatchObject({ok:false,error:'unconfirmed'});
+      expect(await send()).toMatchObject({ok:false,error:'unconfirmed',unconfirmed:true});
       expect(fetchMock).toHaveBeenCalledTimes(i);
     }
+    // Each press repeated the first one, so the server can tell that it is no second call for help.
+    const ids = fetchMock.mock.calls.map(call => JSON.parse(call[1].body).clientId);
+    expect(ids[0]).toEqual(expect.any(String));
+    expect(new Set(ids).size).toBe(1);
+  });
+
+  it('a refusal of a repeated call says nothing about the first one, whose answer was lost', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('lost'))
+      .mockResolvedValueOnce({ok:false,status:429,json:async()=>({error:'rate_limited',message:'Not sent.'})});
+    await send();
+    const again = await send();
+    expect(again).toMatchObject({ok:false,error:'unconfirmed',unconfirmed:true});
+    expect(JSON.stringify(again)).not.toMatch(/not sent/i);
+  });
+
+  it('a call that was removed from the chat meanwhile was not sent now, and the next one is new', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('lost'))
+      .mockResolvedValueOnce({ok:true,status:200,json:async()=>({...receipt,deleted:true})})
+      .mockResolvedValueOnce({ok:true,status:201,json:async()=>receipt});
+    await send();
+    const removed = await send();
+    expect(removed).toMatchObject({ok:false,error:'removed'});
+    expect(removed).not.toHaveProperty('unconfirmed');
+    expect(await send()).toMatchObject({ok:true});
+    const [first,second,third] = fetchMock.mock.calls.map(call => JSON.parse(call[1].body).clientId);
+    expect([second === first, third === first]).toEqual([true, false]);
   });
 
   it('is sent while a failed token refresh has made Discovery anonymous for the same login', async () => {
@@ -858,9 +884,13 @@ describe('Telegraph safety messages', () => {
     fetchMock.mockResolvedValueOnce({ok:true,status:201,json:async()=>receipt});
     expect(await send()).toEqual({ok:true,data:receipt});
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${token}`);
-    // Only the call for help uses the login alone.
+    // Every message goes by the login alone, not only a call for help.
+    fetchMock.mockResolvedValueOnce({ok:true,status:201,json:async()=>({id:'notice'})});
+    expect(await sendTypedMessage('thread','ANNOUNCEMENT',{})).toMatchObject({ok:true});
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    emitObservedAuthEvent('SIGNED_OUT', null);
     expect(await sendTypedMessage('thread','ANNOUNCEMENT',{})).toMatchObject({ok:false,error:'unauthenticated'});
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('is refused before any request once that login has ended', async () => {

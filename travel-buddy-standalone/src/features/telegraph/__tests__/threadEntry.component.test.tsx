@@ -16,6 +16,7 @@ import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../
 
 import { blockUser } from '../../../services/blocks.ts';
 import * as kinds from '../kinds/kindsApi.ts';
+import * as messaging from '../../../services/messaging.ts';
 const mockBlocked = new Set<string>();
 let mockPending = false;
 const mockStart = jest.fn();
@@ -24,6 +25,8 @@ const mockSession = { isAuthed: true, userId: 'viewer', sessionRevision: 1 };
 const mockMessages: Record<string, unknown>[] = [];
 const mockSend = jest.fn(async () => ({ ok: true }));
 let mockSending = false;
+const mockReload = jest.fn();
+const mockRetrySend = jest.fn();
 const mockNoop = () => {};
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'), useLocalSearchParams: () => mockParams,
@@ -75,7 +78,7 @@ jest.mock('../sharedContext/api.ts', () => ({
 }));
 jest.mock('../../../hooks/useMessaging', () => ({
   ...jest.requireActual('../../../hooks/useMessaging'),
-  useThreadMessages: () => ({ messages: mockMessages, send: mockSend, translationRetryState: () => undefined, sending: mockSending, reload: mockNoop, notifyTyping: mockNoop, typingUserIds: [] }),
+  useThreadMessages: () => ({ messages: mockMessages, send: mockSend, translationRetryState: () => undefined, sending: mockSending, reload: mockReload, retrySend: mockRetrySend, notifyTyping: mockNoop, typingUserIds: [] }),
   useLanguageSettings: () => ({}),
   useOutgoingRequestStatus: jest.fn(() => ({ pending: mockPending })),
 }));
@@ -396,4 +399,191 @@ it.each(['direct', 'circle'] as const)('exposes separate %s conversation actions
   expect(view.queryByText('Auto-translate messages')).toBeNull();
   await fireEvent.press(button(kind === 'direct' ? 'Plan a meetup' : 'Attach media'));
   expect(view.getByText(kind === 'direct' ? 'New Meetup' : 'Photo Library')).toBeTruthy();
+});
+
+// ── one failed read of the encryption setting kept Send refusing until the chat was opened again ──
+const PLACEHOLDER = 'Write a Telegraph…';
+const settingIs = (isE2ee: boolean) => ({
+  conversationId: 'thread', conversationType: 'direct', capabilities: { canSendMessage: true },
+  reasons: {}, degraded: false, conversation: { memberCount: 2, isE2ee, degraded: false },
+});
+async function writeAndSend(view: Awaited<ReturnType<typeof render>>, words = 'Thanks') {
+  await fireEvent.changeText(view.getByPlaceholderText(PLACEHOLDER), words);
+  await fireEvent.press(view.getByRole('button', { name: 'Send message' }));
+}
+
+it.each([false, true])('Send asks once more, and the message goes out in the same chat (encrypted: %s)', async isE2ee => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<TelegraphThread />);
+  await act(async () => {});
+  expect(fetchConversationProjection).toHaveBeenCalledTimes(1); // CONTROL: it failed, and nothing is known
+  jest.mocked(fetchConversationProjection).mockResolvedValueOnce(settingIs(isE2ee));
+  await writeAndSend(view);
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  expect(mockSend).toHaveBeenCalledWith('Thanks', expect.objectContaining({ isE2ee }));
+  expect(view.getByPlaceholderText(PLACEHOLDER).props.value).toBe('');
+  expect(alert).not.toHaveBeenCalled();
+});
+
+it('two failures send nothing, keep the words and say so', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<TelegraphThread />);
+  await act(async () => {});
+  await writeAndSend(view);
+  expect(fetchConversationProjection).toHaveBeenCalledTimes(2);
+  expect(mockSend).not.toHaveBeenCalled();
+  expect(view.getByPlaceholderText(PLACEHOLDER).props.value).toBe('Thanks');
+  expect(alert).toHaveBeenCalledTimes(1);
+  expect(alert).toHaveBeenCalledWith('Chat is reconnecting', expect.stringMatching(/nothing was sent.*still in the field/));
+});
+
+it.each([
+  ['another chat opened', async (view: Awaited<ReturnType<typeof render>>) => { mockParams.id = 'second'; await view.rerender(<TelegraphThread />); }, 'Message not sent'],
+  ['the person left', async (view: Awaited<ReturnType<typeof render>>) => { await view.unmount(); }, 'Message not sent'],
+  ['another account signed in', async () => { await act(async () => { setDiscoveryViewerFromSession('new-owner'); seedObservedOwnerSession('new-owner', 'replacement'); }); }, null],
+] as const)('nothing goes out when %s during the check, and a second press asks nothing twice', async (_, change, said) => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<TelegraphThread />);
+  await act(async () => {});
+  let finish!: (value: ReturnType<typeof settingIs>) => void;
+  jest.mocked(fetchConversationProjection).mockImplementationOnce(() => new Promise(done => { finish = done; }));
+  await fireEvent.changeText(view.getByPlaceholderText(PLACEHOLDER), 'Thanks');
+  // The Return key, called without waiting: fireEvent would wait for the whole send.
+  const pressReturn = () => act(async () => { void view.getByPlaceholderText(PLACEHOLDER).props.onSubmitEditing(); });
+  await pressReturn();
+  const button = view.getByRole('button', { name: 'Send message' });
+  expect(button.props.accessibilityState).toMatchObject({ disabled: true, busy: true });
+  expect(view.getByPlaceholderText(PLACEHOLDER).props).toMatchObject({ value: 'Thanks', editable: false }); // the words stay as they are
+  await pressReturn();
+  expect(fetchConversationProjection).toHaveBeenCalledTimes(2);
+  await change(view);
+  await act(async () => { finish(settingIs(false)); });
+  expect(mockSend).not.toHaveBeenCalled();
+  if (said) expect(alert).toHaveBeenCalledWith(said, expect.stringContaining('nothing was sent'));
+  else expect(alert).not.toHaveBeenCalled();
+});
+
+// ── What the field says when a send did not work ──────────────────────────────
+describe.each(['direct', 'trip'] as const)('the message field of a %s chat', kind => {
+  const file = { localUri: 'a.jpg', mediaType: 'image', mimeType: 'image/jpeg' };
+  let picker: Record<string, unknown>;
+  const chat = () => (kind === 'direct' ? <TelegraphThread /> : <GroupChatScreen type="trip" id="trip" />);
+  async function open() {
+    picker = { media: null, uploadResult: null, upload: jest.fn(), clearMedia: jest.fn(), state: 'idle', onItsWay: { current: null } };
+    jest.spyOn(attachments, 'useMessageMediaPicker').mockImplementation(() => picker as never);
+    jest.spyOn(group, 'useGroupChat').mockImplementation(() => ({
+      state: 'ready', thread: { id: 'thread', memberAccess: 'accepted' }, messages: mockMessages, typingUserIds: [], sending: false,
+      notifyTyping: mockNoop, send: mockSend, reload: mockReload, retrySend: mockRetrySend,
+    }) as never);
+    jest.mocked(fetchConversationProjection).mockResolvedValue(settingIs(false));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const view = await render(chat());
+    await act(async () => {});
+    return { view, alert, field: () => view.getByPlaceholderText(PLACEHOLDER) };
+  }
+  afterEach(() => { jest.mocked(fetchConversationProjection).mockReset().mockResolvedValue(null); });
+
+  it('a photo without an answer: that is said, the chat is read again, and no banner names the text before it', async () => {
+    const { view, alert, field } = await open();
+    const press = () => act(async () => { await field().props.onSubmitEditing(); });
+    await fireEvent.changeText(field(), 'Thanks');
+    await press();
+    expect(mockSend).toHaveBeenCalledTimes(1); // CONTROL: a text went out before, and arrived
+    const post = jest.spyOn(messaging, 'sendMediaMessage').mockResolvedValueOnce({ ok: false, data: null, errorKind: 'db_error', unconfirmed: true });
+    Object.assign(picker, { media: file, uploadResult: { url: 'post-media/viewer/a.jpg', mediaType: 'image', thumbnailUrl: null, durationSeconds: null } });
+    await view.rerender(chat());
+    await fireEvent.changeText(field(), 'Look');
+    mockReload.mockClear();
+    await press();
+    expect(alert.mock.calls.map(call => call.slice(0, 2))).toEqual([['Not confirmed', 'We could not confirm it. Look in the chat before sending again.']]);
+    expect(mockReload).toHaveBeenCalledTimes(1);
+    expect(view.queryByText(/Failed to send/)).toBeNull();
+    expect(field().props.value).toBe('Look');
+    expect(picker.clearMedia).not.toHaveBeenCalled();
+    post.mockResolvedValueOnce({ ok: true, data: { id: 'm' } as never });
+    await press();
+    expect(post.mock.calls[1]).toEqual(post.mock.calls[0]);
+    expect(picker.clearMedia).toHaveBeenCalledTimes(1);
+    expect(field().props.value).toBe('');
+  });
+
+  it('Retry of a failed text sends the stored message, and the banner goes when it has arrived', async () => {
+    const { view, field } = await open();
+    mockSend.mockResolvedValueOnce({ ok: false, clientId: 'c1' } as never);
+    await fireEvent.changeText(field(), 'Thanks');
+    const row = { id: 'c1', clientId: 'c1', senderId: 'viewer', threadId: 'thread', createdAt: '2026-01-05T15:00:00Z', msgType: 'text', body: 'Thanks', deliveryStatus: 'failed' };
+    mockMessages.push(row);
+    await act(async () => { await field().props.onSubmitEditing(); });
+    expect(view.getByText('Failed to send: "Thanks"')).toBeTruthy();
+    await fireEvent.press(view.getByText('Retry'));
+    expect(mockRetrySend.mock.calls).toEqual([['c1']]);
+    expect(field().props.value).toBe(''); // typed again it would be a second message
+    mockMessages[0] = { ...row, id: 'm1', deliveryStatus: 'sent' };
+    await view.rerender(chat());
+    expect(view.queryByText(/Failed to send/)).toBeNull();
+  });
+
+  const failedRow = { id: 'c1', clientId: 'c1', senderId: 'viewer', threadId: 'thread', createdAt: '2026-01-05T15:00:00Z', msgType: 'text', body: 'Thanks', deliveryStatus: 'failed' };
+  async function failed() {
+    const { view, field } = await open();
+    mockSend.mockResolvedValueOnce({ ok: false, clientId: 'c1' } as never);
+    await fireEvent.changeText(field(), 'Thanks');
+    mockMessages.push(failedRow);
+    await act(async () => { await field().props.onSubmitEditing(); });
+    const show = async (...rows: Record<string, unknown>[]) => { mockMessages.splice(0, mockMessages.length, ...rows); await view.rerender(chat()); };
+    return { view, field, show, banner: () => view.queryByText('Failed to send: "Thanks"') };
+  }
+
+  it.each([
+    ['is deleted', [{ ...failedRow, id: 'm1', deliveryStatus: 'sent', deleted: true, body: null }]],
+    ['is edited', [{ ...failedRow, id: 'm1', deliveryStatus: 'sent', body: 'Thanks a lot' }]],
+    ['is no longer on the loaded page', []],
+  ] as const)('a text that has arrived is not told as failed again when it %s', async (_what, after) => {
+    const { show, banner } = await failed();
+    expect(banner()).toBeTruthy(); // CONTROL
+    await show({ ...failedRow, id: 'm1', deliveryStatus: 'sent' });
+    expect(banner()).toBeNull();
+    await show(...after);
+    expect(banner()).toBeNull();
+  });
+
+  it('the banner follows its own message, not the words: the same words that arrived before change nothing', async () => {
+    const { view, show, banner } = await failed();
+    const twin = { ...failedRow, id: 'm0', clientId: 'c0', deliveryStatus: 'sent' };
+    await show(twin, { ...failedRow, deliveryStatus: 'sending' });
+    expect(banner()).toBeNull();
+    await show(twin, failedRow); // the repetition failed as well
+    expect(banner()).toBeTruthy();
+    await fireEvent.press(view.getAllByText('Retry').at(-1)!);
+    expect(mockRetrySend.mock.calls).toEqual([['c1']]);
+    // Arrived through the chat list, in a row that does not carry the id.
+    await show(twin, { ...failedRow, id: 'm1', clientId: null, deliveryStatus: undefined });
+    expect(banner()).toBeNull();
+  });
+
+  it('a photo removed after it had gone out: that is said, and the one chosen instead stays with its words', async () => {
+    const { view, alert, field } = await open();
+    let give!: (value: unknown) => void;
+    jest.spyOn(messaging, 'sendMediaMessage').mockReturnValueOnce(new Promise((done) => { give = done; }) as never);
+    const upload = { url: 'post-media/viewer/a.jpg', mediaType: 'image', thumbnailUrl: null, durationSeconds: null };
+    Object.assign(picker, { media: file, uploadResult: upload });
+    await view.rerender(chat());
+    await fireEvent.changeText(field(), 'Look');
+    await act(async () => { void field().props.onSubmitEditing(); });
+    Object.assign(picker, { media: { ...file, localUri: 'b.jpg' }, uploadResult: null });
+    await view.rerender(chat());
+    await act(async () => { give({ ok: true, data: { id: 'm' } }); });
+    expect(alert.mock.calls.map(call => call[0])).toEqual(['The photo was sent']);
+    expect(picker.clearMedia).not.toHaveBeenCalled();
+    expect(field().props.value).toBe('Look');
+  });
+
+  it('CONTROL: a text that is not in the chat comes back into the field', async () => {
+    const { view, field } = await open();
+    mockSend.mockResolvedValueOnce({ ok: false });
+    await fireEvent.changeText(field(), 'Thanks');
+    await act(async () => { await field().props.onSubmitEditing(); });
+    await fireEvent.press(view.getByText('Retry'));
+    expect([field().props.value, mockRetrySend.mock.calls.length]).toEqual(['Thanks', 0]);
+  });
 });

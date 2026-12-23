@@ -8,7 +8,7 @@
  *   GET  /api/telegraph/message-kinds
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
+import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts'; import { typedAttempt } from './typedAttempts.ts';
 import { fetchOwnedApi, requestNotSent } from '../../../services/ownedApiRequest.ts';
 import { telegraphIndexHeaders } from '../negotiation/clientCapabilities.ts';
 
@@ -86,37 +86,72 @@ export interface SearchResponse {
   scanned: number;
 }
 
-export type KindsResult<T> = { ok: true; data: T } | { ok: false; error: string; message?: string };
+export type KindsResult<T> = { ok: true; data: T } | { ok: false; error: string; message?: string; /** The server's own reason code, when it sent one. */ reason?: string; /** The message may be in the chat: its answer was lost, or says nothing about that. */ unconfirmed?: true };
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 }
 
-async function call<T>(path: string, init?: {method?:string;body?:object}): Promise<KindsResult<T>> {
+async function call<T>(path: string, init?: {method?:string;body?:object;mayLeave?:()=>boolean}): Promise<KindsResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok:false, error:'unconfigured' };
-  const owner = captureMessagingOwnerRequest();
+  // A message ends with the login only: a mute or a block that completes meanwhile must not hide the server's answer to it.
+  const isMessage = init?.method === 'POST', owner = isMessage ? captureMessagingLogin() : captureMessagingOwnerRequest(), lost = isMessage ? { unconfirmed: true as const } : {};
   if (!owner) return { ok:false, error:'unauthenticated' };
   try {
     const res = await fetchOwnedApi(path, { ...init, owner, headers: !init?.method || init.method === 'GET' ? telegraphIndexHeaders() : {} });
-    const body = await res.json();
-    if (!res.ok) return { ok:false, error:String(body?.error ?? res.status), message:body?.message };
-    return { ok:true, data:body as T };
+    if (!res.ok) {
+      const body = await res.json().catch(() => null) as { error?: unknown; message?: string; reason?: unknown } | null;
+      return { ok:false, error:String(body?.error ?? res.status), message:body?.message, ...(typeof body?.reason === 'string' ? { reason:body.reason } : {}), ...(mayHaveRun(res.status, body?.error) ? lost : {}) };
+    }
+    return { ok:true, data:(await res.json()) as T };
   } catch(e) {
-    return { ok:false, error:owner.isCurrent() ? 'network' : 'unauthenticated', message:e instanceof Error ? e.message : undefined };
+    return { ok:false, error:owner.isCurrent() ? 'network' : 'unauthenticated', message:e instanceof Error ? e.message : undefined, ...(requestNotSent(e) ? {} : lost) };
   }
 }
 
+/** Another timed location of the same person that still runs in the chat. */
+export interface RunningShare { id: string; label: string; expiresAt: string }
+
+export interface SentTyped {
+  id: string; msgType: string; subtype: string | null;
+  /** For a timed location: the person's others that still run here. Null: the server could not read them. */
+  otherShares?: RunningShare[] | null;
+}
+
+/**
+ * The same words again after a lost answer carry the same `clientId`, and the
+ * server answers them with the first message (`typedAttempts.ts`). A timed
+ * location whose first message has ended, or ends too early, is refused instead
+ * ('share_over') and goes out once more by itself, as a new message. Once `cancelled`
+ * says yes, nothing leaves the phone any more; what has left is still answered.
+ */
 export async function sendTypedMessage(
   threadId: string,
   kind: SendableKind,
   payload: unknown,
-): Promise<KindsResult<{ id: string; msgType: string; subtype: string | null }>> {
-  const path = `/api/threads/${encodeURIComponent(threadId)}/typed-messages`;
-  if (kind === 'SAFETY') return sendSafety(path, threadId, payload);
-  return call(path, {
+  cancelled: () => boolean = () => false, asNew = false,
+): Promise<KindsResult<SentTyped>> {
+  const account = currentAccountKey();
+  const { attempt, payload: said, end } = typedAttempt(account, threadId, kind, payload); attempt.cancelled = cancelled;
+  const path = `/api/threads/${encodeURIComponent(threadId)}/typed-messages`, mayLeave = () => !cancelled();
+  const sent = kind === 'SAFETY' ? await sendSafety(path, threadId, said, attempt.clientId, mayLeave) : await call<SentTyped & { deleted?: boolean }>(path, {
     method: 'POST',
-    body: { kind, payload },
-  });
+    body: { kind, payload: said, clientId: attempt.clientId }, mayLeave,
+  }); if (attempt.cancelled === cancelled) delete attempt.cancelled; // answered
+  if (sent.ok) {
+    end();
+    return sent.data.deleted ? { ok: false, error: 'removed', message: 'This was sent here before and then removed from the chat, so nothing was sent now. To send it as a new message, send it again.' } : sent;
+  }
+  if (sent.reason === 'share_over' && !asNew && currentAccountKey() === account) {
+    end();
+    const again = await sendTypedMessage(threadId, kind, payload, cancelled, true);
+    return again.ok ? again : { ...again, unconfirmed: true }; // the first one is in the chat, so "not sent" alone would be wrong
+  }
+  // A refused repetition says nothing about the try before it, whose answer was lost.
+  if (sent.unconfirmed) attempt.unconfirmed = true;
+  if (attempt.unconfirmed) return { ...sent, ...(kind === 'SAFETY' ? SAFETY_UNCERTAIN : {}), unconfirmed: true };
+  end();
+  return sent;
 }
 
 export async function fetchDrawer(
@@ -165,23 +200,27 @@ export function parseKindEnvelope(
 }
 
 
-async function sendSafety(path: string, threadId: string, payload: unknown): Promise<KindsResult<{id:string;msgType:string;subtype:string|null}>> {
+/** Both marks: `error` for the safety bar, `unconfirmed` as every other typed message says it. */
+const SAFETY_UNCERTAIN = {ok:false, error:'unconfirmed', unconfirmed:true, message:'We could not confirm your status. Check the conversation before sending again.'} as const;
+
+/** A repetition carries the same `clientId`, so a second press after a lost answer is not a second call for help. */
+async function sendSafety(path: string, threadId: string, payload: unknown, clientId: string, mayLeave: () => boolean): Promise<KindsResult<SentTyped & { deleted?: boolean }>> {
   const unsent = {ok:false, error:'not_sent', message:'Your status was not sent. Check your sign-in and try again.'} as const;
-  const uncertain = {ok:false, error:'unconfirmed', message:'We could not confirm your status. Check the conversation before sending again.'} as const;
+  const uncertain = SAFETY_UNCERTAIN;
   if (!isSupabaseConfigured || !apiBase()) return unsent;
   // The login alone: a failed token refresh in Discovery, or a block, must not refuse a call for help.
   const owner = captureMessagingLogin();
   if (!owner) return unsent;
   const end = Date.now() + 10000;
   // Keep the exact status across the one retry allowed before the write.
-  const body = {kind:'SAFETY', payload:{...payload as Record<string,unknown>}};
+  const body = {kind:'SAFETY', payload:{...payload as Record<string,unknown>}, clientId};
   const subtype = body.payload.kind;
   if (typeof subtype !== 'string' || !subtype) return unsent;
   for (let attempt = 0; attempt < 2; attempt++) {
     const timeoutMs = end - Date.now();
     if (!owner.isCurrent() || timeoutMs <= 0) return unsent;
     try {
-      const res = await fetchOwnedApi(path, {owner, timeoutMs, method:'POST', body});
+      const res = await fetchOwnedApi(path, {owner, timeoutMs, method:'POST', body, mayLeave});
       const receipt = await res.json();
       if (res.status === 503 && receipt?.error === 'degraded_unavailable' &&
           receipt.reason === 'sign_in_unchecked' && receipt.retryable === true) {
@@ -189,7 +228,7 @@ async function sendSafety(path: string, threadId: string, payload: unknown): Pro
         await new Promise(resolve => setTimeout(resolve, 500));
         continue;
       }
-      if (res.status >= 500) return uncertain;
+      if (res.status >= 500 || res.status === 408) return uncertain;
       if (!res.ok) return {ok:false, error:String(receipt?.error ?? res.status), message:receipt?.message};
       if (typeof receipt?.id !== 'string' || !receipt.id.trim() || receipt.msgType !== 'safety' ||
           receipt.kind !== 'SAFETY' || receipt.threadId !== threadId || receipt.senderId !== owner.ownerId ||

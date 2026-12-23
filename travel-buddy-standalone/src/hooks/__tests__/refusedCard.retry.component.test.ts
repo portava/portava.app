@@ -80,6 +80,19 @@ describe.each(hooks)('%s', (name, use) => {
     expect(alert).not.toHaveBeenCalled();
     await view.unmount();
   });
+
+  it('a send names the row it made, so that the banner over the field can follow it', async () => {
+    mockHeld = [];
+    mockSend.mockResolvedValue({ ok: false, data: null, errorKind: 'network_unreachable', retryable: true });
+    const view = await renderHook(use as () => ReturnType<typeof useGroupChat>);
+    await waitFor(() => expect(view.result.current.reload).toBeTruthy());
+    await act(async () => {});
+    let sent: { ok: boolean; clientId?: string } | undefined;
+    await act(async () => { sent = await view.result.current.send('Thanks'); });
+    expect(view.result.current.messages.map((row) => [row.body, row.deliveryStatus])).toEqual([['Thanks', 'failed']]);
+    expect(sent).toMatchObject({ ok: false, clientId: view.result.current.messages[0]!.clientId });
+    await view.unmount();
+  });
 });
 
 it('a card refused on its first send from the thread screen is taken back too', async () => {
