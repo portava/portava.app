@@ -44,7 +44,7 @@ it.each([
   ['src/components/PulseFeedCard.tsx', [/text: 'Hide from feed',\s+onPress: forThisAccount\(/]],
   ['src/components/circle/MyCircleMembersPanel.tsx', [/onPress: forThisAccount\(\(\) => \{ void doRemove\(user\); \}\)/]],
   ['app/compass-memory.tsx', [/text: 'Reset',\s+style: 'destructive',\s+onPress: forThisAccount\(/]],
-  ['app/settings/index.tsx', [/onPress: forThisAccount\(async \(\) => \{\s+await resetLearnedPreferences\(\)/]],
+  ['app/settings/index.tsx', [/onPress: forThisAccount\(async \(\) => \{\s+const \{ ok \} = await resetLearnedPreferences\(\)/]],
   ['app/profile/edit/who-can-see-me.tsx', [/text: 'Pause sharing',\s+style: 'destructive',\s+onPress: forThisAccount\(/, /text: 'Turn off',\s+style: 'destructive',\s+onPress: forThisAccount\(/]],
   ['app/route/[id].tsx', [/onPress: forThisAccount\(async \(\) => \{\s+setMembershipLoading\(true\);/]],
   ['app/story-archive.tsx', [/text: 'Post again',\s+onPress: forThisAccount\(async \(\) => \{/]],

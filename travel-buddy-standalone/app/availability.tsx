@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
 import { CalendarClock, Check, Plus, Trash2, MapPin, Sparkles, Zap } from 'lucide-react-native';
 import { AppHeader } from '../src/components/ui/AppHeader';
+import { ErrorState } from '../src/components/ui/ErrorState';
 import { useAvailabilityStore } from '../src/context/AvailabilityStore';
 import { resolveStatus, STATUS_LABEL } from '../src/lib/availability';
 import type { Weekday, TimeBlock } from '../src/types/models';
@@ -46,15 +47,19 @@ function summarize(days: Partial<Record<Weekday, TimeBlock[]>>): string {
 }
 
 export default function AvailabilityScreen() {
+  'use no memo'; // compiled, the time of day below would stand still
   const navBarScrollHandler = useNavBarScrollHandler();
   const {
-    availability, toggleBlock, applyWeekly, clearWeekly, setOpenToMeet, removeTripWindow,
+    availability, loading, loadFailed, refresh, toggleBlock, applyWeekly, clearWeekly, setOpenToMeet, removeTripWindow,
     save, saving, saveError, quickStatus, setQuickStatus,
   } = useAvailabilityStore();
   const days = availability.weekly?.days ?? {};
   const [saved, setSaved] = useState(false);
   const [settingQuick, setSettingQuick] = useState<QuickStatus | null>(null);
   const [quickError, setQuickError] = useState<string | null>(null);
+
+  // Saving replaces the whole week, so the editor starts from the one that is stored now.
+  useEffect(() => { void refresh(); }, [refresh]);
 
   // The city is the one a trip window of yours covers today (it was a fixed
   // 'cebu', so "On a trip" showed only for trips to Cebu).
@@ -85,6 +90,11 @@ export default function AvailabilityScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <AppHeader variant="detail" title="Availability" onBack={router.back} />
+      {loading ? (
+        <ActivityIndicator style={s.waiting} color={color.signal} accessibilityLabel="Loading your availability" />
+      ) : loadFailed ? (
+        <ErrorState message="Your availability could not be loaded. Nothing you saved was changed." onRetry={() => { void refresh(); }} />
+      ) : (
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: space.xxxl }} showsVerticalScrollIndicator={false} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
 
         {/* Current status */}
@@ -94,7 +104,7 @@ export default function AvailabilityScreen() {
             <Text style={s.statusLabel}>Current status</Text>
             <Text style={s.statusValue}>{STATUS_LABEL[status]}</Text>
           </View>
-          <Pressable style={[s.toggle, availability.openToMeet && s.toggleOn]} onPress={() => setOpenToMeet(!availability.openToMeet)}>
+          <Pressable style={[s.toggle, availability.openToMeet && s.toggleOn]} accessibilityRole="switch" accessibilityLabel="Open to meet" accessibilityState={{ checked: availability.openToMeet }} onPress={() => setOpenToMeet(!availability.openToMeet)}>
             <View style={[s.knob, availability.openToMeet && s.knobOn]} />
           </Pressable>
         </View>
@@ -117,6 +127,8 @@ export default function AvailabilityScreen() {
                   style={[s.quickPill, isActive && s.quickPillActive]}
                   onPress={() => onQuickPill(p.key)}
                   disabled={settingQuick !== null}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isActive, busy: isLoading, disabled: settingQuick !== null }}
                 >
                   {isLoading
                     ? <ActivityIndicator size="small" color={isActive ? color.onInk : color.signal} />
@@ -157,7 +169,7 @@ export default function AvailabilityScreen() {
                 {BLOCKS.map((b) => {
                   const on = (days[d.key] ?? []).includes(b.key);
                   return (
-                    <Pressable key={b.key} style={[s.cell, on && s.cellOn]} onPress={() => toggleBlock(d.key, b.key)}>
+                    <Pressable key={b.key} style={[s.cell, on && s.cellOn]} accessibilityRole="checkbox" accessibilityLabel={`${d.label} ${b.label.toLowerCase()}`} accessibilityState={{ checked: on }} onPress={() => toggleBlock(d.key, b.key)}>
                       {on ? <Check size={14} color={color.onInk} /> : null}
                     </Pressable>
                   );
@@ -218,11 +230,13 @@ export default function AvailabilityScreen() {
         </View>
         <NavBarFiller />
       </ScrollView>
+      )}
     </View>
   );
 }
 
 const s = StyleSheet.create({
+  waiting: { marginTop: space.xxxl },
   statusCard: { flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, ...shadow.card },
   statusIcon: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, backgroundColor: '#E2EDF0', alignItems: 'center', justifyContent: 'center' },
   statusLabel: { ...t.small, color: color.mute, fontSize: 11 },

@@ -8,6 +8,7 @@ import { ArrowLeft, Save, Minus, Plus } from 'lucide-react-native';
 import {
   TravelButton, TravelCard, TravelChip, TravelLoadingState, TravelSectionHeader,
 } from '../../../src/components/primitives';
+import { ErrorState } from '../../../src/components/ui/ErrorState';
 import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
@@ -47,6 +48,8 @@ const BUFFER_OPTIONS = ['None', '30 min', '1 hour'];
 export default function BuddyAvailabilityScreen() {
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
+  // Saving sends eight weeks and all settings, so nothing may be edited that was not read.
+  const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const saveLockRef = useRef(false);
   const [availableNow, setAvailableNow] = useState(false);
@@ -62,6 +65,7 @@ export default function BuddyAvailabilityScreen() {
     setLoading(true);
     const res = await rentABuddy.getDashboardAvailability();
     setLoading(false);
+    setFailed(!res.ok);
     if (res.ok) {
       const g: Record<string, Record<string, boolean>> = {};
       res.data.availability.forEach((a) => {
@@ -163,14 +167,26 @@ export default function BuddyAvailabilityScreen() {
 
   if (loading) return <TravelLoadingState label="Loading availability…" />;
 
+  const header = (
+    <View style={[s.header, { paddingTop: insets.top + space.md }]}>
+      <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <ArrowLeft size={20} color={color.onInk} />
+      </Pressable>
+      <Text style={s.headerTitle}>Availability</Text>
+    </View>
+  );
+  if (failed) {
+    return (
+      <View style={{ flex: 1, backgroundColor: color.paper }}>
+        {header}
+        <ErrorState message="Your availability could not be loaded. Nothing you saved was changed." onRetry={() => { void load(); }} />
+      </View>
+    );
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <View style={[s.header, { paddingTop: insets.top + space.md }]}>
-        <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-          <ArrowLeft size={20} color={color.onInk} />
-        </Pressable>
-        <Text style={s.headerTitle}>Availability</Text>
-      </View>
+      {header}
 
       <ScrollView
         contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + 120 }}

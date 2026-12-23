@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import type { Availability, Weekday, TimeBlock, TripWindow } from '../types/models.ts';
 import {
   getMyAvailability,
@@ -10,13 +10,20 @@ import { useSession } from './SessionContext.tsx';
 
 interface AvailabilityContextValue {
   availability: Availability;
+  /** The server has not answered yet for the account that is signed in. */
+  loading: boolean;
+  /** It could not be read. `availability` is then empty because nothing is known, not because nothing was set. */
+  loadFailed: boolean;
   toggleBlock: (day: Weekday, block: TimeBlock) => void;
   applyWeekly: (days: Partial<Record<Weekday, TimeBlock[]>>) => void;
   clearWeekly: () => void;
   setOpenToMeet: (v: boolean) => void;
   addTripWindow: (w: TripWindow) => void;
   removeTripWindow: (id: string) => void;
-  /** Answers whether the server accepted the write (saveError carries why not). */
+  /**
+   * Answers whether the server accepted the write (saveError carries why not).
+   * The server replaces the whole week, so a week that was never read is not sent.
+   */
   save: () => Promise<boolean>;
   /** Re-fetch availability from the backend — call on screen focus to stay fresh. */
   refresh: () => Promise<void>;
@@ -52,8 +59,13 @@ const AvailabilityContext = createContext<AvailabilityContextValue | null>(null)
 const EMPTY: Availability = { weekly: { days: {} }, trips: [], openToMeet: false };
 
 export function AvailabilityProvider({ children }: { children: React.ReactNode }) {
-  const { configured, isAuthed } = useSession();
+  const { configured, isAuthed, userId } = useSession();
+  // Whose week this is. Null: nobody is signed in, or there is no server behind the app.
+  const account = configured && isAuthed ? userId : null;
+  const [shownFor, setShownFor] = useState(account);
   const [availability, setAvailability] = useState<Availability>(EMPTY);
+  const [known, setKnown] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [quickStatus, setQuickStatusState] = useState<QuickStatus | null>(null);
@@ -66,27 +78,30 @@ export function AvailabilityProvider({ children }: { children: React.ReactNode }
   // fail-closed rather than to a fabricated `true`.
   const confirmedOpenToMeet = useRef<boolean>(EMPTY.openToMeet);
 
-  // Load from backend on mount when authenticated
-  useEffect(() => {
-    if (!configured || !isAuthed) return;
-    getMyAvailability().then((res) => {
-      if (res.ok && res.data) {
-        const d = res.data;
-        setAvailability({
-          weekly: { days: d.weeklyDays as Partial<Record<Weekday, TimeBlock[]>> },
-          trips: [],
-          openToMeet: d.openToMeet,
-        });
-        confirmedOpenToMeet.current = d.openToMeet;
-        if (d.quickStatus) {
-          setQuickStatusState(d.quickStatus.status as QuickStatus);
-          setQuickStatusExpiresAt(d.quickStatus.expiresAt);
-        }
-      }
-    });
-  }, [configured, isAuthed]);
+  // The next person to sign in on this phone must not see the week of the one
+  // before, and must not save it as their own.
+  if (shownFor !== account) {
+    setShownFor(account);
+    setAvailability(EMPTY);
+    setKnown(false);
+    setLoadFailed(false);
+    setSaving(false);
+    setSaveError(null);
+    setQuickStatusState(null);
+    setQuickStatusExpiresAt(null);
+  }
+
+  // What an answer is compared with when it arrives: the account that is signed
+  // in, whether its week was ever read, the newest read, and how often the
+  // person changed or saved something here.
+  const now = useRef({ account, known: false, read: 0, change: 0 });
+  useLayoutEffect(() => {
+    now.current = { account, known: false, read: now.current.read + 1, change: 0 };
+    confirmedOpenToMeet.current = EMPTY.openToMeet;
+  }, [account]);
 
   const toggleBlock = useCallback((day: Weekday, block: TimeBlock) => {
+    now.current.change += 1;
     setAvailability((prev) => {
       const days = { ...(prev.weekly?.days ?? {}) };
       const cur = new Set(days[day] ?? []);
@@ -97,14 +112,17 @@ export function AvailabilityProvider({ children }: { children: React.ReactNode }
   }, []);
 
   const applyWeekly = useCallback((days: Partial<Record<Weekday, TimeBlock[]>>) => {
+    now.current.change += 1;
     setAvailability((prev) => ({ ...prev, weekly: { days } }));
   }, []);
 
   const clearWeekly = useCallback(() => {
+    now.current.change += 1;
     setAvailability((prev) => ({ ...prev, weekly: { days: {} } }));
   }, []);
 
   const setOpenToMeet = useCallback((v: boolean) => {
+    now.current.change += 1;
     setAvailability((prev) => ({ ...prev, openToMeet: v }));
   }, []);
 
@@ -117,6 +135,11 @@ export function AvailabilityProvider({ children }: { children: React.ReactNode }
   }, []);
 
   const save = useCallback(async (): Promise<boolean> => {
+    if (account !== null && !now.current.known) {
+      setSaveError('Your saved availability has not been loaded, so nothing was changed.');
+      return false;
+    }
+    now.current.change += 1;
     setSaving(true);
     setSaveError(null);
     // Snapshot the last server-confirmed value so we can roll back to it if
@@ -130,56 +153,72 @@ export function AvailabilityProvider({ children }: { children: React.ReactNode }
         weeklyDays: availability.weekly?.days,
         openToMeet: availability.openToMeet,
       });
+      if (now.current.account !== account) return false;
       if (!res.ok) {
         setSaveError(res.message ?? 'Save failed');
         // Revert in-memory state to the server-confirmed value so the chip stays honest.
         setAvailability((prev) => ({ ...prev, openToMeet: snapshotOpenToMeet }));
         return false;
       }
-      // Save succeeded — advance the confirmed baseline.
+      // Save succeeded — advance the confirmed baseline. A read that began
+      // while it was under way may still answer with the week before it.
+      now.current.change += 1;
       confirmedOpenToMeet.current = availability.openToMeet;
       return true;
     } finally {
-      setSaving(false);
+      if (now.current.account === account) setSaving(false);
     }
-  }, [availability]);
+  }, [account, availability]);
 
   const setQuickStatus = useCallback(async (status: QuickStatus): Promise<boolean> => {
     const res = await patchMyQuickStatus(status);
+    if (now.current.account !== account) return false;
     if (res.ok && res.data) {
+      now.current.change += 1;
       setQuickStatusState(res.data.status as QuickStatus);
       setQuickStatusExpiresAt(res.data.expiresAt);
       return true;
     }
     return false;
-  }, []);
+  }, [account]);
 
-  /** Re-fetch availability from backend — call on screen focus to stay fresh. */
+  /** Read it from the server — at sign-in, and on screen focus to stay fresh. */
   const refresh = useCallback(async () => {
-    if (!configured || !isAuthed) return;
-    const res = await getMyAvailability();
-    if (res.ok && res.data) {
-      const d = res.data;
-      setAvailability({
-        weekly: { days: d.weeklyDays as Partial<Record<Weekday, TimeBlock[]>> },
-        trips: [],
-        openToMeet: d.openToMeet,
-      });
-      confirmedOpenToMeet.current = d.openToMeet;
-      if (d.quickStatus) {
-        setQuickStatusState(d.quickStatus.status as QuickStatus);
-        setQuickStatusExpiresAt(d.quickStatus.expiresAt);
-      }
-    }
-  }, [configured, isAuthed]);
+    if (account === null) return;
+    const read = (now.current.read += 1);
+    const change = now.current.change;
+    setLoadFailed(false);
+    const res = await getMyAvailability().catch(() => null);
+    const at = now.current;
+    // A newer read is under way, or somebody else is signed in by now.
+    if (at.account !== account || at.read !== read) return;
+    // Something was changed or saved here meanwhile: that is newer than this answer.
+    if (at.known && at.change !== change) return;
+    if (!res?.ok) { setLoadFailed(!at.known); return; }
+    at.known = true;
+    setKnown(true);
+    if (!res.data) return;
+    const d = res.data;
+    setAvailability({
+      weekly: { days: d.weeklyDays as Partial<Record<Weekday, TimeBlock[]>> },
+      trips: [],
+      openToMeet: d.openToMeet,
+    });
+    confirmedOpenToMeet.current = d.openToMeet;
+    setQuickStatusState((d.quickStatus?.status ?? null) as QuickStatus | null);
+    setQuickStatusExpiresAt(d.quickStatus?.expiresAt ?? null);
+  }, [account]);
 
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  const loading = account !== null && !known && !loadFailed;
   const value = useMemo(
     () => ({
-      availability, toggleBlock, applyWeekly, clearWeekly, setOpenToMeet,
+      availability, loading, loadFailed, toggleBlock, applyWeekly, clearWeekly, setOpenToMeet,
       addTripWindow, removeTripWindow, save, refresh, saveError, saving,
       quickStatus, quickStatusExpiresAt, setQuickStatus,
     }),
-    [availability, toggleBlock, applyWeekly, clearWeekly, setOpenToMeet,
+    [availability, loading, loadFailed, toggleBlock, applyWeekly, clearWeekly, setOpenToMeet,
      addTripWindow, removeTripWindow, save, refresh, saveError, saving,
      quickStatus, quickStatusExpiresAt, setQuickStatus],
   );
@@ -196,7 +235,7 @@ export function useAvailabilityStore(): AvailabilityContextValue {
   const ctx = useContext(AvailabilityContext);
   if (!ctx) {
     return {
-      availability: EMPTY,
+      availability: EMPTY, loading: false, loadFailed: false,
       toggleBlock: () => {}, applyWeekly: () => {}, clearWeekly: () => {},
       setOpenToMeet: () => {}, addTripWindow: () => {}, removeTripWindow: () => {},
       save: async () => false, refresh: async () => {}, saveError: null, saving: false,

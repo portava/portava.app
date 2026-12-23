@@ -4,7 +4,8 @@
  *
  *   C1  a failed Following read shows the error, and Try again reloads both lists;
  *   C2  a failed Followers read shows on the Followers tab only;
- *   C3  a real empty circle still shows the empty state.
+ *   C3  a real empty circle still shows the empty state;
+ *   C4  an age limit that could not be read is not offered as "off": nothing can be saved over it.
  *
  * Run with: pnpm test:component
  */
@@ -21,7 +22,7 @@ afterEach(() => {
   disposeObservedOwnerSession();
   setDiscoveryViewerFromSession(null);
 });
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { act, render, screen, fireEvent } from '@testing-library/react-native';
 
 // NOTE: intentionally exhaustive — no trip param; router is a stub.
 jest.mock('expo-router', () => ({
@@ -42,7 +43,7 @@ jest.mock('../../src/services/friends', () => ({ sendTripInvite: jest.fn() }));
 jest.mock('../../src/services/trips', () => ({ getTrip: jest.fn() }));
 // NOTE: intentionally exhaustive — Circle Chat is not opened here.
 jest.mock('../../src/services/messaging', () => ({ openCircleChat: jest.fn() }));
-// NOTE: intentionally exhaustive — age settings are read and left closed.
+// NOTE: intentionally exhaustive — the age limit is read and written, nothing else.
 jest.mock('../../src/services/circleAgeSettings', () => ({
   getMyCircleAgeSettings: jest.fn(() => Promise.resolve({ ok: true, data: null })),
   updateCircleAgeSettings: jest.fn(),
@@ -90,6 +91,7 @@ jest.mock('../../src/components/circle/MyCircleMembersPanel', () => ({ MyCircleM
 jest.mock('../../src/components/circle/JoinedCirclesPanel', () => ({ JoinedCirclesPanel: () => null }));
 
 import CircleScreen from '../circle';
+import { getMyCircleAgeSettings, updateCircleAgeSettings } from '../../src/services/circleAgeSettings';
 
 const FAILED = { ok: false, data: null, errorKind: 'db_error' };
 const EMPTY = { ok: true, data: [] };
@@ -127,5 +129,32 @@ describe('Circle — a failed list read is not an empty circle', () => {
     await render(<CircleScreen />);
     await screen.findByText('No one in your circle yet');
     expect(screen.queryByTestId('circle-list-error')).toBeNull();
+  });
+
+  it('C4: an age limit that could not be read cannot be saved over; read again, it is shown and saved', async () => {
+    mockFollowing.mockResolvedValue(EMPTY);
+    mockFollowers.mockResolvedValue(EMPTY);
+    const stored = { ageLimitEnabled: true, minAge: 21, maxAge: null, label: 'Ages 21+', updatedAt: null };
+    let fail!: () => void;
+    const read = jest.mocked(getMyCircleAgeSettings)
+      .mockReturnValueOnce(new Promise((resolve) => { fail = () => resolve({ ok: false, data: null, message: 'Network error' }); }))
+      .mockResolvedValueOnce({ ok: true, data: stored });
+    const save = jest.mocked(updateCircleAgeSettings).mockResolvedValue({ ok: true, data: stored });
+    await render(<CircleScreen />);
+    await fireEvent.press(await screen.findByText('Circle Age Limit'));
+    expect(screen.getByLabelText('Loading your age limit')).toBeTruthy();
+    expect(screen.queryByText('Save')).toBeNull();
+    await act(async () => { fail(); });
+    expect(await screen.findByText(/^Your age limit could not be loaded\./)).toBeTruthy();
+    expect(screen.queryByText('Save')).toBeNull();
+    expect(screen.queryByText('Enable age restriction')).toBeNull();
+
+    const before = read.mock.calls.length;
+    await fireEvent.press(screen.getByText('Try again'));
+    expect(read).toHaveBeenCalledTimes(before + 1);
+    expect((await screen.findByPlaceholderText('e.g. 18')).props.value).toBe('21');
+    expect(save).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText('Save'));
+    expect(save.mock.calls).toEqual([[{ ageLimitEnabled: true, minAge: 21, maxAge: null }]]);
   });
 });

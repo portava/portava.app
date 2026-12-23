@@ -5966,24 +5966,24 @@ router.get("/rent-a-buddy/dashboard/availability", async (req, res) => {
   if (!auth) return;
   const serviceClient = sc(auth.client);
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
-
-  const { data: bp } = await serviceClient
+  const unread = (error: { message: string }) => { req.log?.error({ err: error }, "dashboard availability: read failed"); return sendError(res, "db_error", error.message); }; // saving sends the whole form back, so what was not read must not look empty
+  const { data: bp, error: profileError } = await serviceClient
     .from("rent_buddy_profiles")
     .select("id, available_now, min_notice_hours, buffer_minutes, max_bookings_per_day")
     .eq("user_id", auth.user.id)
     .maybeSingle();
-  if (!bp) return res.json({ availability: [], settings: null });
+  if (profileError) return unread(profileError); if (!bp) return res.json({ availability: [], settings: null });
 
   const today = new Date().toISOString().slice(0, 10);
-  const { data } = await serviceClient
+  const { data, error: daysError } = await serviceClient
     .from("rent_buddy_availability")
     .select("*")
     .eq("buddy_id", (bp as any).id)
     .gte("date", today)
     .order("date");
-
+  if (daysError) return unread(daysError);
   // Current/future vacation block (single range surfaced to the dashboard UI)
-  const { data: vacations } = await serviceClient
+  const { data: vacations, error: vacationError } = await serviceClient
     .from("buddy_availability_exceptions")
     .select("exception_date, end_date")
     .eq("buddy_id", (bp as any).id)
@@ -5991,7 +5991,7 @@ router.get("/rent-a-buddy/dashboard/availability", async (req, res) => {
     .or(`end_date.gte.${today},and(end_date.is.null,exception_date.gte.${today})`)
     .order("exception_date")
     .limit(1);
-  const vacation = (vacations ?? [])[0] as any | undefined;
+  if (vacationError) return unread(vacationError); const vacation = (vacations ?? [])[0] as any | undefined;
 
   return res.json({
     availability: (data ?? []).map((av: any) => ({

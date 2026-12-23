@@ -2972,6 +2972,22 @@ describe("Rent a Buddy — dashboard availability settings & blocked dates", () 
     assert.equal(r.body.settings.blockedTo, IN_10);
   });
 
+  for (const table of ["rent_buddy_profiles", "rent_buddy_availability", "buddy_availability_exceptions"]) {
+    it(`GET dashboard availability is an error, not an empty calendar, when ${table} cannot be read`, async () => {
+      setupBuddy();
+      const client = withVerifiedBookingParties(makeClient(BUDDY_USER), "everyone") as any;
+      const unread: any = new Proxy(() => unread, { get: (_, key) => (key === "then" ? (done: any, no: any) => Promise.resolve({ data: null, error: { message: "secret detail" } }).then(done, no) : unread) });
+      const from = client.from.bind(client);
+      client.from = (name: string) => (name === table ? unread : from(name));
+      _setTestServiceClient(client);
+      const r = await req("GET", "/api/rent-a-buddy/dashboard/availability", undefined, BUDDY_TOKEN);
+      assert.equal(r.status, 500, JSON.stringify(r.body));
+      assert.equal(r.body.error, "db_error");
+      assert.equal("availability" in r.body, false);
+      assert.doesNotMatch(JSON.stringify(r.body), /secret detail/);
+    });
+  }
+
   it("PATCH settings with empty blockedFrom clears the vacation exception", async () => {
     setupBuddy();
     (state as any).availabilityExceptions = [{

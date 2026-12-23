@@ -175,6 +175,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
   const [minAgeStr, setMinAgeStr] = useState('');
   const [maxAgeStr, setMaxAgeStr] = useState('');
   const [ageSaving, setAgeSaving] = useState(false);
+  const [ageRead, setAgeRead] = useState<'reading' | 'read' | 'failed'>('reading'); // an unread limit must not be saved as none
 
   const live = configured && isAuthed;
   const circleDays = useMemo(() => next14Days(), []);
@@ -203,17 +204,19 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
 
   useEffect(() => { load(); }, [load]);
 
-  useEffect(() => {
-    if (!live) return;
-    getMyCircleAgeSettings().then((res) => {
-      if (res.ok && res.data) {
-        setAgeSettings(res.data);
-        setAgeEnabled(res.data.ageLimitEnabled);
-        setMinAgeStr(res.data.minAge != null ? String(res.data.minAge) : '');
-        setMaxAgeStr(res.data.maxAge != null ? String(res.data.maxAge) : '');
-      }
-    });
-  }, [live]);
+  const readAgeSettings = useCallback(async () => {
+    setAgeRead('reading');
+    const res = await getMyCircleAgeSettings();
+    if (!scope.isCurrent()) return;
+    if (res.ok && res.data) {
+      setAgeSettings(res.data);
+      setAgeEnabled(res.data.ageLimitEnabled);
+      setMinAgeStr(res.data.minAge != null ? String(res.data.minAge) : '');
+      setMaxAgeStr(res.data.maxAge != null ? String(res.data.maxAge) : '');
+    }
+    setAgeRead(res.ok ? 'read' : 'failed');
+  }, [scope]);
+  useEffect(() => { if (live) void readAgeSettings(); }, [live, readAgeSettings]);
 
   async function handleSaveAgeSettings() {
     if (!scope.isCurrent() || ageSaving) return;
@@ -376,7 +379,19 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
                 ? <ChevronUp size={16} color={color.mute} />
                 : <ChevronDown size={16} color={color.mute} />}
             </Pressable>
-            {ageSettingsOpen && (
+            {ageSettingsOpen && ageRead !== 'read' && (
+              <View style={styles.ageBody}>
+                {ageRead === 'reading' ? <ActivityIndicator size="small" color={color.signal} accessibilityLabel="Loading your age limit" /> : (
+                  <>
+                    <Text style={styles.ageHint} accessibilityRole="alert">Your age limit could not be loaded. Nothing you saved was changed.</Text>
+                    <Pressable style={styles.ageSaveBtn} onPress={() => { void readAgeSettings(); }} accessibilityRole="button">
+                      <Text style={styles.ageSaveBtnText}>Try again</Text>
+                    </Pressable>
+                  </>
+                )}
+              </View>
+            )}
+            {ageSettingsOpen && ageRead === 'read' && (
               <View style={styles.ageBody}>
                 <View style={styles.ageToggleRow}>
                   <Text style={styles.ageToggleLabel}>Enable age restriction</Text>

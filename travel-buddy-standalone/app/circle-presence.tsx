@@ -154,10 +154,8 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
             Location.getForegroundPermissionsAsync().catch(() => ({ status: 'granted' as const })),
           ]);
 
-        if (
-          !membersRes.ok &&
-          (membersRes.error === 'feature_disabled' || membersRes.status === 503)
-        ) {
+        // Only the server's own word: a busy server (503) is an error with "Try again".
+        if (!membersRes.ok && membersRes.error === 'feature_disabled') {
           setScreenState('feature_disabled');
           loadingRef.current = false;
           return;
