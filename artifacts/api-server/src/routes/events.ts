@@ -841,7 +841,7 @@ async function getAttendeeRecipients(
     .from("event_rsvps")
     .select("user_id", { count })
     .eq("event_id", eventId)
-    .in("status", ["going", "maybe"]).order("user_id", { ascending: true }).range(from, to));
+    .in("status", [...HEARS_OF_CHANGES]).order("user_id", { ascending: true }).range(from, to));
   if (rsvps.error || !rsvps.data) throw new Error(`the attendees could not be read (event_rsvps): ${rsvps.error?.message ?? "no rows answered"}; nobody was told`);
   const ids = [...await whoMayHearOfEvent(sc, eventId, [...new Set(rsvps.data.map((r: any) => String(r.user_id)))])];
   const out: { userId: string; tokens: (string | null | undefined)[] }[] = [];
@@ -7531,7 +7531,7 @@ async function readEventReviewerProfiles(
  *
  * canViewEvent stays exported unchanged (contentStamps, collections, contentTranslation, trails,
  * telegraph shareables and the media resolver ask it). These routes ask viewableOrThrow: the same answer
- * when readEventViewAccess could read its inputs, a refusal when it could not.
+ * when readEventViewAccess could read its inputs, a refusal when it could not; and yes to a guest whose event was called off.
  */
 async function viewableOrThrow(sc: any, ev: any, userId: string): Promise<boolean> {
   const access = await readEventViewAccess(sc, ev, userId);
@@ -8168,19 +8168,21 @@ async function mayStillHear(sc: any, eventId: string, userId: string): Promise<b
   try { return (await whoMayHearOfEvent(sc, eventId, [userId])).has(userId); } catch { return "unreadable"; }
 }
 
-/** States in which an event that people said yes to is off: postponed, which is a draft again, or cancelled. */
+/** States in which an event that people answered is off: postponed, which is a draft again, or cancelled. */
 const CALLED_OFF: readonly string[] = ["draft", "cancelled"];
+/** The answers to which a change, a postponement or a cancellation is sent (getAttendeeRecipients). The page stays open to the same ones. */
+const HEARS_OF_CHANGES: readonly string[] = ["going", "maybe"];
 
 /**
- * Whoever said "going" is told that the event was postponed or cancelled, and gets the host's updates about it. So its page,
+ * Whoever said "going" or "maybe" is told that the event was postponed or cancelled, and gets the host's updates about it. So its page,
  * posts, comments and chat stay open to them, as if it were still on: a block with the host and a closed circle or trip
- * close it as before. The lists leave it out. A draft that was never open has nobody who is going.
+ * close it as before. The lists leave it out. A draft that was never open has nobody who answered.
  */
 async function calledOffForGuest(sc: any, ev: any, userId: string): Promise<boolean> {
   if (!CALLED_OFF.includes(ev.state)) return false;
   const { data, error } = await sc.from("event_rsvps").select("status").eq("event_id", ev.id).eq("user_id", userId).maybeSingle();
   if (error) throw new EventAccessUnavailableError("event_rsvps", error);
-  return data?.status === "going" && await viewableOrThrow(sc, { ...ev, state: "open" }, userId);
+  return HEARS_OF_CHANGES.includes(data?.status ?? "") && await viewableOrThrow(sc, { ...ev, state: "open" }, userId);
 }
 
 /** Of these events that somebody is going to, those that are called off and that the page still opens to them. */

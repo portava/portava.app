@@ -905,7 +905,7 @@ describe("the circle of an event and of a trip", () => {
   });
 });
 
-describe("an event that was called off, for the people who are going", () => {
+describe("an event that was called off, for the people who are going or answered maybe", () => {
   const OFF = ["draft", "cancelled"], off = (state: string, over: Parameters<typeof world>[0] = {}, more: Row = {}) => {
     const w = guest({ eventAudiences: "proposed", ...over });
     Object.assign(w.tables.events!.find((e) => e.id === EVENT)!, { state, chat_enabled: true, chat_thread_id: "chat" }, more);
@@ -914,9 +914,10 @@ describe("an event that was called off, for the people who are going", () => {
   const PAGES = [["GET", ""], ["GET", "/posts"], ["GET", "/comments"], ["GET", "/media"], ["POST", "/comments", { body: "Which day?" }], ["POST", "/chat/join", {}]] as Array<[string, string, Row?]>;
   const ask = async (w: World, [method, what, body]: (typeof PAGES)[number], who = BEN) => { const r = await call(w, who, method, `/events/${EVENT}${what}`, body); return r.body?.locked ? "locked" : r.status; };
   it("what the message about it leads to opens, for a public event and for one of a circle", async () => {
-    for (const state of OFF) for (const more of [{}, { visibility: "circle", circle_id: ANA }, { visibility: "invite_only" }]) for (const door of PAGES) {
-      const got = await ask(off(state, {}, more), door);
-      assert.ok(typeof got === "number" && got < 300, `${state}, ${JSON.stringify(more)}, ${door[0]} ${door[1]}: ${got}`);
+    for (const answer of ["going", "maybe"]) for (const state of OFF) for (const more of [{}, { visibility: "circle", circle_id: ANA }, { visibility: "invite_only" }]) for (const door of PAGES) {
+      const answers = (now: string) => { const w = off(now, {}, more); w.tables.event_rsvps = [going(EVENT, BEN, answer)]; return ask(w, door); }, got = await answers(state), says = `${answer}, ${state}, ${JSON.stringify(more)}, ${door[0]} ${door[1]}: ${got}`;
+      assert.equal(got, await answers("open"), `${says}, not what it was while it was on`);
+      if (answer === "going" || door[0] === "GET") assert.ok(typeof got === "number" && got < 300, says);
     }
     const page = await call(off("draft"), BEN, "GET", `/events/${EVENT}`);
     assert.deepEqual([page.body.title, page.body.state], ["Dinner 00000001", "draft"], "it says that it is not on");
@@ -926,12 +927,30 @@ describe("an event that was called off, for the people who are going", () => {
       const closed: Array<[string, World, string?]> = OFF.flatMap((state) => [
         ...BLOCKS.map(([who, by, whom]) => { const w = off(state); w.block(by, whom); return [`${state}, ${who}`, w] as [string, World]; }),
         [`${state}, somebody who is not going`, off(state), DAN] as [string, World, string],
-        ...["maybe", "interested", "cant_go"].map((status) => { const w = off(state); w.tables.event_rsvps = [going(EVENT, BEN, status)]; return [`${state}, ${status}`, w] as [string, World]; }),
+        ...["interested", "cant_go"].map((status) => { const w = off(state); w.tables.event_rsvps = [going(EVENT, BEN, status)]; return [`${state}, ${status}`, w] as [string, World]; }),
         (() => { const w = off(state, {}, { visibility: "circle", circle_id: ANA }); w.tables.circle_memberships = []; return [`${state}, out of the circle`, w] as [string, World]; })(),
       ]);
       closed.push(["archived", off("archived")]);
       for (const [name, w, who] of closed) assert.ok([403, 404, "locked"].includes(await ask(w, door, who)), `${name}: ${door[0]} ${door[1]}`);
     }
+  });
+  it("whoever is told of it can open it, and nobody else: for each answer", async () => {
+    const pushed: string[] = [];
+    _setTestFetch((async (_u: unknown, init: any) => { const all = [JSON.parse(String(init.body))].flat() as Row[]; pushed.push(...all.map((m) => m.to)); return new Response(JSON.stringify({ data: all.map(() => ({ status: "ok" })) }), { status: 200, headers: { "content-type": "application/json" } }); }) as any);
+    try {
+      for (const [door, body] of [["postpone", {}], ["cancel", {}], ["updates", { body: "The gate moved", pinned: true }]] as Array<[string, Row]>) {
+        for (const [answer, state] of ["going", "maybe", "interested", "cant_go"].flatMap((a) => door === "updates" ? [[a, "draft"], [a, "cancelled"]] : [[a, "open"]])) {
+          const w = guest({}, { state }); pushed.length = 0;
+          w.tables.event_rsvps = [going(EVENT, BEN, answer)]; w.tables.feature_flags!.push({ flag: "push_notifications_enabled", enabled: true });
+          Object.assign(w.tables.profiles!.find((p) => p.id === BEN)!, { expo_push_token: "ExponentPushToken[ben]" });
+          const did = await call(w, ANA, "POST", `/events/${EVENT}/${door}`, body);
+          assert.ok(did.status < 300, `${door}: ${did.text}`);
+          await new Promise((done) => setTimeout(done, 40));
+          const told = pushed.length > 0, opens = (await call(w, BEN, "GET", `/events/${EVENT}`)).status, posts = (await call(w, BEN, "GET", `/events/${EVENT}/posts`)).status, expected = ["going", "maybe"].includes(answer!);
+          assert.deepEqual([told, opens, posts], expected ? [true, 200, 200] : [false, 404, 404], `${door}, ${state}: ${answer}`);
+        }
+      }
+    } finally { _setTestFetch(null); }
   });
   it("when the answer cannot be read it is a 503", async () => {
     for (const door of PAGES) assert.equal(await ask(off("draft", { fail: (op) => op.table === "event_rsvps" && op.kind === "select" }), door), 503, door.join(" "));
@@ -1027,6 +1046,25 @@ describe("the events on somebody's profile", () => {
     assert.deepEqual([second.ids, second.next], [[uuid(62)], null]);
     assert.deepEqual((await ids(w, CAM, "?limit=9")).ids, [...closed.map((e) => e.id).reverse(), uuid(61), uuid(62)], "the host sees their own");
   });
+  /** Only events that Cam hosts, on top of the two of the profile. */
+  const hosting = (rows: Row[]) => { const w = profile(); w.tables.feature_flags!.push({ flag: "events_trust_gates_enabled", enabled: true }); w.tables.event_rsvps = []; w.tables.event_attendees = []; w.tables.events!.push(...rows.map((r, i) => event(uuid(100 + i), { host_id: CAM, ...r }))); return w; };
+  const LIMITED = { age_min: 21 }, times = (n: number, row: Row) => Array.from({ length: n }, () => row);
+  it("many that are closed do not make many reads: neither those that are off nor those with a limit", async () => {
+    const reads = async (rows: Row[], limit: number) => { const w = hosting(rows), r = await ids(w, BEN, `?limit=${limit}`); assert.deepEqual(r.ids, REST.slice(1, 1 + limit), JSON.stringify(rows[0])); return w.counts.get("events:select")!; };
+    for (const limit of [1, 9]) {
+      for (const state of ["draft", "cancelled", "archived"]) assert.equal(await reads(times(300, { state, starts_at: at(30) }), limit), 1, state);
+      assert.equal(await reads(times(300, { ...LIMITED, starts_at: at(30) }), limit), 7, "50 at a time");
+    }
+  });
+  it("an open one with the same start as a closed one is not skipped, nor one without a date", async () => {
+    const w = hosting([...times(50, { ...LIMITED, starts_at: at(30) }), { starts_at: at(30) }, ...times(50, { ...LIMITED, starts_at: null }), { starts_at: null }]);
+    assert.deepEqual((await ids(w, BEN, "?limit=9")).ids, [uuid(150), uuid(61), uuid(62), uuid(201)]);
+  });
+  it("drafts without a date do not hide the others, and the host sees them last", async () => {
+    const w = hosting(times(60, { state: "draft", starts_at: null }));
+    assert.deepEqual((await ids(w, BEN, "?limit=20")).ids, [uuid(61), uuid(62)]);
+    assert.deepEqual((await ids(w, CAM, "?limit=3")).ids, [uuid(61), uuid(62), uuid(100)]);
+  });
   it("when the blocks cannot be read it is a 503, not a shorter list", async () => {
     for (const n of [2, 3]) { // the first is the profile's own; then the events of the host, then those they go to
       const r = await call(profile({ fail: (op) => op.table === "blocks" && op.n === n }), BEN, "GET", PATH);
@@ -1087,6 +1125,24 @@ describe("how many people are there: the live feed and the suggestions count as 
   it("across a block with the reader or with the owner of the trip nobody is counted, in both directions", async () => {
     for (const [a, b] of [[BEN, CAM], [CAM, BEN], [ANA, CAM], [CAM, ANA]] as const) { const w = trip(); w.block(a, b); assert.deepEqual(await counted(w), [2, 2, 2], `${a[0]} blocked ${b[0]}`); }
     for (const [a, b] of [[ANA, BEN], [BEN, ANA]] as const) { const w = trip(); w.block(a, b); assert.deepEqual((await counted(w)).slice(0, 2), [null, null], "the circle is closed to Ben"); }
+  });
+  it("somebody who switched this trip off, or is banned, is not there; when that cannot be read, nobody is", async () => {
+    const HIDDEN: Array<[string, (w: World) => void]> = [
+      ["circle_context_settings", (w) => { w.tables.circle_context_settings = [{ user_id: CAM, context_type: "trip", context_id: TRIP, enabled: false, paused: false, paused_until: null }]; }],
+      ["user_account_states", (w) => { w.tables.user_account_states = [{ user_id: CAM, state: "banned", expires_at: null }]; }],
+      ["circle_visibility_settings", (w) => { setting(w, CAM).global_enabled = false; }], ["circle_presence", (w) => { row(w, CAM).expires_at = at(-1); }],
+    ];
+    const seen = async (w: World) => { _resetRateLimit(); const r = await call(w, BEN, "GET", `/circle/contexts/trip/${TRIP}/members`); assert.equal(r.status, 200, r.text); return r; };
+    for (const [table, hide] of HIDDEN) {
+      const make = (over: Parameters<typeof world>[0] = {}) => { const w = trip(over); hide(w); Object.assign(row(w, CAM), { status: "arrived", venue_label: "Hotel Lisboa" }); return w; };
+      assert.deepEqual((await counted(make())).slice(0, 2), [2, 2], `control, ${table}`);
+      const broken = make(), from = broken.sc.from; // the read for several people at once is the one that decides here
+      broken.sc.from = (name: string) => { const q = from(name); if (name !== table) return q; const several = q.in; return new Proxy(q, { get: (t, k) => k === "in" ? () => { several.call(t, "user_id", []); return new Proxy({}, { get: (_t, m) => m === "then" ? (done: any) => Promise.resolve(FAILED).then(done) : () => broken.sc.from(name).in() }); } : (...a: unknown[]) => { const r = t[k](...a); return r === q ? broken.sc.from(name) : r; } }); };
+      const list = await seen(broken);
+      assert.deepEqual([list.body.members, /Hotel Lisboa/.test(list.text)], [[], false], table);
+      assert.deepEqual([...await canViewCirclePresenceBatch(broken.sc, BEN, [ANA, CAM], "trip", TRIP)].map(([, r]) => [r.allowed, r.reason]), [[false, "unavailable"], [false, "unavailable"]], table);
+      assert.deepEqual((await counted(broken)).slice(0, 2), [null, null], table);
+    }
   });
   it("what cannot be read is no card, never a number", async () => {
     for (const table of ["circle_visibility_settings", "trip_members"]) {

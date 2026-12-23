@@ -369,15 +369,17 @@ router.get("/users/:username/events", async (req, res) => {
   const cursor = req.query.cursor as string | undefined;
   const isOwner = viewerId === target.id;
 
-  // Events hosted by this user, by start. More are read until the page is full of those the reader may open, so neither a short page nor its cursor says that there are others.
-  const hostedRows: any[] = []; let hostedErr: unknown = null, unread = false;
-  for (let from: string | null = cursor ?? null, more = true; more && hostedRows.length <= limit;) {
-    const theirs = sc.from("events").select("id, title, starts_at, ends_at, city, country, cover_url, visibility, host_id, state, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max, created_at")
-      .eq("host_id", target.id).eq("visibility", "public").order("starts_at", { ascending: false });
-    const { data, error } = await (from ? theirs.lt("starts_at", from) : theirs).limit(limit + 1), rows = (data ?? []) as any[];
+  // Events hosted by this user, by start, the undated ones last. More are read until the page is full of those the reader may open, so neither a short page nor its cursor says that there are others.
+  const hostedRows: any[] = [], round = Math.max(HOSTED_PER_READ, limit + 1); let hostedErr: unknown = null, unread = false;
+  for (let last: any = null, more = true; more && hostedRows.length <= limit;) {
+    let theirs = sc.from("events").select("id, title, starts_at, ends_at, city, country, cover_url, visibility, host_id, state, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max, created_at")
+      .eq("host_id", target.id).eq("visibility", "public").order("starts_at", { ascending: false, nullsFirst: false }).order("id", { ascending: true });
+    if (!isOwner) theirs = theirs.not("state", "in", "(draft,cancelled,archived)"); // closed to everybody else, so they use up no round
+    if (cursor) theirs = theirs.lt("starts_at", cursor);
+    if (last) theirs = last.starts_at ? theirs.or(`starts_at.lt.${last.starts_at},and(starts_at.eq.${last.starts_at},id.gt.${last.id}),starts_at.is.null`) : theirs.is("starts_at", null).gt("id", last.id);
+    const { data, error } = await theirs.limit(round), rows = (data ?? []) as any[];
     const open = error ? [] : await eventsOpenToReader(sc, rows, viewerId); if (error || !open) { hostedErr = error; unread = !open; break; }
-    const next = rows[rows.length - 1]?.starts_at ?? null; more = rows.length > limit && !!next && next !== from; // it ends when it gets no further
-    hostedRows.push(...open); from = next;
+    hostedRows.push(...open); last = rows[rows.length - 1]; more = rows.length >= round;
   }
 
   // Events this user is RSVP'd as going to.
@@ -545,6 +547,9 @@ router.get("/users/:username/circles", async (req, res) => {
 
   res.status(200).json({ items, nextCursor });
 });
+
+/** How many of the host's events are read at once, at least: a small page is not a reason for many reads. */
+const HOSTED_PER_READ = 50;
 
 /**
  * Of these public events, those whose page opens to the reader; null when that could not be read. Somebody who is not

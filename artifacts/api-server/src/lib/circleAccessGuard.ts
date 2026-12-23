@@ -812,6 +812,9 @@ export async function canViewCirclePresenceBatch(
           .in("user_id", memberTargets)
       : Promise.resolve({ data: [] }),
   ]);
+  // As in canBeSeenByViewersBatch: whoever paused this trip, is banned or shares nothing says so in one of these reads. Unread is not "nobody did".
+  const unread = Object.entries({ circle_visibility_settings: settingsRes, circle_context_settings: ctxRes, user_account_states: statesRes, circle_presence: presenceRes }).filter(([, r]) => (r as any).error).map(([table]) => table);
+  if (unread.length > 0) { log.error({ failed: unread, contextType, contextId }, "canViewCirclePresenceBatch: target-side read failed; denying every target as unavailable"); return denyAll("unavailable"); }
 
   const settingsById = new Map<string, any>();
   for (const s of (settingsRes.data ?? []) as any[]) settingsById.set(s.user_id as string, s);

@@ -351,13 +351,13 @@ describe('an event that is a draft again because it was postponed', () => {
   };
   const NOTE = 'The host postponed this event. The date below may change.';
 
-  it('somebody who is going reads that it was postponed, and can only take the answer back', async () => {
-    const view = await open({ myRsvp: 'going' });
+  it.each([['going', 'Going'], ['maybe', 'Maybe']])('somebody who answered %s reads that it was postponed, and can only take the answer back', async (myRsvp, said) => {
+    const view = await open({ myRsvp });
     expect(view.getByText('Postponed')).toBeTruthy();
     expect(view.getByText(NOTE)).toBeTruthy();
     expect(view.queryByText('Draft')).toBeNull();
-    await fireEvent.press(view.getByRole('button', { name: 'Change RSVP, Going' }));
-    expect(view.queryByRole('button', { name: 'Maybe' })).toBeNull();
+    await fireEvent.press(view.getByRole('button', { name: `Change RSVP, ${said}` }));
+    for (const name of ['Going', 'Maybe']) expect(view.queryByRole('button', { name })).toBeNull();
     await fireEvent.press(view.getByRole('button', { name: 'Remove RSVP' }));
     expect(mockLeave).toHaveBeenCalledTimes(1);
   });

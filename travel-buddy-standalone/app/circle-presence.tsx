@@ -162,7 +162,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
         }
 
         if (!membersRes.ok && membersRes.status === 403) {
-          setScreenState(myPresenceRes.ok ? 'not_open' : 'not_member'); // their own row answers whoever is on the trip or going to the event, also when its circle is closed to them
+          setScreenState(myPresenceRes.ok ? 'not_open' : myPresenceRes.status === 403 ? 'not_member' : 'error'); // their own row answers whoever is on the trip or going to the event, also when its circle is closed to them; unread it says neither
           loadingRef.current = false;
           return;
         }

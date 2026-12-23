@@ -1275,7 +1275,7 @@ describe("G. save, content, reports, block, reminders, cross-system", () => {
   });
 
   it("RED before: POST /events/:id/reminders — an unread event is 503, not 404", async () => {
-    install(world(), { faults: [evRead("id, state")] });
+    install(world(), { faults: [evRead("id, state, host_id, visibility, circle_id, trip_id, age_min, age_max, verified_only, trust_score_min")] });
     assertRefused(await call("POST", `/events/${EV}/reminders`, "viewer", { remindAt: FUTURE }), /events/);
   });
 

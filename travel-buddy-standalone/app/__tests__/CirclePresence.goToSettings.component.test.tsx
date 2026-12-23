@@ -210,6 +210,18 @@ describe('Circle Presence when the server does not show the circle (403)', () =>
     }));
   });
 
+  it.each([['the server failed', { ok: false, status: 500, error: 'db_error' }], ['no network', { ok: false, error: 'Network request failed' }]])('their own row could not be read (%s): it names no RSVP, and "Try again" asks again', async (_why, ownRow) => {
+    const view = await open(ownRow);
+    await view.findByText("Couldn't load Circle.");
+    expect(view.queryByText(/RSVP/)).toBeNull();
+    expect(view.queryByText(CLOSED)).toBeNull();
+    const circle = require('../../src/services/circle');
+    circle.getCircleMembers.mockResolvedValueOnce({ ok: false, status: 403, error: 'forbidden' });
+    circle.getMyPresence.mockResolvedValueOnce({ ok: true, data: null });
+    await act(async () => { fireEvent.press(view.getByText('Try again')); });
+    await view.findByText(CLOSED);
+  });
+
   it('somebody whose place is not confirmed still reads what is missing', async () => {
     const view = await open({ ok: false, status: 403, error: 'forbidden' });
     await view.findByText(RSVP);

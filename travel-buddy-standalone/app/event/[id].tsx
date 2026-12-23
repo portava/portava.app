@@ -703,7 +703,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
   const attendeeActions = event
     ? getAttendeeActionSet(event.myRole ?? null, displayState as EventLifecycleState)
     : { canRsvp: false, canLeave: false, canJoinWaitlist: false };
-  const postponed = displayState === 'draft' && !isHost && event?.myRsvp === 'going'; // nobody can say yes to a draft that was never open
+  const postponed = displayState === 'draft' && !isHost && ['going', 'maybe'].includes(event?.myRsvp ?? ''); // nobody can answer a draft that was never open
   const stateBadge = postponed ? { ...STATE_BADGE.draft, label: 'Postponed' } : event ? (STATE_BADGE[displayState as string] ?? STATE_BADGE.open) : null;
   // ── Eligibility gate ───────────────────────────────────────────────────────
   function getEligibilityBlock(): string | null {
