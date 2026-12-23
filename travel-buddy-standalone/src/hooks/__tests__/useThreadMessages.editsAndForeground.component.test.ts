@@ -405,3 +405,36 @@ describe('message request authority', () => {
     expect(hook.result.current.error).toBeTruthy();
   });
 });
+
+describe('outgoing request after a refusal', () => {
+  const emit = (type: string) => act(async () => {
+    for (const listener of [...realtimeListeners]) listener({ type, payload: { requestId: 'r' } });
+  });
+  it('does not recheck a refused poll when the delayed stream revocation arrives, but allows deliberate retry', async () => {
+    jest.useFakeTimers();
+    try {
+      Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
+      mockGetOutgoing.mockResolvedValueOnce({ ok: true, data: { pending: true, requestId: 'r' } })
+        .mockResolvedValue({ ok: false, errorKind: 'unauthenticated' });
+      const { result } = await renderHook(() => useOutgoingRequestStatus('peer'));
+      await act(async () => { await jest.advanceTimersByTimeAsync(7_000); });
+      expect(result.current.pending).toBeNull();
+      expect(result.current.error).toBeTruthy();
+      expect(mockGetOutgoing).toHaveBeenCalledTimes(2);
+      for (const type of ['access.revoked', 'stream.resumed', 'request.cancelled']) await emit(type);
+      await act(async () => { await jest.advanceTimersByTimeAsync(14_000); });
+      expect(mockGetOutgoing).toHaveBeenCalledTimes(2);
+      mockGetOutgoing.mockResolvedValueOnce({ ok: true, data: { pending: false, requestId: null } });
+      await act(async () => { await result.current.reload(); });
+      expect(result.current.pending).toBe(false);
+      expect(mockGetOutgoing).toHaveBeenCalledTimes(3);
+    } finally { jest.useRealTimers(); }
+  });
+  it('still retries a temporary failure when the stream resumes', async () => {
+    mockGetOutgoing.mockResolvedValueOnce({ ok: false, errorKind: 'db_error' })
+      .mockResolvedValueOnce({ ok: true, data: { pending: true, requestId: 'r' } });
+    const { result } = await renderHook(() => useOutgoingRequestStatus('peer'));
+    await emit('stream.resumed');
+    expect(result.current.requestId).toBe('r');
+  });
+});

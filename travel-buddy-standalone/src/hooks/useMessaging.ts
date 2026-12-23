@@ -76,7 +76,7 @@ function useRequestPage<T>(target: string | null | undefined, read: (id: string)
     const owner = captureObservedOwnerSnapshot();
     const state = {
       mounted: false, generation: 0, rows: null as T | null, pending: new Set<string>(),
-      reading: false, polling: false, withdrawal: null as { id: string; read: Promise<void> } | null,
+      reading: false, polling: false, refused: false, withdrawal: null as { id: string; read: Promise<void> } | null,
       current: (): boolean => state.mounted && !!owner && owner.ownerId === userId
         && owner.isCurrent() && currentSocialVersion() === social,
     };
@@ -103,11 +103,11 @@ function useRequestPage<T>(target: string | null | undefined, read: (id: string)
     setPage({scope, loading:true, error:null, data:scope.rows});
     const result = await read(target).catch(() => uncertainRequest);
     if (!scope.current() || gen !== scope.generation) return;
+    scope.refused = !!pendingId && requestRefused(result);
     if (result.ok && result.data) publish(result.data);
     else publish(null, 'Could not check message requests. Try again.');
-  }, [scope, target, read, publish]);
+  }, [scope, target, read, publish, pendingId]);
   // HTTP confirmation and the sender's own stream can arrive in either order.
-  // Share only that reread. A foreground refresh or reconnect still supersedes it.
   const recheckWithdrawal = useCallback((id: string) => {
     if (!scope.current() || !pendingId) return Promise.resolve();
     if (scope.withdrawal?.id === id) return scope.withdrawal.read;
@@ -119,10 +119,10 @@ function useRequestPage<T>(target: string | null | undefined, read: (id: string)
   useEffect(() => {
     if (auto) void reload();
     const listener = AppState.addEventListener('change', state => {
-      if (state === 'active') void reload();
+      if (state === 'active' && !scope.refused) void reload();
     });
     const unsubscribe = telegraphRealtime.subscribe(evt => {
-      if (!target || !scope.current()) return;
+      if (!target || !scope.current() || scope.refused) return;
       if (evt.type === 'user.blocked' || evt.type === 'access.revoked') {
         scope.mounted = false;
         invalidate(n => n + 1);
@@ -836,7 +836,14 @@ export function useLanguageSettings() {
 
 // ── Pending request poll ──────────────────────────────────────────────────────
 
-interface RequestPollScope<T> { current: () => boolean; generation: number; rows: T | null; reading: boolean; polling: boolean }
+// The stream can discover the same revocation after a poll already cleared
+// the request. Only an explicit retry or a new session should resume reads.
+// A missing request or a temporary outage is not a refused session.
+function requestRefused(result: { ok: boolean; errorKind?: string | null }) {
+  return !result.ok && (result.errorKind === 'unauthenticated' || result.errorKind === 'forbidden');
+}
+
+interface RequestPollScope<T> { refused: boolean; current: () => boolean; generation: number; rows: T | null; reading: boolean; polling: boolean }
 
 /**
  * useRequestPage's safety net. A worker can commit a change and die before
@@ -862,6 +869,7 @@ function useRequestPoll<T>(scope: RequestPollScope<T>, target: string | null | u
       if (result.ok && result.data) {
         if (pendingId(result.data) !== known) publish(result.data);
       } else if (isAccessLoss(result) || result.errorKind === 'unauthenticated') {
+        scope.refused = requestRefused(result);
         publish(null, 'Could not check message requests. Try again.');
       }
     }, INBOX_POLL_MS);
