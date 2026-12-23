@@ -1,4 +1,4 @@
-import { shareCardRead } from '../../features/trips/planning/shareCardRead';
+import { shareCardRead } from '../../features/trips/planning/shareCardRead.ts';
 
 it('shares sibling reads only within one trip and mounted viewer scope', async () => {
   const load = jest.fn(async (id: string) => id);

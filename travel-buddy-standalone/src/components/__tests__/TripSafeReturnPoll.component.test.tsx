@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react-native';
-import { useTripSafeReturn } from '../../features/trips/planning/useTripSafeReturn';
+import { useTripSafeReturn } from '../../features/trips/planning/useTripSafeReturn.ts';
 
 const mockRead = jest.fn();
 jest.mock('../../services/safeReturn.ts', () => ({getActiveSession: () => mockRead()}));
