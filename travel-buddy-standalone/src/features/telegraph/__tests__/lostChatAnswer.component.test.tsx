@@ -30,7 +30,7 @@ jest.mock('@supabase/supabase-js', () => {
     onAuthStateChange: (listener: unknown) => { listeners.add(listener); return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } }; },
   } }) };
 });
-jest.mock('expo-keep-awake', () => ({ activateKeepAwakeAsync: jest.fn(async () => {}), deactivateKeepAwake: jest.fn(async () => {}) }));
+jest.mock('expo-keep-awake', () => ({ ...jest.requireActual('expo-keep-awake'), activateKeepAwakeAsync: jest.fn(async () => {}), deactivateKeepAwake: jest.fn(async () => {}) }));
 let mockToken: string | null = null;
 let mockHeldToken: Promise<string> | null = null;
 jest.mock('../../../services/apiToken.ts', () => ({ ...jest.requireActual('../../../services/apiToken.ts'), freshToken: async () => mockHeldToken ?? mockToken }));
