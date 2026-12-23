@@ -1,7 +1,7 @@
 /**
  * Hosted checks that the December 22 requirement review found missing (4.A4, 9.A7, 16.B9, 18.B3, 18.B8, 22.A4) and
- * the two savers of D30-1. The rollback scripts run inside a transaction that always ends in ROLLBACK, so the
- * integrated schema stays as it is. Skipped without LOCAL_DB_URL.
+ * the two savers of D30-1. Rollbacks use a transaction that ends in ROLLBACK or a separate throwaway
+ * database for the historical event schema. Skipped without LOCAL_DB_URL.
  */
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -172,4 +172,105 @@ describe("A return invitation follows the trip's end (4328)", { skip }, () => {
       assert.equal(member(), "invited/invited");
     });
   }
+});
+
+// Exercise the original 4263 writer, 4336 audience change and its exact
+// pause/resume pair before later migrations replace the same definitions.
+describe("4336 event cards across audience changes", { skip }, () => {
+  it("refuses unbound cards, rechecks both writes after waits and preserves an attributed receipt through pause", async () => {
+    const { openServerTrailFixture } = await import("../helpers/nativeTrailFixture.ts");
+    const { eventMenuOwnerSchema, discoveryMenuOwnerSchema, installMenuSources } = await import("../helpers/eventMenuOwnerSchema.ts");
+    const migration = (file: string) => readFileSync(new URL("../../migrations/" + file + ".sql", import.meta.url), "utf8");
+    const control = (op: "rollback" | "resume") =>
+      readFileSync(new URL("../../../../../db/rollback/2026-12-16-4336-event-menu-audience-" + op + ".sql", import.meta.url), "utf8");
+    const viewer = randomUUID(), host = randomUUID(), event = randomUUID(), device = randomUUID(), trip = randomUUID();
+    const db = await openServerTrailFixture(currentDatabaseUrl());
+    let writer: Client | undefined;
+    try {
+      await db.exec(eventMenuOwnerSchema + discoveryMenuOwnerSchema);
+      await installMenuSources(db,migration);
+      for (const name of ["4260_event_menu_owner_read","4261_event_menu_publication","4262_event_menu_session_editor",
+        "4263_event_menu_legacy_evidence"]) await db.exec(migration(name));
+      await db.exec(`
+        INSERT INTO profiles(id,role) VALUES ('${viewer}','user'),('${host}','user');
+        INSERT INTO trips VALUES ('${trip}','Tokyo');
+        INSERT INTO trip_members VALUES ('${trip}','${viewer}','accepted','member');
+        INSERT INTO events VALUES ('${event}','${host}',now(),'Tokyo',now()+interval '1 hour',now()+interval '2 hours',
+          'open',false,'public','free',100,0);
+        INSERT INTO event_menu_evidence_actors VALUES ('${viewer}',true);`);
+      const url = new URL(currentDatabaseUrl());
+      url.pathname = "/" + (await db.query<{name:string}>("SELECT current_database() AS name")).rows[0]!.name;
+      const actor = writer = new Client({connectionString:url.toString()});
+      await actor.connect();
+      await actor.query("SET ROLE service_role; SET statement_timeout='15s'");
+      const pid = (await actor.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+      const issue = async () => {
+        const page = (await actor.query("SELECT event_menu_legacy_list($1,$2,'pulse',NULL,'Tokyo',ARRAY[$3::uuid]) AS page",
+          [viewer,device,event])).rows[0].page;
+        assert.deepEqual(page.items,[event]);
+        assert.ok(page.response);
+        return String(page.response);
+      };
+      const action = async (receipt:string,kind:string) => (await actor.query(
+        "SELECT event_menu_legacy_action($1,$2,$3,$4,$5,NULL,NULL,NULL) AS result",[viewer,device,receipt,event,kind])).rows[0].result;
+      const save = (receipt:string) => actor.query("SELECT event_menu_owned_save($1,$2,$3,$4) AS result",[viewer,device,receipt,event]);
+      const add = (receipt:string) => actor.query("SELECT event_menu_legacy_add($1,$2,$3,statement_timestamp(),$4) AS item",
+        [viewer,device,receipt,{source_type:"event",source_id:event,trip_id:trip,title:"Museum",category:"activity",status:"planned",sort_order:1}]);
+      const counts = async () => (await db.query(`SELECT (SELECT count(*)::int FROM event_saves) AS saves,
+        (SELECT count(*)::int FROM trip_plan_items) AS plans, (SELECT count(*)::int FROM event_menu_private_hides) AS hides,
+        (SELECT count(*)::int FROM event_menu_legacy_actions WHERE kind<>'visible_impression') AS actions`)).rows[0];
+      const empty = {saves:0,plans:0,hides:0,actions:0};
+      const old = await issue();
+      assert.equal(await action(old,"visible_impression"),"accepted");
+      for (const name of ["4264_event_menu_owner_workflows","4265_shadow_discovery_catalog",
+        "4288_discovery_reviewed_creators","4336_event_menu_audience"]) await db.exec(migration(name));
+      const refused = {code:"42501",message:"Event list is unavailable"};
+      await assert.rejects(save(old),refused);
+      await assert.rejects(add(old),refused);
+      assert.equal(await action(old,"hide"),"refused");
+      assert.deepEqual(await counts(),empty);
+
+      const current = await issue();
+      assert.equal(await action(current,"visible_impression"),"accepted");
+      for (const [label,lock,write] of [
+        ["bookmark", "LOCK TABLE event_saves IN SHARE MODE",save],
+        ["itinerary", "LOCK TABLE trip_plan_items IN SHARE MODE",add],
+        ["receipt", `SELECT pg_advisory_xact_lock(hashtextextended('${current}',4086))`,add],
+      ] as const) {
+        await db.exec("BEGIN; "+lock);
+        const outcome = write(current).then(() => null,(err:unknown) => err);
+        try {
+          for (let n=0; ;n++) {
+            if ((await db.query("SELECT pg_backend_pid()=ANY(pg_blocking_pids($1)) AS waiting",[pid])).rows[0]!.waiting) break;
+            assert.ok(n<400,label+" did not block on the expected writer");
+            await new Promise(resolve => setTimeout(resolve,10));
+          }
+          await db.exec(`INSERT INTO blocks VALUES ('${viewer}','${host}'); COMMIT`);
+        } catch (err) {
+          await db.exec("ROLLBACK");
+          throw err;
+        }
+        const error = await outcome as {code?:string;message?:string} | null;
+        assert.deepEqual({code:error?.code,message:error?.message},refused,label);
+        assert.deepEqual(await counts(),empty,label);
+        await db.exec("DELETE FROM blocks");
+      }
+      assert.equal((await save(current)).rows[0].result,"accepted");
+      const original = async () => (await db.query("SELECT to_jsonb(a) AS receipt FROM event_menu_legacy_actions a WHERE response=$1 AND kind='save'",[current])).rows;
+      const receipt = await original();
+      assert.equal(receipt.length,1);
+      await db.exec(control("rollback"));
+      await assert.rejects(action(current,"save"),{code:"42501"});
+      await assert.rejects(add(current),{code:"42501"});
+      await db.exec(control("resume"));
+      assert.equal(await action(current,"save"),"replayed");
+      assert.deepEqual(await original(),receipt);
+      assert.deepEqual(await counts(),{...empty,saves:1,actions:1});
+      assert.ok((await add(current)).rows[0].item.id);
+      assert.deepEqual(await counts(),{...empty,saves:1,plans:1,actions:2});
+    } finally {
+      await writer?.end().catch(() => {});
+      await db.close();
+    }
+  });
 });
