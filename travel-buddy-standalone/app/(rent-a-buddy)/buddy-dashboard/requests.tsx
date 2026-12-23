@@ -19,7 +19,7 @@ import { toISODate, fromISODate } from '../../../src/lib/dateTime/formatters';
 import { color, space, radius, type as t, icon, avatar, dot } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyBooking } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { bookingErrorCopy, changeNotice, findLate, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 
 const DECLINE_REASONS = [
   'Unavailable on this date',
@@ -253,8 +253,11 @@ function RequestCard({
   onAccept,
   onDecline,
   onSuggest,
+  looking,
 }: {
   booking: BuddyBooking;
+  /** A suggestion got no reply, and the app is looking whether it arrived. */
+  looking: boolean;
   onAccept: (id: string) => void;
   onDecline: (id: string) => void;
   onSuggest: (booking: BuddyBooking) => void;
@@ -331,6 +334,8 @@ function RequestCard({
         </View>
       ) : null}
 
+      {looking && <Text accessibilityRole="alert" style={rc.notesBody}>Portava did not answer. Checking whether your suggestion was sent. This can take a moment…</Text>}
+
       {/* Actions */}
       <View style={rc.actions}>
         <TravelButton
@@ -388,7 +393,10 @@ export default function BuddyRequests() {
   const [declineId, setDeclineId] = useState<string | null>(null);
   const [suggestBooking, setSuggestBooking] = useState<BuddyBooking | null>(null);
   const [acting, setActing] = useState<string | null>(null);
-  const actingLockRef = useRef(false), loaded = useRef(false), unsure = useRef(new Map<string, { payload: Suggested; at: number }>()), unsent = useRef(new Map<string, Suggested>()), [stale, setStale] = useState(false); // unsure: a suggestion got no answer; unsent: it did not arrive
+  const [looking, setLooking] = useState<readonly string[]>([]); // the requests whose suggestion is being looked for
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  const actingLockRef = useRef(false), loaded = useRef(false), unsure = useRef(new Map<string, { payload: Suggested; at: number; gaveUpAt: number }>()), unsent = useRef(new Map<string, Suggested>()), [stale, setStale] = useState(false); // unsure: a suggestion got no answer; unsent: it did not arrive
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -489,7 +497,9 @@ export default function BuddyRequests() {
   const findSuggestion = useCallback(async (booking: BuddyBooking): Promise<void> => {
     const { id } = booking, last = unsure.current.get(id);
     if (!last) return;
-    const res = await rentABuddy.getBookingChangeRequests(id), found = res.ok ? rentABuddy.sentSuggestion(res, last.payload, last.at) : undefined;
+    setLooking((ids) => [...ids, id]);
+    const found = await findLate(async () => { const res = await rentABuddy.getBookingChangeRequests(id); return res.ok ? rentABuddy.sentSuggestion(res, last.payload, last.at) : undefined; }, last.gaveUpAt);
+    setLooking((ids) => ids.filter((one) => one !== id));
     const keep = () => { unsure.current.delete(id); unsent.current.set(id, last.payload); }, reopen = () => { keep(); setSuggestBooking(booking); };
     if (found === undefined) { Alert.alert('No reply yet', 'Your suggestion may or may not have been sent, and that could not be checked. Try again to check it.'); return; }
     if (typeof found === 'string') {
@@ -507,7 +517,7 @@ export default function BuddyRequests() {
       return;
     }
     keep();
-    Alert.alert('Suggestion not sent', 'Portava does not have your suggestion. You can send it again.', [{ text: 'Not now', style: 'cancel' }, { text: 'Send it again', onPress: reopen }]);
+    Alert.alert('Suggestion not sent', 'Portava does not have your suggestion. You can send it again.', here.current ? [{ text: 'Not now', style: 'cancel' }, { text: 'Send it again', onPress: reopen }] : undefined); // the page with the form can be gone
   }, []);
 
   const handleSuggest = useCallback(async (payload: Suggested) => {
@@ -524,7 +534,7 @@ export default function BuddyRequests() {
       const at = Date.now(), res = await rentABuddy.suggestChanges(id, payload);
       if (!res.ok) {
         if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
-        if (noReply(res)) { unsure.current.set(id, { payload, at }); await findSuggestion(booking); return; }
+        if (noReply(res)) { unsure.current.set(id, { payload, at, gaveUpAt: Date.now() }); await findSuggestion(booking); return; }
         Alert.alert('Error', bookingErrorCopy(res.error, 'Could not send suggestion.'));
         return;
       }
@@ -565,7 +575,8 @@ export default function BuddyRequests() {
               booking={item}
               onAccept={(id) => acting !== id && handleAccept(id)}
               onDecline={(id) => setDeclineId(id)}
-              onSuggest={(bk) => { if (!unsure.current.has(bk.id)) setSuggestBooking(bk); else void findSuggestion(bk); }}
+              looking={looking.includes(item.id)}
+              onSuggest={(bk) => { if (looking.includes(bk.id)) return; if (!unsure.current.has(bk.id)) setSuggestBooking(bk); else void findSuggestion(bk); }}
             />
           )}
           contentContainerStyle={{

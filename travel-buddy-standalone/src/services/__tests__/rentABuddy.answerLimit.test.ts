@@ -7,7 +7,7 @@
 import { registerHooks } from 'node:module';
 import { afterEach, before, beforeEach, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { changeNotice, noReply } from '../rentABuddyBookingErrors.ts';
+import { changeNotice, findLate, LATE_ARRIVAL_MS, noReply } from '../rentABuddyBookingErrors.ts';
 import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
 
 const session = { token: 'x.y.z' as string | null, wait: null as Promise<void> | null };
@@ -161,6 +161,30 @@ it('what was sent before is found again, or is said to be unknown', async () => 
   assert.equal(await rab.findSentOffer('r', { proposedPriceUsd: 40 } as never, now), null);
   answer(200, { offers: [{ id: 'o', requestId: 'r', status: 'pending', proposedPriceUsd: 40, createdAt }] }, now);
   assert.equal(await rab.findSentOffer('r', { proposedPriceUsd: 40 } as never, now), 'o');
+  answer(500, { error: 'db_error' });
+  assert.equal(await rab.findSentOffer('r', { proposedPriceUsd: 40 } as never, now), undefined);
+});
+
+it('"not there" is said only once it can no longer arrive', async () => {
+  /** What each look answers, from the first on; the last answer stays. Returns when the looks were made and what came out. */
+  const run = async (answers: Array<string | null | undefined>, gaveUpBefore = 0, wanted?: () => boolean) => {
+    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+    const looks: number[] = [];
+    let out: { found: unknown } | null = null;
+    void findLate(async () => { looks.push(Date.now() - 1_000_000); return answers[Math.min(looks.length, answers.length) - 1]; }, 1_000_000 - gaveUpBefore, wanted).then((found) => { out = { found }; });
+    for (let second = 0; second < 60; second += 1) { await turns(() => out !== null); if (!out) mock.timers.tick(1_000); }
+    mock.timers.reset();
+    return [out!.found, looks];
+  };
+  assert.equal(LATE_ARRIVAL_MS, 15_000);
+  assert.deepEqual(await run([null]), [null, [0, 3_000, 6_000, 9_000, 12_000, 15_000]]);
+  assert.deepEqual(await run([null, null, 'late']), ['late', [0, 3_000, 6_000]]);
+  assert.deepEqual(await run([null, undefined]), [undefined, [0, 3_000]], 'a look that could not be read says so at once');
+  assert.deepEqual(await run([null], 7_000), [null, [0, 3_000, 6_000, 9_000]], 'asked again seven seconds later');
+  assert.deepEqual(await run([null], 60_000), [null, [0]], 'asked again a minute later');
+  assert.deepEqual(await run([null], -60_000), [null, [0, 3_000, 6_000, 9_000, 12_000, 15_000]], 'the clock of the phone was set back');
+  let asked = 0;
+  assert.deepEqual(await run([null], 0, () => (asked += 1) < 2), [null, [0, 3_000]], 'nobody waits for it any more');
 });
 
 /** One of each, as it was sent and as the server gives it back, and a value in which another one differs. */

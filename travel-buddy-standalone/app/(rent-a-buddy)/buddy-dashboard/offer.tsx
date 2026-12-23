@@ -283,7 +283,7 @@ export default function BuddyOffer() {
         <SentCheckNotice check={check} what="offer" onOpen={(_, sure) => router[sure ? 'replace' : 'push']('/(rent-a-buddy)/buddy-dashboard/my-offers' as any)} />
         <TravelButton
           label={sending ? 'Sending…' : 'Send offer'}
-          onPress={check.locked ? undefined : handleSend}
+          onPress={check.locked ? undefined : () => { void handleSend(); }}
           variant={canSend() && !check.locked ? 'primary' : 'ghost'}
           full
           icon={sending

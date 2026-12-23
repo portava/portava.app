@@ -283,3 +283,24 @@ export function changeNotice(res: Parameters<typeof noReply>[0], title: string, 
 export function mayHaveArrived(res: Parameters<typeof noReply>[0]): boolean {
   return noReply(res) || (!res.ok && (res.httpStatus ?? 0) >= 500);
 }
+
+/**
+ * How long something that was sent may still arrive after the app stopped waiting for the reply. The connection can break
+ * while the server is still checking it, and a look finds only what is stored.
+ */
+export const LATE_ARRIVAL_MS = 15_000;
+const LOOK_AGAIN_MS = 3_000;
+
+/**
+ * Looks for it until it is there, or until it can no longer arrive: only then is `null` true. `undefined`, a look that
+ * could not be read, is an answer at once. `gaveUpAt`: when the app stopped waiting. `wanted`: false once nobody asks any more.
+ */
+export async function findLate<T>(find: () => Promise<T | null | undefined>, gaveUpAt: number, wanted: () => boolean = () => true): Promise<T | null | undefined> {
+  let left = Math.min(LATE_ARRIVAL_MS, gaveUpAt + LATE_ARRIVAL_MS - Date.now());
+  for (;;) {
+    const found = await find();
+    if (found !== null || left <= 0 || !wanted()) return found;
+    left -= LOOK_AGAIN_MS;
+    await new Promise<void>((done) => { setTimeout(done, LOOK_AGAIN_MS); });
+  }
+}

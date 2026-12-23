@@ -248,7 +248,7 @@ export default function OfferCreate() {
         <SentCheckNotice check={check} what="offer" onOpen={(_, sure) => router[sure ? 'replace' : 'push']('/(rent-a-buddy)/buddy-dashboard/my-offers' as any)} />
         <Pressable
           style={[s.submitBtn, (submitting || check.locked || !proposedPriceUsd) && s.submitBtnDisabled]}
-          onPress={submit}
+          onPress={() => { void submit(); }}
           disabled={submitting || check.locked || !proposedPriceUsd}
         >
           <Send size={16} color="#fff" />

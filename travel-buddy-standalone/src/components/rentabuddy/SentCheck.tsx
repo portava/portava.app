@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { color, space, type as typography } from '../../theme/tokens.ts';
 import type { SentFound } from '../../services/rentABuddy.ts';
+import { findLate } from '../../services/rentABuddyBookingErrors.ts';
 
 /** `like`: the server has one that may be this one or an earlier one. The person looks; it is never called sent. */
 type SentState = { is: 'checking' | 'unread' | 'absent' } | { is: 'sent'; id: string; form: string } | { is: 'like'; id: string };
@@ -15,17 +16,17 @@ export interface SentCheck { state: SentState | null; locked: boolean; look: (fi
 /** `form` is what would be sent now, as text. "Sent" is said only of the form that was sent: another one is another request. */
 export function useSentCheck(form = ''): SentCheck {
   const [found, setState] = useState<SentState | null>(null);
-  const last = useRef<{ find: FindSent; form: string } | null>(null), turn = useRef(0);
+  const last = useRef<{ find: FindSent; form: string; gaveUpAt: number } | null>(null), turn = useRef(0);
   useEffect(() => () => { turn.current += 1; }, []);
-  const run = useCallback(async (asked: { find: FindSent; form: string }) => {
+  const run = useCallback(async (asked: { find: FindSent; form: string; gaveUpAt: number }) => {
     const mine = ++turn.current;
     last.current = asked;
     setState({ is: 'checking' });
-    const id = await asked.find().catch(() => undefined);
+    const id = await findLate(asked.find, asked.gaveUpAt, () => mine === turn.current).catch(() => undefined);
     if (mine !== turn.current) return;
     setState(id === undefined ? { is: 'unread' } : id === null ? { is: 'absent' } : typeof id === 'string' ? { is: 'sent', id, form: asked.form } : { is: 'like', id: id.like });
   }, []);
-  const look = useCallback((find: FindSent) => run({ find, form }), [run, form]);
+  const look = useCallback((find: FindSent) => run({ find, form, gaveUpAt: Date.now() }), [run, form]);
   const again = useCallback(() => { if (last.current) void run(last.current); }, [run]);
   const clear = useCallback(() => { turn.current += 1; setState(null); }, []);
   const state = found?.is === 'sent' && found.form !== form ? null : found;
@@ -37,7 +38,7 @@ export function SentCheckNotice({ check, what, onOpen }: { check: SentCheck; wha
   const { state } = check;
   if (!state) return null;
   const said = {
-    checking: `Portava did not answer. Checking whether your ${what} was sent…`,
+    checking: `Portava did not answer. Checking whether your ${what} was sent. This can take a moment…`,
     unread: `Your ${what} may or may not have been sent, and that could not be checked. Check again before you send another.`,
     absent: `Portava does not have your ${what}. You can send it again.`,
     sent: `Your ${what} was sent. You do not need to send it again.`,

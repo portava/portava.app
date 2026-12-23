@@ -56,7 +56,7 @@ jest.mock('../../../src/services/safeReturn', () => ({
 jest.mock('../../../src/services/rentABuddy', () => ({
   ...jest.requireActual('../../../src/services/rentABuddy'),
   getBooking: jest.fn(), addExtraTime: jest.fn(), rebookBooking: jest.fn(), findSentBooking: jest.fn(), completeBooking: jest.fn(), getBuddyBlockedDates: jest.fn(),
-  getBuddyProfile: jest.fn(), createBooking: jest.fn(), checkoutAppointmentOptions: jest.fn(), createRequest: jest.fn(), findSentRequest: jest.fn(), createBuddyOffer: jest.fn(), findSentOffer: jest.fn(),
+  getBuddyProfile: jest.fn(), createBooking: jest.fn(), checkoutAppointmentOptions: jest.fn(), createRequest: jest.fn(), findSentRequest: jest.fn(), createBuddyOffer: jest.fn(), submitOffer: jest.fn(), getPricingSuggestion: jest.fn(), findSentOffer: jest.fn(),
   submitReview: jest.fn(), getReviewRight: jest.fn(), getRequest: jest.fn(), getRequestOffers: jest.fn(), acceptOffer: jest.fn(), declineOffer: jest.fn(),
   getDashboardRequests: jest.fn(), acceptBooking: jest.fn(), suggestChanges: jest.fn(), getBookingChangeRequests: jest.fn(), listMyBuddySessions: jest.fn(), startBooking: jest.fn(),
   getDashboardPackages: jest.fn(), createPackage: jest.fn(), getMySavedBuddies: jest.fn(), unsaveBuddy: jest.fn(), getMyRequests: jest.fn(), feelUnsafe: jest.fn(),
@@ -70,6 +70,7 @@ import BookingDetail from '../booking/[id]';
 import Active from '../active';
 import RequestBuddy from '../request-buddy';
 import BuddyOffer from '../buddy-dashboard/offer';
+import OfferCreate from '../buddy-dashboard/offer-create';
 import Review from '../review';
 import Offers from '../offers';
 import Requests from '../buddy-dashboard/requests';
@@ -89,6 +90,11 @@ const lost = { ok: false, error: 'network_error', transportFailed: true };
 const unanswered = { ok: false, error: 'no_answer', transportFailed: true };
 const settle = () => act(async () => { for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0)); });
 const press = async (what: Parameters<typeof fireEvent.press>[0]) => { await fireEvent.press(what); await settle(); };
+/** The pauses between two looks for something that may still arrive (findLate) are in the test's hands. */
+let pauses: Array<() => void> = [];
+const lookAgain = async () => { await act(async () => { for (const go of pauses.splice(0)) go(); }); await settle(); };
+/** Until it can no longer arrive. */
+const lookToTheEnd = async () => { let looks = 0; for (; pauses.length > 0 && looks < 20; looks += 1) await lookAgain(); return looks; };
 const calls = () => (Alert.alert as unknown as jest.Mock).mock.calls;
 const alerts = () => calls().map((c) => c.slice(0, 2).join(': '));
 const answerAlert = async (text: string | RegExp) => { const b = (calls().at(-1)![2] as Array<{ text: string; onPress?: () => void }>).find((x) => (typeof text === 'string' ? x.text === text : text.test(x.text)))!; await act(async () => { b.onPress?.(); }); await settle(); };
@@ -110,6 +116,9 @@ const buddy = {
 
 beforeEach(async () => {
   mockTime = '10:00';
+  pauses = [];
+  const wait = globalThis.setTimeout;
+  jest.spyOn(globalThis, 'setTimeout').mockImplementation(((go: () => void, ms?: number) => (ms === 3_000 ? pauses.push(go) : wait(go, ms))) as never);
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   for (const f of Object.values(service)) if (jest.isMockFunction(f)) (f as unknown as jest.Mock).mockReset().mockResolvedValue(lost);
   (router.replace as jest.Mock).mockClear(); (router.push as jest.Mock).mockClear();
@@ -159,6 +168,8 @@ describe('booking page and live session', () => {
     expect(shut('Book again')).toBe(true);
     on('findSentBooking').mockResolvedValue(null);
     await press(screen.getByText('Check again'));
+    expect(shut('Book again')).toBe(true); // it may still arrive
+    await lookToTheEnd();
     expect(shut('Book again')).toBe(false);
     expect(on('rebookBooking')).toHaveBeenCalledTimes(1);
   });
@@ -199,22 +210,56 @@ describe('what the server would file twice', () => {
       await fireEvent.changeText(screen.getByPlaceholderText('e.g. 75'), '40');
       await press(screen.getByTestId('pick-offer-date'));
     }, () => screen.getByText('Send offer')],
+    ['an offer on the long form', 'submitOffer', 'findSentOffer', async () => {
+      on('getRequest').mockResolvedValue(ok({ request: { id: 'req-1', city: 'Lisbon', category: 'food', durationMinutes: 120, groupSize: 1, notes: null } }));
+      await render(<OfferCreate />); await settle();
+      await fireEvent.changeText(screen.getByPlaceholderText('e.g. 80'), '40');
+    }, () => screen.getByText('Send Offer')],
   ];
+  /** The shared button of the short offer form has no such state: a press does nothing. */
+  const isShut = (send: string, button: () => any) => { if (send !== 'createBuddyOffer') expect(shut(button())).toBe(true); };
   it.each(cases)('%s: shut while unknown, open again once it is known to be missing', async (_, send, find, open, button) => {
     on(send).mockResolvedValue(unanswered);
     on(find).mockResolvedValue(undefined);
     await open();
     await press(button());
     expect(screen.getByTestId('sent-check')).toBeTruthy();
-    if (send !== 'createBuddyOffer') expect(shut(button())).toBe(true); // the shared button of the offer has no such state: a press does nothing
+    isShut(send, button);
     await press(button());
     expect(on(send)).toHaveBeenCalledTimes(1);
     on(find).mockResolvedValue(null);
     await press(screen.getByText('Check again'));
+    await lookToTheEnd();
+    expect(screen.getByText(/Portava does not have your .*You can send it again/)).toBeTruthy();
     expect(on(send)).toHaveBeenCalledTimes(1);
     expect(shut(button())).toBe(false);
     await press(button());
     expect(on(send)).toHaveBeenCalledTimes(2);
+  });
+  it.each(cases)('%s: one that is stored after the first look is found, and the button never opens', async (_, send, find, open, button) => {
+    on(send).mockResolvedValue(unanswered);
+    on(find).mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValue('found-1');
+    await open();
+    await press(button());
+    for (let look = 0; look < 2; look += 1) {
+      expect(screen.getByText(/Checking whether your .* was sent/)).toBeTruthy();
+      expect(screen.queryByText(/does not have/)).toBeNull();
+      const there = () => screen.queryByText(/^Sending…$/) ?? button(); // an offer's button says so meanwhile
+      isShut(send, there);
+      await press(there());
+      await lookAgain();
+    }
+    expect(screen.getByText(/was sent. You do not need to send it again/)).toBeTruthy();
+    expect([on(send).mock.calls.length, on(find).mock.calls.length, pauses.length]).toEqual([1, 3, 0]);
+  });
+  it.each(cases)('%s: nobody looks any more once the page is gone', async (_, send, find, open, button) => {
+    on(send).mockResolvedValue(unanswered);
+    on(find).mockResolvedValue(null);
+    await open();
+    await press(button());
+    await screen.unmount();
+    await lookToTheEnd();
+    expect(on(find)).toHaveBeenCalledTimes(2);
   });
   it('a booking request: another time is another booking once the first was found, and not before', async () => {
     on('createBooking').mockResolvedValue(unanswered);
@@ -264,6 +309,11 @@ describe('what the server would file twice', () => {
     await press(screen.getByText('Suggest changes'));
     await fireEvent.changeText(screen.getByPlaceholderText('Explain the suggested change…'), 'Rain in the morning');
     await press(screen.getByText('Send suggestion'));
+    expect(screen.getByText(/Checking whether your suggestion was sent/)).toBeTruthy();
+    await press(screen.getByText('Suggest changes')); // neither a second form nor a second look
+    expect([screen.queryByText('Send suggestion'), pauses.length, alerts()]).toEqual([null, 1, []]);
+    await lookToTheEnd();
+    expect(screen.queryByText(/Checking whether your suggestion was sent/)).toBeNull();
     expect(alerts()).toEqual([expect.stringMatching(/^Suggestion not sent/)]);
     await answerAlert('Send it again');
     expect(screen.getByDisplayValue('Rain in the morning')).toBeTruthy();
@@ -273,6 +323,23 @@ describe('what the server would file twice', () => {
     await answerAlert('Open booking');
     expect(router.push).toHaveBeenCalledWith({ pathname: '/(rent-a-buddy)/booking/[id]', params: { id: 'bk-1' } });
     expect(alerts().join()).not.toMatch(/Suggestion sent/);
+  });
+
+  it('a suggestion that is stored after the first look was sent; and one that never comes is told without the form when the page is gone', async () => {
+    on('getDashboardRequests').mockResolvedValue(ok({ requests: [row({ status: 'pending' })] }));
+    on('suggestChanges').mockResolvedValue(unanswered);
+    on('getBookingChangeRequests').mockResolvedValue({ ...ok({ changeRequests: [] }), serverMs: Date.now() });
+    const suggest = async () => { await render(<Requests />); await settle(); await press(screen.getByText('Suggest changes')); await press(screen.getByText('Send suggestion')); };
+    await suggest();
+    await screen.unmount();
+    await lookToTheEnd();
+    expect(alerts()).toEqual([expect.stringMatching(/^Suggestion not sent/)]);
+    expect(calls()[0]![2]).toBeUndefined();
+    await suggest();
+    on('getBookingChangeRequests').mockResolvedValue(stored(on('suggestChanges').mock.calls[1]![1], Date.now()));
+    await lookAgain();
+    expect(alerts().slice(1)).toEqual([expect.stringMatching(/^Suggestion sent/)]);
+    expect(on('suggestChanges')).toHaveBeenCalledTimes(2);
   });
 
   it.each(cases)('%s: one that may be an earlier one is not called sent, and the person looks', async (_, send, find, open, button) => {
@@ -340,6 +407,7 @@ it('an add-on that Portava does not have can be saved again, and one that could 
   expect(alerts().at(-1)).toMatch(/^No reply yet: .*could not be checked/);
   on('getDashboardAddons').mockResolvedValue(ok({ addons: [] }));
   await press(screen.getByText('Save add-on'));
+  await lookToTheEnd();
   expect(alerts().at(-1)).toMatch(/^No reply yet: Portava does not have this add-on/);
   expect(on('createAddon')).toHaveBeenCalledTimes(2);
 });
@@ -459,4 +527,47 @@ describe('safety', () => {
     expect(alerts().at(-1)).toMatch(/^No reply yet: Portava did not answer.*emergency services/);
     expect(on('feelUnsafe')).toHaveBeenCalledWith(null, 'Emergency button pressed from Safety Tools.');
   });
+});
+
+it.each([
+  ['an add-on', Addons, 'getDashboardAddons', 'createAddon', 'addons', /(Create|Add|New).*add-on/i, 'e.g. VIP Club Access', 'e.g. 20', 'Save add-on'],
+  ['a package', Packages, 'getDashboardPackages', 'createPackage', 'packages', /(Create|Add|New).*package/i, 'e.g. Bangkok Night Market Tour', 'e.g. 60', 'Save package'],
+] as const)('%s that is stored after the first look is not saved twice, and its answer leaves another form alone', async (_, Page, read, create, list, add, title, price, save) => {
+  on(read).mockResolvedValue(ok({ [list]: [] }));
+  on(create).mockResolvedValue(unanswered);
+  await render(<Page />); await settle();
+  const fill = async (name: string) => {
+    await press(screen.getAllByText(add).at(-1)!);
+    await fireEvent.changeText(screen.getByPlaceholderText(title), name);
+    await fireEvent.changeText(screen.getByPlaceholderText(price), '20');
+  };
+  await fill('Pickup');
+  await press(screen.getByText(save));
+  await press(screen.getByText('Checking whether it was saved…'));
+  expect([on(create).mock.calls.length, screen.queryByText(save), alerts()]).toEqual([1, null, []]);
+  await act(async () => { for (let node: any = screen.getByPlaceholderText(title); node; node = node.parent) if (node.props.onRequestClose) { node.props.onRequestClose(); break; } });
+  await fill('Another one');
+  on(read).mockResolvedValue(ok({ [list]: [{ id: 'new-1', title: 'Pickup', category: 'food', durationH: 2, maxGroup: 4, priceUsd: 20, isActive: true, stops: [] }] }));
+  await lookAgain();
+  expect(screen.getByDisplayValue('Another one')).toBeTruthy();
+  expect([on(create).mock.calls.length, alerts(), pauses.length]).toEqual([1, [], 0]);
+  await press(screen.getByText(save));
+  expect(on(create)).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  ['an add-on', Addons, 'getDashboardAddons', 'createAddon', 'addons', /(Create|Add|New).*add-on/i, 'e.g. VIP Club Access', 'e.g. 20', 'Save add-on'],
+  ['a package', Packages, 'getDashboardPackages', 'createPackage', 'packages', /(Create|Add|New).*package/i, 'e.g. Bangkok Night Market Tour', 'e.g. 60', 'Save package'],
+] as const)('%s is saved once by a double press, before the button could change', async (_, Page, read, create, list, add, title, price, save) => {
+  on(read).mockResolvedValue(ok({ [list]: [] }));
+  on(create).mockReturnValue(new Promise(() => {}));
+  await render(<Page />); await settle();
+  await press(screen.getAllByText(add).at(-1)!);
+  await fireEvent.changeText(screen.getByPlaceholderText(title), 'Pickup');
+  await fireEvent.changeText(screen.getByPlaceholderText(price), '20');
+  let node: any = screen.getByText(save);
+  while (!node.props.onPress && !node.props.onClick) node = node.parent;
+  const go = node.props.onPress ?? node.props.onClick;
+  await act(async () => { go({ stopPropagation() {} }); go({ stopPropagation() {} }); });
+  expect(on(create)).toHaveBeenCalledTimes(1);
 });

@@ -15,7 +15,7 @@ import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyPackage, BuddyCategory } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
 
 const CATEGORIES: { value: string; label: string }[] = [
   { value: 'arrival', label: 'Arrival Support' },
@@ -56,10 +56,13 @@ function emptyForm(): PackageForm {
 
 function EditSheet({
   pkg,
+  busy,
   onClose,
   onSave,
 }: {
   pkg: PackageForm;
+  /** What is happening to the last save, or null. */
+  busy: string | null;
   onClose: () => void;
   onSave: (form: PackageForm) => void;
 }) {
@@ -187,9 +190,9 @@ function EditSheet({
 
         <View style={[sh.footer, { paddingBottom: insets.bottom + space.md }]}>
           <TravelButton
-            label="Save package"
-            onPress={() => onSave(form)}
-            variant={canSave() ? 'primary' : 'ghost'}
+            label={busy ?? 'Save package'}
+            onPress={busy ? undefined : () => onSave(form)}
+            variant={canSave() && !busy ? 'primary' : 'ghost'}
             full
             icon={<Save size={14} color={canSave() ? color.onInk : color.mute} />}
           />
@@ -243,7 +246,7 @@ export default function BuddyPackages() {
   const [error, setError] = useState<string | null>(null);
   const [packages, setPackages] = useState<BuddyPackage[]>([]);
   const [editing, setEditing] = useState<{ pkg: BuddyPackage | null; form: PackageForm } | null>(null);
-  const saveLockRef = useRef(false);
+  const saveLockRef = useRef(false), [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -259,6 +262,8 @@ export default function BuddyPackages() {
     if (!editing) return;
     if (saveLockRef.current) return;
     saveLockRef.current = true;
+    setBusy('Saving…');
+    const mine = editing, done = () => setEditing((shown) => (shown === mine ? null : shown)); // what comes back closes only the form it was sent from
     const payload = {
       title: form.title,
       description: form.description || null,
@@ -279,20 +284,25 @@ export default function BuddyPackages() {
         const res = await rentABuddy.createPackage(payload as any);
         if (noReply(res)) {
           // The server adds one each time: look for it before it can be saved again.
-          const now = await rentABuddy.getDashboardPackages();
-          const added = now.ok && now.data.packages.some((p) => p.title === payload.title && !packages.some((was) => was.id === p.id));
-          if (now.ok) setPackages(now.data.packages);
-          if (!added) { Alert.alert('No reply yet', now.ok ? 'Portava does not have this package. You can save it again.' : 'This package may or may not have been saved, and that could not be checked. Close this and look at your list before you save it again.'); return; }
-          setEditing(null);
+          setBusy('Checking whether it was saved…');
+          const added = await findLate(async () => {
+            const now = await rentABuddy.getDashboardPackages();
+            if (!now.ok) return undefined;
+            setPackages(now.data.packages);
+            return now.data.packages.find((p) => p.title === payload.title && !packages.some((was) => was.id === p.id)) ?? null;
+          }, Date.now());
+          if (!added) { Alert.alert('No reply yet', added === null ? 'Portava does not have this package. You can save it again.' : 'This package may or may not have been saved, and that could not be checked. Close this and look at your list before you save it again.'); return; }
+          done();
           return;
         }
         if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error)); return; }
         if (!res.data.pkg) { Alert.alert('Error', 'Could not create package'); return; }
         setPackages((prev) => [...prev, res.data.pkg!]);
       }
-      setEditing(null);
+      done();
     } finally {
       saveLockRef.current = false;
+      setBusy(null);
     }
   }
 
@@ -361,7 +371,7 @@ export default function BuddyPackages() {
       />
 
       {editing && (
-        <EditSheet pkg={editing.form} onClose={() => setEditing(null)} onSave={handleSave} />
+        <EditSheet pkg={editing.form} busy={busy} onClose={() => setEditing(null)} onSave={(form) => { void handleSave(form); }} />
       )}
     </View>
   );

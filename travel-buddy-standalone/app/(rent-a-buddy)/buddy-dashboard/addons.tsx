@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, FlatList, StyleSheet, Pressable, Alert, Modal,
   TextInput, Switch, ScrollView,
@@ -14,7 +14,7 @@ import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyAddon } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
 
 const PRESET_ADDONS: Array<{ title: string; description: string; defaultPrice: number }> = [
   { title: 'Extra Hour', description: 'Extend the booking by one additional hour', defaultPrice: 25 },
@@ -40,10 +40,13 @@ function emptyForm(): AddonForm {
 
 function EditSheet({
   form: initial,
+  busy,
   onClose,
   onSave,
 }: {
   form: AddonForm;
+  /** What is happening to the last save, or null. */
+  busy: string | null;
   onClose: () => void;
   onSave: (f: AddonForm) => void;
 }) {
@@ -138,9 +141,9 @@ function EditSheet({
         </KeyboardSafeView>
         <View style={[sh.footer, { paddingBottom: insets.bottom + space.md }]}>
           <TravelButton
-            label="Save add-on"
-            onPress={() => onSave(form)}
-            variant={canSave() ? 'primary' : 'ghost'}
+            label={busy ?? 'Save add-on'}
+            onPress={busy ? undefined : () => onSave(form)}
+            variant={canSave() && !busy ? 'primary' : 'ghost'}
             full
             icon={<Save size={14} color={canSave() ? color.onInk : color.mute} />}
           />
@@ -185,6 +188,7 @@ export default function BuddyAddons() {
   const [error, setError] = useState<string | null>(null);
   const [addons, setAddons] = useState<BuddyAddon[]>([]);
   const [editing, setEditing] = useState<{ addon: BuddyAddon | null; form: AddonForm } | null>(null);
+  const saveLockRef = useRef(false), [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -196,29 +200,41 @@ export default function BuddyAddons() {
 
   useEffect(() => { load(); }, [load]);
 
+  /** One save at a time. `mine`: what comes back closes only the form it was sent from. */
   async function handleSave(form: AddonForm) {
-    if (!editing) return;
+    if (!editing || saveLockRef.current) return;
+    saveLockRef.current = true;
+    setBusy('Saving…');
+    try { await save(form, editing); } finally { saveLockRef.current = false; setBusy(null); }
+  }
+
+  async function save(form: AddonForm, mine: NonNullable<typeof editing>) {
+    const done = () => setEditing((shown) => (shown === mine ? null : shown));
     const payload = { title: form.title, description: form.description || null, priceUsd: form.priceUsd, isActive: form.isActive };
-    if (editing.addon) {
-      const res = await rentABuddy.updateAddon(editing.addon.id, payload);
+    if (mine.addon) {
+      const res = await rentABuddy.updateAddon(mine.addon.id, payload);
       if (!res.ok) { Alert.alert(...changeNotice(res, 'Error', undefined, REPEAT_IS_SAFE)); return; }
-      setAddons((prev) => prev.map((a) => a.id === editing.addon!.id ? { ...a, ...payload } : a));
+      setAddons((prev) => prev.map((a) => a.id === mine.addon!.id ? { ...a, ...payload } : a));
     } else {
       const res = await rentABuddy.createAddon({ title: form.title, description: form.description || null, priceUsd: form.priceUsd });
       if (noReply(res)) {
         // The server adds one each time: look for it before it can be saved again.
-        const now = await rentABuddy.getDashboardAddons();
-        const added = now.ok && now.data.addons.some((a) => a.title === form.title && !addons.some((was) => was.id === a.id));
-        if (now.ok) setAddons(now.data.addons);
-        if (!added) { Alert.alert('No reply yet', now.ok ? 'Portava does not have this add-on. You can save it again.' : 'This add-on may or may not have been saved, and that could not be checked. Close this and look at your list before you save it again.'); return; }
-        setEditing(null);
+        setBusy('Checking whether it was saved…');
+        const added = await findLate(async () => {
+          const now = await rentABuddy.getDashboardAddons();
+          if (!now.ok) return undefined;
+          setAddons(now.data.addons);
+          return now.data.addons.find((a) => a.title === form.title && !addons.some((was) => was.id === a.id)) ?? null;
+        }, Date.now());
+        if (!added) { Alert.alert('No reply yet', added === null ? 'Portava does not have this add-on. You can save it again.' : 'This add-on may or may not have been saved, and that could not be checked. Close this and look at your list before you save it again.'); return; }
+        done();
         return;
       }
       if (!res.ok) { Alert.alert('Error', bookingErrorCopy(res.error)); return; }
       if (!res.data.addon) { Alert.alert('Error', 'Could not create add-on'); return; }
       setAddons((prev) => [...prev, res.data.addon!]);
     }
-    setEditing(null);
+    done();
   }
 
   async function handleDelete(id: string) {
@@ -282,7 +298,7 @@ export default function BuddyAddons() {
       />
 
       {editing && (
-        <EditSheet form={editing.form} onClose={() => setEditing(null)} onSave={handleSave} />
+        <EditSheet form={editing.form} busy={busy} onClose={() => setEditing(null)} onSave={(form) => { void handleSave(form); }} />
       )}
     </View>
   );

@@ -713,6 +713,25 @@ describe('a voice message', () => {
       expect([phase(), error(), onClose.mock.calls.length]).toEqual(['Ready to send · 0:04', 'Cancelled. Nothing was sent.', 0]);
     });
 
+    it('the end of the cancelled upload does not hide the one that was started after it', async () => {
+      const { view, sheet, uploaded } = await again();
+      await press('Cancel sending');
+      upload.mockReturnValueOnce(new Promise(() => {}));
+      await press('Send voice message');
+      await uploaded();
+      await view.rerender(sheet(false)); await view.rerender(sheet());
+      expect(phase()).toBe('Sending…');
+    });
+
+    it('its end closes the sheet the way the screen wants it by then', async () => {
+      const { onClose, uploaded } = await again('closed too');
+      const newer = jest.fn();
+      await screen.rerender(<VoiceRecorderSheet visible threadId="t" encrypted={false} onClose={newer} upload={upload} />);
+      request.mockResolvedValueOnce(answer(201, { id: 'm' }));
+      await uploaded();
+      expect([onClose.mock.calls.length, newer.mock.calls.length]).toEqual([0, 1]);
+    });
+
     it('Cancel after it left the phone: it says so, also when the sheet is opened once more, and it can be taken back', async () => {
       const { view, sheet, uploaded, onClose } = await again();
       const it = held();
