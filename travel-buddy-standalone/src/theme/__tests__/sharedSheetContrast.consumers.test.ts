@@ -722,7 +722,8 @@ function tripsCardAdopters(): TokenAdopter[] {
       err(prv, 'privacy.readFailed', prvCard, '<Text style={[s.detail, { color: color.signalStrong }]}>', [[prv, '<View testID="plan-privacy-read-failed">'],
         [prv, "<Text style={[s.detail, { color: color.signalStrong }]}>\n                Couldn&apos;t read this trip&apos;s plan — {read.state === 'off' ? 'not signed in' : read.detail}"]]),
       err(prv, 'privacy.refused', prvCard, '<Text style={[s.detail, { color: color.signalStrong }]} testID={`plan-privacy-refused-${item.id}`}>Not changed — {res.detail}</Text>'),
-      err(prv, 'privacy.unreached', prvCard, '<Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip — {res.detail}. Nothing changed.</Text>'),
+      err(prv, 'privacy.unreached', prvCard, '<Text accessibilityRole="alert" style={[s.detail, { color: color.signalStrong }]}>',
+        [[prv, 'We could not confirm your change.'], [prv, 'Check who can see your plans before changing them again.']]),
     ]),
     card(dc, /<TripDecisionComposer\b/, [TRIP], [
       faint(dc, 'decision.consequence.placeholder', dcCard, 'placeholder="If nothing is decided… (optional)" placeholderTextColor={color.mute}', [unfilledInput(dc)]),
