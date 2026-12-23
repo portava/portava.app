@@ -180,3 +180,22 @@ export async function meetupEntry(
     return "unread";
   }
 }
+
+/**
+ * Of these meetups, the ones this person may open, in the order given. Null when
+ * that could not be read for any of them: say "try again", never "no meetups".
+ * The rows need id, trip_id, creator_id, visibility and circle_owner_id: a reader
+ * that did not select them opens nothing. `people`, when given, must cover the
+ * person and the creators.
+ */
+export async function openMeetups<T extends Parameters<typeof meetupEntry>[1]>(
+  sc: Reader,
+  meetups: readonly T[],
+  userId: string,
+  people?: MeetupTripPeople,
+): Promise<T[] | null> {
+  if (meetups.length === 0) return [];
+  const onTrip = people ?? await readMeetupTripPeople(sc, meetups.map((m) => m.trip_id), [userId, ...meetups.map((m) => m.creator_id)]);
+  const entries = await Promise.all(meetups.map((m) => meetupEntry(sc, m, userId, onTrip)));
+  return entries.includes("unread") ? null : meetups.filter((_, i) => entries[i] === "open");
+}

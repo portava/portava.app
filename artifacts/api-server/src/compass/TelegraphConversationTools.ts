@@ -64,7 +64,7 @@ import {
   visibleFromOf,
   withinWindow,
 } from "../services/groupChatHistoryBound.js";
-import { projectPublicWindows, windowRelationshipFromEdges, type ViewerRelationship } from "../services/passport/OpenToPlansService.js"; import { canMessage } from "../lib/messagingPermissions.js";
+import { projectPublicWindows, windowRelationshipFromEdges, type ViewerRelationship } from "../services/passport/OpenToPlansService.js"; import { canMessage } from "../lib/messagingPermissions.js"; import { openMeetups } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js";
 
 const log = rootLogger.child({ mod: "telegraphCompassTools" });
 
@@ -301,7 +301,7 @@ export async function telegraphGetSharedPlans(
 
   const { data: meetups, error } = await sc
     .from("meetups")
-    .select("id, title, location_name, approximate_date, time_block, status, starts_at")
+    .select("id, title, location_name, approximate_date, time_block, status, starts_at, trip_id, creator_id, visibility, circle_owner_id")
     .eq("chat_thread_id", gate.conversationId)
     .neq("status", "cancelled")
     .order("created_at", { ascending: false })
@@ -309,9 +309,9 @@ export async function telegraphGetSharedPlans(
   if (error) {
     log.warn({ err: error, conversationId: gate.conversationId }, "shared plans unreadable");
     return refuse("plans_unavailable", true);
-  }
-
-  const plans = ((meetups as any[]) ?? []).map((m) => ({
+  } const open = await openMeetups(coalescingClient(sc), (meetups as any[]) ?? [], userId); if (!open) log.warn({ conversationId: gate.conversationId }, "shared plans: who may open them is unreadable"); if (!open) return refuse("plans_unavailable", true);
+  // Being in the chat is not enough: a plan is listed only to somebody who may open its meetup.
+  const plans = open.map((m) => ({
     id: String(m.id),
     title: String(m.title ?? ""),
     // `location_name` is a human place NAME, capped at 300 chars by a CHECK —

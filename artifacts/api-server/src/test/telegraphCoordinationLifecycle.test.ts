@@ -107,13 +107,13 @@ function makeClient(state: State = {}) {
       { thread_id: THREAD, user_id: ALICE, left_at: null, visible_from_at: null, last_read_at: null },
       { thread_id: THREAD, user_id: BOB, left_at: null, visible_from_at: null, last_read_at: null },
     ],
-    blocks: [],
+    blocks: [], trips: [{ id: "70000000-0000-4000-8000-000000000001", owner_id: ALICE }], trip_members: [ALICE, BOB].map((user_id) => ({ trip_id: "70000000-0000-4000-8000-000000000001", user_id, role: "member", status: "accepted" })),
     meetups: state.noPlan
       ? []
       : [
           {
             id: MEETUP,
-            title: "Dinner",
+            title: "Dinner", creator_id: BOB, trip_id: "70000000-0000-4000-8000-000000000001", visibility: "trip",
             starts_at: min(30),
             ends_at: min(180),
             status: "confirmed",

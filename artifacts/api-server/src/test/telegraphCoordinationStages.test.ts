@@ -252,9 +252,9 @@ function makeClient(w: World) {
     message_thread_members: [
       { thread_id: THREAD, user_id: ALICE, left_at: null, visible_from_at: null, last_read_at: null },
       { thread_id: THREAD, user_id: BOB, left_at: null, visible_from_at: null, last_read_at: null },
-    ],
+    ], trips: [{ id: "70000000-0000-4000-8000-000000000001", owner_id: ALICE }], trip_members: [ALICE, BOB].map((user_id) => ({ trip_id: "70000000-0000-4000-8000-000000000001", user_id, role: "member", status: "accepted" })),
     meetups: [
-      { id: MEETUP, title: "Dinner", starts_at: w.meetupStartsAt, ends_at: w.meetupEndsAt, status: "confirmed", chat_thread_id: THREAD },
+      { id: MEETUP, title: "Dinner", creator_id: BOB, trip_id: "70000000-0000-4000-8000-000000000001", visibility: "trip", starts_at: w.meetupStartsAt, ends_at: w.meetupEndsAt, status: "confirmed", chat_thread_id: THREAD },
     ],
     messages: w.messages,
   };

@@ -77,7 +77,7 @@ export interface ThreadCoordinationView {
   legalNext: CoordinationState[];
   quickStates: QuickStateRow[];
   arrivedCount: number;
-  onMyWayCount: number;
+  onMyWayCount: number; /** FALSE when the plans could not be read, so `plan: null` is not "no plan". Absent on an older server. */ planKnown?: boolean;
   decisions: ConversationDecisionView[];
   commitments: ConversationCommitmentView[];
   rendezvous: Array<{ messageId: string; setBy: string; at: string; payload: any }>;

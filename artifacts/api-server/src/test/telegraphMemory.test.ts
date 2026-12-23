@@ -97,7 +97,7 @@ function fixture(state: State): Record<string, any[]> {
       { thread_id: THREAD, user_id: ALICE, left_at: null, visible_from_at: null },
       { thread_id: THREAD, user_id: BOB, left_at: null, visible_from_at: null },
       { thread_id: THREAD_NONE, user_id: CAROL, left_at: null, visible_from_at: null },
-    ],
+    ], trips: [{ id: "70000000-0000-4000-8000-000000000001", owner_id: ALICE }], trip_members: [ALICE, BOB, CAROL, "eeeeeeee-0000-4000-8000-000000000004", "eeeeeeee-0000-4000-8000-000000000005", "eeeeeeee-0000-4000-8000-000000000006"].map((user_id) => ({ trip_id: "70000000-0000-4000-8000-000000000001", user_id, role: "member", status: "accepted" })), // the crew dinner as the app makes it: open to everybody on the trip, invited or not
     meetups: state.noPlan
       ? []
       : [{
@@ -107,7 +107,7 @@ function fixture(state: State): Record<string, any[]> {
           ends_at: state.planEndsAt ?? hrs(-2),
           status: state.planStatus ?? "confirmed",
           chat_thread_id: THREAD,
-          creator_id: BOB,
+          creator_id: BOB, trip_id: "70000000-0000-4000-8000-000000000001", visibility: "trip",
         }],
     meetup_invites: [
       { meetup_id: MEETUP, user_id: ALICE, status: "going" },

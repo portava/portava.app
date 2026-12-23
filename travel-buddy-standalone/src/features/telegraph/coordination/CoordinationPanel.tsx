@@ -369,13 +369,13 @@ export function CoordinationPanel({
         </View>
   ) : null;
 
-  if (!c.coordinating && !hasDecisionsOrCommitments) return closeoutCard;
+  const planUnread = c.planKnown === false ? <View style={styles.wrap} testID="telegraph-coordination-plan-unread"><Text style={styles.meta}>Couldn't load plans for this conversation.</Text></View> : null; if (!c.coordinating && !hasDecisionsOrCommitments) return planUnread ? <>{closeoutCard}{planUnread}</> : closeoutCard;
 
   const affordances = c.state ? STATE_AFFORDANCES[c.state] : [];
 
   return (
     <>
-    {closeoutCard}
+    {closeoutCard}{planUnread}
     <View style={styles.wrap} testID="telegraph-coordination-panel">
       {c.coordinating ? (
         <View style={styles.headerRow}>

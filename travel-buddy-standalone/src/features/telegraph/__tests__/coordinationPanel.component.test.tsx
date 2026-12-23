@@ -383,3 +383,27 @@ describe('§30A.5 — the announcement, given a producer', () => {
     expect(screen.getByTestId('telegraph-announcement-title').props.value).toBe('Leaving at eight');
   });
 });
+
+describe('plans the server could not read are not "no plan"', () => {
+  const none = { plan: null, state: null, coordinating: false, legalNext: [] };
+  const says = () => screen.queryByText("Couldn't load plans for this conversation.");
+
+  it('says so when nothing else is drawn', async () => {
+    await render(<CoordinationPanel threadId="t1" initialResponse={response({ ...none, planKnown: false })} />);
+    expect(says()).toBeTruthy();
+    expect(screen.queryByTestId('telegraph-coordination-panel')).toBeNull();
+  });
+
+  it('says so beside a commitment, which stays readable', async () => {
+    const commitments = [{ messageId: 'c1', commitmentId: 'c1', askedBy: 'u1', what: 'Bring the tickets', byWhen: null, agreedBy: [], declinedBy: [], completedBy: null, completedAt: null, overdue: false }];
+    await render(<CoordinationPanel threadId="t1" initialResponse={response({ ...none, planKnown: false, commitments })} />);
+    expect(says()).toBeTruthy();
+    expect(screen.getByText(/Bring the tickets/)).toBeTruthy();
+  });
+
+  it.each([['the plans were read', { planKnown: true }], ['an older server does not say', {}]])('stays quiet when %s', async (_when, over) => {
+    await render(<CoordinationPanel threadId="t1" initialResponse={response({ ...none, ...over })} />);
+    expect(says()).toBeNull();
+    expect(screen.toJSON()).toBeNull();
+  });
+});

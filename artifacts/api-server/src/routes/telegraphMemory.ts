@@ -24,7 +24,7 @@
 import { Router } from "express"; import { withholdLocationAcrossBlocks } from "../services/telegraph/locationAcrossBlocks.js"; import { isSharedCardRow, sharedCardTitleFor } from "../services/telegraph/sharedCardTruth.js"; // PR-TREL-5; census-telegraph T448 (lane w-tg-cardtruth)
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http.js";
-import { getServiceClient } from '../lib/supabase.js'; import { readMeetupTripPeople } from '../lib/meetupTripAccess.js';
+import { getServiceClient } from '../lib/supabase.js'; import { openMeetups, readMeetupTripPeople } from '../lib/meetupTripAccess.js'; import { coalescingClient } from '../services/telegraph/coalescedReads.js';
 import { readLiveMessageSource, readMemoryMessageSource } from '../services/telegraph/memorySource.js';
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { recapPeopleChoices, recapSourceChoices } from '../services/telegraph/recapCuration.js';
@@ -291,7 +291,7 @@ router.get(
     const nowIso = new Date(nowMs).toISOString();
     let planQuery = client
       .from("meetups")
-      .select("id, title, starts_at, ends_at, status, chat_thread_id, creator_id, trip_id")
+      .select("id, title, starts_at, ends_at, status, chat_thread_id, creator_id, trip_id, visibility, circle_owner_id")
       .eq("chat_thread_id", threadId)
       .eq("status", "confirmed")
       .lte("starts_at", nowIso)
@@ -305,7 +305,7 @@ router.get(
       return;
     }
 
-    const people = await readMeetupTripPeople(client, ((plans as any[]) ?? []).map((p) => p.trip_id)); if (!people.readable) { sendError(res, "degraded_unavailable", "Could not read this conversation's plans"); return; } const candidates = ((plans as any[]) ?? []).filter((p) => people.admits(p.trip_id, user.id))
+    const people = await readMeetupTripPeople(client, ((plans as any[]) ?? []).map((p) => p.trip_id)); const openPlans = await openMeetups(coalescingClient(client), (plans as any[]) ?? [], user.id, people); if (!people.readable || !openPlans) { sendError(res, "degraded_unavailable", "Could not read this conversation's plans"); return; } const candidates = openPlans
       .filter((p) => p.starts_at && p.status === "confirmed")
       .filter((p) => Date.parse(p.ends_at ?? p.starts_at) <= nowMs)
       .sort((a, b) => Date.parse(b.starts_at) - Date.parse(a.starts_at));

@@ -115,7 +115,7 @@ function fixture(state: State) {
     rent_buddy_bookings: [],
     trip_crew_location_sessions: [],
     meetups: [
-      { id: "meet-1", chat_thread_id: TRIP_THREAD, title: "Coffee at 9", location_name: "Cong Caphe",
+      { id: "meet-1", chat_thread_id: TRIP_THREAD, creator_id: BOB, trip_id: TRIP_ID, visibility: "trip", title: "Coffee at 9", location_name: "Cong Caphe",
         approximate_date: "2026-06-01", time_block: "morning", status: "active",
         starts_at: null, created_at: "2026-05-01T00:00:00.000Z" },
       { id: "meet-2", chat_thread_id: TRIP_THREAD, title: "Cancelled thing", location_name: "Nowhere",

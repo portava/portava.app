@@ -10,12 +10,13 @@
  */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import express from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
-import { readMeetupTripPeople } from "../lib/meetupTripAccess.js";
+import { openMeetups, readMeetupTripPeople } from "../lib/meetupTripAccess.js";
 import { invalidateFlagsCache } from "../compass/flags.js";
 import { runSense } from "../compass/CompassSenseEngine.js";
 import { resolveNeedsAction } from "../domain/telegraph/policies/needsAction.js";
@@ -30,6 +31,8 @@ import planRouter from "../routes/plan.js";
 import requestsRouter from "../routes/requests.js";
 import messagingRouter from "../routes/messaging.js";
 import telegraphMemoryRouter from "../routes/telegraphMemory.js";
+import telegraphCoordinationRouter from "../routes/telegraphCoordination.js";
+import { telegraphGetSharedPlans } from "../compass/TelegraphConversationTools.js";
 import { call, makeFakeClient, startRouter, type FakeClient, type FakeDbOptions, type RouterHarness } from "./telegraphCertificationHarness.js";
 
 const ORG = "11111111-0000-4000-8000-000000000001"; // organizer: trips.owner_id, with no trip_members row
@@ -81,7 +84,7 @@ function seed(w: World = {}): Record<string, any[]> {
 let harness: RouterHarness;
 before(async () => {
   const all = express.Router();
-  for (const r of [meetupsRouter, requestsRouter, messagingRouter, telegraphMemoryRouter, dailyBriefRouter, planRouter]) all.use(r);
+  for (const r of [meetupsRouter, requestsRouter, messagingRouter, telegraphMemoryRouter, telegraphCoordinationRouter, dailyBriefRouter, planRouter]) all.use(r);
   harness = await startRouter(all);
 });
 after(async () => {
@@ -607,5 +610,122 @@ describe("a read that failed is never told as 'none'", () => {
     assert.equal((await brief({ errors: { meetups: { ...DOWN, afterOps: 1 } } })).r.status, 503);
     assert.equal((await brief({}, false)).r.status, 200);
     assert.equal((await brief({ errors: { meetup_invites: DOWN } }, false)).r.status, 503);
+  });
+});
+
+describe("being in the trip's chat does not open a meetup somebody was not invited to", () => {
+  const SOONER = "eeeeeeee-0000-4000-8000-0000000000a1";
+  type Ask = (who: string, c: FakeClient) => Promise<{ names: string[]; unread: boolean }>;
+  const compass: Ask = async (who, c) => {
+    const r = await telegraphGetSharedPlans(sc(c), who, { conversationId: THREAD }) as any;
+    return { names: (r.plans ?? []).map((p: any) => p.title), unread: r.reason === "plans_unavailable" && r.degraded === true };
+  };
+  const coordination: Ask = async (who) => {
+    const r = await http(who, "GET", `/threads/${THREAD}/coordination`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const { plan, planKnown, closeout } = r.body.coordination;
+    return { names: [plan?.title, closeout?.title].filter(Boolean), unread: planKnown === false };
+  };
+  const uninvitedBen = (meet: Record<string, unknown>, opts?: FakeDbOptions) => uninvite(use({ meet }, opts), BEN);
+
+  for (const [reader, ask] of [["Compass's shared plans", compass], ["the coordination view", coordination]] as [string, Ask][]) {
+    it(`${reader}: named to the invited, the creator and a whole crew; not to somebody uninvited or gone`, async () => {
+      const soon = { status: "confirmed", starts_at: iso(24) };
+      for (const who of [BEN, CAM]) assert.deepEqual(await ask(who, use({ meet: soon })), { names: ["Crew dinner"], unread: false }, who);
+      assert.deepEqual(await ask(BEN, uninvitedBen(soon)), { names: [], unread: false });
+      assert.deepEqual(await ask(BEN, uninvitedBen({ ...soon, visibility: "trip" })), { names: ["Crew dinner"], unread: false });
+      for (const [, who] of GONE) assert.deepEqual((await ask(who, use({ meet: { ...soon, visibility: "trip" } }))).names, []);
+    });
+    it(`${reader}: what cannot be read is said to be unread, never that there is no plan`, async () => {
+      for (const table of ["meetups", "meetup_invites"]) {
+        assert.deepEqual(await ask(BEN, use({ meet: { status: "confirmed", starts_at: iso(24) } }, { errors: { [table]: DOWN } })), { names: [], unread: true }, table);
+      }
+    });
+  }
+
+  it("the coordination view: a sooner meetup the person may not open does not take the place of theirs", async () => {
+    const c = uninvitedBen({ status: "confirmed", starts_at: iso(30), visibility: "trip" });
+    c._store.meetups.push(meetup(SOONER, TRIP, { title: "Surprise", status: "confirmed", starts_at: iso(5) }));
+    assert.deepEqual((await coordination(BEN, c)).names, ["Crew dinner"]);
+    assert.deepEqual((await coordination(CAM, c)).names, ["Surprise"], "control: its creator is coordinating around it");
+  });
+
+  it("the recap: a later meetup the person may not open is passed over; unreadable invites are 'try again'", async () => {
+    const recap = async (who: string) => http(who, "GET", `/threads/${THREAD}/recap?availability=1`);
+    const c = uninvitedBen({ status: "confirmed", starts_at: iso(-30), ends_at: iso(-28) });
+    assert.deepEqual((await recap(BEN)).body, { available: false, planId: null });
+    c._store.meetups.push(meetup(SOONER, TRIP, { visibility: "trip", status: "confirmed", starts_at: iso(-60), ends_at: iso(-58) }));
+    assert.equal((await recap(BEN)).body.planId, SOONER);
+    assert.equal((await recap(CAM)).body.planId, MEET, "control: the latest one, for its creator");
+    use({ meet: { status: "confirmed", starts_at: iso(-30), ends_at: iso(-28) } }, { errors: { meetup_invites: DOWN } });
+    assert.equal((await recap(BEN)).status, 503);
+  });
+
+  it("a reader that did not select what the rule needs opens nothing", async () => {
+    const c = use({ meet: { visibility: "trip" } });
+    assert.deepEqual((await openMeetups(c, [{ id: MEET, trip_id: TRIP, visibility: "trip" }], BEN))!.map((m) => m.id), [MEET]);
+    assert.deepEqual(await openMeetups(c, [{ id: MEET }], CAM), []);
+  });
+});
+
+describe("a stored daily brief stops naming a meetup that closed to its reader", () => {
+  const today = iso(0).slice(0, 10);
+  const path = `/trips/${TRIP}/daily-brief`;
+  const named = (r: { body: any }) => (r.body.brief.meetupOpportunities as any[]).map((m) => m.title);
+  /** Ben was not invited: only his friendship with the creator opens it. */
+  const friends = () => { const c = uninvite(use({ meet: { visibility: "friends", starts_at: iso(3) } }), BEN); c._store.user_friendships = [{ user_a: BEN, user_b: CAM }]; return c; };
+
+  it("a friendship that ended during the day: rebuilt without it; unchanged access is still served from the cache", async () => {
+    const c = friends();
+    assert.deepEqual(named(await http(BEN, "POST", `${path}/refresh`, { date: today })), ["Crew dinner"]);
+    const again = await http(BEN, "GET", `${path}?date=${today}`);
+    assert.deepEqual([again.body.fromCache, named(again)], [true, ["Crew dinner"]], "control");
+    c._store.user_friendships = [];
+    const after = await http(BEN, "GET", `${path}?date=${today}`);
+    assert.deepEqual([after.status, after.body.fromCache, named(after)], [200, undefined, []]);
+  });
+
+  it("when nobody can say who may open it, the stored brief is not served", async () => {
+    const c = friends();
+    await http(BEN, "POST", `${path}/refresh`, { date: today });
+    const down = makeFakeClient(c._store, { errors: { user_friendships: DOWN } });
+    _setTestClient(down as never, true); _setTestServiceClient(down as never);
+    assert.equal((await http(BEN, "GET", `${path}?date=${today}`)).status, 503);
+  });
+
+  it("a brief stored by the server before this rule is rebuilt once", async () => {
+    const date = iso(24).slice(0, 10); // a day no other case asks for, so only the stored copy can answer
+    const c = uninvite(use(), BEN);
+    const privatePlanAccessKey = createHash("sha256").update("plan-visibility-v2||").digest("hex").slice(0, 16);
+    c._store.daily_briefs = [{ user_id: BEN, trip_id: TRIP, brief_date: date, brief_json: JSON.stringify({ activeTripId: TRIP, privatePlanAccessKey, suggestions: [], meetupOpportunities: [{ id: MEET, title: "Crew dinner" }] }), generated_at: iso(0) }];
+    const r = await http(BEN, "GET", `${path}?date=${date}`);
+    assert.deepEqual([r.status, r.body.fromCache, named(r)], [200, undefined, []]);
+  });
+
+  it("asks one more table read when every meetup of the trip is for the whole trip", async () => {
+    const c = use({ meet: { visibility: "trip", starts_at: iso(3) } });
+    await http(BEN, "POST", `${path}/refresh`, { date: today });
+    const before = c._observed.selects.length;
+    assert.equal((await http(BEN, "GET", `${path}?date=${today}`)).body.fromCache, true);
+    const read = c._observed.selects.slice(before).map((x) => x.table);
+    assert.equal(read.filter((t) => t === "meetups").length, 2, "when it last changed, and which are closed");
+    assert.ok(!read.includes("user_friendships") && !read.includes("circle_memberships"), read.join());
+  });
+});
+
+describe("creating a meetup for a trip without naming the trip", () => {
+  it("is refused with a sentence, and nothing is stored: only its creator could ever open it", async () => {
+    const c = use();
+    for (const extra of [{}, { inviteeIds: [BEN] }]) {
+      const r = await http(CAM, "POST", "/meetups", { title: "Meet here", visibility: "trip", ...extra });
+      assert.deepEqual([r.status, r.body.error, r.body.message], [400, "invalid_payload", "Choose the trip this meetup is for, so the people on it can see it."]);
+    }
+    assert.equal(writes(c), 0);
+  });
+  it("with the trip it is made, and the crew can open it", async () => {
+    use();
+    const r = await http(CAM, "POST", "/meetups", { title: "Meet here", visibility: "trip", tripId: TRIP });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal((await http(BEN, "GET", `/meetups/${r.body.id}`)).status, 200);
   });
 });

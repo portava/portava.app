@@ -28,7 +28,7 @@
 import { Router } from "express"; import { withholdLocationAcrossBlocks } from "../services/telegraph/locationAcrossBlocks.js"; // PR-TREL-5
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { requireUser, sendError } from "../lib/http.js";
+import { requireUser, sendError } from "../lib/http.js"; import { openMeetups } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { logger as rootLogger } from "../lib/logger.js";
 import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegraphThreadWrite.js"; import { boundAnnouncementsForViewer, textOfPayload } from "../domain/telegraph/policies/groupControlsPolicy.js"; import { getServiceClient } from "../lib/supabase.js";
@@ -854,13 +854,13 @@ router.get(
     let plan: CoordinatedPlan | null = null;
     const { data: meetups, error: mErr } = await client
       .from("meetups")
-      .select("id, title, starts_at, ends_at, status")
+      .select("id, title, starts_at, ends_at, status, trip_id, creator_id, visibility, circle_owner_id")
       .eq("chat_thread_id", threadId)
-      .limit(20);
-    if (mErr) {
-      log.warn({ threadId, message: mErr.message }, "meetup read failed; coordination state omitted");
+      .limit(20); const open = mErr ? null : await openMeetups(coalescingClient(client), (meetups as any[]) ?? [], user.id); // only plans this person may open: a hidden one is not named and does not take the place of theirs
+    if (!open) {
+      log.warn({ threadId, message: mErr?.message ?? "who may open the meetups is unreadable" }, "meetup read failed; coordination state omitted");
     } else {
-      const candidates = ((meetups as any[]) ?? [])
+      const candidates = open
         .filter((m) => m.starts_at)
         .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
       const chosen =
@@ -925,7 +925,7 @@ router.get(
       arrivedCount: quickStates.filter((q2) => q2.state === "ARRIVED").length,
       onMyWayCount: quickStates.filter((q2) => q2.state === "ON_MY_WAY").length,
       session,
-      rosterKnown: activeMemberIds !== null,
+      rosterKnown: activeMemberIds !== null, planKnown: open !== null,
       decisions,
       commitments,
       rendezvous: rendezvousRows.map((r) => ({

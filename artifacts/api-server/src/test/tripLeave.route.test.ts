@@ -369,7 +369,7 @@ describe("the organizer's notice, stored by the real notification service", () =
   });
 
   const tellBen = () => originals.tellOrganizer(ledger() as never, TRIP, BEN, JOINED);
-  const errors = (t: any) => { const said: any[][] = []; t.mock.method(logger as any, "error", (...a: any[]) => { said.push(a); }); return () => said.filter(([, text]) => /the organizer was not told/.test(text)).map(([about]) => [about.tripId, about.userId, !!about.err]); };
+  const errors = (t: any) => { const said: any[][] = []; t.mock.method(logger as any, "error", (...a: any[]) => { said.push(a); }); return () => said.filter(([, text]) => /the organizer was not told/.test(text)).map(([about]) => [about.tripId, about.userId, about.reason, about.err]); };
 
   for (const [what, breaks] of [
     ["the notice cannot be stored", (path: string, method: string) => path.endsWith("/notifications") && method === "POST"],
@@ -428,7 +428,7 @@ describe("the organizer's notice, stored by the real notification service", () =
     down = (path, method) => path.endsWith("/notifications") && method === "POST";
     const telling = tellBen();
     await new Promise((r) => setTimeout(r, 15));
-    assert.deepEqual(said.map(([about]) => [about.tripId, about.userId, !!about.err]), [[TRIP, BEN, true]], "before the first wait ends");
+    assert.deepEqual(said.map(([about]) => [about.tripId, about.userId, about.reason, about.err]), [[TRIP, BEN, "insert_failed", undefined]], "before the first wait ends, with the reason where the logger keeps it");
     await telling;
     assert.equal(said.length, 1);
     down = () => false;
@@ -442,7 +442,18 @@ describe("the organizer's notice, stored by the real notification service", () =
     down = (path, method) => path.endsWith("/notifications") && method === "POST" && ++tries > 0;
     await tellBen();
     assert.equal(tries, 3);
-    assert.deepEqual([stored, pushed, failed()], [[], [], [[TRIP, BEN, true]]]);
+    assert.deepEqual([stored, pushed, failed()], [[], [], [[TRIP, BEN, "insert_failed", undefined]]]);
+  });
+
+  it("the log says why: words as the reason, a database error as the error whose code the logger keeps", async (t) => {
+    const failed = errors(t);
+    down = (path) => path.endsWith("/trips");
+    await tellBen();
+    down = (path) => path.endsWith("/profiles");
+    await tellBen();
+    const [place, name] = failed();
+    assert.deepEqual(place, [TRIP, BEN, "the place could not be read", undefined]);
+    assert.deepEqual([name![2], name![3]?.code], [undefined, "57P01"]);
   });
 
   it("two requests for one departure do not tell it twice while the first still tries", async () => {

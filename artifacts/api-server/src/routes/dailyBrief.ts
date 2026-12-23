@@ -31,7 +31,7 @@ import { z } from "zod";
 import { logger as rootLogger } from "../lib/logger.js";
 
 const briefLogger = rootLogger.child({ route: "dailyBrief" });
-import { requireUser, sendError, isAcceptedTripMember, TripAccessUnavailableError } from "../lib/http.js"; import { meetupEntry, readMeetupTripPeople } from "../lib/meetupTripAccess.js";
+import { requireUser, sendError, isAcceptedTripMember, TripAccessUnavailableError } from "../lib/http.js"; import { openMeetups, readMeetupTripPeople } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js";
 import { resolveContext } from "../lib/privacyResolver.js";
 import {
   buildDailyBrief,
@@ -69,15 +69,15 @@ async function privatePlanAccessKey(tripId: string | null, userId: string): Prom
   // brief may carry — an item its creator turns from public to private changes
   // it too, and no grant moves. So the digest also covers WHICH of the trip's
   // items this viewer may not see, read now.
-  const { data, error } = await sc.from("trip_plan_items").select("id, creator_id, location_is_private, removed_at, privacy_scope").eq("trip_id", tripId); // §90: a plan scoped private changes what the brief may carry too
-  if (error || !Array.isArray(data)) return UNREAD_ACCESS_KEY;
+  const [{ data, error }, closedMeetups] = await Promise.all([sc.from("trip_plan_items").select("id, creator_id, location_is_private, removed_at, privacy_scope").eq("trip_id", tripId), meetupsClosedTo(sc, tripId, userId)]); // §90: a plan scoped private changes what the brief may carry too, and so does a meetup that closed to this viewer
+  if (error || !Array.isArray(data) || !closedMeetups) return UNREAD_ACCESS_KEY;
   const withheld = (data as Array<{ id: string; creator_id: string | null; location_is_private: boolean | null; removed_at: string | null; privacy_scope?: string | null }>)
     .flatMap((row) => {
       const visibility = planItemVisibility(a, row);
       return visibility === "full" ? [] : [`${row.id}:${visibility}`];
     })
     .sort();
-  return createHash("sha256").update(`plan-visibility-v2|${[...a.grants.keys()].sort().join(",")}|${withheld.join(",")}`).digest("hex").slice(0, 16);
+  return createHash("sha256").update(`plan-visibility-v3|${[...a.grants.keys()].sort().join(",")}|${withheld.join(",")}|${closedMeetups.join(",")}`).digest("hex").slice(0, 16);
 }
 
 /** An access digest that could not be computed. It never matches a cached brief, so nothing cached is served on it. */
@@ -666,7 +666,7 @@ export async function fetchBriefData(client: any, tripId: string, viewerId?: str
       .then((r: any) => r, (error: unknown) => ({ data: null, error: error ?? "rejected" })),
   ]);
   if (meetupsResult.error) throw meetupsUnreadable(meetupsResult.error); // the brief is kept for the day: "no meetups" must be a finding
-  const meetups = await meetupsOpenTo(client, tripId, viewerId, meetupsResult.data ?? []);
+  const meetups = await meetupsOpenTo(client, viewerId, meetupsResult.data ?? []);
 
   // Derive per-meetup attendee counts from meetup_invites (status "going", people still on the trip) —
   // the meetups table has no attendee_count column.
@@ -1108,14 +1108,28 @@ async function applyDismissals(client: any, userId: string, date: string, brief:
 }
 
 /** The trip's meetups this person may open (lib/meetupTripAccess.ts), as the brief shows them. Without a viewer: those open to the whole trip. */
-async function meetupsOpenTo(client: any, tripId: string, viewerId: string | null | undefined, rows: any[]): Promise<any[]> {
-  const people = viewerId && rows.length > 0 ? await readMeetupTripPeople(client, [tripId], [viewerId, ...rows.map((m) => m.creator_id)]) : null;
-  const entries = await Promise.all(rows.map((m) => people ? meetupEntry(client, m, viewerId!, people) : m.visibility === "trip" ? "open" : "closed"));
-  if (entries.includes("unread")) throw meetupsUnreadable("who may open them is unreadable");
-  return rows.filter((_, i) => entries[i] === "open").map(({ trip_id: _t, creator_id: _c, visibility: _v, circle_owner_id: _o, ...shown }) => shown);
+async function meetupsOpenTo(client: any, viewerId: string | null | undefined, rows: any[]): Promise<any[]> {
+  const open = viewerId ? await openMeetups(client, rows, viewerId) : rows.filter((m) => m.visibility === "trip");
+  if (!open) throw meetupsUnreadable("who may open them is unreadable");
+  return open.map(({ trip_id: _t, creator_id: _c, visibility: _v, circle_owner_id: _o, ...shown }) => shown);
 }
 
 /** Answered as 503 "try again" by the global error handler, like the attendance read in fetchBriefData. */
 function meetupsUnreadable(error: any): Error {
   return new TripAccessUnavailableError("trips", `the trip's meetups could not be read: ${String(error?.message ?? error)}`);
+}
+
+/**
+ * The trip's meetups this person may not open, for the access digest; null when that cannot be read. A stored brief
+ * would otherwise keep naming a meetup after the circle or the friendship that opened it ended.
+ * A meetup for the whole trip is left out: whoever is on the trip may open it, and that is asked before a stored brief is
+ * served. The app makes a trip's meetups that way, so this normally costs one read that finds nothing.
+ */
+async function meetupsClosedTo(sc: any, tripId: string, userId: string): Promise<string[] | null> {
+  const { data, error } = await sc.from("meetups").select("id, trip_id, creator_id, visibility, circle_owner_id").eq("trip_id", tripId).neq("visibility", "trip");
+  if (error || !Array.isArray(data)) return null;
+  const open = await openMeetups(coalescingClient(sc), data as Array<{ id: string }>, userId);
+  if (!open) return null;
+  const mayOpen = new Set(open.map((m) => m.id));
+  return data.map((m: { id: string }) => m.id).filter((id: string) => !mayOpen.has(id)).sort();
 }

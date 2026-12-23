@@ -53,7 +53,7 @@ function freqCacheFresh(e: FreqCacheEntry) { return Date.now() - e.cachedAt < FR
 type MeetupAccess = { ok: true; meetup: any; people: MeetupTripPeople } | { ok: false; unread?: true };
 
 const MEETUP_UNREADABLE = "We could not open this meetup right now. Please try again shortly.";
-const MEETUP_ANSWER_NOT_SAVED = "We could not save your answer right now. Please try again shortly.";
+const MEETUP_NEEDS_TRIP = "Choose the trip this meetup is for, so the people on it can see it."; const MEETUP_ANSWER_NOT_SAVED = "We could not save your answer right now. Please try again shortly.";
 const MEETUP_LIST_UNREADABLE = "We could not load your meetups right now. Please try again shortly.";
 
 /** A read that failed says "try again"; only a finding says "not found". */
@@ -152,7 +152,7 @@ router.post("/meetups", async (req, res) => {
   const parsed = CreateMeetupSchema.safeParse(req.body);
   if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body"); return; }
   const b = parsed.data;
-
+  if (b.visibility === "trip" && !b.tripId) { sendError(res, "invalid_payload", MEETUP_NEEDS_TRIP); return; } // only its creator could ever open it
   // Gate on trip/circle membership when scope provided
   if (b.tripId) {
     const ok = await isAcceptedTripMember(client, b.tripId, user.id);

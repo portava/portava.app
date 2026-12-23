@@ -176,9 +176,9 @@ async function tellOrganizer(sc: SupabaseClient, tripId: string, userId: string,
     for (const wait of [...leaveEffects.retryAfterMs, null]) {
       const err = await storeOrganizerNotice(sc, tripId, userId, joined).catch((thrown: unknown) => thrown ?? "unknown");
       if (!err) return;
-      if (wait === null) { logger.error({ err, tripId, userId }, "leave trip: the organizer was not told"); return; }
+      if (wait === null) { logger.error({ ...why(err), tripId, userId }, "leave trip: the organizer was not told"); return; }
       // Said at once: after a restart this line is all that is left of the notice.
-      if (++failures === 1) logger.warn({ err, tripId, userId }, "leave trip: the organizer is not told yet, and will not be if the server stops before a later try");
+      if (++failures === 1) logger.warn({ ...why(err), tripId, userId }, "leave trip: the organizer is not told yet, and will not be if the server stops before a later try");
       await new Promise<void>((again) => { setTimeout(again, wait).unref(); });
     }
   } finally { telling.delete(departure); }
@@ -285,3 +285,8 @@ tripLeave.post("/", asyncHandler(async (req, res) => {
   if (!error && answer?.ok === true) return left(true);
   return refused(error ? String(error.code ?? "") : String(answer?.reason ?? ""));
 }));
+
+/** Why the organizer is not told, for the log. The logger keeps nothing of a string under `err`, so words go under `reason`. */
+function why(cause: unknown): { reason: string } | { err: unknown } {
+  return typeof cause === "string" ? { reason: cause } : { err: cause };
+}
