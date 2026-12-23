@@ -392,8 +392,9 @@ describe('D38-1 review: two accounts on one phone, a late answer, and the name t
     assert.equal(await unregisterPushDeviceOnSignOut({ unregister: async (id) => { asked.push(id); return true; } }), 'none');
     assert.deepEqual(asked, []);
     as(A); await register('row-A2', 'key-A2');
-    assert.equal(await unregisterPushDeviceOnSignOut({ unregister: async (id) => { asked.push(id); return true; } }), 'removed');
-    assert.deepEqual(asked, ['row-A2']);
+    const later: string[] = []; // its own list: deepEqual above narrowed `asked` to an empty one
+    assert.equal(await unregisterPushDeviceOnSignOut({ unregister: async (id) => { later.push(id); return true; } }), 'removed');
+    assert.deepEqual(later, ['row-A2']);
   });
 
   it('N64: a sign-out while the token is still being fetched makes the answer a late one', async () => {
