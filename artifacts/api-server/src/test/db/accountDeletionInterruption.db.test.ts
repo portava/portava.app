@@ -1837,7 +1837,8 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   });
   it('an amount that an operator records without saying what for does not take a later credit from the payer, and it goes on holding', async () => {
     const { user, id, credit, stands } = await laterCredit(), own = { case_ref: 'SYNTHETIC-45' }; assert.deepEqual(await operator('close', id, { by_hand: 30 }), { closed: true }); await creditedLater(id, credit, 20);
-    assert.equal((await sentBack(id, 0, randomUUID(), { about: credit })).error, undefined); const unnamed = await sentBack(id, 30, randomUUID(), own); await stands(true, 'nobody said what the 30 are for'); assert.deepEqual(unnamed, { error: 'which_credit' });
+    assert.deepEqual(await sentBack(id, 0, randomUUID(), { about: credit }), { error: 'other_case', case: own.case_ref }); await stands(true, 'only the case that promised the 30 can say whether the 20 are a part of them');
+    assert.equal((await sentBack(id, 0, randomUUID(), { ...own, about: credit })).error, undefined); const unnamed = await sentBack(id, 30, randomUUID(), own); await stands(true, 'nobody said what the 30 are for'); assert.deepEqual(unnamed, { error: 'which_credit' });
     assert.equal((await sentBack(id, 30, randomUUID(), { ...own, about: '' })).owed, 20); await closeCases(user); await stands(true, 'they were for something else, and the payer can still take the credit');
     await booked(id, credit, 20); await wentBack(id, 20); await closeCases(user); await stands(false, 'the payer took it');
   });
