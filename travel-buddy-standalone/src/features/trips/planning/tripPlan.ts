@@ -251,3 +251,18 @@ export async function addPlaceToPlan(
   }
   return res.json();
 }
+
+/** A timeline move needs confirmed positions, including for stops with equal initial slots. */
+export async function reorderTimelineStops(tripId: string, orderedItemIds: string[]): Promise<number[]> {
+  const res = await authedFetch(planUrl(tripId, 'reorder'), {
+    method: 'POST',
+    body: JSON.stringify({ orderedItemIds, timeline: true }),
+  });
+  if (!res.ok) throw new Error('Timeline order was not confirmed');
+  const { status, order, slots } = await res.json();
+  if (status !== 'reordered' || !Array.isArray(order) || !Array.isArray(slots) ||
+      order.length !== orderedItemIds.length || slots.length !== order.length ||
+      orderedItemIds.some((id, i) => order[i] !== id || !Number.isSafeInteger(slots[i]) ||
+        (i > 0 && slots[i] <= slots[i - 1]))) throw new Error('Unexpected timeline order');
+  return slots;
+}

@@ -1640,8 +1640,8 @@ const ReorderSchema = z.object({
 // Optimize Today (§11) accepts a whole-day ordering, not one item at a time.
 const ReorderBatchSchema = z.object({
   orderedItemIds: z.array(z.string().regex(UUID)).min(1).max(200),
+  timeline: z.boolean().optional(),
 });
-
 // ── Conflict detection helper ─────────────────────────────────────────────────
 
 export function computeWarnings(
@@ -2547,7 +2547,7 @@ router.post("/trips/:tripId/plan/reorder", async (req, res) => {
   // excluding soft-deleted rows.
   const { data: rows, error: readErr } = await client
     .from("trip_plan_items")
-    .select("id, sort_order")
+    .select("id, sort_order, day_date, starts_at")
     .in("id", orderedItemIds)
     .eq("trip_id", tripId)
     .is("removed_at", null);
@@ -2567,6 +2567,24 @@ router.post("/trips/:tripId/plan/reorder", async (req, res) => {
   // order. Items outside the list keep their slots untouched.
   const slots = orderedItemIds.map((id) => found.get(id) as number).sort((a, b) => a - b);
 
+  // Timeline reads sort by day and start first. A change of time requires
+  // rescheduling. On a tie (new items default to zero), split only the
+  // requested slots. Map requests retain their existing slot contract.
+  if (parsed.data.timeline) {
+    const first = rows?.[0];
+    if (!first || rows?.some(row => row.day_date !== first.day_date || row.starts_at !== first.starts_at)) {
+      sendError(res, "invalid_payload", "Only stops at the same time can change order."); return;
+    }
+    for (let i = 1; i < slots.length; i++) {
+      slots[i] = Math.max(slots[i], slots[i - 1] + 1);
+    }
+    if (slots[slots.length - 1] > 2147483647) {
+      slots[slots.length - 1] = 2147483647;
+      for (let i = slots.length - 2; i >= 0; i--) slots[i] = Math.min(slots[i], slots[i + 1] - 1);
+    }
+  }
+  const receipt = parsed.data.timeline ? { slots } : {};
+
   // Trip Kernel path (REORDER_PLAN, whole set): one command, one event, one
   // version bump for the accepted order. Items already in their slot are not
   // sent; an all-in-place order issues no command at all (nothing changed).
@@ -2583,7 +2601,7 @@ router.post("/trips/:tripId/plan/reorder", async (req, res) => {
       items.push({ item_id: itemId, sort_order: nextSort });
     }
     if (items.length === 0) {
-      res.json({ status: "reordered", count: 0, order: orderedItemIds });
+      res.json({ status: "reordered", count: 0, order: orderedItemIds, ...receipt });
       return;
     }
     const r = await executeTripCommand(kernel, {
@@ -2597,7 +2615,7 @@ router.post("/trips/:tripId/plan/reorder", async (req, res) => {
     });
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
-    res.json({ status: "reordered", count: items.length, order: orderedItemIds });
+    res.json({ status: "reordered", count: items.length, order: orderedItemIds, ...receipt });
     return;
   }
 
@@ -2617,7 +2635,7 @@ router.post("/trips/:tripId/plan/reorder", async (req, res) => {
     updates.push({ itemId, sortOrder: nextSort });
   }
 
-  res.json({ status: "reordered", count: updates.length, order: orderedItemIds });
+  res.json({ status: "reordered", count: updates.length, order: orderedItemIds, ...receipt });
 });
 
 export default router;

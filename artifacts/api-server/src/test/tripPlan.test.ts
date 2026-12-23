@@ -988,3 +988,23 @@ describe("the plan-item PATCH's flag-off twin is held to §3.3: refused arrows, 
     await close();
   });
 });
+
+describe("Timeline manual order", () => {
+  it("timeline splits ties, keeps unlisted positions and refuses a time change", async () => {
+    const s = stateWithThreeItems({ [ALICE_ID]: "owner" });
+    const [first, second, third] = s.trip_plan_items;
+    first.sort_order = second.sort_order = 0;
+    const { port, close } = await startServer(s);
+    const move = (orderedItemIds: string[]) => post(port, `/api/trips/${TRIP_ID}/plan/reorder`, "alice-tok", { orderedItemIds, timeline: true });
+    try {
+      const ok = await move([ITEM_ID_2, ITEM_ID_1]);
+      assert.equal(ok.status, 200);
+      assert.deepEqual((ok.body as {slots: number[]}).slots, [0, 1]);
+      const positions = () => s.trip_plan_items.map(i => i.sort_order);
+      assert.deepEqual(positions(), [1, 0, 7]);
+      third.starts_at = "2026-07-10T18:00:00Z";
+      assert.equal((await move([ITEM_ID_3, ITEM_ID_1])).status, 400);
+      assert.deepEqual(positions(), [1, 0, 7]);
+    } finally { await close(); }
+  });
+});

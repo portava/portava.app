@@ -1,12 +1,12 @@
 import React, { useState, useRef, useMemo, useCallback } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, Modal, Alert, Animated, PanResponder,
+  View, Text, Pressable, StyleSheet, Modal, Alert, ScrollView, Animated, PanResponder,
 } from 'react-native';
 import {
   MapPin, Clock, MoreHorizontal, CheckCircle2, Pencil, Trash2, AlertTriangle, Tag, GripVertical,
 } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus } from '../../types/models.ts';
-import { removePlanItem, updatePlanItem, reorderPlanItem } from '../../features/trips/planning/tripPlan.ts';
+import { removePlanItem, updatePlanItem, reorderTimelineStops } from '../../features/trips/planning/tripPlan.ts';
 import { LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx';
 import { color, space, radius, type as t, dot } from '../../theme/tokens.ts';
 
@@ -61,18 +61,6 @@ export function dayLabel(key: string, tripStartDate: string | null | undefined):
 
 export interface DayBucket { key: string; items: TripPlanItem[] }
 
-// Reconcile a proposed display order against the authoritative id set: keep the
-// proposed order for ids that still exist, drop ids no longer present, and append
-// any authoritative ids missing from the proposed order (e.g. items a teammate
-// added mid-drag). Used to honour remote add/remove without losing a local move.
-function reconcileMembership(proposed: string[], authoritative: string[]): string[] {
-  const authSet = new Set(authoritative);
-  const kept = proposed.filter((id) => authSet.has(id));
-  const keptSet = new Set(kept);
-  const added = authoritative.filter((id) => !keptSet.has(id));
-  return [...kept, ...added];
-}
-
 // ── Warning badge strip ───────────────────────────────────────────────────────
 
 const WARN_SHORT: Record<string, string> = {
@@ -116,6 +104,8 @@ interface PlanItemCardProps {
   onMarkTentative: (id: string) => void;
   onEdited: (updated: TripPlanItem) => void;
   onMoveToUnscheduled: (id: string) => void;
+  onEarlier?: () => void;
+  onLater?: () => void;
   dragHandlers?: object;
   isDragging?: boolean;
 }
@@ -123,7 +113,7 @@ interface PlanItemCardProps {
 function PlanItemCard({
   item, currentUserId, isOwner, canEdit, tripId,
   onPress, onEditPress, onRemove, onMarkDone, onMarkTentative, onEdited, onMoveToUnscheduled,
-  dragHandlers, isDragging,
+  dragHandlers, isDragging, onEarlier, onLater,
 }: PlanItemCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const cat = CAT_STYLE[item.category] ?? CAT_STYLE.other;
@@ -207,7 +197,7 @@ function PlanItemCard({
 
       <Modal visible={menuOpen && canAct} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
         <Pressable accessible={false} style={ic.menuOverlay} onPress={() => setMenuOpen(false)}>
-          <View style={ic.menuSheet}>
+          <ScrollView style={{ maxHeight: '90%', flexGrow: 0 }} contentContainerStyle={ic.menuSheet}>
             <Text style={ic.menuTitle} numberOfLines={1}>{item.title}</Text>
 
             <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onPress(item); }}>
@@ -221,6 +211,17 @@ function PlanItemCard({
                   <Pencil size={16} color={color.deep} />
                   <Text style={ic.menuItemText}>Edit / Reschedule</Text>
                 </Pressable>
+
+                {onEarlier && (
+                  <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onEarlier(); }}>
+                    <Text style={ic.menuItemText}>Move earlier</Text>
+                  </Pressable>
+                )}
+                {onLater && (
+                  <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onLater(); }}>
+                    <Text style={ic.menuItemText}>Move later</Text>
+                  </Pressable>
+                )}
 
                 {item.dayDate && (
                   <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onMoveToUnscheduled(item.id); }}>
@@ -252,7 +253,7 @@ function PlanItemCard({
             <Pressable accessibilityRole="button" style={ic.menuCancel} onPress={() => setMenuOpen(false)}>
               <Text style={ic.menuCancelText}>Cancel</Text>
             </Pressable>
-          </View>
+          </ScrollView>
         </Pressable>
       </Modal>
     </>
@@ -262,6 +263,7 @@ function PlanItemCard({
 // ── Draggable item list ───────────────────────────────────────────────────────
 
 interface DraggableItemListProps {
+  filtered: boolean;
   items: TripPlanItem[];
   tripId: string;
   currentUserId: string;
@@ -279,7 +281,7 @@ interface DraggableItemListProps {
 }
 
 function DraggableItemList({
-  items, tripId, currentUserId, isOwner, canEdit,
+  items, tripId, currentUserId, isOwner, canEdit, filtered,
   onItemPress, onEditPress, onItemsChanged,
   onRemove, onMarkDone, onMarkTentative, onMoveToUnscheduled,
   firstWarnedId, warnedItemRef,
@@ -331,43 +333,55 @@ function DraggableItemList({
     }
   }, []);
 
-  const commitReorder = useCallback(async (
-    oldOrder: string[],
-    newOrder: string[],
-  ) => {
-    if (oldOrder.join(',') === newOrder.join(',')) return;
-    // Assign sort_order = index * 1000 for items whose position changed
-    const changed = newOrder
-      .map((id, idx) => ({ id, sortOrder: (idx + 1) * 1000 }))
-      .filter(({ id, sortOrder }) => {
-        const oldIdx = oldOrder.indexOf(id);
-        return oldIdx !== newOrder.indexOf(id) || sortOrder !== (oldIdx + 1) * 1000;
+  const moving = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const mounted = useRef(false);
+  React.useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const allowed = isOwner && canEdit && !filtered && !saving;
+  const sameTime = useCallback((a: number, b: number) => {
+    const x = itemMap[order[a]], y = itemMap[order[b]];
+    return !!x && !!y && x.dayDate === y.dayDate && x.startsAt === y.startsAt;
+  }, [itemMap, order]);
+  const commitReorder = useCallback(async (from: number, to: number) => {
+    if (!allowed || moving.current || !mounted.current || from === to || !sameTime(from, to)) return;
+    // Include the whole equal-time group so a third stop with the default
+    // position of zero cannot jump ahead of a pair being reordered.
+    const ids = order.filter((_, index) => sameTime(from, index));
+    const next = ids.slice();
+    const target = ids.indexOf(order[to]);
+    next.splice(ids.indexOf(order[from]), 1);
+    next.splice(target, 0, order[from]);
+    moving.current = true;
+    setSaving(true);
+    try {
+      const slots = await reorderTimelineStops(tripId, next);
+      if (!mounted.current) return;
+      onItemsChanged(prev => {
+        const group = prev.filter(row => row.dayDate === itemMap[ids[0]].dayDate && row.startsAt === itemMap[ids[0]].startsAt);
+        if (group.length !== ids.length || group.some((row, i) => row.id !== ids[i] ||
+            row.sortOrder !== itemMap[row.id].sortOrder || row.tripId !== tripId)) return prev;
+        const latest = new Map(group.map(row => [row.id, row]));
+        let index = 0;
+        return prev.map(row => {
+          if (!latest.has(row.id)) return row;
+          const position = index++;
+          return { ...latest.get(next[position])!, sortOrder: slots[position] };
+        });
       });
-    await Promise.all(
-      changed.map(({ id, sortOrder }) =>
-        reorderPlanItem(tripId, id, sortOrder).catch(() => {
-          // silent: UI already reflects order; API failure is non-blocking
-        }),
-      ),
-    );
-    // Notify parent so the canonical list stays in sync. Guard against emitting
-    // unknown/partial items: only keep ids that resolve to a real item, and
-    // append any locally-known ids missing from newOrder rather than dropping them.
-    onItemsChanged((prev) => {
-      const byId = new Map(prev.map((i) => [i.id, i]));
-      const resolvable = newOrder.filter((id) => byId.has(id) || itemMap[id]);
-      const missing = prev.map((i) => i.id).filter((id) => !resolvable.includes(id));
-      const finalIds = [...resolvable, ...missing];
-      return finalIds.map((id, idx) => {
-        const base = byId.get(id) ?? itemMap[id];
-        return { ...base, sortOrder: (idx + 1) * 1000 };
-      });
-    });
-  }, [tripId, itemMap, onItemsChanged]);
+    } catch {
+      if (mounted.current) Alert.alert('Order not confirmed', 'Refresh the plan to check the order before trying again.');
+    } finally {
+      moving.current = false;
+      if (mounted.current) setSaving(false);
+    }
+  }, [allowed, itemMap, onItemsChanged, order, sameTime, tripId]);
 
   // Build one PanResponder per slot; recreate when order changes so index is correct.
   const panResponders = useMemo(() => {
-    if (!canEdit) return [];
+    if (!allowed) return [];
     return order.map((_, slotIdx) =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
@@ -397,6 +411,7 @@ function DraggableItemList({
               newSlot = k;
             }
           }
+          if (!sameTime(slotIdx, newSlot)) newSlot = slotIdx;
           if (newSlot !== currentDragIdx.current) {
             currentDragIdx.current = newSlot;
             forceUpdate((n) => n + 1);
@@ -410,25 +425,12 @@ function DraggableItemList({
           Animated.timing(activeAnim, {
             toValue: 0, duration: 120, useNativeDriver: true,
           }).start(() => forceUpdate((n) => n + 1));
-          if (from !== to && from >= 0 && to >= 0) {
-            // Local reorder is the newer write (last-write-wins for position), but
-            // membership (remote add/remove arriving mid-drag) must still be
-            // honoured. Rebase the local move onto the latest canonical id set.
-            const pending = pendingServerOrderRef.current;
-            pendingServerOrderRef.current = null;
-            setOrder((prev) => {
-              const next = [...prev];
-              const [moved] = next.splice(from, 1);
-              next.splice(to, 0, moved);
-              const finalOrder = pending ? reconcileMembership(next, pending) : next;
-              commitReorder(prev, finalOrder);
-              return finalOrder;
-            });
-          } else {
-            // No local move — reconcile to any order that arrived during the drag.
+          if (pendingServerOrderRef.current) {
             applyPendingOrder();
-            forceUpdate((n) => n + 1);
+          } else if (from >= 0 && to >= 0) {
+            void commitReorder(from, to);
           }
+          forceUpdate(n => n + 1);
         },
         onPanResponderTerminate: () => {
           activeIdxRef.current = -1;
@@ -439,8 +441,7 @@ function DraggableItemList({
         },
       }),
     );
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [order, canEdit]);
+  }, [order, allowed, activeAnim, applyPendingOrder, commitReorder, getEstimatedHeight, sameTime]);
 
   // Build the visual render list.
   // While dragging to a different slot we:
@@ -504,7 +505,9 @@ function DraggableItemList({
             onMarkTentative={onMarkTentative}
             onEdited={(updated) => onItemsChanged((prev) => prev.map((i) => i.id === updated.id ? updated : i))}
             onMoveToUnscheduled={onMoveToUnscheduled}
-            dragHandlers={pr?.panHandlers}
+            onEarlier={allowed && sameTime(slotIdx, slotIdx - 1) ? () => void commitReorder(slotIdx, slotIdx - 1) : undefined}
+            onLater={allowed && sameTime(slotIdx, slotIdx + 1) ? () => void commitReorder(slotIdx, slotIdx + 1) : undefined}
+            dragHandlers={sameTime(slotIdx, slotIdx - 1) || sameTime(slotIdx, slotIdx + 1) ? pr?.panHandlers : undefined}
             isDragging={isActive}
           />
         );
@@ -608,6 +611,8 @@ function DayGroup({
         hideEmptyPlaceholder ? null : <Text style={dg.emptyDay}>Nothing planned yet.</Text>
       ) : (
         <DraggableItemList
+          key={JSON.stringify([tripId, currentUserId, isOwner, canEdit, bucket.key])}
+          filtered={!!hideEmptyPlaceholder}
           items={bucket.items}
           tripId={tripId}
           currentUserId={currentUserId}

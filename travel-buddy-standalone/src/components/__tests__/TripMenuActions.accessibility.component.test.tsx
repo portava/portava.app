@@ -252,3 +252,48 @@ describe('Trip availability',()=>{
     expect(writes).toEqual([]);
   });
 });
+
+describe('itinerary ordering without dragging',()=>{
+  const second={...item,id:'later',title:'Gallery'};
+  const other={...item,id:'next',dayDate:next,sortOrder:41};
+  const list=(owner=true,b=second)=><TimelineView buckets={[{key:day,items:[item,b]}]}
+    tripId="trip" currentUserId="author" canEdit isOwner={owner} onItemPress={details}
+    onEditPress={edit} onItemsChanged={changed}/>;
+  const options=async()=>fireEvent.press(checkButton('Options for Museum'));
+  it('confirms one move, preserves other days and never restores a deleted stop',async()=>{
+    const send=jest.fn(async()=>result(200,{status:'reordered',order:['later','activity'],slots:[0,1]}));
+    global.fetch=send as unknown as typeof fetch;
+    await render(list());
+    await options();
+    expect(screen.queryByText('Move earlier')).toBeNull();
+    await fireEvent.press(checkButton('Move later'));
+    await waitFor(()=>expect(changed).toHaveBeenCalledTimes(1));
+    expect(send).toHaveBeenCalledTimes(1);
+    const [url,init]=send.mock.calls[0] as unknown as [string,RequestInit];
+    expect(String(url)).toMatch(/trips\/trip\/plan\/reorder$/);
+    expect(JSON.parse(String(init.body))).toEqual({orderedItemIds:['later','activity'],timeline:true});
+    const apply=changed.mock.calls[0][0];
+    expect(apply([item,other,second])).toEqual([second,other,{...item,sortOrder:1}]);
+    expect(apply([other,item])).toEqual([other,item]);
+    expect(apply([{...item,dayDate:next},second])).toEqual([{...item,dayDate:next},second]);
+  });
+  it.each([result(503,{}),result(200,{status:'reordered',order:['activity','later'],slots:[0,1]})])('does not publish an unconfirmed move %#',async response=>{
+    const notice=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
+    global.fetch=jest.fn(async()=>response) as unknown as typeof fetch;
+    await render(list());
+    await options();
+    await fireEvent.press(checkButton('Move later'));
+    await waitFor(()=>expect(notice).toHaveBeenCalled());
+    expect(changed).not.toHaveBeenCalled();
+  });
+  it('leaves collaborators and timed visits the reschedule action',async()=>{
+    const view=await render(list(false));
+    await options();
+    expect(screen.queryByText('Move later')).toBeNull();
+    await fireEvent.press(checkButton('Cancel'));
+    await view.rerender(list(true,{...second,startsAt:day+'T12:00:00Z'}));
+    await options();
+    expect(screen.queryByText('Move later')).toBeNull();
+    checkButton('Edit / Reschedule');
+  });
+});
