@@ -16,6 +16,17 @@ it("keeps the native reader restricted to the service and its owner", {skip: !HA
     ["anon|f","authenticated|f","service_role|t"]);
 });
 
+it("pins the 4331 finish body and separates service completion from internal receipt checks", {skip: !HAVE_DB}, () => {
+  // 4309 body with the single 4331 substitution, including SQL whitespace.
+  assert.equal(scalar(`SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc
+    WHERE oid='public.roam_core_finish(uuid,uuid,text,jsonb)'::regprocedure AND prosecdef`),
+  "c248bae09b7bed056875a4724262b8ca9c2138d79b1383abfcef13bbcadc4426");
+  assert.deepEqual(exec(`SELECT r,has_function_privilege(r,'public.roam_core_finish(uuid,uuid,text,jsonb)','EXECUTE'),
+    has_function_privilege(r,'public.roam_request_recorded(uuid,jsonb)','EXECUTE')
+    FROM unnest(ARRAY['anon','authenticated','service_role']) r ORDER BY r`),
+  ["anon|f|f","authenticated|f|f","service_role|t|f"]);
+});
+
 it("separates service release from the original payment and retains the confirmed receipt", {skip: !HAVE_DB}, () => {
   const id = randomUUID(), booker = randomUUID(), trip = randomUUID(), principal = randomUUID();
   const rab = randomUUID(), booking = randomUUID(), buddy = randomUUID(), roam = randomUUID();

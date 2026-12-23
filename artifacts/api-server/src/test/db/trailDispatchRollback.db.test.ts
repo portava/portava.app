@@ -117,6 +117,48 @@ describe("PROPOSED: the 4333 rollback keeps the digest of a waiting paired reque
     await assert.rejects(undone(() => w.script(bare(PROPOSED))), /Roll back 4334 before 4333/);
   });
 
+  it("the installed reader withholds a paid departure while the original Roam publication is missing", async () => {
+    const { pairs: [p] } = await x.trail();
+    assert.ok(p);
+    await w.root.all(`INSERT INTO public.trip_members(trip_id,user_id,role,status) VALUES ($1,$2,'owner','accepted')
+      ON CONFLICT(trip_id,user_id) DO UPDATE SET role='owner',status='accepted'`, [p.s.trip,p.s.booker]);
+    assert.equal((await x.enqueue(p)).registered, true);
+    await x.submit(p);
+    assert.equal((await x.approve(p)).outcome, "approved");
+    // The synthetic payment is external to the dispatch fixture. Use the
+    // actual booked amount, and keep that payment across the missing read.
+    await x.seed(`INSERT INTO public.rent_buddy_booking_payments(id,booking_id,attempt_no,provider,idempotency_key,intent_ref,recipient_ref,
+      recipient_party_id,charge_model,state,currency,amount_minor,service_minor,payer_fee_minor,tip_minor,tax_minor,commission_minor,
+      platform_payer_fee_minor,platform_tax_minor,commission_bps,commission_rule_version,tax_provider,buyer_market,seller_market,
+      amount_captured_minor,amount_refunded_minor,provider_cancel_owed)
+      SELECT gen_random_uuid(),id,1,'fake','key-'||id,'pi-'||id,'acct-fixture',gen_random_uuid(),'destination','succeeded',
+        'USD',reviewed_total_minor,reviewed_total_minor,0,0,0,0,0,0,0,'fixture','fixture','US','VN',reviewed_total_minor,0,false
+      FROM public.rent_buddy_bookings WHERE id='${p.booking}'`);
+    const observe = async () => {
+      await w.root.all("SET LOCAL ROLE service_role");
+      const scope = { actor:p.s.booker, target:p.s.trip, request_id:p.request };
+      const status = await w.root.rpc("trail_mixed_status", scope);
+      const facts = await w.root.rpc("trail_departure_facts", { ...scope, version_id:p.version });
+      await w.root.all("RESET ROLE");
+      assert.equal(status.items.length, 1);
+      const [entry] = status.items;
+      return [entry.id,entry.state,entry.rab_confirmed,entry.roam_admitted,facts.booked,facts.funded];
+    };
+    const complete = [p.id,"completed",true,true,true,true];
+    const rows = await x.row(p);
+    await undone(async () => {
+      assert.deepEqual(await observe(), complete);
+      const lost = await w.root.all(`DELETE FROM public.roam_admission_receipts
+        WHERE outing_id=$1 AND actor_id=$2 AND action_key=$3 RETURNING action_key`, [p.outing,p.s.booker,p.link]);
+      assert.equal(lost.length, 1);
+      assert.deepEqual(await observe(), [p.id,"partial",true,false,false,true]);
+      assert.equal(await x.party(p), "approved");
+      assert.deepEqual(await x.row(p), rows);
+    });
+    await undone(async () => { assert.deepEqual(await observe(), complete); });
+    assert.deepEqual(await x.row(p), rows);
+  });
+
   // Run last, with the installed 4333/4334 owners. A submitted request
   // remains outstanding in this disposable clone after the rollback control.
   for (const finish of ["ROLLBACK", "COMMIT"] as const) {
