@@ -419,7 +419,8 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
       SELECT trail_mixed_claim('${principal}',gen_random_uuid());
       RESET ROLE;
       ${afterStop}
-      SELECT jsonb_build_object('advice', public.roam_notice_current_topic('request_expired','${next.link}'), 'reason',(SELECT stopped_for FROM trail_mixed_recoveries WHERE id='${next.id}'),'stopped',${told(next)},'other',${told(first)});
+      SELECT jsonb_build_object('advice', (SELECT public.roam_notice_current_topic(d.topic,d.request_id)
+        FROM public.roam_activity_deliveries d WHERE d.request_id='${next.link}' AND d.source='${next.roam}' AND d.recipient='${booker}'), 'reason',(SELECT stopped_for FROM trail_mixed_recoveries WHERE id='${next.id}'),'stopped',${told(next)},'other',${told(first)});
       ROLLBACK;`).at(-1)!) as Json;
     const row = (to: string, topic: string) => ({ to, topic, from: "booker", job: true, request: true, shown: true, toStranger: false });
     const cases: [string, string, string, string, string][] = [
@@ -446,7 +447,10 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
     assert.equal(expired.advice, "request_expired");
     const removed = stopped("16 minutes", approvals, "", `DELETE FROM roam_trip_coordinators WHERE trip='${trip}';`);
     assert.equal(removed.reason, "expired");
-    assert.equal(removed.advice, "request_revoked");
+    // Later loss of approval changes retry advice, never the recorded stop or its audience.
+    assert.equal(removed.advice, "request_unfinished");
+    assert.deepEqual(removed.stopped, [row("guest", "group_request_stopped"), row("booker", "request_expired")]);
+    assert.deepEqual(removed.other, []);
     // A pair inside its 15 minutes with nothing wrong is not stopped, and nobody is told anything.
     const waiting = stopped("1 minute");
     assert.deepEqual([waiting.reason, waiting.stopped, waiting.other], [null, [], []]);
