@@ -11,13 +11,19 @@ import { Alert, Platform, type AlertButton, type AlertOptions } from 'react-nati
 import { ANONYMOUS_VIEWER, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
 import { currentAccountKey, onObservedLoginChange } from '../services/observedOwnerSnapshot.ts';
 
+/**
+ * `account`: whose notice it is, as currentAccountKey() named them when the act began. For an answer that comes after
+ * the login has ended. Null is nobody's; without it, it belongs to whoever is signed in now. A phone does not use it.
+ */
+export interface AccountAlertOptions extends AlertOptions { readonly account?: string | null }
+
 export interface WebAlertQuestion {
   readonly id: number;
   readonly title: string;
   readonly message: string;
   readonly buttons: readonly AlertButton[];
   readonly options: AlertOptions;
-  /** The account that was signed in when it was asked, or none. */
+  /** The account that it belongs to, or none. */
   readonly account: string | null;
 }
 
@@ -32,12 +38,10 @@ function change(next: readonly WebAlertQuestion[]): void {
   for (const listener of [...listeners]) listener();
 }
 
-const signedIn = (): string | null => {
-  const account = currentAccountKey();
-  return account && account !== ANONYMOUS_VIEWER ? account : null;
-};
+const known = (account: string | null | undefined): string | null => (account && account !== ANONYMOUS_VIEWER ? account : null);
+const signedIn = (): string | null => known(currentAccountKey());
 
-const ask: typeof Alert.alert = (title, message, buttons, options) => {
+const ask = (title: string, message?: string, buttons?: AlertButton[], options?: AccountAlertOptions): void => {
   change([...waiting, {
     id: ++lastId,
     title: title ?? '',
@@ -45,8 +49,9 @@ const ask: typeof Alert.alert = (title, message, buttons, options) => {
     // As on a phone: without buttons of its own a notice has one, "OK".
     buttons: buttons?.length ? buttons : [{ text: 'OK' }],
     options: options ?? {},
-    account: signedIn(),
+    account: options?.account === undefined ? signedIn() : known(options.account),
   }]);
+  if (options?.account) endOtherAccountsQuestions(); // somebody else may be here already
 };
 
 /**

@@ -6,12 +6,12 @@
  * dialog, as in a test of one component, the browser's own question is asked.
  */
 import { Alert, Platform, type AlertButton } from 'react-native';
-import { webAlertInstalled } from './webAlert.ts';
+import { webAlertInstalled, type AccountAlertOptions } from './webAlert.ts';
 
 /** At most two buttons: a browser's question has only OK and Cancel. */
 type Buttons = [AlertButton] | [AlertButton, AlertButton];
 
-export function showAlert(...args: [title: string, message?: string, buttons?: Buttons]): void {
+export function showAlert(...args: [title: string, message?: string, buttons?: Buttons, options?: AccountAlertOptions]): void {
   if (Platform.OS !== 'web' || webAlertInstalled()) { Alert.alert(...args); return; }
   if (typeof window === 'undefined') return;
   const [title, message, buttons] = args;

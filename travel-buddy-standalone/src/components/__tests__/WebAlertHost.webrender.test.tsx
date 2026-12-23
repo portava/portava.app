@@ -390,4 +390,26 @@ describe('the account changes', () => {
     await signIn(null); await signIn('ben');
     expect(dialog()).toBeNull();
   });
+
+  it('a notice told after signing out goes with the account it names, and stays for that person', async () => {
+    const help = () => act(async () => { showAlert('Request for help', 'It was not sent.', undefined, { account: 'u:ann' }); });
+    await signIn(null); await help();
+    expect(dialog()!.textContent).toContain('It was not sent.');
+    await signIn('ann');
+    expect(dialog()!.textContent).toContain('It was not sent.');
+    await signIn(null); await signIn('ben');
+    expect(dialog()).toBeNull();
+    await help(); // Ben is here already
+    expect(dialog()).toBeNull();
+  });
+
+  it('a notice of nobody, or one that names no account while nobody is signed in, stays', async () => {
+    await act(async () => { showAlert('For everybody', undefined, undefined, { account: null }); });
+    await signIn('ben');
+    expect(dialog()!.textContent).toContain('For everybody');
+    await press('OK');
+    await signIn(null); await ask('Check your email');
+    await signIn('ben');
+    expect(dialog()!.textContent).toContain('Check your email');
+  });
 });
