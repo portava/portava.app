@@ -1,4 +1,4 @@
-import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts'; import { markSignInMissing, signInMissing } from './signInMissing.ts';
 
 export interface OwnedApiContext {
   owner?: MessagingOwnerRequest;
@@ -73,7 +73,7 @@ export async function fetchOwnedApi(path: string, options: OwnedApiContext & { m
         } catch { /* a missing or unsupported profiler cannot change dispatch */ }
       }
     }
-    if (!token) throw new Error('Sign in again to continue.'); if (options.mayLeave?.() === false) throw new Error('Request cancelled.');
+    if (!token) throw markSignInMissing(new Error('Sign in again to continue.')); if (options.mayLeave?.() === false) throw new Error('Request cancelled.');
     const init: RequestInit = {
       method: options.method ?? 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: controller.signal,
       headers: { ...options.headers, Authorization: `Bearer ${token}`, ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }) },
@@ -85,7 +85,8 @@ export async function fetchOwnedApi(path: string, options: OwnedApiContext & { m
     });
   } catch (error) {
     if (dispatchedAt !== undefined) throw error;
-    throw new RequestNotSentError(error instanceof Error ? error.message : 'Request failed.');
+    const unsent = new RequestNotSentError(error instanceof Error ? error.message : 'Request failed.');
+    throw signInMissing(error) ? markSignInMissing(unsent) : unsent;
   }
   // React Native's URL constructor appends '/' when parsing an absolute URL
   // without a query. Re-parsing response.url rejects successful responses when

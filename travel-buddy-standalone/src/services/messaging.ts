@@ -1,4 +1,4 @@
-import { fetchOwnedApi } from './ownedApiRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts'; import { signInMissing } from './signInMissing.ts';
 /**
  * Messaging service — typed client over the API server.
  *
@@ -1069,7 +1069,7 @@ async function telegraphCall<T>(method: 'GET' | 'PATCH' | 'DELETE', path: string
     if (json === null) return { ok: false, data: null, code: 'bad_response' };
     return { ok: true, data: json as T };
   } catch (e) {
-    return { ok: false, data: null, code: !owner.isCurrent() ? 'unauthenticated' : isNetworkError(e) ? 'network_unreachable' : 'db_error' };
+    return { ok: false, data: null, code: !owner.isCurrent() || signInMissing(e) ? 'unauthenticated' : isNetworkError(e) ? 'network_unreachable' : 'db_error' };
   }
 }
 
@@ -1235,7 +1235,7 @@ async function deadlineRequest<T>(path: string, owner: MessagingOwnerRequest, me
     }
     return result;
   } catch (e) {
-    if (!owner.isCurrent()) return signedOut;
+    if (!owner.isCurrent() || signInMissing(e)) return signedOut;
     const offline = isNetworkError(e);
     noteTelegraphRequest(offline ? 'network' : 'server');
     if (offline) return { ok: false, data: null, errorKind: 'network_unreachable' };

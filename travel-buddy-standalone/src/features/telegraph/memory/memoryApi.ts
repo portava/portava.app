@@ -13,7 +13,7 @@
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { fetchOwnedApi, type OwnedApiContext } from '../../../services/ownedApiRequest.ts';
+import { fetchOwnedApi, type OwnedApiContext } from '../../../services/ownedApiRequest.ts'; import { signInMissing } from '../../../services/signInMissing.ts';
 import { telegraphIndexHeaders } from '../negotiation/clientCapabilities.ts';
 
 export const RECAP_CURATE_ACTIONS = [
@@ -102,7 +102,7 @@ async function call<T>(path: string, init?: OwnedApiContext & { method?: string;
     }
     return { ok: true, data: (await res.json()) as T };
   } catch (e) {
-    return { ok: false, error: owner.isCurrent() ? 'network' : 'unauthenticated', message: e instanceof Error ? e.message : undefined };
+    return { ok: false, error: owner.isCurrent() && !signInMissing(e) ? 'network' : 'unauthenticated', message: e instanceof Error ? e.message : undefined };
   }
 }
 

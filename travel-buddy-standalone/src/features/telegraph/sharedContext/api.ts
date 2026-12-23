@@ -12,7 +12,7 @@
  */
 import { supabase, isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
+import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts'; import { signInMissing } from '../../../services/signInMissing.ts';
 import type { ConversationHeaderResponse, SharedContextResponse } from './types.ts';
 
 export type TelegraphFetchError =
@@ -50,7 +50,7 @@ async function get<T>(path: string): Promise<TelegraphResult<T>> {
     }
     return { ok: true, data: (await res.json()) as T };
   } catch (e) {
-    if (!owner.isCurrent()) return {ok:false,error:'unauthenticated'};
+    if (!owner.isCurrent() || signInMissing(e)) return {ok:false,error:'unauthenticated'};
     const msg = e instanceof Error ? e.message : 'Unknown';
     if (msg.includes('Network request failed') || msg.includes('fetch')) {
       return { ok: false, error: 'network' };

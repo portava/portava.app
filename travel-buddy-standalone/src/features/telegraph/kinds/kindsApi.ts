@@ -9,7 +9,7 @@
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts'; import { typedAttempt } from './typedAttempts.ts';
-import { fetchOwnedApi, requestNotSent } from '../../../services/ownedApiRequest.ts';
+import { fetchOwnedApi, requestNotSent } from '../../../services/ownedApiRequest.ts'; import { signInMissing } from '../../../services/signInMissing.ts';
 import { telegraphIndexHeaders } from '../negotiation/clientCapabilities.ts';
 
 export const DRAWER_TABS = ['MEDIA', 'PLACES', 'PORTAVA', 'VOICE', 'GIFS', 'LINKS', 'FILES'] as const;
@@ -105,7 +105,7 @@ async function call<T>(path: string, init?: {method?:string;body?:object;mayLeav
     }
     return { ok:true, data:(await res.json()) as T };
   } catch(e) {
-    return { ok:false, error:owner.isCurrent() ? 'network' : 'unauthenticated', message:e instanceof Error ? e.message : undefined, ...(requestNotSent(e) ? {} : lost) };
+    return { ok:false, error:owner.isCurrent() && !signInMissing(e) ? 'network' : 'unauthenticated', message:e instanceof Error ? e.message : undefined, ...(requestNotSent(e) ? {} : lost) };
   }
 }
 

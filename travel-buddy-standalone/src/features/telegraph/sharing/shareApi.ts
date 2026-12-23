@@ -14,7 +14,7 @@ import { stampPlaceLiveInformation } from './placeLiveInformation.ts';
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts';
-import { fetchOwnedApi, requestNotSent, type OwnedApiContext } from '../../../services/ownedApiRequest.ts';
+import { fetchOwnedApi, requestNotSent, type OwnedApiContext } from '../../../services/ownedApiRequest.ts'; import { signInMissing } from '../../../services/signInMissing.ts';
 import type { TelegraphAction, TelegraphObjectType as ContextObjectType } from '../sharedContext/types.ts'; import { shareProjectionHeaders } from '../negotiation/clientCapabilities.ts'; // census-telegraph T431
 
 type TelegraphObjectType = ContextObjectType | 'MEDIA';
@@ -89,7 +89,7 @@ async function post<T>(path: string, body: object, owner: MessagingOwnerRequest,
     const data = (await res.json()) as T;
     if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated', ...lost };
     return { ok: true, data };
-  } catch (e) { if (requestNotSent(e)) return { ok: false, error: owner && !owner.isCurrent() ? 'unauthenticated' : e instanceof Error ? e.message : 'network' };
+  } catch (e) { if (requestNotSent(e)) return { ok: false, error: signInMissing(e) || owner && !owner.isCurrent() ? 'unauthenticated' : e instanceof Error ? e.message : 'network' };
     if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated', ...lost };
     return { ok: false, error: e instanceof Error ? e.message : 'network', ...lost };
   }

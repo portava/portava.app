@@ -13,9 +13,14 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { usePendingTripInvites } from '../../hooks/useBackend.ts';
 import { rsvpEvent, acceptWaitlistOffer, deleteDraft, listEvents, readEventBookmarks, saveEvent, selfCheckIn, unsaveEvent } from '../events.ts';
 import { blockUser } from '../blocks.ts';
-import { leaveThread } from '../messaging.ts';
+import { getSavedMessages, leaveThread } from '../messaging.ts';
 import { sendTypedMessage } from '../../features/telegraph/kinds/kindsApi.ts';
 import { fetchOwnedApi, requestNotSent } from '../ownedApiRequest.ts';
+import { signInMissing } from '../signInMissing.ts';
+import { fetchSharedContext } from '../../features/telegraph/sharedContext/api.ts';
+import { askConversation, searchTelegraph } from '../../features/telegraph/services/telegraphSearch.ts';
+import { fetchRecap } from '../../features/telegraph/memory/memoryApi.ts';
+import { resolveShareProjections } from '../../features/telegraph/sharing/shareApi.ts';
 import { captureMessagingOwnerRequest } from '../messagingOwnerRequest.ts';
 import { _setTestSupabase, _resetTestSupabase } from '../apiToken.ts';
 import { seedObservedOwnerSession, disposeObservedOwnerSession, observedOwnerAccessToken, emitObservedAuthEvent, observedOwnerSession } from './observedOwnerSessionFixture.ts';
@@ -60,6 +65,30 @@ it('a token that cannot be had ends this request only, and one of another login 
   sdk(async () => ({ data: { session: { access_token: other, expires_at: Math.floor(Date.now() / 1000) + 3600 } } }));
   expect(requestNotSent(await send().catch(error => error))).toBe(true);
   expect(owner.isCurrent()).toBe(false); expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it('only a missing token is marked as a missing sign-in', async () => {
+  const send = (options = {}) => fetchOwnedApi('/api/route-plans', { method: 'POST', body: {}, ...options }).catch(error => error);
+  sdk(async () => ({ data: { session: null } }));
+  expect(signInMissing(await send())).toBe(true);
+  sdk();
+  expect(signInMissing(await send({ mayLeave: () => false }))).toBe(false);
+  expect(signInMissing(await send({ isCurrent: () => false }))).toBe(false);
+  fetchMock.mockRejectedValue(new TypeError('Network request failed'));
+  expect(signInMissing(await send())).toBe(false);
+});
+
+it('a chat screen names a missing sign-in as the reason, not the connection', async () => {
+  const owner = captureMessagingOwnerRequest()!;
+  sdk(async () => ({ data: { session: null } }));
+  const answers: Record<string, any> = {
+    context: await fetchSharedContext('t1'), search: await searchTelegraph('ferry' as any), ask: await askConversation('t1', 'when?'),
+    recap: await fetchRecap('t1'), projections: await resolveShareProjections('t1', [{ kind: 'EVENT', id: 'e1' }] as any),
+    notice: await sendTypedMessage('t1', 'DECISION' as any, { question: 'Ferry?' }), saved: await getSavedMessages(),
+  };
+  const reason = Object.fromEntries(Object.entries(answers).map(([name, a]) => [name, a.error ?? a.code]));
+  expect(reason).toEqual(Object.fromEntries(Object.keys(answers).map(name => [name, 'unauthenticated'])));
+  expect(fetchMock).not.toHaveBeenCalled(); expect(owner.isCurrent()).toBe(true);
 });
 
 it.each(['block', 'leave'])('stops a conversation %s if login changes during token lookup', async action => {

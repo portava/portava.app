@@ -18,7 +18,7 @@
  */
 import { supabase, isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
+import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts'; import { signInMissing } from '../../../services/signInMissing.ts';
 import { telegraphIndexHeaders } from '../negotiation/clientCapabilities.ts';
 import type { SearchBucket, SearchResult } from '../types/index.ts';
 
@@ -100,8 +100,8 @@ export async function searchTelegraph(
         hits: body.hits ?? [],
       },
     };
-  } catch {
-    return { ok: false, result: null, error: owner.isCurrent() ? 'network_unreachable' : 'unauthenticated' };
+  } catch (e) {
+    return { ok: false, result: null, error: owner.isCurrent() && !signInMissing(e) ? 'network_unreachable' : 'unauthenticated' };
   }
 }
 
@@ -134,8 +134,8 @@ export async function askConversation(
       prose: body.prose ?? [],
       degraded: Boolean(body.degraded),
     };
-  } catch {
-    return { ok: false, structured: [], prose: [], degraded: false, error: owner.isCurrent() ? 'network_unreachable' : 'unauthenticated' };
+  } catch (e) {
+    return { ok: false, structured: [], prose: [], degraded: false, error: owner.isCurrent() && !signInMissing(e) ? 'network_unreachable' : 'unauthenticated' };
   }
 }
 
