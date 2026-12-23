@@ -142,8 +142,9 @@ jest.mock('../../../src/components/TripsTab', () => ({ TripsTab: Null }));
 jest.mock('../../../src/components/SuggestedMemoryModal', () => ({ SuggestedMemoryModal: Null }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/ProfileCompletionCard', () => ({ ProfileCompletionCard: Null }));
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/PassportShareCard', () => ({ PassportShareCard: Null }));
+// NOTE: intentional stub — what the page hands to the picture that is shared is recorded.
+const mockShareCard = jest.fn();
+jest.mock('../../../src/components/PassportShareCard', () => ({ PassportShareCard: (p: Record<string, unknown>) => { mockShareCard(p); return null; } }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/PostcardsTab', () => ({ PostcardsTab: Null }));
 // NOTE: intentional stub — not under test here.
@@ -219,6 +220,24 @@ describe('Passport screen — own Highlights unreadable', () => {
     await act(async () => { last.onRetry(); });
     const keysAfter = mockRingState.mock.calls.map((c) => c[1]);
     expect(Math.max(...keysAfter)).toBe(1);
+  });
+
+  it('leaves the number of stamps out of the shared picture while it is not known, and says none only when that was read', async () => {
+    mockRingState.mockReturnValue({ hasActive: false, allViewed: false, highlights: [], unreadable: false });
+    const picture = async (over: Record<string, unknown>) => {
+      mockUsePassport.mockReturnValue({ ...makePassportMock({ profile: MINIMAL_OWN_PROFILE, reload: jest.fn(), lastLoadedAt: mockLastLoadedAt }), ...over });
+      const view = await render(<PassportScreen />);
+      await act(async () => {});
+      const { stampCount } = mockShareCard.mock.calls[mockShareCard.mock.calls.length - 1]?.[0] as { stampCount: number | null };
+      await view.unmount();
+      return stampCount;
+    };
+    const busy = { postcards: false, memories: false, stamps: true };
+    const ready = { ...busy, stamps: false };
+    expect(await picture({ stamps: [], sectionLoading: busy })).toBeNull();
+    expect(await picture({ stamps: [], sectionLoading: ready, stampsError: 'initial' })).toBeNull();
+    expect(await picture({ stamps: [], sectionLoading: ready, stampsError: null })).toBe(0);
+    expect(await picture({ stamps: [{ id: 's1', locked: false }, { id: 's2', locked: true }], sectionLoading: busy })).toBe(1);
   });
 
   it('a readable empty read is not unreadable', async () => {

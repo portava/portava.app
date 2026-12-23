@@ -10,7 +10,7 @@
  * the right §14 entry-context KIND with a collection scoped to that entity.
  */
 import React from 'react';
-import { fireEvent, getDefaultNormalizer, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, getDefaultNormalizer, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { MediaWorldShell } from '../screens/MediaWorldShell.tsx';
 
@@ -37,11 +37,12 @@ const mockFetchGems = jest.fn();
 const mockFetchExperience = jest.fn();
 const mockFetchPlaceView = jest.fn();
 let mockChangingNow: unknown[] = [];
+let mockWorldAnswer: (() => Promise<unknown>) | null = null;
 jest.mock('../services/mediaProjection.ts', () => {
   const actual = jest.requireActual('../services/mediaProjection.ts');
   return {
     ...actual,
-    fetchWorld: async () => ({
+    fetchWorld: async () => mockWorldAnswer ? mockWorldAnswer() : ({
       ok: true,
       data: actual.mapWorldProjection({
         city: 'Da Nang',
@@ -130,6 +131,7 @@ beforeEach(() => {
   mockPush.mockReset();
   clearPerspectiveViewerContext();
   mockChangingNow = [];
+  mockWorldAnswer = null;
   mockFetchPlaceView.mockReset();
   mockFetchPlaceView.mockResolvedValue({ ok: true, data: null });
   mockFetchGems.mockResolvedValue({
@@ -279,6 +281,23 @@ describe('MediaWorldShell', () => {
     await waitFor(() => expect(screen.getByTestId('place-add-your-view')).toBeTruthy());
     await fireEvent.press(screen.getByTestId('place-add-your-view'));
     expect(mockPush).toHaveBeenCalledWith('/media-contribute?placeId=66666666-6666-6666-6666-666666666666');
+  });
+
+  it('PLACES says that the World is being read, that it could not be read, and only then that there is nothing', async () => {
+    let answer!: (value: unknown) => void;
+    mockWorldAnswer = () => new Promise((resolve) => { answer = resolve; });
+    await render(<Shell cityName="Da Nang" />);
+    await openLens('Places');
+    expect(screen.queryByText('No places around you yet')).toBeNull();
+    expect(screen.queryByText('Try again')).toBeNull();
+    await act(async () => { answer({ ok: false, error: 'network' }); });
+    await waitFor(() => expect(screen.getByText('Try again')).toBeTruthy());
+    expect(screen.queryByText('No places around you yet')).toBeNull();
+    await fireEvent.press(screen.getByText('Try again'));
+    const { mapWorldProjection } = jest.requireActual('../services/mediaProjection.ts');
+    await act(async () => { answer({ ok: true, data: mapWorldProjection({ city: 'Da Nang', cityVisualState: [], forYouNow: [], changingNow: [] }) }); });
+    await waitFor(() => expect(screen.getByText('No places around you yet')).toBeTruthy());
+    expect(screen.queryByText('Try again')).toBeNull();
   });
 
   it('PLACES → Map and EXPERIENCES → Map are the one Media Map (no "arrives in a later phase" placeholder)', async () => {

@@ -50,10 +50,11 @@ jest.mock('../../../hooks/usePassportShare', () => ({
 }));
 
 // NOTE: exhaustive stub — PassportShareCard + CachedImage reach native image
-// caching; the sheet only mounts them, it does not assert on them.
+// caching; what the sheet hands to the card is recorded.
+const mockShareCard = jest.fn();
 jest.mock('../../../components/PassportShareCard', () => {
   const React = require('react');
-  return { PassportShareCard: React.forwardRef(() => null) };
+  return { PassportShareCard: React.forwardRef((props: unknown, _ref: unknown) => { mockShareCard(props); return null; }) };
 });
 // NOTE: exhaustive stub — CachedImage reaches native image caching; the sheet
 // only mounts it for the avatar and does not assert on it.
@@ -156,6 +157,17 @@ describe('PassportQrSheet — QR panel', () => {
     for (const leak of ['secret.example', 'private bio', 'Da Nang', 'Baker Street', 'Lovelace', '221B']) {
       expect(tree).not.toContain(leak);
     }
+  });
+});
+
+// ── The picture that is shared ────────────────────────────────────────────────
+
+describe('PassportQrSheet — the shared picture', () => {
+  it('gets the stamps as they were read: a number, or none when it is not known', async () => {
+    const view = await render(<PassportQrSheet visible onClose={() => {}} username="ada" projection={MINIMAL} stats={{ tripCount: 4, stampCount: null }} />);
+    expect(mockShareCard).toHaveBeenLastCalledWith(expect.objectContaining({ tripCount: 4, stampCount: null }));
+    await view.rerender(<PassportQrSheet visible onClose={() => {}} username="ada" projection={MINIMAL} stats={{ tripCount: 4, stampCount: 7 }} />);
+    expect(mockShareCard).toHaveBeenLastCalledWith(expect.objectContaining({ tripCount: 4, stampCount: 7 }));
   });
 });
 
