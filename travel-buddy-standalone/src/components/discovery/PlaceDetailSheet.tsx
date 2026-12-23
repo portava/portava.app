@@ -48,10 +48,10 @@ interface PlaceDetailSheetProps {
    * open-now lookup: the place's own coordinates do (lead ruling D-67).
    * Accepted so callers need not change.
    */
-  city?: string | null;
+  city?: string | null; /** Id to bookmark, when it is not `place.id`. Null: this is no place to bookmark, so there is no such control. */ saveId?: string | null;
 }
 
-export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSurface }: PlaceDetailSheetProps) {
+export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSurface, saveId = place?.id ?? null }: PlaceDetailSheetProps) {
   const plainInset = usePlainBottomInset();
   // Outcome reporting for the ranking loop — same rules as PlaceCard: tap for
   // Directions / opening the full place page, save for a confirmed bookmark or
@@ -148,13 +148,13 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
     // icon and made the next save/unsave tap toggle against the wrong base value.
     // The cancelled guard drops a slow response for a place the user already left.
     setSaved(false); const ticket = ++saveTicket.current;
-    if (!place) return;
+    if (saveId === null) return;
     let cancelled = false;
-    checkSaved('place', place.id)
+    checkSaved('place', saveId)
       .then(({ saved, ok }) => { if (!cancelled && ticket === saveTicket.current && ok !== false) setSaved(saved); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [place?.id]);
+  }, [place?.id, saveId]);
 
   // Live open-now lookup (Phase 8) — honest degradation: any failure leaves
   // liveStatus null and no pill is shown; a status is never invented. The
@@ -341,13 +341,13 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
               ) : null}
             </View>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Remove place from saved' : 'Save place'}
+          {saveId !== null && <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Remove place from saved' : 'Save place'}
             style={({ pressed }) => [styles.saveHeaderBtn, saved && styles.saveHeaderBtnActive, pressed && { opacity: 0.7 }]}
             onPress={() => {
-              if (!place) return;
+              if (saveId === null) return;
               const next = !saved;
               setSaved(next); const ticket = ++saveTicket.current;
-              toggleSave('place', place.id, !next)
+              toggleSave('place', saveId, !next)
                 .then((nowSaved) => {
                   if (ticket === saveTicket.current) setSaved(nowSaved);
                   // Outcomes follow the API, not the tap: only a CONFIRMED save.
@@ -359,7 +359,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
             testID="place-sheet-save"
           >
             <Bookmark size={18} color={saved ? color.signal : color.mute} fill={saved ? color.signal : 'none'} />
-          </Pressable>
+          </Pressable>}
           <Pressable accessibilityRole="button" accessibilityLabel="Close place details" onPress={onClose} style={styles.closeBtn} hitSlop={8}>
             <X size={20} color={color.ink} />
           </Pressable>

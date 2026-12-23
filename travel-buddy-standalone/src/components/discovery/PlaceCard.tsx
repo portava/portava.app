@@ -66,10 +66,10 @@ interface PlaceCardProps {
    * owner of the screen is the only thing that knows which case it is in — the
    * same rule `rankSurface` already follows.
    */
-  onDismissed?: (placeId: string) => void;
+  onDismissed?: (placeId: string) => void; /** Id to bookmark, when it is not `place.id`. Null: this is no place to bookmark, so there is no such control. */ saveId?: string | null;
 }
 
-export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDistance = true, rankSurface, onDismissed }: PlaceCardProps) {
+export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDistance = true, rankSurface, onDismissed, saveId = place.id }: PlaceCardProps) {
   const [saved, setSaved]               = useState(false);
   const [pickerVisible, setPickerVisible] = useState(false);
   const [savedCount, setSavedCount]     = useState(0);
@@ -166,12 +166,12 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
   const [saveError, setSaveError] = useState(false);
   const itemGeneration = useRef(0);
 
-  const readSaved = useCallback(async (ticket: number) => {
+  const readSaved = useCallback(async (ticket: number) => { if (saveId === null) return;
     try {
-      const answer = await checkSaved('place', place.id);
+      const answer = await checkSaved('place', saveId);
       if (ticket === revision.current && answer.ok !== false) setSaved(answer.saved);
     } catch { /* An unreadable result cannot replace the last confirmed state. */ }
-  }, [place.id]);
+  }, [saveId]);
 
   const refreshSavedCount = useCallback(() => {
     const ticket = itemGeneration.current;
@@ -198,13 +198,13 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
   }, [readSaved, refreshSavedCount]);
 
   const toggleSaved = async () => {
-    if (saving.current) return;
+    if (saving.current || saveId === null) return;
     saving.current = true;
     const ticket = ++revision.current;
     const next = !saved;
     setSavePending(true); setSaveError(false); setSaved(next);
     try {
-      const ok = await (next ? saveItem('place', place.id) : unsaveItem('place', place.id));
+      const ok = await (next ? saveItem('place', saveId) : unsaveItem('place', saveId));
       if (revision.current !== ticket) return;
       if (!ok) throw new Error('unacknowledged bookmark');
       if (next) reportSave(place.id, place.recommendationId);
@@ -309,7 +309,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
             the image header, whether the image is a real cover photo or the
             category fallback, so it never depends on image presence. Mirrors
             the `saved` state also exposed via the Bookmark action below. */}
-        <Pressable
+        {saveId !== null && <Pressable
           style={({ pressed }) => [styles.stampOverlay, pressed && { opacity: 0.7 }]}
           hitSlop={8}
           onPress={toggleSaved}
@@ -319,7 +319,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
           testID={`place-card-stamp-${place.id}`}
         >
           <StampIcon size={18} active={saved} />
-        </Pressable>
+        </Pressable>}
       </View>
 
       {/* FSQ photo credit — required by Foursquare API terms when an FSQ photo is displayed */}
@@ -512,7 +512,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               that names the place (the card is one of many identical rows) and
               `selected` so the saved state is not carried by colour alone.
             */}
-            <Pressable
+            {saveId !== null && <Pressable
               style={({ pressed }) => [styles.saveBtn, saved && styles.saveBtnActive, pressed && { opacity: 0.7 }]}
               onPress={toggleSaved}
               disabled={savePending}
@@ -523,7 +523,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               testID={`place-card-save-${place.id}`}
             >
               <Bookmark size={14} color={saved ? color.signal : color.faint} fill={saved ? color.signal : 'none'} />
-            </Pressable>
+            </Pressable>}
 
             {/* Unnamed until V4's sweep, and it writes to a trip. */}
             <Pressable

@@ -22,7 +22,7 @@ import {
 } from 'react-native';
 import { EventMenuScrollView } from '../../features/eventMenu/EventMenuScrollView.tsx';
 import { VisibleRecommendation } from '../discovery/VisibleRecommendation.tsx';
-import { compassDestinationId, compassPlaceRoute, useCompassCards } from '../../hooks/compass/useCompassCards.ts';
+import { compassCardKey, compassDestinationId, compassPlaceRoute, useCompassCards } from '../../hooks/compass/useCompassCards.ts';
 import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
 import { CachedImage } from '../CachedImage.tsx';
 import { Sparkles, CheckCircle, Navigation, Settings2, MapPin, Calendar, User, Map, Users } from 'lucide-react-native';
@@ -88,6 +88,27 @@ function announce(message: string) {
   try { AccessibilityInfo.announceForAccessibility(message); } catch { /* not available */ }
 }
 
+// ── Presses across a refresh ──────────────────────────────────────────────────
+
+/**
+ * A refresh keeps the cards, so a finger can go down on one response and come up
+ * on the next. That press was not made on the pick now shown: it does nothing.
+ * An activation without a press-in (a screen reader, a keyboard) acts at once.
+ */
+function usePressOnPage(page: object) {
+  const began = useRef<object | null>(null);
+  return (act: () => void) => ({
+    onPressIn: () => { began.current = page; },
+    // A press can still be reported right after its release.
+    onPressOut: () => { setTimeout(() => { began.current = null; }, 0); },
+    onPress: () => {
+      const from = began.current;
+      began.current = null;
+      if (!from || from === page) act();
+    },
+  });
+}
+
 // ── A place pick's Save ───────────────────────────────────────────────────────
 
 // Only coalesce mounts within the same page and render. Retain no saved-state
@@ -113,6 +134,7 @@ function placeReader(page: ReturnType<typeof useCompassCards>) {
 
 interface SaveProps {
   readPlace: ReturnType<typeof placeReader>;
+  page:    ReturnType<typeof useCompassCards>;
   placeId: string;
   title:   string;
   /** Viewer whose saves are shown; a change starts the button over. */
@@ -122,7 +144,6 @@ interface SaveProps {
   /** A reply may still be shown: mounted and current page. */
   live:    () => boolean;
   onTap:   () => void;
-  receipt?: string;
   saveCredit: () => (() => void) | undefined;
 }
 
@@ -131,7 +152,8 @@ interface SaveProps {
  * card uses. Saved shows only after the server acknowledged the save, and a
  * second press removes it. It never opens anything.
  */
-function PickSaveButton({ placeId, title, viewer, readPlace, canAct, live, onTap, receipt, saveCredit }: SaveProps) {
+function PickSaveButton({ page, placeId, title, viewer, readPlace, canAct, live, onTap, saveCredit }: SaveProps) {
+  const pressed = usePressOnPage(page);
   const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState<'save' | 'remove' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -189,9 +211,9 @@ function PickSaveButton({ placeId, title, viewer, readPlace, canAct, live, onTap
   const words = pending === 'save' ? 'Saving…' : pending === 'remove' ? 'Removing…' : saved ? 'Saved' : 'Save';
   return (
     <>
-      <Pressable key={receipt}
+      <Pressable
         style={[s.actionBtn, saved && !pending ? s.actionBtnSaved : null]}
-        onPress={() => { void press(); }}
+        {...pressed(() => { void press(); })}
         accessibilityRole="button"
         accessibilityLabel={`${saved ? 'Saved' : 'Save'} ${title}`}
         accessibilityHint={saved ? 'Removes it from your saved places' : 'Adds it to your saved places'}
@@ -270,6 +292,7 @@ interface CardProps {
 
 function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDismiss, onRestore, onAccepted, failure }: CardProps) {
   const reason = useRef<View>(null);
+  const bodyPress = usePressOnPage(page), whyPress = usePressOnPage(page), actionPress = usePressOnPage(page);
   const { isCurrent } = useMediaSurfaceActivity(() => {});
   const mounted = useRef(false);
   useLayoutEffect(() => {
@@ -293,7 +316,7 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
   const categoryFallback = getPlaceCategoryFallback(resolveCompassFallbackCategory(item));
 
   // Track hero image load errors so we can fall back to the emoji/color strip
-  const [imageError, setImageError] = useState(false);
+  const [failedImage, setFailedImage] = useState<string | null>(null);
 
   const destination = destinationOf(item);
   const live = () => mounted.current && page.current();
@@ -328,16 +351,16 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
     // The card keeps its whole-card touch target, but is not one accessibility
     // stop: the title opens the pick, and More options, Why and the action
     // button are reached separately.
-    <Pressable style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]} onPress={navigateToItem} accessible={false}>
+    <Pressable style={({ pressed }) => [s.card, pressed && { opacity: 0.85 }]} {...bodyPress(navigateToItem)} accessible={false}>
       {/* Hero image when the server provides one; emoji+colour header for all items */}
-      {imageUrl && !imageError ? (
+      {imageUrl && imageUrl !== failedImage ? (
         <CachedImage
           source={{ uri: imageUrl }}
           style={s.heroImage}
           resizeMode="cover"
           accessibilityLabel={title}
           testID={`compass-pick-image-${encodeURIComponent(item.id)}`}
-          onError={() => setImageError(true)}
+          onError={() => setFailedImage(imageUrl)}
         />
       ) : isPlace ? (
         // Place items always fall back to the emoji/colour header.
@@ -361,6 +384,7 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
         <View style={{ flex: 1 }} />
         <CompassFeedbackMenu
           recommendationId={item.recommendationToken ?? item.id}
+          focusKey={compassCardKey(item, page.session)}
           servedItemId={item.id}
           itemId={compassDestinationId(item)}
           session={page.session}
@@ -408,7 +432,7 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
       <Pressable
         ref={reason}
         style={s.reasonPill}
-        onPress={() => { if (canAct()) onWhyPress(reason); }}
+        {...whyPress(() => { if (canAct()) onWhyPress(reason); })}
         hitSlop={4}
         accessibilityRole="button"
         accessibilityLabel={`Why am I seeing ${title}? ${formatCompassContext(item)}`}
@@ -433,15 +457,15 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
       {/* Action button: a place's saves it; any other opens what it names. */}
       {isPlace ? (
         <PickSaveButton
+          page={page}
           placeId={compassDestinationId(item)}
           title={title}
-          key={JSON.stringify([page.session?.ownerId, page.session?.sessionId, item.id])}
+          key={compassCardKey(item, page.session)}
           viewer={page.session?.sessionId ?? null}
           readPlace={readPlace}
           canAct={canAct}
           live={live}
           onTap={recordTap}
-          receipt={item.recommendationToken}
           saveCredit={() => {
             const token = item.recommendationToken, session = page.session;
             if (token && session && page.seen.has(item.id)) {
@@ -453,7 +477,7 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
       ) : (
         <Pressable
           style={s.actionBtn}
-          onPress={handleActionTap}
+          {...actionPress(handleActionTap)}
           accessibilityRole="button"
           accessibilityLabel={`${destination.action} ${title}`}
           accessibilityHint={destination.hint}
@@ -592,11 +616,9 @@ export function CompassPicksSection({
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={s.row}
         >
-          <MenuFocusScope order={displayItems.map(item => item.recommendationToken ?? item.id)} fallback={heading}>
+          <MenuFocusScope order={displayItems.map(item => compassCardKey(item, page.session))} fallback={heading}>
           {displayItems.map(item => (
-            <VisibleRecommendation key={(item.type ?? 'place') === 'place'
-              ? JSON.stringify([page.session?.ownerId, page.session?.sessionId, item.id])
-              : item.recommendationToken ?? item.id} surface="compass"
+            <VisibleRecommendation key={compassCardKey(item, page.session)} surface="compass"
               item={item.id} token={item.recommendationToken} page={page}
               onConfirmed={() => confirmed(item)}>
               <CompassPickCard

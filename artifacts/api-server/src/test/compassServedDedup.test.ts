@@ -102,7 +102,8 @@ describe("dedupeByRecommendationId", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("enrichFeedWithRecommendationIds — repeated feed item", () => {
-  it("a repeat serving gets fresh visibility and withdrawal state even on a cache hit", () => {
+  // The routes' own cache hits are driven in compassCacheBuildRoutes.test.ts.
+  it("enriching the same page again, or an already enriched one, issues a new receipt each time", () => {
     const place = { ...makeFeedItem("place-123", "for_you"), item: { id: "place-123", type: "place" }, compassMatch: 30 } as FeedItem;
     const original = makeFeed([{ name: "for_you", items: [place, place] }]);
     const first = enrichFeedWithRecommendationIds(USER_ID, original);

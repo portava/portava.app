@@ -17,6 +17,8 @@ import {
   invalidate,
   type CacheEntryType,
 } from "../compass/CompassCacheEngine.js";
+import { decodeRecommendationToken } from "../compass/CompassExplanationEngine.js";
+import { recordOutcome, revokeServedRecommendation } from "../compass/CompassOutcomeEngine.js";
 
 type QueryResult = { data: Row | Row[] | null; error: null | { message: string }; count: number };
 type Query = { table: string; columns: string; filters: Record<string, unknown> };
@@ -64,6 +66,7 @@ function fakeDatabase(userId: string, barrier: ReturnType<typeof readBarrier>) {
     const predicates: Array<(row: Row) => boolean> = [];
     let operation: "read" | "delete" | "upsert" | "insert" | "update" = "read";
     let values: Row[] = [];
+    let conflict: string[] = [];
     let executed: Promise<QueryResult> | undefined;
     const execute = (single = false): Promise<QueryResult> => {
       if (executed) return executed;
@@ -77,6 +80,7 @@ function fakeDatabase(userId: string, barrier: ReturnType<typeof readBarrier>) {
           if (faults.has(table)) return { data: null, error: { message: "private failure" }, count: 0 };
           return { data: single ? snapshot[0] ?? null : snapshot, error: null, count: snapshot.length };
         }
+        if (faults.has(`${operation} ${table}`)) return { data: null, error: { message: "private failure" }, count: 0 };
         if (operation === "delete") {
           tables[table] = (tables[table] ?? []).filter((row) => !matching.includes(row));
         } else if (operation === "update") {
@@ -87,7 +91,10 @@ function fakeDatabase(userId: string, barrier: ReturnType<typeof readBarrier>) {
               upserts.push(structuredClone(value));
               tables[table] = tables[table]!.filter((row) => row.user_id !== value.user_id || row.cache_key !== value.cache_key);
             }
-            (tables[table] ??= []).push(structuredClone(value));
+            const current = operation === "upsert" && conflict.length
+              ? (tables[table] ?? []).find((row) => conflict.every((column) => row[column] === value[column])) : undefined;
+            if (current) Object.assign(current, structuredClone(value));
+            else (tables[table] ??= []).push(structuredClone(value));
           }
         }
         return { data: null, error: null, count: matching.length };
@@ -127,8 +134,9 @@ function fakeDatabase(userId: string, barrier: ReturnType<typeof readBarrier>) {
         };
         if (["like", "order", "limit", "range", "or"].includes(property)) return () => builder;
         if (property === "delete") return () => { operation = "delete"; return builder; };
-        if (property === "insert" || property === "upsert" || property === "update") return (value: Row | Row[]) => {
+        if (property === "insert" || property === "upsert" || property === "update") return (value: Row | Row[], options?: { onConflict?: string }) => {
           operation = property;
+          conflict = options?.onConflict?.split(",") ?? [];
           values = Array.isArray(value) ? value : [value];
           return builder;
         };
@@ -591,6 +599,116 @@ it("withdraws a published post on both served pages without issuing per-card que
     clearL1Cache();
     assert.doesNotMatch(JSON.stringify(await invoke(surface)),/Public post/);
   }
+});
+
+for (const surface of ["feed", "section"] as const) {
+  const served = (body: Row) => (body.sections as Array<{ items: Array<{ recommendationId: string }> }>)
+    .flatMap(section => section.items.map(item => item.recommendationId));
+
+  it(`${surface} registers a new receipt for every delivery, also from the hot and the persisted cache`, async () => {
+    const {fake,userId} = seedPreviews();
+    const rows = () => fake.tables.compass_served_recommendations ?? [];
+    const deliveries: string[][] = [];
+    for (const from of ["build", "hot", "persisted"]) {
+      if (from === "persisted") clearL1Cache();
+      const ids = served(await invoke(surface));
+      // Read before any later tick: the receipt exists when the answer does.
+      const registered = rows().filter(row => ids.includes(String(row.recommendation_id)));
+      assert.ok(ids.length > 0);
+      assert.equal(registered.length, new Set(ids).size, `${from}: every receipt has its own row`);
+      for (const row of registered) {
+        assert.equal(row.user_id, userId);
+        assert.equal(row.revoked_at ?? null, null, `${from}: an earlier withdrawal does not reach a later delivery`);
+        assert.equal(row.first_visible_at ?? null, null, `${from}: an earlier sighting does not prove a later delivery`);
+        const token = decodeRecommendationToken(String(row.recommendation_id));
+        assert.deepEqual([token?.userId, token?.itemId, token?.sectionName], [userId, row.item_id, row.section_name]);
+        if (surface === "section") assert.equal(row.section_name, "for_you");
+      }
+      deliveries.push(ids);
+      for (const row of rows()) Object.assign(row, {
+        first_visible_at: "2026-10-16T13:00:00Z", revoked_at: "2026-10-16T13:01:00Z", revocation_reason: "user_withdrawn",
+      });
+      await settleWrites();
+      assert.equal(fake.upserts.length, 1, `${from}: the ranked page is built once`);
+    }
+    const items = deliveries.map(ids => ids.map(id => decodeRecommendationToken(id)!.itemId));
+    assert.deepEqual(items[1], items[0]);
+    assert.deepEqual(items[2], items[0]);
+    assert.equal(new Set(deliveries.flat()).size, 3 * new Set(deliveries[0]).size, "no receipt is ever served twice");
+    assert.deepEqual(fake.unexpectedMethods, []);
+  });
+
+  it(`${surface} refuses a built, hot or persisted page whose receipts could not be registered`, async () => {
+    const {fake} = seedPreviews();
+    const refused = async () => {
+      const body = await invoke(surface, 503);
+      assert.equal(body.error, "degraded_unavailable");
+      assert.equal(body.sections, undefined);
+      assert.doesNotMatch(JSON.stringify(body), /private failure|Meetup 0|public caption/);
+    };
+    fake.faults.add("upsert compass_served_recommendations");
+    await refused();
+    await settleWrites();
+    assert.equal(fake.upserts.length, 0, "a refused build is not cached");
+    fake.faults.clear();
+    assert.ok(served(await invoke(surface)).length > 0);
+    await settleWrites();
+    const before = fake.tables.compass_served_recommendations!.length;
+    fake.faults.add("upsert compass_served_recommendations");
+    for (const disk of [false, true]) {
+      if (disk) clearL1Cache();
+      await refused();
+    }
+    assert.equal(fake.tables.compass_served_recommendations!.length, before);
+    fake.faults.clear();
+    assert.ok(served(await invoke(surface)).length > 0, "the cached page is served again once receipts can be written");
+    await settleWrites();
+    assert.equal(fake.upserts.length, 1);
+  });
+}
+
+describe("Resetting personalisation also ends the undo of what it removed", () => {
+  const receipt = "receipt-before-reset";
+  async function lowered() {
+    const userId = randomUUID();
+    const fake = fakeDatabase(userId, readBarrier(() => false));
+    _setTestClient(fake.db, true);
+    const other = {id:"other", user_id:randomUUID(), recommendation_id:"other-receipt", item_id:"event-0", item_type:"event", stage:"viewed", weight_nudge:-1};
+    fake.tables.compass_served_recommendations = [{user_id:userId, recommendation_id:receipt, item_id:"event-0", item_type:"event",
+      ranking_factors:{compassMatch:90}, revoked_at:null, created_at:new Date().toISOString()}];
+    fake.tables.compass_user_preferences = [{user_id:userId, category_weights:{}, ignored_item_ids:[], interests:["food"]}];
+    fake.tables.compass_outcome_events = [other];
+    assert.equal((await recordOutcome(fake.db, userId, {recommendationId:receipt, stage:"viewed"})).weightAdjusted, true);
+    const weights = () => fake.tables.compass_user_preferences![0]!.category_weights;
+    const own = () => fake.tables.compass_outcome_events!.find(row => row.recommendation_id === receipt);
+    assert.deepEqual(weights(), {event:-1});
+    assert.equal(own()!.weight_nudge, -1);
+    return {fake, userId, weights, own, other};
+  }
+
+  it("a later withdrawal does not push the weight the opposite way", async () => {
+    const {fake,userId,weights,own,other} = await lowered();
+    assert.deepEqual(await invoke("context"), {ok:true});
+    assert.deepEqual(weights(), {});
+    assert.equal(own()!.weight_nudge, null, "both withdrawal writers read this column");
+    assert.equal(own()!.stage, "viewed", "the outcome itself is kept");
+    assert.deepEqual(await revokeServedRecommendation(fake.db, userId, receipt, "user_withdrawn"),
+      {revoked:true, recommendationId:receipt, outcomesRemoved:1, weightsReversed:{}});
+    assert.deepEqual(weights(), {});
+    assert.deepEqual(fake.tables.compass_outcome_events, [other], "another person's outcome is untouched");
+    assert.equal(other.weight_nudge, -1);
+  });
+
+  it("an incomplete reset asks for a retry, and the retry completes it", async () => {
+    const {fake,userId,weights,own} = await lowered();
+    fake.faults.add("update compass_outcome_events");
+    assert.equal((await invoke("context",503)).error, "degraded_unavailable");
+    fake.faults.clear();
+    assert.deepEqual(await invoke("context"), {ok:true});
+    assert.equal(own()!.weight_nudge, null);
+    await revokeServedRecommendation(fake.db, userId, receipt, "user_withdrawn");
+    assert.deepEqual(weights(), {});
+  });
 });
 
 describe("Compass place openings", () => {

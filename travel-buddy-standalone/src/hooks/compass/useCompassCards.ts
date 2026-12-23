@@ -29,6 +29,13 @@ export function unambiguousCompassItems<T extends CompassFeedItem>(items: T[], a
   return [...byId.values()].filter(item => !refused.has(item.id));
 }
 
+/** What a card is, across deliveries: each response issues a new receipt for the
+ * same pick. Lists key and order by this; the receipt is only sent, never used
+ * to tell cards apart. A second login gets cards of its own. */
+export function compassCardKey(item: CompassFeedItem, session?: { ownerId: string; sessionId: string }) {
+  return JSON.stringify([session?.ownerId, session?.sessionId, item.type ?? 'place', item.id]);
+}
+
 /** Keep card actions attached to the exact response that produced the view. */
 export function useCompassCards(feed: ReturnType<typeof useCompassFeed>, enabled: boolean) {
   const { data, owner } = feed;

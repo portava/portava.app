@@ -340,6 +340,21 @@ describe('CompassPicksSection — a place pick saves', () => {
     expect(button('Save Pier 0')).toBeTruthy();
   });
 
+  it('a Save press that began before a refresh saves nothing, and the next press does', async () => {
+    batch.mockResolvedValue(new Set());
+    page(places);
+    const view = await render(<CompassPicksSection city="Paris" enabled />);
+    await act(async () => {});
+    await fireEvent(button('Save Pier 0'), 'pressIn');
+    page(places.map((item,index) => ({ ...item, recommendationToken: 'r'.repeat(36) + index })));
+    await view.rerender(<CompassPicksSection city="Paris" enabled />);
+    await fireEvent.press(button('Save Pier 0'));
+    expect(save).not.toHaveBeenCalled();
+    await fireEvent(button('Save Pier 0'), 'pressIn');
+    await fireEvent.press(button('Save Pier 0'));
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it('labels the city switch and settings independently, with 44 point targets', async () => {
     const change = jest.fn();
     page([EVENT]);

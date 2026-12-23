@@ -46,6 +46,9 @@ interface Props {
   session?: import('../../services/messagingOwnerRequest.ts').MessagingOwnerRequest;
   canAct?: () => boolean;
   recommendationId: string;
+  /** This row's name in the list's focus order. The receipt changes with every
+   *  response, so a list that can be refreshed must give the row's own key. */
+  focusKey?: string;
   /** Exact signed feed identity, including place: or gem: where applicable. */
   servedItemId?: string;
   /** Underlying entity ID (place/event/user) for moderation reports.
@@ -151,6 +154,7 @@ export function CompassFeedbackMenu({
   session,
   canAct,
   recommendationId,
+  focusKey = recommendationId,
   servedItemId,
   itemId,
   itemType,
@@ -186,12 +190,12 @@ export function CompassFeedbackMenu({
   const isOpen = useRef(false);
   useLayoutEffect(() => { isOpen.current = open; }, [open]);
   useLayoutEffect(() => {
-    const unregister = scope?.register(recommendationId, { opener: focus.opener, isOpen: () => isOpen.current, cancelReturn: focus.cancelReturn });
+    const unregister = scope?.register(focusKey, { opener: focus.opener, isOpen: () => isOpen.current, cancelReturn: focus.cancelReturn });
     return () => {
       unregister?.();
-      if (isOpen.current || leaving.current) scope?.leave(recommendationId);
+      if (isOpen.current || leaving.current) scope?.leave(focusKey);
     };
-  }, [scope, recommendationId, focus.opener, focus.cancelReturn]);
+  }, [scope, focusKey, focus.opener, focus.cancelReturn]);
   const available = () => !pending.current && session?.isCurrent() !== false && canAct?.() !== false;
 
   const reported = itemId ?? recommendationId;
@@ -292,7 +296,7 @@ export function CompassFeedbackMenu({
         onPress={() => {
           if (!available()) return;
           whyAfterDismiss.current = false;
-          scope?.using(recommendationId);
+          scope?.using(focusKey);
           setOpen(true);
         }}
         hitSlop={MORE_HIT_PAD}

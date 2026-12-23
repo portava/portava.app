@@ -100,7 +100,7 @@ import {
   decodeRecommendationToken,
   encodeRecommendationToken,
 } from "../compass/CompassExplanationEngine.js";
-import { buildWhyThisText, presentableFactors } from "../compass/CompassRecommendationEngine.js";
+import { buildWhyThisText, presentableFactors } from "../compass/CompassRecommendationEngine.js"; import { forgetAppliedNudges } from "../compass/CompassOutcomeEngine.js";
 import {
   processFeedback,
   FEEDBACK_ACTIONS,
@@ -3521,7 +3521,7 @@ router.delete("/compass/context", async (req, res) => {
       .from("compass_user_preferences")
       .update({ category_weights: {}, ignored_item_ids: [] })
       .eq("user_id", user.id);
-    resetComplete = resetError === null;
+    resetComplete = resetError === null && await forgetAppliedNudges(sc, user.id);
   } catch {
     resetComplete = false;
   }

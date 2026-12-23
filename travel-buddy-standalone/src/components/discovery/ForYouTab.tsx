@@ -30,7 +30,7 @@ import { useSession } from '../../context/SessionContext.tsx';
 import { useCommunityDiscovery } from '../../hooks/useCommunityDiscovery.ts';
 import { HiddenGemsSection, TravelerPicksSection, prefillSavedPlaceIds } from '../DiscoveryWall.tsx';
 import type { RouteStopDraft } from '../RouteBuilderSheet.tsx';
-import { useCompassCards, compassDestinationId } from '../../hooks/compass/useCompassCards.ts';
+import { useCompassCards, compassCardKey, compassDestinationId, compassPlaceId } from '../../hooks/compass/useCompassCards.ts';
 import { useCompassFeed } from '../../hooks/compass/useCompassFeed.ts'; import { compassMapRoute } from '../../lib/compassDestination.ts'; import { normalizeLegacySourceId } from '../../features/telegraph/sharing/shareApi.ts';
 import { MenuFocusScope } from '../interaction/MenuFocusScope.tsx'; import { CompassFeedbackMenu } from '../compass/CompassFeedbackMenu.tsx';
 import { resolveCompassTitle } from '../../utils/compassFormat.ts';
@@ -134,7 +134,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   const [dismissed, setDismissed] = useState<Set<ForYouItem | string>>(new Set());
   const [more, setMore] = useState<Set<ForYouItem | string>>(new Set());
   const items = useMemo(() => rows.filter(row => !dismissed.has(markKey(row))), [rows, dismissed]);
-  const sourceLabel = useRef<Text>(null); const focusOrder = items.map(row => row.kind === 'compass' ? row.item.recommendationToken ?? row.item.id : row.place.id); const source = personalized.length ? 'compass' : baselineSource;
+  const sourceLabel = useRef<Text>(null); const cardKey = (row: ForYouItem) => row.kind === 'compass' ? compassCardKey(row.item, page.session) : row.place.id; const focusOrder = items.map(cardKey); const source = personalized.length ? 'compass' : baselineSource;
   const [selected, setDetail] = useState<ForYouItem | null>(null);
   const [sharing, setShareItem] = useState<ForYouItem | null>(null);
   const [explaining, setExplaining] = useState<ForYouItem | null>(null); const [failure, setFailure] = useState<{ key: ForYouItem | string; message: string; viewer: unknown } | null>(null); const clearFailure = (item: ForYouItem) => setFailure(last => last?.key === markKey(item) ? null : last); const whyOpener = useRef<RefObject<View | null> | null>(null);
@@ -362,7 +362,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
             setDetail(null);
             onAddToPlan({ id: p.id, name: p.name, category: p.category, address: p.address, recommendationId: p.recommendationId, rankSurface: detailRankSurface });
           }}
-          rankSurface={detailRankSurface}
+          rankSurface={detailRankSurface} saveId={saveIdOf(current(selected))}
         />
       </>
     );
@@ -413,7 +413,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           const isShowMore = more.has(markKey(item));
           const canAct = () => item.kind === 'compass' ? page.current() : isCurrentDiscoveryScope(renderedScope);
           return (
-            <VisibleRecommendation key={item.kind+':'+(item.kind === 'compass' ? item.item.recommendationToken ?? item.place.id : item.place.id)}
+            <VisibleRecommendation key={item.kind+':'+cardKey(item)}
               page={item.kind === 'compass' ? page : undefined} item={item.place.id}
               token={item.kind==='osm'?item.place.recommendationId:item.item.recommendationToken??undefined}
               surface={item.kind==='osm'?'discovery':'compass'} style={isShowMore ? styles.showMoreHighlight : undefined}>
@@ -427,7 +427,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                       : 'Personalised pick for you'}
                   </Text>
                   <CompassFeedbackMenu
-                    recommendationId={item.item.recommendationToken ?? item.item.id}
+                    recommendationId={item.item.recommendationToken ?? item.item.id} focusKey={cardKey(item)}
                     session={page.session}
                     servedItemId={item.item.id}
                     itemId={compassDestinationId(item.item)}
@@ -442,7 +442,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
               ) : null}
 
               <PlaceCard
-                place={item.place}
+                place={item.place} saveId={saveIdOf(item)}
                 rankSurface={rankSurfaceFor(item)}
                 onPress={() => { if (canAct() && !openOwnPage(item)) setDetail(item); }}
                 onAddToPlan={() => canAct() && onAddToPlan({
@@ -581,7 +581,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           setDetail(null);
           onAddToPlan({ id: p.id, name: p.name, category: p.category, address: p.address, recommendationId: p.recommendationId, rankSurface: detailRankSurface });
         }}
-        rankSurface={detailRankSurface}
+        rankSurface={detailRankSurface} saveId={saveIdOf(current(selected))}
       />
 
       {/* Discovery share sheet */}
@@ -843,6 +843,12 @@ function openOwnPage(item: ForYouItem): boolean {
   const route = compassMapRoute(item.item);
   if (route) router.push(route as Parameters<typeof router.push>[0]);
   return !!route;
+}
+
+/** The saves service knows a Compass place by its own id, not the served one, and
+ * a pick that is not a place is not a place bookmark. Other cards: their own id. */
+function saveIdOf(item: ForYouItem | null): string | null | undefined {
+  return item?.kind === 'compass' ? compassPlaceId(item.item) : undefined;
 }
 
 const SHARED_AS_THEMSELVES = ['event', 'hidden_gem', 'trip', 'post'] as const;

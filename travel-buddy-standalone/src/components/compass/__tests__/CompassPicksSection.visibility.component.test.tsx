@@ -124,6 +124,9 @@ it.each(['sign-in','corrected page','withdrawn page'])('ignores retained actions
   const press=target.props.onPress ?? target.props.onClick;
   expect(typeof press).toBe('function');
   analytics.mockClear();
+  // The finger goes down here. A refresh keeps the button, so only a press that
+  // began on the earlier page is an old one.
+  await fireEvent(button,'pressIn');
   if (reason==='sign-in') login('a2');
   else {
     page([{...event,recommendationToken:'d'.repeat(36)}],reason!=='withdrawn page');

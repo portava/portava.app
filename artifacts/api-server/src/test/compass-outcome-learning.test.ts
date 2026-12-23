@@ -94,6 +94,7 @@ function makeFakeClient(store: Record<string, Row[]> = {}) {
         if (prop === "limit") return (n: number) => { _limit = n; return b; };
         if (prop === "eq")  return (k: string, v: unknown) => { filters.push((r) => r[k] === v); return b; };
         if (prop === "gte") return (k: string, v: any) => { filters.push((r) => String(r[k] ?? "") >= String(v)); return b; };
+        if (prop === "gt")  return (k: string, v: any) => { filters.push((r) => String(r[k] ?? "") > String(v)); return b; };
         if (prop === "insert") {
           return (payload: Row | Row[]) => {
             const arr = (Array.isArray(payload) ? payload : [payload]).map((r) => ({
@@ -195,12 +196,13 @@ function seed(): Record<string, Row[]> {
 
 function seedServedRec(
   store: Record<string, Row[]>,
-  opts: { recId?: string; itemId?: string; itemType?: string; compassMatch?: number | null; createdAt?: string } = {},
+  opts: { recId?: string; itemId?: string; itemType?: string; compassMatch?: number | null; createdAt?: string; userId?: string } = {},
 ): string {
   const recId = opts.recId ?? `rec-${++idCounter}`;
   if (!store.compass_served_recommendations) store.compass_served_recommendations = [];
   store.compass_served_recommendations.push({
-    user_id:           USER_ID,
+    id:                `10000000-0000-0000-0000-${String(++idCounter).padStart(12, "0")}`,
+    user_id:           opts.userId ?? USER_ID,
     recommendation_id: recId,
     explanation_key:   "test",
     item_id:           opts.itemId ?? "item-1",
@@ -437,6 +439,55 @@ describe("value-delivered aggregate", () => {
     // North-star excludes time proxies: no session/chat fields exist
     assert.ok(!("session_time" in report));
     assert.ok(!("chat_length" in report));
+  });
+
+  it("a repeated delivery of the same item to the same person does not dilute the conversion rate", async () => {
+    const store = fake.store;
+    const deliver = (time: number) => Array.from({ length: 20 }, (_, i) =>
+      seedServedRec(store, { recId: `card-${i}-serving-${time}`, itemId: `card-${i}`, compassMatch: 60 }));
+    const first = deliver(0);
+    await recordOutcome(fake.fakeClient, USER_ID, { recommendationId: first[3], stage: "viewed" });
+    const once = await computeValueDelivered(fake.fakeClient, { days: 30 });
+    assert.deepEqual([once.served_recommendations, once.recommendations_with_outcomes, once.outcome_conversion_rate], [20, 1, 0.05]);
+
+    for (let time = 1; time < 10; time++) {
+      await recordOutcome(fake.fakeClient, USER_ID, { recommendationId: deliver(time)[3], stage: "viewed" });
+    }
+    assert.equal(store.compass_served_recommendations!.length, 200);
+    assert.deepEqual(await computeValueDelivered(fake.fakeClient, { days: 30 }), once);
+
+    // The same item shown to somebody else is another recommendation.
+    seedServedRec(store, { recId: "elsewhere", itemId: "card-3", userId: ADMIN_ID });
+    assert.equal((await computeValueDelivered(fake.fakeClient, { days: 30 })).served_recommendations, 21);
+    assert.equal(once.counted_by, "person_and_item");
+  });
+
+  it("outcomes on two receipts of one item are one converted recommendation, judged by the furthest stage", async () => {
+    seedServedRec(fake.store, { recId: "r1", itemId: "evt", compassMatch: 60 });
+    seedServedRec(fake.store, { recId: "r2", itemId: "evt", compassMatch: 60 });
+    await recordOutcome(fake.fakeClient, USER_ID, { recommendationId: "r1", stage: "viewed" });
+    await recordOutcome(fake.fakeClient, USER_ID, { recommendationId: "r2", stage: "went" });
+    const report = await computeValueDelivered(fake.fakeClient, { days: 30 });
+    assert.deepEqual([report.served_recommendations, report.recommendations_with_outcomes, report.outcome_conversion_rate], [1, 1, 1]);
+    assert.deepEqual([report.prediction.with_prediction, report.prediction.avg_realized, report.prediction.overpredicted], [1, 65, 0]);
+  });
+
+  it("keeps a small conversion rate instead of rounding it to nothing", async () => {
+    for (let i = 0; i < 300; i++) seedServedRec(fake.store, { recId: `rare-${i}`, itemId: `rare-${i}` });
+    await recordOutcome(fake.fakeClient, USER_ID, { recommendationId: "rare-0", stage: "viewed" });
+    assert.equal((await computeValueDelivered(fake.fakeClient, { days: 30 })).outcome_conversion_rate, 0.0033);
+  });
+
+  it("a failed read is not reported as nothing served or nothing delivered", async () => {
+    seedServedRec(fake.store, { recId: "seen" });
+    await recordOutcome(fake.fakeClient, USER_ID, { recommendationId: "seen", stage: "viewed" });
+    for (const table of ["compass_served_recommendations", "compass_outcome_events"]) {
+      const from = fake.fakeClient.from;
+      const failed: any = new Proxy({}, { get: (_t, prop: string) => prop === "then"
+        ? (done: Function) => done({ data: null, error: { message: "down" }, count: null }) : () => failed });
+      const db = { ...fake.fakeClient, from: (name: string) => name === table ? failed : from(name) };
+      await assert.rejects(computeValueDelivered(db, { days: 30 }), /value delivered/i);
+    }
   });
 
   it("GET /api/compass/value-delivered is admin-only", async () => {

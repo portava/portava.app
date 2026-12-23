@@ -403,3 +403,79 @@ it('opens Why from the menu only after iOS has closed the menu, and again for th
   expect(posted()).toEqual([EVENT, GEM].map(item => '/api/compass/why/' + item.recommendationToken));
   expect(button('Got it')).toBeTruthy();
 });
+
+describe('the same picks under new receipts', () => {
+  const PLACE = { id: 'place:synthetic-bistro', type: 'place', title: 'Bistro', category: 'food', recommendationToken: 'c'.repeat(36) };
+  const OTHER_PLACE = { id: 'place:synthetic-bakery', type: 'place', title: 'Bakery', category: 'food', recommendationToken: 'd'.repeat(36) };
+  const again = (items: Array<{ recommendationToken: string }>) => items.map((item, i) => ({ ...item, recommendationToken: String(i + 1).repeat(36) }));
+  const pairs = [['events and gems', [EVENT, GEM]], ['places', [PLACE, OTHER_PLACE]]] as const;
+  async function mount(items: ReadonlyArray<typeof PLACE | typeof EVENT>) {
+    page([...items]);
+    const view = await render(<CompassPicksSection city="Paris" enabled />);
+    return async () => { page(again([...items])); await view.rerender(<CompassPicksSection city="Paris" enabled />); };
+  }
+  const targets = () => jest.mocked(moveAccessibilityFocusTo).mock.calls.map(([node]) => (node as any).props.accessibilityLabel ?? (node as any).props.children);
+
+  it.each(pairs)('keep an open menu of %s, which then sends the new receipt', async (_name, items) => {
+    const refresh = await mount(items);
+    await fireEvent.press(screen.getAllByRole('button', { name: 'More options' })[0]!);
+    await refresh();
+    expect(screen.queryByText('Feedback')).toBeTruthy();
+    await fireEvent.press(button('More like this'));
+    await act(async () => {});
+    expect(post.mock.calls.filter(([path]) => path === '/api/compass/feedback').map(([, sent]) => (sent as any).body)).toEqual([
+      expect.objectContaining({ action: 'show_more', recommendationId: '1'.repeat(36), servedItemId: items[0]!.id })]);
+  });
+
+  it.each(pairs)('keep the buttons of %s that a screen reader may be on', async (_name, items) => {
+    const refresh = await mount(items);
+    const before = screen.getAllByRole('button');
+    await refresh();
+    const after = screen.getAllByRole('button');
+    expect(after.map((el, i) => (el === before[i] ? 'same' : el.props.accessibilityLabel))).toEqual(before.map(() => 'same'));
+  });
+
+  it.each([
+    ...pairs.map(([name, items]) => [name, items, 'More options'] as const),
+    ['the last event', [EVENT], 'Compass Picks'] as const, ['the last place', [PLACE], 'Compass Picks'] as const,
+  ])('move focus on after hiding from a menu opened before: %s', async (_name, items, target) => {
+    post.mockResolvedValue({ ok: true, status: 200, json: async () => ({ updated: true }) } as never);
+    const refresh = await mount(items);
+    await fireEvent.press(screen.getAllByRole('button', { name: 'More options' })[0]!);
+    await refresh();
+    await fireEvent.press(button('Not interested'));
+    await act(async () => { jest.advanceTimersByTime(4000); });
+    expect(screen.queryByText(items[0]!.title)).toBeNull();
+    expect(targets()).toEqual([target]);
+  });
+
+  it('a press that began on the old page does nothing, and the next one opens the pick under its new receipt', async () => {
+    const refresh = await mount([EVENT, GEM]);
+    const names = ['View event Night market', 'Why am I seeing Night market? Popular with food lovers nearby'];
+    const at = (name: string) => screen.getAllByRole('button', { name })[0]!;
+    const card = () => touchTarget(at('Night market'));
+    for (const target of [...names.map(name => () => at(name)), card]) await fireEvent(target(), 'pressIn');
+    await refresh();
+    for (const target of [...names.map(name => () => at(name)), card]) await fireEvent.press(target());
+    await act(async () => {});
+    expect(push).not.toHaveBeenCalled();
+    expect(analytics).not.toHaveBeenCalled();
+    expect(posted()).toEqual([]);
+    expect(screen.queryByText('Feedback')).toBeNull();
+
+    await fireEvent(at(names[0]!), 'pressIn');
+    await fireEvent.press(at(names[0]!));
+    expect(push.mock.calls).toEqual([['/event/synthetic-event-a']]);
+    expect(post.mock.calls.map(([path, sent]) => [path, (sent as any).body.recommendationId])).toEqual([['/api/compass/outcomes', '1'.repeat(36)]]);
+  });
+
+  it('a press that was given up on the old page does not cost the next screen reader activation', async () => {
+    const refresh = await mount([EVENT, GEM]);
+    await fireEvent(button('View event Night market'), 'pressIn');
+    await fireEvent(button('View event Night market'), 'pressOut');
+    await act(async () => { jest.advanceTimersByTime(200); });
+    await refresh();
+    await fireEvent.press(button('View event Night market')); // no press-in: how a screen reader activates it
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+});

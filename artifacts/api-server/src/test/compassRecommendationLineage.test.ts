@@ -78,7 +78,7 @@ function makeDb(store: Store, opts: { absent?: boolean } = {}) {
       },
       insert(row: Row) {
         if (opts.absent && Object.keys(row).some((k) => NEW_COLS.has(k))) return Promise.resolve({ error: { code: "42703", message: "no such column" } });
-        tables[table]!.push({ id: `r${tables[table]!.length + 1}`, ...row }); return Promise.resolve({ error: null });
+        tables[table]!.push({ id: `r${tables[table]!.length + 1}`, ...(table === "compass_outcome_events" ? { occurred_at: new Date().toISOString() } : {}), ...row }); return Promise.resolve({ error: null });
       },
       update(patch: Row) {
         if (opts.absent && Object.keys(patch).some((k) => NEW_COLS.has(k))) failure = { code: "42703", message: "no such column" };
@@ -214,6 +214,106 @@ describe("lineage — recording carries provenance, revocation follows it", () =
     assert.equal(store.outcomes.length, 1);
     assert.equal(store.outcomes[0]!.weight_nudge, -1);
     assert.equal(store.prefs[0]!.category_weights.nightlife, -1);
+  });
+
+  // A refresh or a cache hit gives the same card a new receipt. The receipt
+  // proves which serving was seen; it is not a second experience of the item.
+  describe("one person's repeated outcome on one item, across receipts", () => {
+    const serve = (id: string, match: number, over: Row = {}) =>
+      served({ recommendation_id: id, ranking_factors: { compassMatch: match }, ...over });
+    const record = (recommendationId: string, stage: "viewed" | "went" | "returned") =>
+      recordOutcome(makeDb(store), USER, { recommendationId, itemId: "place-1", stage, source: "client" });
+    const weight = () => store.prefs[0]!.category_weights.nightlife;
+
+    it("opening the same pick again after each refresh takes one step and counts one view", async () => {
+      store.served = ["r1", "r2", "r3"].map(id => serve(id, 60));
+      assert.equal((await record("r1", "viewed")).weightAdjusted, true);
+      for (const id of ["r2", "r3"]) {
+        assert.deepEqual(await record(id, "viewed"), { recorded: false, reason: "duplicate", recommendationId: id });
+      }
+      assert.equal(weight(), -1);
+      assert.deepEqual(store.outcomes.map(row => [row.recommendation_id, row.stage]), [["r1", "viewed"]]);
+    });
+
+    it("an item-only signal repeated after a new serving is the same outcome", async () => {
+      store.served = [serve("r1", 30)];
+      await linkOutcomeSignal(makeDb(store), USER, "place-1", "went", "route:event_rsvp");
+      store.served = [serve("r2", 30), ...store.served];
+      await linkOutcomeSignal(makeDb(store), USER, "place-1", "went", "route:event_rsvp");
+      assert.equal(weight(), 1);
+      assert.equal(store.outcomes.length, 1);
+    });
+
+    it("a later stronger outcome on another receipt still counts, and a first open after it is not held against the item", async () => {
+      store.served = [serve("r1", 60), serve("r2", 40), serve("r3", 60)];
+      await record("r1", "viewed");
+      assert.equal(weight(), -1);
+      const went = await record("r2", "went");
+      assert.deepEqual([went.recorded, went.realizedScore, went.fitDelta, went.weightAdjusted], [true, 65, 25, true]);
+      assert.equal(weight(), 0);
+
+      store.outcomes = []; store.prefs = [{ user_id: USER, category_weights: { nightlife: 0 } }];
+      await record("r2", "went");
+      const opened = await record("r3", "viewed");
+      assert.deepEqual([opened.recorded, opened.realizedScore, opened.fitDelta, opened.weightAdjusted], [true, 65, 5, false]);
+      assert.equal(weight(), 1);
+    });
+
+    it("another person, another item, another type and an outcome older than the link window are separate", async () => {
+      const at = new Date().toISOString();
+      const earlier = { id: "o", user_id: USER, recommendation_id: "r0", item_id: "place-1", item_type: "nightlife", stage: "viewed", weight_nudge: null, occurred_at: at };
+      for (const other of [{ user_id: "bb000000-0000-4000-8000-000000000002" }, { item_id: "place-2" }, { item_type: "event" },
+        { occurred_at: new Date(Date.now() - 31 * 86_400_000).toISOString() }]) {
+        store = { served: [serve("r1", 60)], outcomes: [{ ...earlier, ...other }], prefs: [{ user_id: USER, category_weights: { nightlife: 0 } }] };
+        assert.equal((await record("r1", "viewed")).recorded, true, JSON.stringify(other));
+        assert.equal(weight(), -1);
+      }
+    });
+
+    it("withdrawing the counted receipt frees the outcome; a refused repeat leaves nothing to reverse", async () => {
+      store.served = [serve("r1", 60), serve("r2", 60), serve("r3", 60)];
+      await record("r1", "viewed");
+      await record("r2", "viewed");
+      assert.deepEqual(await revokeServedRecommendation(makeDb(store), USER, "r2", "user_withdrawn"),
+        { revoked: true, recommendationId: "r2", outcomesRemoved: 0, weightsReversed: {} });
+      assert.equal(weight(), -1);
+      await revokeServedRecommendation(makeDb(store), USER, "r1", "user_withdrawn");
+      assert.equal(weight(), 0);
+      assert.equal((await record("r3", "viewed")).recorded, true);
+      assert.equal(weight(), -1);
+    });
+
+    it("an unreadable history records nothing instead of risking a second step", async () => {
+      const db = makeDb(store);
+      const from = db.from;
+      db.from = (table: string) => {
+        const query = from(table);
+        if (table !== "compass_outcome_events") return query;
+        const select = query.select;
+        query.select = (cols: string) => {
+          if (!cols.includes("stage")) return select(cols);
+          const failed: any = { eq: () => failed, limit: () => failed, then: (done: any) => done({ data: null, error: { message: "down" } }) };
+          return failed;
+        };
+        return query;
+      };
+      assert.deepEqual(await recordOutcome(db, USER, { recommendationId: REC, stage: "viewed" }), { recorded: false, reason: "error" });
+      assert.equal(store.outcomes.length, 0);
+      assert.equal(weight(), 0);
+    });
+
+    it("a unique-key refusal of the same receipt is a duplicate, not an error", async () => {
+      const db = makeDb(store);
+      const from = db.from;
+      db.from = (table: string) => {
+        const query = from(table);
+        if (table === "compass_outcome_events") query.insert = async () => ({ error: { code: "23505", message: "duplicate key" } });
+        return query;
+      };
+      assert.deepEqual(await recordOutcome(db, USER, { recommendationId: REC, stage: "viewed" }),
+        { recorded: false, reason: "duplicate", recommendationId: REC });
+      assert.equal(weight(), 0);
+    });
   });
 
   it("revocation removes the outcomes, reverses EXACTLY the recorded nudges, and marks the served row", async () => {
