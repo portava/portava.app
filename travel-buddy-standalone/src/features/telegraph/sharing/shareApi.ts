@@ -13,7 +13,7 @@ import { stampPlaceLiveInformation } from './placeLiveInformation.ts';
  * network blip.
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts';
+import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts'; import { captureObservedOwnerSnapshot } from '../../../services/observedOwnerSnapshot.ts';
 import { fetchOwnedApi, requestNotSent, type OwnedApiContext } from '../../../services/ownedApiRequest.ts'; import { signInMissing } from '../../../services/signInMissing.ts'; import { whySignedOut } from '../../../services/whySignedOut.ts';
 import type { TelegraphAction, TelegraphObjectType as ContextObjectType } from '../sharedContext/types.ts'; import { shareProjectionHeaders } from '../negotiation/clientCapabilities.ts'; // census-telegraph T431
 
@@ -77,12 +77,14 @@ function apiBase(): string {
 async function post<T>(path: string, body: object, owner: MessagingOwnerRequest, extraHeaders?: Record<string, string>, context?: OwnedApiContext): Promise<ShareResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'unconfigured' };
   if (!owner.isCurrent()) return { ok: false, error: await whySignedOut(owner) }; const lost = path.endsWith('/share') ? { unconfirmed: true as const } : {}; // a read has nothing to confirm
+  const login = path.endsWith('/share-projections') ? captureObservedOwnerSnapshot({ loginOnly: true }) : null; // the read is waited for as long as the login lasts
   try {
-    const res = await fetchOwnedApi(path, { owner, method: 'POST', body, headers: extraHeaders, signal: context?.signal, isCurrent: context?.isCurrent });
-    if (owner && !owner.isCurrent()) return { ok: false, error: await whySignedOut(owner), ...lost };
+    const res = await fetchOwnedApi(path, { owner: login ?? owner, method: 'POST', body, headers: extraHeaders, signal: context?.signal, isCurrent: context?.isCurrent });
+    const saysNo = () => (res.status === 403 || res.status === 404) && login?.isCurrent() === true; // the server's no to this very login counts, also when Discovery has moved on since. Not a 401: without a token that only says the token ran out
+    if (owner && !owner.isCurrent() && !saysNo()) return { ok: false, error: await whySignedOut(owner), ...lost };
     if (!res.ok) {
       const parsed = await res.json().catch(() => ({}) as any);
-      if (owner && !owner.isCurrent()) return { ok: false, error: await whySignedOut(owner), ...lost };
+      if (owner && !owner.isCurrent() && !saysNo()) return { ok: false, error: await whySignedOut(owner), ...lost };
       const denied = res.status === 401 || res.status === 403;
       return { ok: false, error: denied && path.endsWith('/share-projections') ? 'forbidden' : String(parsed?.error ?? res.status), ...(saysWhy(res.status) && typeof parsed?.message === 'string' && parsed.message && parsed.message.length <= 500 ? { message: parsed.message } : {}), ...(mayHaveRun(res.status, parsed?.error) ? lost : {}) };
     }

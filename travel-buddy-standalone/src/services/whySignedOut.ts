@@ -1,5 +1,5 @@
 import { freshToken } from './apiToken.ts';
-import { ANONYMOUS_VIEWER, currentDiscoveryScope } from './discoveryViewerScope.ts';
+import { currentDiscoveryScope, viewerKeyForToken } from './discoveryViewerScope.ts';
 import { captureObservedOwnerSnapshot, type MessagingOwnerRequest } from './observedOwnerSnapshot.ts';
 import { SIGN_IN_UNCHECKED } from './signInMissing.ts';
 
@@ -9,9 +9,10 @@ const TOKEN_WAIT_MS = 10_000;
  * Why a request has no login to go out with, or lost it on the way.
  *
  * A request can also lose its owner while the login stays: Discovery turns anonymous when a request of its own finds no
- * token. Only the same login without a token counts as unchecked. With a token at hand the owner ended for another
- * reason, such as a sign-out that has begun, and that stays a refusal. The question itself can bring the token back;
- * Discovery then has its viewer again, which a sign-out does not give it.
+ * token, and a mute, a block or a "Not interested" ends every answer it still waits for. The same login without a token
+ * counts as unchecked, and so does the same login while Discovery works for this very account: the next read goes on.
+ * With a token at hand and Discovery anonymous a sign-out has begun, and that stays a refusal. The question itself can
+ * bring the token back; Discovery then has its viewer again, which a sign-out does not give it.
  *
  * `noToken`: the caller asked for a token and got none.
  */
@@ -19,10 +20,10 @@ export async function whySignedOut(asked?: MessagingOwnerRequest | null, noToken
   if (noToken && asked?.isCurrent()) return SIGN_IN_UNCHECKED;
   const login = captureObservedOwnerSnapshot({ loginOnly: true });
   if (!login || (asked && (asked.ownerId !== login.ownerId || asked.sessionId !== login.sessionId))) return 'unauthenticated';
-  const wasAnonymous = currentDiscoveryScope().viewer === ANONYMOUS_VIEWER;
   const token = noToken && !asked ? null : await tokenInTime();
-  const cameBack = wasAnonymous && currentDiscoveryScope().viewer === `u:${login.ownerId}`;
-  return (!token || cameBack) && login.isCurrent() ? SIGN_IN_UNCHECKED : 'unauthenticated';
+  const account = `u:${login.ownerId}`;
+  const ownToken = !!token && viewerKeyForToken(token) === account && currentDiscoveryScope().viewer === account;
+  return (!token || ownToken) && login.isCurrent() ? SIGN_IN_UNCHECKED : 'unauthenticated';
 }
 
 async function tokenInTime(): Promise<string | null> {

@@ -28,6 +28,7 @@ import { AppState } from 'react-native';
 import { act, renderHook } from '@testing-library/react-native';
 import { useGroupChat } from '../useGroupChat.ts';
 import { useMyThreads, useOutgoingRequestStatus, useThreadMessages } from '../useMessaging.ts';
+import { getThreadMessages } from '../../services/messaging.ts';
 import { _resetTestSupabase, _setTestSupabase } from '../../services/apiToken.ts';
 import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import * as connection from '../../features/telegraph/connection/connectionMonitor.ts';
@@ -93,6 +94,20 @@ const tokenComesBackWhenAsked = () => _setTestSupabase({ auth: {
   refreshSession: async () => { hasToken = true; setDiscoveryViewerFromSession('owner-a'); emitObservedAuthEvent('TOKEN_REFRESHED', observedOwnerSession('owner-a', 'session-a')); return { data: { session: { access_token: token } } }; },
 } });
 
+/** The next request to `path` waits for its answer until `release` is called; the others are answered as usual. */
+const holdNext = (path: string) => {
+  const usual = fetchMock.getMockImplementation()!; let release!: (answer: unknown) => void, held = 0;
+  fetchMock.mockImplementation(async (url: string, init: unknown) => {
+    if (held || !url.includes(path)) return usual(url, init);
+    held++; return new Promise(resolve => { release = resolve; });
+  });
+  return { held: () => held, release: (answer: unknown) => act(async () => { release(answer); await jest.advanceTimersByTimeAsync(0); }) };
+};
+const PAGE = () => reply(200, { threadId: 't1', messages: rows });
+const REMOVED = reply(403, { error: 'forbidden', message: 'Not an active member of this thread' });
+/** What ends every answer Discovery still waits for, while the person stays signed in. */
+const muteSomebody = () => { invalidateDiscoveryCaches(); };
+
 describe('the group chat', () => {
   const open = async () => { const view = await renderHook(() => useGroupChat('trip', 'trip-1')); await pass(0); expect(view.result.current.state).toBe('active'); return view; };
 
@@ -149,6 +164,57 @@ describe('the group chat', () => {
     const { result } = await open();
     end(); fetchMock.mockClear(); await pass(5_000);
     expect(result.current).toMatchObject({ state: 'no_access', thread: null, messages: [] }); expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('the group chat, while a read is on its way', () => {
+  const open = async () => { const view = await renderHook(() => useGroupChat('trip', 'trip-1')); await pass(0); expect(view.result.current.state).toBe('active'); return view; };
+
+  it('stays open when somebody is muted meanwhile, and the next read goes on', async () => {
+    const { result } = await open();
+    const read = holdNext('/messages'); await pass(5_000); expect(read.held()).toBe(1);
+    muteSomebody(); rows = [row('m2'), row('m1')]; await read.release(PAGE());
+    expect(result.current.state).toBe('active'); expect(ids(result.current.messages)).toEqual(['m1']);
+    await pass(5_000);
+    expect(ids(result.current.messages).sort()).toEqual(['m1', 'm2']);
+  });
+
+  it('stays open when the read fails only after the token was lost and came back', async () => {
+    const { result } = await open();
+    const read = holdNext('/messages'); await pass(5_000); expect(read.held()).toBe(1);
+    discoveryLosesToken(); hasToken = true; setDiscoveryViewerFromSession('owner-a');
+    await read.release(reply(503, { error: 'db_error' }));
+    expect(result.current.state).toBe('active'); expect(ids(result.current.messages)).toEqual(['m1']);
+  });
+
+  it.each([['the token is lost', discoveryLosesToken], ['somebody is muted', muteSomebody]])('is closed by the 403 to it, also when %s meanwhile', async (_name, meanwhile) => {
+    const { result } = await open();
+    const read = holdNext('/messages'); await pass(5_000); expect(read.held()).toBe(1);
+    meanwhile(); await read.release(REMOVED);
+    expect(result.current).toMatchObject({ state: 'no_access', thread: null, messages: [] });
+  });
+
+  it('stays open after a 401 to a token that ran out meanwhile', async () => {
+    const { result } = await open();
+    const read = holdNext('/messages'); await pass(5_000);
+    discoveryLosesToken(); await read.release(reply(401, { error: 'unauthenticated' }));
+    expect(result.current.state).toBe('active'); expect(ids(result.current.messages)).toEqual(['m1']);
+  });
+
+  it('is closed when signing out has begun meanwhile', async () => {
+    const { result } = await open();
+    const read = holdNext('/messages'); await pass(5_000);
+    setDiscoveryViewerFromSession(null); await read.release(PAGE());
+    expect(result.current).toMatchObject({ state: 'no_access', thread: null, messages: [] });
+  });
+
+  it('is closed when the token at hand is already somebody else\'s', async () => {
+    const { result } = await open();
+    const read = holdNext('/messages'); await pass(5_000);
+    const session = { access_token: observedOwnerAccessToken('owner-b', 'session-b'), expires_at: Math.floor(Date.now() / 1000) + 3600 };
+    _setTestSupabase({ auth: { getSession: async () => ({ data: { session } }), refreshSession: async () => ({ data: { session } }) } });
+    muteSomebody(); await read.release(PAGE());
+    expect(result.current).toMatchObject({ state: 'no_access', thread: null, messages: [] });
   });
 });
 
@@ -209,6 +275,38 @@ describe('a direct chat', () => {
   });
 });
 
+describe('a direct chat, while a read is on its way', () => {
+  const KEY = 'messages:thread:v2:t1';
+  const open = async () => { const view = await renderHook(() => useThreadMessages('t1')); await pass(0); expect(ids(view.result.current.messages)).toEqual(['m1']); return view; };
+
+  it('keeps its messages and its stored copy when somebody is muted meanwhile', async () => {
+    const { result } = await open();
+    const copy = await stored(KEY); expect(copy).toContain('m1');
+    const read = holdNext('/messages'); await pass(3_000); expect(read.held()).toBe(1);
+    muteSomebody(); rows = [row('m2'), row('m1')]; await read.release(PAGE());
+    expect(ids(result.current.messages)).toEqual(['m1']); expect(result.current.error).toBeNull(); expect(await stored(KEY)).toBe(copy);
+    await pass(3_000);
+    expect(ids(result.current.messages)).toEqual(['m1', 'm2']);
+  });
+
+  it.each([['the token is lost', discoveryLosesToken], ['somebody is muted', muteSomebody]])('is emptied by the 403 to it, also when %s meanwhile', async (_name, meanwhile) => {
+    const { result } = await open();
+    const read = holdNext('/messages'); await pass(3_000);
+    meanwhile(); await read.release(REMOVED);
+    expect(result.current).toMatchObject({ messages: [], error: 'Conversation unavailable.' }); expect(await stored(KEY)).toBeNull();
+  });
+
+  it.each([
+    ['another account has signed in', () => { setDiscoveryViewerFromSession('owner-b'); emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-b', 'session-b')); }],
+    ['the same person has signed in again', () => { emitObservedAuthEvent('SIGNED_OUT', null); emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-a', 'session-a2')); }],
+  ])('a 403 to an earlier login is not handed on when %s', async (_name, change) => {
+    const read = holdNext('/messages'); let answer: unknown;
+    void getThreadMessages('t1').then(result => { answer = result; }); await pass(0); expect(read.held()).toBe(1);
+    change(); await read.release(REMOVED);
+    expect(answer).toMatchObject({ ok: false, errorKind: 'unauthenticated' }); expect(answer).not.toHaveProperty('message');
+  });
+});
+
 describe('the inbox', () => {
   const open = async () => { const view = await renderHook(() => useMyThreads()); await pass(0); expect(ids(view.result.current.data)).toEqual(['t1']); return view; };
 
@@ -218,6 +316,17 @@ describe('the inbox', () => {
     hasToken = false; await pass(7_000); await act(async () => { await result.current.refresh(); });
     expect(ids(result.current.data)).toEqual(['t1']); expect(result.current).toMatchObject({ error: null, refreshing: false });
     expect(await stored('messages_v3')).toBe(copy);
+  });
+
+  it('keeps the list and its stored copy when somebody is muted while it is read, and a 403 still clears both', async () => {
+    const { result } = await open();
+    const copy = await stored('messages_v3');
+    let read = holdNext('/api/me/threads'); await pass(7_000); expect(read.held()).toBe(1);
+    muteSomebody(); await read.release(reply(200, { threads: [] }));
+    expect(ids(result.current.data)).toEqual(['t1']); expect(result.current.error).toBeNull(); expect(await stored('messages_v3')).toBe(copy);
+    read = holdNext('/api/me/threads'); await pass(7_000); expect(read.held()).toBe(1);
+    discoveryLosesToken(); await read.release(reply(403, { error: 'forbidden' }));
+    expect(result.current).toMatchObject({ data: [], error: 'Inbox unavailable.' }); expect(await stored('messages_v3')).toBeNull();
   });
 
   it('says why when there is no list to show, and a refusal still clears it', async () => {
@@ -341,6 +450,20 @@ describe('a shared card in an open chat', () => {
     hasToken = false;
     const { result } = await renderHook(() => useShareRevocation('t1', ref, null)); await pass(0);
     expect(result.current).toEqual({ state: 'unknown', reason: null, resolved: null });
+  });
+
+  it('is kept when somebody is muted while the poll is on its way', async () => {
+    const { result } = await renderHook(() => useShareRevocation('t1', ref, live));
+    const read = holdNext('/share-projections'); await pass(POLL_BASE_MS); expect(read.held()).toBe(1);
+    muteSomebody(); await read.release(reply(200, { threadId: 't1', projections: [], unsupported: [] }));
+    expect(result.current.state).toBe('available');
+  });
+
+  it.each([['the token is lost', discoveryLosesToken], ['somebody is muted', muteSomebody]])('is withdrawn by the 403 to a poll, also when %s meanwhile', async (_name, meanwhile) => {
+    const { result } = await renderHook(() => useShareRevocation('t1', ref, live));
+    const read = holdNext('/share-projections'); await pass(POLL_BASE_MS); expect(read.held()).toBe(1);
+    meanwhile(); await read.release(REMOVED);
+    expect(result.current).toMatchObject({ state: 'unavailable', reason: 'unauthorized' });
   });
 
   it.each([401, 403])('is still withdrawn after a %s from the server', async status => {

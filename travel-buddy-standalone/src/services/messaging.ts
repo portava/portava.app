@@ -18,7 +18,7 @@ import { messageOutbox } from '../features/telegraph/outbox/runtime.ts';
 import type { OutboxEntry } from '../features/telegraph/outbox/types.ts';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { safeHistoryRow, safeInboxRow } from '../features/telegraph/sharing/historyVisibility.ts';
-import { captureMessagingLogin, captureMessagingOwnerRequest, messagingOwnerToken, assertMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { captureMessagingLogin, captureMessagingOwnerRequest, messagingOwnerToken, assertMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts'; import { captureObservedOwnerSnapshot } from './observedOwnerSnapshot.ts';
 import { telegraphIndexHeaders } from '../features/telegraph/negotiation/clientCapabilities.ts';
 import { freshToken as freshApiToken, isCurrentSessionToken } from './apiToken.ts'; import { noteTelegraphRequest } from '../features/telegraph/connection/connectionMonitor.ts'; import { networkDurationMs } from '../features/telegraph/connection/bandwidthSignal.ts'; import { telegraphReadHeaders, type TelegraphReadSurface } from '../features/telegraph/negotiation/clientCapabilities.ts'; // §30A.15: every answer (or none) feeds the connection banner; §17.4: the network share · T431: the §30A.16 capability headers
 
@@ -316,14 +316,14 @@ async function apiGet<T>(path: string, owner?: MessagingOwnerRequest, scope?: La
   if (!token || (owner && !owner.isCurrent())) return noSignIn(owner, 'loaded', !token);
   if (scope && (!await matchesLanguageScope(scope, token) || !scope.isCurrent())) return { ok: false, data: null, errorKind: 'unauthenticated' };
   try {
-    const startedAt = Date.now(); const res = await fetch(`${apiBase()}${path}`, { // §17.4: timed for the bandwidth signal
+    const startedAt = Date.now(); const login = owner && captureObservedOwnerSnapshot({ loginOnly: true }); const res = await fetch(`${apiBase()}${path}`, { // §17.4: timed for the bandwidth signal
       headers: { Authorization: `Bearer ${token}`, ...(extraHeaders ?? {}) }, // census-telegraph T431: the §30A.16 capability headers, on the reads that negotiate
-    });
-    if (owner && !owner.isCurrent()) return noSignIn(owner, 'loaded');
+    }); const saysNo = () => (res.status === 403 || res.status === 404) && login?.isCurrent() === true; // the server's no to this very login counts, also when Discovery has moved on since. Not a 401: without a token that only says the token ran out
+    if (owner && !owner.isCurrent() && !saysNo()) return noSignIn(owner, 'loaded');
     noteTelegraphRequest(res.status >= 500 ? 'server' : 'ok', networkDurationMs(Date.now() - startedAt, res.headers?.get?.('server-timing') ?? null));
     if (!res.ok) {
       const result = mapApiError<T>(res.status, await res.json().catch(() => ({})), res.headers?.get?.('Retry-After') ?? null);
-      if (owner && !owner.isCurrent()) return noSignIn(owner, 'loaded');
+      if (owner && !owner.isCurrent() && !saysNo()) return noSignIn(owner, 'loaded');
       return result;
     }
     const data = await res.json();
@@ -481,7 +481,7 @@ export async function getMyThreads(owner?: MessagingOwnerRequest): Promise<MsgRe
   const reader = owner ?? captureMessagingOwnerRequest();
   if (!reader?.isCurrent()) return noSignIn(reader, 'loaded');
   const result = await apiGet<{ threads: ThreadSummary[]; degraded?: string[] }>('/api/me/threads', reader, undefined, telegraphIndexHeaders());
-  if (!reader.isCurrent()) return noSignIn(reader, 'loaded');
+  if (result.ok && !reader.isCurrent()) return noSignIn(reader, 'loaded');
   if (!result.ok || !result.data?.threads) return result;
   return { ...result, data: { ...result.data, threads: result.data.threads.map(safeInboxRow) } };
 }
