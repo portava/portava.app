@@ -16,12 +16,13 @@ import { RabGateRefusalState } from '../../src/components/rentabuddy/RabGateRefu
 import {
   getActiveSession,
   startLiveShare,
-  stopLiveShare,
   getSessionContacts,
   type SessionContact,
 } from '../../src/services/safeReturn'; import { liveShareNoticeCopy } from '../../src/lib/liveShareRecipient.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStickyBarInset } from '../../src/hooks/useBottomInset';
+import { SessionShares } from '../../src/components/safeReturn/LiveShareStatusCard.tsx';
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 import { useOneAtATime } from '../../src/hooks/useOneAtATime';
 
 function pad(n: number) { return String(n).padStart(2, '0'); }
@@ -184,12 +185,11 @@ export default function RentABuddyActive() {
   const [elapsed, setElapsed] = useState(0);
   const [addedH, setAddedH] = useState(0);
   const [safeReturn, setSafeReturn] = useState(false);
-  const [circleShare, setCircleShare] = useState(false);
+  const [shareOwner] = useState(captureMessagingOwnerRequest);
+  const [shareRevision, setShareRevision] = useState(0);
   const [circleShareLoading, setCircleShareLoading] = useState(false);
-  const [shareId, setShareId] = useState<string | null>(null);
-  const [shareRecipientName, setShareRecipientName] = useState<string | null>(null);
-  const [shareExpiresAt, setShareExpiresAt] = useState<string | null>(null);
-  const [nowTick, setNowTick] = useState(() => Date.now());
+  const shareAttempt = useRef(0);
+  const selectOnce = useOneAtATime();
   const [safeReturnSessionId, setSafeReturnSessionId] = useState<string | null>(null);
   const [contactPickerVisible, setContactPickerVisible] = useState(false);
   const [contactPickerLoading, setContactPickerLoading] = useState(false);
@@ -228,100 +228,75 @@ export default function RentABuddyActive() {
     return () => { if (timerRef.current) clearInterval(timerRef.current); };
   }, []);
 
-  // Minute tick so the share-expiry countdown updates live while a share is active.
+  // The server's sender list is authoritative, including after a lost start reply.
   useEffect(() => {
-    if (!shareExpiresAt) return;
-    const id = setInterval(() => setNowTick(Date.now()), 60_000);
-    return () => clearInterval(id);
-  }, [shareExpiresAt]);
-
-  // Fetch the active safe-return session so we can wire live-share to it.
-  useEffect(() => {
-    getActiveSession().then(({ session }) => {
-      if (session && session.liveShareEnabled) {
-        setSafeReturnSessionId(session.id);
-      }
+    if (!shareOwner) return;
+    const ticket = ++shareAttempt.current;
+    const isCurrent = () => ticket === shareAttempt.current && shareOwner.isCurrent();
+    void getActiveSession({owner: shareOwner, isCurrent}).then(({session}) => {
+      if (isCurrent() && session?.liveShareEnabled) setSafeReturnSessionId(session.id);
     }).catch(() => {});
-  }, []);
+    return () => { ++shareAttempt.current; };
+  }, [shareOwner]);
 
-  const handleCircleShareToggle = useCallback(async (value: boolean) => {
-    if (value) {
-      // Toggle ON ─ require an active Safe Return session with live share enabled.
-      if (!safeReturnSessionId) {
-        Alert.alert(
-          'Safe Return required',
-          'Start a Safe Return session with live share enabled first, then you can share your location with a trusted contact.',
-        );
-        return; // Leave toggle OFF.
+  const chooseRecipient = async () => {
+    if (!shareOwner?.isCurrent()) {
+      Alert.alert('Sign in required', 'Sign in again and reopen this booking to check location sharing.');
+      return;
+    }
+    const ticket = ++shareAttempt.current;
+    const isCurrent = () => ticket === shareAttempt.current && shareOwner.isCurrent();
+    const context = {owner: shareOwner, isCurrent};
+    setCircleShareLoading(true);
+    setContactPickerLoading(true);
+    setSessionContacts([]);
+    setContactPickerVisible(true);
+    try {
+      const {session, unavailable} = await getActiveSession(context);
+      if (!isCurrent()) return;
+      if (unavailable) throw new Error('Session unavailable');
+      if (!session?.liveShareEnabled) {
+        setSafeReturnSessionId(null);
+        setContactPickerVisible(false);
+        Alert.alert('Safe Return required', 'Start a Safe Return session with live sharing enabled first.');
+        return;
       }
-      setCircleShareLoading(true);
-      setContactPickerLoading(true);
-      setContactPickerVisible(true);
-      try {
-        const contacts = await getSessionContacts(safeReturnSessionId);
-        setSessionContactsError(contacts === null);
-        setSessionContacts((contacts ?? []).filter(c => c.canReceiveLiveLocation));
-      } catch {
-        setSessionContacts([]);
-        setSessionContactsError(true);
-      } finally {
+      setSafeReturnSessionId(session.id);
+      const contacts = await getSessionContacts(session.id, context);
+      if (!isCurrent()) return;
+      setSessionContactsError(contacts === null);
+      setSessionContacts((contacts ?? []).filter(c => c.contactUserId && c.canReceiveLiveLocation));
+    } catch {
+      if (isCurrent()) setSessionContactsError(true);
+    } finally {
+      if (isCurrent()) {
         setContactPickerLoading(false);
         setCircleShareLoading(false);
       }
-    } else {
-      // Toggle OFF ─ stop the active share.
-      if (!shareId || !safeReturnSessionId) {
-        setCircleShare(false);
-        setShareId(null);
-        setShareRecipientName(null);
-        setShareExpiresAt(null);
-        return;
-      }
-      setCircleShareLoading(true);
-      const res = await stopLiveShare(safeReturnSessionId, shareId);
-      setCircleShareLoading(false);
-      if (res.ok) {
-        setShareId(null);
-        setCircleShare(false);
-        setShareRecipientName(null);
-        setShareExpiresAt(null);
-      } else {
-        Alert.alert('Error', bookingErrorCopy(res.error, 'Could not stop live share. Please try again.'));
-        // Revert: keep toggle ON since the share is still active.
-      }
     }
-  }, [safeReturnSessionId, shareId]);
+  };
 
-  const handleContactSelected = useCallback(async (contact: SessionContact) => {
+  const handleContactSelected = (contact: SessionContact) => selectOnce(async () => {
+    if (!safeReturnSessionId || !contact.contactUserId || !shareOwner?.isCurrent()) return;
+    const ticket = ++shareAttempt.current;
+    const isCurrent = () => ticket === shareAttempt.current && shareOwner.isCurrent();
     setContactPickerVisible(false);
-    if (!safeReturnSessionId) return;
     setCircleShareLoading(true);
-    const res = await startLiveShare(safeReturnSessionId, { recipientContactId: contact.id, durationMinutes: 60 });
+    const res = await startLiveShare(safeReturnSessionId, {
+      recipientContactId: contact.id, reviewedRecipientUserId: contact.contactUserId, durationMinutes: 60,
+    }, {owner: shareOwner, isCurrent});
+    if (!isCurrent()) return;
     setCircleShareLoading(false);
+    setShareRevision(value => value + 1);
     if (res.ok && res.share) {
-      setShareId(res.share.id);
-      setShareRecipientName(contact.contactName ?? 'Trusted contact');
-      setShareExpiresAt(res.share.expiresAt ?? null);
-      setNowTick(Date.now());
-      setCircleShare(true); const notice = liveShareNoticeCopy(res, contact.contactName ?? 'Your contact'); if (notice) Alert.alert('Contact not notified', notice); // TRUST-F10: never imply a contact was told when they were not
+      const notice = liveShareNoticeCopy(res, contact.contactName ?? 'Your contact');
+      if (notice) Alert.alert('Contact not notified', notice);
+    } else if (res.error === 'recipient_changed') {
+      Alert.alert('Contact changed', 'Review your trusted contacts before choosing again.');
     } else {
-      // Show error and leave toggle OFF.
-      Alert.alert(
-        'Could not start live share',
-        res.error ?? 'Please check your Safe Return session settings and try again.',
-      );
+      Alert.alert('Sharing not confirmed', 'Location sharing may be active. Check the shares below or in Safe Return before trying again.');
     }
-  }, [safeReturnSessionId]);
-
-  const shareBadgeText = (() => {
-    if (!circleShare || !shareId) return null;
-    const name = shareRecipientName ?? 'Trusted contact';
-    if (!shareExpiresAt) return `Shared with ${name}`;
-    const msLeft = new Date(shareExpiresAt).getTime() - nowTick;
-    if (Number.isNaN(msLeft)) return `Shared with ${name}`;
-    const minLeft = Math.max(0, Math.ceil(msLeft / 60_000));
-    return `Shared with ${name} · expires in ${minLeft} min`;
-  })();
+  });
 
   const totalDurationS = ((booking?.durationH ?? 1) + addedH) * 3600;
   const remaining = Math.max(0, totalDurationS - elapsed);
@@ -391,7 +366,7 @@ export default function RentABuddyActive() {
       }
       return;
     }
-    if (id === 'share_location') { void handleCircleShareToggle(true); return; }
+    if (id === 'share_location') { void chooseRecipient(); return; }
     if (id === 'safe_return') {
       setSafeReturn(true);
       await recordCheckIn('start_safe_return', 'Safe Return check-in is on for this session.');
@@ -531,44 +506,45 @@ export default function RentABuddyActive() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.safetyToggleLabel}>Share location with Trusted Circle</Text>
                 <Text style={styles.safetyToggleSub}>
-                  {shareBadgeText ?? 'Share real-time location with a trusted contact during this session'}
+                  Choose a trusted contact to share your location for up to an hour.
                 </Text>
               </View>
               {circleShareLoading ? (
                 <ActivityIndicator color={color.success} size="small" />
               ) : (
-                <Switch
-                  value={circleShare}
-                  onValueChange={handleCircleShareToggle}
-                  trackColor={{ true: color.success, false: color.haze }}
-                  thumbColor={color.paperRaised}
-                />
+                <Pressable accessibilityRole="button" accessibilityLabel="Choose trusted contact"
+                  onPress={chooseRecipient} style={{ padding: space.md }}>
+                  <Text style={styles.safetyToggleLabel}>Choose</Text>
+                </Pressable>
               )}
             </View>
+            {safeReturnSessionId && shareOwner?.isCurrent() && (
+              <SessionShares key={safeReturnSessionId + ':' + shareRevision} sessionId={safeReturnSessionId} />
+            )}
             <Pressable
               style={styles.unsafeBtn}
               onPress={() => {
                 Alert.alert(
                   'Are you feeling unsafe?',
-                  'Our safety team will be notified immediately. If you are in immediate danger, use the SOS button.',
+                  'We’ll try to alert the safety team and end this session. If you are in immediate danger, use the SOS button.',
                   [
                     { text: 'Cancel', style: 'cancel' },
                     {
-                      text: 'Notify safety team',
+                      text: 'Alert team and end session',
                       style: 'destructive',
                       onPress: async () => {
-                        const [unsafeRes] = await Promise.allSettled([
+                        const [unsafeRes, exitRes] = await Promise.allSettled([
                           feelUnsafe(bookingId),
                           endBookingEarly(bookingId, 'unsafe_behavior'),
                         ]);
-                        const notified =
-                          unsafeRes.status === 'fulfilled' &&
-                          (unsafeRes.value as { ok: boolean }).ok === true;
+                        const recorded = unsafeRes.status === 'fulfilled' && unsafeRes.value.ok;
+                        const exit = exitRes.status === 'fulfilled' ? exitRes.value : null;
+                        const ended = exit?.ok || exit?.error === 'report_not_stored';
+                        const report = exit && !exit.ok && exit.error === 'report_not_stored' ? ' The separate exit report was not saved.' : '';
                         Alert.alert(
-                          notified ? 'Safety team notified' : 'Alert may not have sent',
-                          notified
-                            ? 'Our team has been alerted and this session has been flagged for review. If in immediate danger, use the SOS button to call emergency services.'
-                            : 'We could not confirm your alert reached our safety team. Please call emergency services immediately.',
+                          recorded ? 'Safety alert recorded' : 'Safety alert not confirmed',
+                          (ended ? 'This session has ended.' : 'We could not confirm that this session ended. It may still be active.') +
+                            report + ' If you are in immediate danger, call emergency services.',
                           [
                             { text: 'OK' },
                             {
@@ -675,6 +651,7 @@ export default function RentABuddyActive() {
         loading={contactPickerLoading}
         loadError={sessionContactsError}
         onClose={() => {
+          ++shareAttempt.current;
           setContactPickerVisible(false);
           setCircleShareLoading(false);
         }}

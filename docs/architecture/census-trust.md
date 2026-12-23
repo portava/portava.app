@@ -2983,7 +2983,7 @@ failure — a 503 as much as a 404 — into *"unavailable or has expired"*.
   and a push tap (`travel-buddy-standalone/src/hooks/useNotificationHandler.ts:44#return normalizeNotificationRoute(data.actionUrl);`) follow it (`normalizeNotificationRoute` leaves this path as it is).
 - **The sharer is told the truth.** The start response carries `recipientNotified`; when it is
   false the sharer sees
-  `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:306#const notice = liveShareNoticeCopy(`,
+  `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:292#const notice = liveShareNoticeCopy(`,
   whose copy (`travel-buddy-standalone/src/lib/liveShareRecipient.ts:78#export function liveShareNoticeCopy(`)
   says a contact without an account is not on Portava and otherwise says only that the contact was
   not notified. **A block is never disclosed to the sharer.**

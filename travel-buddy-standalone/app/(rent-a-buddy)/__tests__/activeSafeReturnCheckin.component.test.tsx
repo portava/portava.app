@@ -48,18 +48,36 @@ jest.mock('../../../src/hooks/useBottomInset', () => ({
 }));
 
 const mockSafetyCheckin = jest.fn();
+const mockUnsafe = jest.fn();
+const mockExit = jest.fn();
 jest.mock('../../../src/services/rentABuddy', () => ({
   ...jest.requireActual('../../../src/services/rentABuddy'),
   getBooking: jest.fn(async () => ({
     ok: true,
     data: { booking: { id: 'booking-1', city: 'Lisbon', status: 'in_progress', buddyDisplayName: 'Ana', hours: 2 } },
   })),
+  feelUnsafe: () => mockUnsafe(),
+  endBookingEarly: () => mockExit(),
   safetyCheckin: (...args: unknown[]) => mockSafetyCheckin(...args),
 }));
 
+const mockOwner = {isCurrent: jest.fn(() => true)};
+const mockActive = jest.fn();
+const mockShares = jest.fn();
+const mockStart = jest.fn();
+jest.mock('../../../src/services/messagingOwnerRequest.ts', () => ({
+  ...jest.requireActual('../../../src/services/messagingOwnerRequest.ts'),
+  captureMessagingOwnerRequest: () => mockOwner,
+}));
 jest.mock('../../../src/services/safeReturn', () => ({
   ...jest.requireActual('../../../src/services/safeReturn'),
-  getActiveSession: jest.fn(async () => ({ session: null })),
+  getActiveSession: async () => mockActive() ?? {session:null},
+  getSessionContacts: async () => [
+    {id:'c', contactName:'Lee', contactUserId:'person', canReceiveLiveLocation:true},
+    {id:'b', contactName:'Unlinked', contactUserId:null, canReceiveLiveLocation:true},
+  ],
+  getSenderShares: async () => mockShares(),
+  startLiveShare: (...args: unknown[]) => mockStart(...args),
 }));
 
 import ActiveSessionScreen from '../active';
@@ -130,4 +148,59 @@ describe('active.tsx — Safe Return check-in', () => {
     await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(1));
     expect(screenSwitchValue(screen.getAllByRole('switch')[0]!)).toBe(false);
   });
+});
+
+describe('Buddy live location', () => {
+  beforeEach(() => {
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockOwner.isCurrent.mockReturnValue(true);
+    mockActive.mockReturnValue({session:{id:'session', liveShareEnabled:true}});
+    mockShares.mockReset().mockReturnValue({shares:[], next:null});
+    mockStart.mockReset().mockResolvedValue({ok:false, error:'start_unconfirmed'});
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  async function openPicker() {
+    const {screen} = await mountAndFindSafeReturnSwitch();
+    await waitFor(() => expect(mockShares).toHaveBeenCalledTimes(1));
+    await fireEvent.press(screen.getByLabelText('Choose trusted contact'));
+    const contact = await screen.findByText('Lee');
+    expect(screen.queryByText('Unlinked')).toBeNull();
+    return contact;
+  }
+
+  it('binds the reviewed person and rereads shares after a lost reply without resending', async () => {
+    await fireEvent.press(await openPicker());
+    await waitFor(() => expect(mockShares).toHaveBeenCalledTimes(2));
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    expect(mockStart).toHaveBeenCalledWith('session', {
+      recipientContactId:'c', reviewedRecipientUserId:'person', durationMinutes:60,
+    }, expect.objectContaining({owner:mockOwner}));
+    expect(Alert.alert).toHaveBeenCalledWith('Sharing not confirmed', expect.stringContaining('may be active'));
+  });
+
+  it('drops a selection when the account changed while the picker was open', async () => {
+    const contact = await openPicker();
+    mockOwner.isCurrent.mockReturnValue(false);
+    await fireEvent.press(contact);
+    expect(mockStart).not.toHaveBeenCalled();
+  });
+});
+
+it.each([
+  [true, false, 'Safety alert recorded', 'may still be active'],
+  [false, true, 'Safety alert not confirmed', 'session has ended'],
+  [true, true, 'Safety alert recorded', 'session has ended'],
+  [false, false, 'Safety alert not confirmed', 'may still be active'],
+] as const)('reports the alert (%s) and exit (%s) independently', async (alerted, ended, title, detail) => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    mockUnsafe.mockResolvedValue({ok:alerted});
+    mockExit.mockResolvedValue({ok:ended});
+    const {screen} = await mountAndFindSafeReturnSwitch();
+    await fireEvent.press(screen.getByText('I feel unsafe'));
+    const confirm = alert.mock.calls.at(-1)?.[2]?.find(button => button.style === 'destructive');
+    await act(async () => { await confirm?.onPress?.(); });
+    expect(alert).toHaveBeenLastCalledWith(title, expect.stringContaining(detail), expect.any(Array));
+  } finally { alert.mockRestore(); }
 });
