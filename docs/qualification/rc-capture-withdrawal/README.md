@@ -638,7 +638,13 @@ for 4395, which leaves twenty-six columns and the table of money returned by han
 installed, 4395 refuses to install without 4385, and 4395's own rollback refuses while a payment
 whose permission ended has no outcome on record, while a withdrawal is paused, and while a payment that was taken
 still has to be settled (K43): refund it in full, or close its case. It also refuses while 4403 is installed, whose
-check before an account deletion calls a function of 4395: 4403 comes off first. The preflight says the same.
+check before an account deletion calls a function of 4395: 4403 comes off before 4395. The preflight says the same.
+
+The rehearsal checks that 4411 requires 4403 and blocks removal of either 4403 or 4395.
+It calls both deletion checks after the refused rollbacks, then removes 4411 and compares the
+entire schema with the snapshot taken just before installing it. After removing 4403, 4395
+and 4385, it reinstalls all four in reverse order and calls both checks again. These calls
+use an empty account. The held payment cases run separately in the deletion suite.
 
 It refuses as well while money of a payment still has to go back, also when its case was closed: a credit that the payer can take, one that waits for an
 answer, or an amount that a case said it sends. Without the list nobody would see it. The preflight names each of these payments.

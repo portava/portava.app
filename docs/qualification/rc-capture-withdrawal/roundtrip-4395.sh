@@ -2,8 +2,9 @@
 # roundtrip-4395.sh <server url> <evidence dir> <template: 4385 installed, 4395 not>
 # Install 4395, refuse a repeat, roll back, refuse a repeat, and compare the whole schema with the
 # template's. Then the order with 4385: neither comes off under the other, and 4395 does not go on
-# without it. Last, with 4403 on top, which calls a function of 4395: neither 4395 nor the preflight goes
-# ahead under it, and 4403, 4395 and 4385 come off in that order and go on again. Leaves cancel_after (has both) for the suites. Throwaway servers only: it creates
+# without it. Finally exercise the two deletion guards on top of 4395. Undo 4411, 4403, 4395
+# and 4385 in order, then reinstall in reverse. Leave cancel_after at 4395 for the suites.
+# Throwaway servers only: it creates
 # databases and refuses a server that already has them.
 set -euo pipefail
 PG=${1:?server url}; OUT=${2:?evidence directory}; TEMPLATE=${3:?template}
@@ -14,6 +15,8 @@ FENCE_OFF=$ROOT/db/rollback/2026-12-18-4385-trail-capture-withdrawal-fence-rollb
 ROLLBACK=$ROOT/db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql
 OPEN_ENDS=$ROOT/artifacts/api-server/src/migrations/4403_account_deletion_open_ends.sql
 OPEN_ENDS_OFF=$ROOT/db/rollback/2026-12-19-4403-account-deletion-open-ends-rollback.sql
+OPERATOR=$ROOT/artifacts/api-server/src/migrations/4411_trail_payment_operator_hold.sql
+OPERATOR_OFF=$ROOT/db/rollback/2026-12-22-4411-trail-payment-operator-hold-rollback.sql
 PREFLIGHT=$ROOT/docs/qualification/rc-capture-withdrawal/preflight.sql
 case "$PG" in postgresql://postgres@127.0.0.1:*) ;; *) echo "roundtrip: only a local throwaway server" >&2; exit 2 ;; esac
 mkdir -p "$OUT"
@@ -135,7 +138,27 @@ for file in "$ROOT"/artifacts/api-server/src/migrations/*.sql; do
   name=$(basename "$file")
   if [[ "$name" > 4396 && "$name" < 4403 ]]; then accepted cancel_roundtrip "$file" "install ${name%%_*}"; fi
 done
+operator_answers() {
+  local answer
+  answer=$(sql cancel_roundtrip -At -c "SELECT public.account_trail_payment_needs_operator('00000000-0000-0000-0000-000000000001')")
+  [ "$answer" = f ] || { echo "::error::4411 gave no clear answer for an empty account $1"; exit 1; }
+  echo "ok        4411 answers $1" | tee -a "$LOG"
+}
+refused  cancel_roundtrip "$OPERATOR" "install 4411 before 4403" "4411 needs 4395 and 4403"
 accepted cancel_roundtrip "$OPEN_ENDS" "install 4403"
+dump cancel_roundtrip "$OUT/before-4411.sql"
+accepted cancel_roundtrip "$OPERATOR" "install 4411"
+refused  cancel_roundtrip "$PREFLIGHT" "preflight under 4411" "Not ready: 4411 is installed"
+refused  cancel_roundtrip "$ROLLBACK" "roll back 4395 under 4411" "4395 rollback: 4411 is installed"
+refused  cancel_roundtrip "$OPEN_ENDS_OFF" "roll back 4403 under 4411" "roll back 4411 first"
+asks cancel_roundtrip "under 4411 after all refusals"
+operator_answers "after all refusals"
+accepted cancel_roundtrip "$OPERATOR_OFF" "roll back 4411 before 4403"
+dump cancel_roundtrip "$OUT/after-4411-rollback.sql"
+diff -u "$OUT/before-4411.sql" "$OUT/after-4411-rollback.sql" > "$OUT/left-by-rollback-4411.diff" || {
+  echo "::error::4411 rollback did not restore the 4403 schema"; exit 1;
+}
+echo "same      schema before 4411 and after its rollback" | tee -a "$LOG"
 refused  cancel_roundtrip "$PREFLIGHT" "preflight while 4403 is installed" "Not ready: 4403 is installed"
 refused  cancel_roundtrip "$ROLLBACK" "roll back 4395 while 4403 is installed" "4403 is installed"
 asks cancel_roundtrip "after the refusal"
@@ -147,4 +170,6 @@ accepted cancel_roundtrip "$FENCE" "install 4385 once more"
 refused  cancel_roundtrip "$OPEN_ENDS" "install 4403 without 4395" "trail_fare_settled"
 accepted cancel_roundtrip "$INSTALL" "install 4395 once more"
 accepted cancel_roundtrip "$OPEN_ENDS" "install 4403 once more"
-asks cancel_roundtrip "after all three went on again"
+accepted cancel_roundtrip "$OPERATOR" "install 4411 once more"
+asks cancel_roundtrip "after all four went on again"
+operator_answers "after all four went on again"

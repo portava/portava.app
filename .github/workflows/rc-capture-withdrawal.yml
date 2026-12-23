@@ -1,7 +1,7 @@
 # A confirmed withdrawal of a Trail payment against a claimed capture of it (4385), and
 # cancelling a payment and releasing its hold (4395): the revision before 4385, the
 # candidate, and the candidate's database with a real worker of that earlier revision.
-# Both migrations, their rollbacks and the order between them. One throwaway PostgreSQL cluster per run,
+# Includes deletion guards 4403 and 4411 in the rollback and reinstall checks. One throwaway PostgreSQL cluster per run,
 # synthetic people and a synthetic card processor. No secrets, no shared database.
 # Evidence and method: docs/qualification/rc-capture-withdrawal/README.md
 name: Capture and withdrawal
@@ -24,6 +24,7 @@ on:
       - 'artifacts/api-server/src/migrations/4385_*'
       - 'artifacts/api-server/src/migrations/4395_*'
       - 'artifacts/api-server/src/migrations/4403_*'
+      - 'artifacts/api-server/src/migrations/4411_*'
       - 'artifacts/api-server/src/lib/capability/v2MigrationContracts.ts'
       - 'artifacts/api-server/src/lib/capability/v2SchemaCapability.ts'
       - 'artifacts/api-server/src/lib/masterRanking/wholeTrail.ts'
@@ -35,6 +36,7 @@ on:
       - 'db/rollback/*4385*'
       - 'db/rollback/*4395*'
       - 'db/rollback/*4403*'
+      - 'db/rollback/*4411*'
       - 'docs/qualification/rc-capture-withdrawal/*.sh'
       - 'docs/qualification/rc-capture-withdrawal/*.sql'
 
