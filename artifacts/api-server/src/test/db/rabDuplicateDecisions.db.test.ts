@@ -697,6 +697,10 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     try { assert.deepEqual([await said(late.id, null, { operatorUserId: b.user }), await written(b)], [[403, "own_booking"], []]); }
     finally { await w.db.query("DELETE FROM public.rab_finance_operators WHERE user_id=$1", [b.user]); }
     const own = (user: string) => w.one<boolean>("SELECT public.rab_own_booking($1,$2)", [user, b.booking]);
+    const leads = (user: string | null) => w.db.query("UPDATE public.rent_buddy_bookings SET group_lead_id=$2 WHERE id=$1", [b.booking, user]);
+    await leads(fin);
+    assert.deepEqual([await own(fin), await said(late.id), await written(b)], [true, [403, "own_booking"], []], "the one who leads the group");
+    await leads(null);
     assert.deepEqual([await own(b.user), await own(w.id.ana), await own(fin), await said(late.id)], [true, true, false, [200, "duplicate_returned"]]);
   });
 

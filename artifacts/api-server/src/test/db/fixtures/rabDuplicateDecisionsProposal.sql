@@ -202,10 +202,10 @@ BEGIN
  RETURN CASE WHEN relation IS NULL OR relation ? 'refused' THEN coalesce(relation->>'refused','replacement_not_recorded') END;
 END $$;
 
--- Is this person the traveller or the Buddy of the booking? They do not decide about its money, also as an operator.
+-- Is this person the traveller, the one who leads the group, or the Buddy of the booking? They do not decide about its money, also as an operator.
 CREATE FUNCTION public.rab_own_booking(p_user uuid,p_booking uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$
- SELECT EXISTS(SELECT FROM public.rent_buddy_bookings b LEFT JOIN public.rent_buddy_profiles y ON y.id=b.buddy_id WHERE b.id=p_booking AND p_user IN (b.traveler_id,y.user_id))
+ SELECT EXISTS(SELECT FROM public.rent_buddy_bookings b LEFT JOIN public.rent_buddy_profiles y ON y.id=b.buddy_id WHERE b.id=p_booking AND p_user IN (b.traveler_id,b.group_lead_id,y.user_id))
 $$;
 
 -- ── Finance confirms a transfer ──────────────────────────────────────────────
