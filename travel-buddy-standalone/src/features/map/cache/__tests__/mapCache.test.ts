@@ -794,6 +794,7 @@ test('a gem whose live report merely ages keeps its other saved copies; a change
   };
   assert.deepEqual(await survivors(claim('recent', 'observed')), [exactGem.id], 'live to recent');
   assert.deepEqual(await survivors(claim('stale', 'stale')), [exactGem.id], 'recent to stale');
+  assert.deepEqual(await survivors(claim('live', 'conflicting')), [], 'a disputed report is not ageing');
   const changes: [string, Partial<MapObject>][] = [
     ['less precise', { geometry: point(16, 108), privacyClass: 'approximate' }],
     ['another precision class alone', { privacyClass: 'approximate' }],

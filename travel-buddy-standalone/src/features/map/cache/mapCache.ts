@@ -1086,9 +1086,10 @@ export class MapCache {
         // An event that starts and a live report that ages change the drawing
         // order, the freshness and the truth label that follows from it.
         // None of these withdraws a location, a schedule or the report itself.
+        // Only a dispute is not ageing: another area must not keep the calmer label.
         delete detail.freshness;
         delete detail.renderingPriority;
-        delete detail.truthClass;
+        if (detail.truthClass !== 'conflicting') delete detail.truthClass;
         if (isRecord(o.payload)) {
           const payload: Record<string, unknown> = { ...o.payload };
           if (o.kind === 'event') delete payload.hasStarted;
@@ -1096,7 +1097,7 @@ export class MapCache {
           if (isRecord(state) && isRecord(state.truth)) {
             const truth = { ...state.truth };
             delete truth.freshness;
-            delete truth.truthClass;
+            if (truth.truthClass !== 'conflicting') delete truth.truthClass;
             payload.experienceState = { ...state, truth };
           }
           detail.payload = payload as MapObject['payload'];
