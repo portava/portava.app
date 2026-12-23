@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { showAlert } from '../../lib/showAlert.ts';
+import { endSafeReturnCheck } from '../safeReturn/useSafeReturnSetup.ts';
 import { KeyboardSafeView } from '../ui/KeyboardSafeView.tsx';
 import { MapPin, ExternalLink, Edit2, X, Check, Search } from 'lucide-react-native';
 import type { MeetingPoint } from '../../services/circle.ts';
@@ -56,6 +57,7 @@ export function MeetingPointCard({
   if (!meetingPoint && !showUpdateAction) return null;
 
   function openEdit() {
+    endSafeReturnCheck(); // its form would be lost under this sheet on iOS
     setEditState({
       venueLabel: meetingPoint?.venueLabel ?? '',
       approximateLabel: meetingPoint?.approximateLabel ?? '',

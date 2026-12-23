@@ -36,7 +36,7 @@ import { NEED_HELP_EMERGENCY } from '../../../components/circle/needHelpCopy.ts'
 import { sendTypedMessage } from '../kinds/kindsApi.ts';
 import { EmergencyHelpSheet } from '../../../components/safeReturn/EmergencyHelpSheet.tsx';
 import { SafeReturnSetupSheet } from '../../../components/safeReturn/SafeReturnSetupSheet.tsx';
-import { SAFE_RETURN_CHECKING, useSafeReturnSetup } from '../../../components/safeReturn/useSafeReturnSetup.ts';
+import { endSafeReturnCheck, SAFE_RETURN_CHECKING, useSafeReturnSetup } from '../../../components/safeReturn/useSafeReturnSetup.ts';
 import {
   deprioritizesEntertainment,
   fetchSafetyMode,
@@ -94,12 +94,16 @@ export function SafetyModeBar(props: SafetyModeBarProps) {
 function SafetyBarWithSheets(props: SafetyModeBarProps) {
   const [helpOpen, setHelpOpen] = useState(false);
   const { open, checking, isTelling, sheet } = useSafeReturnSetup();
+  /** A Safe Return check on its way, here or in the panel below, would open its form, or its answer, over what is opened now. */
+  const instead = (show: () => void) => () => { sheet.onClose(); endSafeReturnCheck(); show(); };
   return (
     <>
       <ConversationSafetyBar
         {...props}
-        // A Safe Return check on its way would open its form, or its answer, over the emergency sheet.
-        onEmergencyHelp={() => { sheet.onClose(); setHelpOpen(true); }}
+        onEmergencyHelp={instead(() => setHelpOpen(true))}
+        onCall={props.onCall && instead(props.onCall)}
+        onBlockOrReport={props.onBlockOrReport && instead(props.onBlockOrReport)}
+        onLocationScope={props.onLocationScope && instead(props.onLocationScope)}
         onSafeReturn={open}
         safeReturnChecking={checking}
         sheetOpen={helpOpen || sheet.visible}

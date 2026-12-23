@@ -155,6 +155,46 @@ describe('freshToken() — expired session triggers refresh', () => {
   });
 });
 
+describe('freshToken() — a refresh that fails while the present token still counts', () => {
+  const present = (left: number) => ({ access_token: 'present-token', expires_at: nowPlusSeconds(left) });
+  const failing = {
+    'answers without a session': () => Promise.resolve({ data: { session: null } }),
+    throws: () => Promise.reject(new Error('offline')),
+  };
+
+  it.each(Object.entries(failing))('returns the present token when the refresh %s', async (_how, refreshSession) => {
+    _setTestSupabase({ auth: { getSession: () => Promise.resolve({ data: { session: present(40) } }), refreshSession } });
+    assert.equal(await freshToken(), 'present-token');
+  });
+
+  it.each([-1, 0])('returns null when that token has run out (%s s left)', async left => {
+    _setTestSupabase({ auth: { getSession: () => Promise.resolve({ data: { session: present(left) } }), refreshSession: failing.throws } });
+    assert.equal(await freshToken(), null);
+  });
+
+  it('returns null when the token runs out while the refresh is on its way', async () => {
+    const session = present(40);
+    const clock = jest.spyOn(Date, 'now');
+    _setTestSupabase({ auth: {
+      getSession: () => Promise.resolve({ data: { session } }),
+      refreshSession: async () => { clock.mockReturnValue((session.expires_at + 1) * 1000); return { data: { session: null } }; },
+    } });
+    try { assert.equal(await freshToken(), null); } finally { clock.mockRestore(); }
+  });
+
+  it.each([
+    ['ended', null],
+    ['was replaced', { access_token: 'token-of-another-login', expires_at: nowPlusSeconds(3600) }],
+  ])('returns null when the login %s while the refresh was on its way', async (_how, next) => {
+    let stored: FakeSession | null = present(40);
+    _setTestSupabase({ auth: {
+      getSession: () => Promise.resolve({ data: { session: stored } }),
+      refreshSession: async () => { stored = next; return { data: { session: null } }; },
+    } });
+    assert.equal(await freshToken(), null);
+  });
+});
+
 describe('freshToken() — no session at all', () => {
   it('calls refreshSession() when getSession returns no session', async () => {
     const fake = makeFakeClient({

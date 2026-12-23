@@ -371,7 +371,8 @@ function ActiveRoute() {
               routePlan={fullPlan}
               userLat={userLat}
               userLng={userLng}
-              onExpand={() => setFullMapVisible(true)}
+              // A Safe Return check on its way would open its form over the map, where iOS loses it.
+              onExpand={() => { safeReturnSheet.onClose(); setFullMapVisible(true); }}
               height={220}
             />
           </View>

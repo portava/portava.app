@@ -74,12 +74,13 @@ export default function CirclePresenceScreen() {
       return () => { focused.current = false; };
     }, []),
   );
+  const setupOpen = useRef(false);
   const openSafeReturn = useCallback(() => {
-    if (focused.current) open();
+    // A dialog over the form asks for it as well: a new check would close it and lose what was entered.
+    if (focused.current) { if (!setupOpen.current) open(); }
     else router.push({ pathname: '/safety-history' as any, params: { setup: '1' } });
   }, [open]);
   // The setup form covers the screen, and so it soon will while a check is on its way. So does its dialog about a timer.
-  const setupOpen = useRef(false);
   useLayoutEffect(() => { setupOpen.current = sheet.visible; }, [sheet.visible]);
   const hostAlert = useHostAlert(useCallback(() => !focused.current || setupOpen.current || isTelling(), [isTelling]));
   return (

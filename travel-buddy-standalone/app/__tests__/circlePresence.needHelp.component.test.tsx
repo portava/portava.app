@@ -398,6 +398,18 @@ describe('with the real Safe Return sheet, after the host alert failed', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/Alert status unknown/);
   });
 
+  it('the dialog over the open form does not start it again', async () => {
+    const { finish } = await alertOnItsWay();
+    await fireEvent.press(screen.getByTestId('circle-need-help-safe-return'));
+    await answerCheck({ session: null });
+    expect(await screen.findByText('Start Safe Return')).toBeTruthy();
+    await finish();
+    mockTimer.getActiveSession.mockClear();
+    await act(async () => { button('Open Safe Return').onPress!(); });
+    expect(screen.getByText('Start Safe Return')).toBeTruthy();
+    expect(mockTimer.getActiveSession).not.toHaveBeenCalled();
+  });
+
   it.each([['active', 'here'], ['active', 'covered'], ['missed', 'here'], ['missed', 'covered']])(
     'tells that a timer (%s) is already open, with a way to it (%s)', async (status, where) => {
       await openAfterFailure();

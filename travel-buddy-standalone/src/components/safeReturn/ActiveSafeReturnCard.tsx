@@ -25,6 +25,7 @@ import {
   confirmSafe,
   cancelSession,
   extendTimer,
+  getActiveSession,
   startLiveShare,
   getSessionContacts,
   type SafeReturnSession,
@@ -32,7 +33,7 @@ import {
 } from '../../services/safeReturn.ts';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { useOneAtATime } from '../../hooks/useOneAtATime.ts';
-import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { captureMessagingLogin, captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { forgetShareStarts } from '../../services/safeReturnShareReceipt.ts';
 import { SessionShares } from './LiveShareStatusCard.tsx';
 import { EmergencyHelpSheet } from './EmergencyHelpSheet.tsx'; import { liveShareNoticeCopy, LIVE_SHARE_NOT_STARTED } from '../../lib/liveShareRecipient.ts';
@@ -90,6 +91,9 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: 'Cancelled',
 };
 
+const CANCEL_NOT_CONFIRMED = ['Not cancelled', 'Safe Return could not confirm the cancellation. Your timer may still be running. Check it and try again.'] as const;
+const ALREADY_CLOSED = ['Timer already closed', 'This timer was already closed, so there was nothing to cancel.'] as const;
+
 /** The server closes a missed timer only by "I'm Safe". A cancellation of it is always refused. */
 const canCancel = (session: SafeReturnSession) => session.status !== 'missed';
 
@@ -103,6 +107,17 @@ export function ActiveSafeReturnCard(props: Props) {
   // extension. The traveler reviews it and explicitly starts or cancels it.
   if (status === 'pending') return <PendingCard key={key} {...props} />;
   return <RunningTimer key={id} cardKey={key} {...props} />;
+}
+
+/**
+ * The report of an arrival has no time limit of its own. On a stalled connection the person would get no answer,
+ * and every button of the timer would stay locked. An answer that comes later still closes the timer.
+ */
+const ARRIVAL_LIMIT_MS = 20_000;
+async function withinArrivalLimit(arrival: Promise<boolean>): Promise<boolean> {
+  let limit: ReturnType<typeof setTimeout> | undefined;
+  const tooLong = new Promise<false>(resolve => { limit = setTimeout(() => resolve(false), ARRIVAL_LIMIT_MS); });
+  try { return await Promise.race([arrival, tooLong]); } finally { clearTimeout(limit); }
 }
 
 interface TimerActions {
@@ -128,7 +143,10 @@ function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
     return () => { live.current = false; };
   }, []);
 
+  // One lock for all three: a late answer of one must not contradict what another has done since.
   const timerOnce = useOneAtATime();
+  // Confirmed closed. A question about it can still be open.
+  const closed = React.useRef(false);
   const submitTimer: TimerActions['submitTimer'] = (action, onEnded) => void timerOnce(async () => {
     const owner = captureMessagingLogin();
     // Asked for the answer. A token that cannot be had ends `owner`, and the person must still be told.
@@ -141,14 +159,18 @@ function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
     setLoading(true);
     try {
       if (action === 'safe') {
-        const r = await (onConfirmArrival ? onConfirmArrival() : confirmSafe(session.id, {owner, isCurrent})).catch(() => ({ok:false}));
-        // confirmSafe does this itself. An arrival may already have closed this card.
-        if (r.ok && onConfirmArrival) void forgetShareStarts(owner.ownerId, session.id);
-        if (!isCurrent()) return;
-        if (r.ok) {
-          if (live.current) { onEnded(); onSessionEnded?.(); }
-          return;
-        }
+        const confirm = async () => {
+          const r = await (onConfirmArrival ? onConfirmArrival() : confirmSafe(session.id, {owner, isCurrent})).catch(() => ({ok:false}));
+          // confirmSafe does this itself. An arrival may already have closed this card.
+          if (r.ok && onConfirmArrival) void forgetShareStarts(owner.ownerId, session.id);
+          if (r.ok && isCurrent()) {
+            closed.current = true;
+            if (live.current) { onEnded(); onSessionEnded?.(); }
+          }
+          return r.ok;
+        };
+        const confirmed = await (onConfirmArrival ? withinArrivalLimit(confirm()) : confirm());
+        if (confirmed || !isCurrent()) return;
       } else {
         const r = await extendTimer(session.id, 15, {owner, isCurrent});
         if (!isCurrent()) return;
@@ -162,6 +184,26 @@ function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
       if (live.current) setLoading(false);
     }
   });
+
+  /** The server does not cancel a timer whose check-in was missed, or one that is closed already. */
+  const tellNotOpen = async (context: { owner: MessagingOwnerRequest; isCurrent: () => boolean }, onEnded: () => void) => {
+    const { session: now, unavailable, featureEnabled } = await getActiveSession(context);
+    if (!context.isCurrent()) return;
+    // Safe Return is switched off for now: that was the refusal, and it says nothing about this timer.
+    if (featureEnabled === false) { showAlert(...CANCEL_NOT_CONFIRMED); return; }
+    const answer = onConfirmArrival ? "I'm back at the airport" : "I'm Safe";
+    if (now?.id === session.id) {
+      if (live.current) onSessionUpdated?.(now);
+      if (now.status === 'missed') showAlert('Not cancelled', `The check-in time has passed, so this timer can no longer be cancelled. Press "${answer}" to close it. Until then your contacts may be alerted.`);
+      else showAlert('Not cancelled', 'Your timer is still running. Check it and try again.');
+    } else if (unavailable) {
+      showAlert('Not cancelled', `This timer can no longer be cancelled. If its check-in was missed, press "${answer}" to close it. Until then your contacts may be alerted.`);
+    } else {
+      closed.current = true;
+      if (live.current) { onEnded(); onSessionEnded?.(); }
+      showAlert(...ALREADY_CLOSED);
+    }
+  };
 
   const cancelTimer: TimerActions['cancelTimer'] = (onEnded) => {
     // The login that is asked. Another one cannot answer for it.
@@ -177,14 +219,27 @@ function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
           text: 'Cancel session', style: 'destructive',
           onPress: async () => {
             if (!owner || !isCurrent()) { showAlert('Sign in required', 'Sign in again to cancel Safe Return.'); return; }
+            if (closed.current) { showAlert('Timer already closed', 'This timer was already closed, so nothing more was sent.'); return; }
             if (!live.current) { showAlert('Not cancelled', 'This question was out of date, so nothing was sent. Check your timer and try again.'); return; }
-            setLoading(true);
-            const r = await cancelSession(session.id, { owner, isCurrent });
-            if (live.current) setLoading(false);
-            if (!isCurrent()) return;
-            if (r.ok) { if (live.current) { onEnded(); onSessionEnded?.(); } }
-            // A failed cancel must not look like one that worked: the timer may still alert people.
-            else showAlert('Not cancelled', 'Safe Return could not confirm the cancellation. Your timer may still be running. Check it and try again.');
+            let sent = false;
+            await timerOnce(async () => {
+              sent = true;
+              setLoading(true);
+              try {
+                const r = await cancelSession(session.id, { owner, isCurrent });
+                if (!isCurrent()) return;
+                if (r.ok) {
+                  closed.current = true;
+                  if (live.current) { onEnded(); onSessionEnded?.(); }
+                } else if (closed.current) showAlert(...ALREADY_CLOSED); // By an arrival whose answer came late.
+                else if (r.error === 'not_open') await tellNotOpen({ owner, isCurrent }, onEnded);
+                // A failed cancel must not look like one that worked: the timer may still alert people.
+                else showAlert(...CANCEL_NOT_CONFIRMED);
+              } finally {
+                if (live.current) setLoading(false);
+              }
+            });
+            if (!sent) showAlert('Still waiting', 'Your last change to this timer has no answer yet, so nothing more was sent. Check your timer in a moment.');
           },
         },
       ],
@@ -428,7 +483,7 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
         </View>
 
         {shareControls}
-        {canCancel(session) ? <Pressable style={styles.cancelLink} onPress={handleCancel}>
+        {canCancel(session) ? <Pressable style={styles.cancelLink} onPress={handleCancel} disabled={loading}>
           <Text style={styles.cancelLinkText}>Cancel Safe Return</Text>
         </Pressable> : null}
       </View>
@@ -521,7 +576,7 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
             <Text style={[styles.modalSecondaryBtnText, { color: color.signal }]}>Emergency Help</Text>
           </Pressable>
           {shareControls}
-          {canCancel(session) ? <Pressable style={styles.modalCancelLink} onPress={onCancel}>
+          {canCancel(session) ? <Pressable style={styles.modalCancelLink} onPress={onCancel} disabled={loading}>
             <Text style={styles.cancelLinkText}>Cancel Safe Return</Text>
           </Pressable> : null}
         </ScrollView>

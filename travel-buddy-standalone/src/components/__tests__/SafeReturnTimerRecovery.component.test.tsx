@@ -581,6 +581,185 @@ describe("a running timer's own actions", () => {
     expect(posts('/extend')).toBe(1);
   });
 
+  /** Sends `label` and leaves its answer on its way. */
+  async function holdAnswer(label: string, suffix: string) {
+    let arrived!: () => void;
+    const reached = new Promise<void>(resolve => { arrived = resolve; });
+    held.push({ suffix, arrived });
+    await choose(label);
+    await reached;
+  }
+  const release = () => act(async () => { held[0]!.release!(); });
+  /** Every cancel question asked so far, oldest first. */
+  const answerQuestion = (index: number) => act(async () => {
+    const question = (Alert.alert as jest.Mock).mock.calls.filter(([title]) => title === 'Cancel Safe Return?')[index]!;
+    (question[2] as Array<{ text: string; onPress?: () => void }>).find(b => b.text === 'Cancel session')!.onPress!();
+  });
+  const questions = () => (Alert.alert as jest.Mock).mock.calls.filter(([title]) => title === 'Cancel Safe Return?').length;
+
+  test.each(['card', 'full screen'])('Cancel cannot be pressed while another action is on its way (%s)', async where => {
+    const timer = newTimer('traveler');
+    Object.assign(timer, { status: 'active', timerStartAt: new Date().toISOString() });
+    await render(<ActiveSafeReturnCard session={publicRow(timer) as never} compact={where === 'full screen'} onSessionUpdated={onUpdated} />);
+    if (where === 'full screen') await fireEvent.press(screen.getByLabelText(/^Open Safe Return/));
+    await holdAnswer(where === 'card' ? '+15 min' : 'Extend 15 minutes', '/extend');
+    await fireEvent.press(screen.getByText('Cancel Safe Return'));
+    expect(questions()).toBe(0);
+    await release();
+    await done('/extend');
+    expect(told()).toEqual([]);
+    expect(timer.status).toBe('active');
+  });
+
+  test('a second cancel question cannot be opened while the first cancellation is on its way', async () => {
+    await showRunning();
+    await holdAnswer('Cancel Safe Return', '/cancel');
+    await fireEvent.press(screen.getByText('Cancel Safe Return'));
+    expect(questions()).toBe(1);
+    await release();
+    await done('/cancel');
+    expect(told()).toEqual([]);
+  });
+
+  test('a second question that was already open sends nothing and never calls a cancelled timer "Not cancelled"', async () => {
+    await showRunning();
+    await fireEvent.press(await screen.findByText('Cancel Safe Return'));
+    await fireEvent.press(screen.getByText('Cancel Safe Return'));
+    expect(questions()).toBe(2);
+    let arrived!: () => void;
+    const reached = new Promise<void>(resolve => { arrived = resolve; });
+    held.push({ suffix: '/cancel', arrived });
+    await answerQuestion(0);
+    await reached;
+    await answerQuestion(1);
+    expect(told()).toEqual(['Still waiting']);
+    await release();
+    await done('/cancel');
+    // The page puts the card of a closed timer away.
+    await screen.unmount();
+    await answerQuestion(1);
+    expect(told()).toEqual(['Still waiting', 'Timer already closed']);
+    expect(posts('/cancel')).toBe(1);
+  });
+
+  test('the answer of a lost extension is told before a cancellation can be sent, so it never follows one that worked', async () => {
+    const timer = await showRunning();
+    await fireEvent.press(await screen.findByText('Cancel Safe Return'));
+    lose.push('/extend');
+    await choose('+15 min');
+    await waitFor(() => expect(told()).toEqual(['Timer update not confirmed']));
+    await answerQuestion(0);
+    await done('/cancel');
+    expect(timer.status).toBe('cancelled');
+    expect(told()).toEqual(['Timer update not confirmed']);
+  });
+
+  test('a cancel of a timer that was missed meanwhile points to "I\'m Safe" and shows the timer as it is now', async () => {
+    const timer = await showRunning();
+    timer.status = 'missed';
+    await choose('Cancel Safe Return');
+    await waitFor(() => expect(told()).toEqual(['Not cancelled']));
+    const words = (Alert.alert as jest.Mock).mock.calls.at(-1)![1] as string;
+    expect(words).toMatch(/can no longer be cancelled.*Press "I'm Safe".*contacts may be alerted/);
+    expect(words).not.toMatch(/try again/);
+    expect(onUpdated).toHaveBeenCalledWith(expect.objectContaining({ id: timer.id, status: 'missed' }));
+    expect(onEnded).not.toHaveBeenCalled();
+    await choose("I'm Safe");
+    await done('/confirm');
+    expect(timer.status).toBe('safe');
+  });
+
+  test('a refused cancel says how a missed timer is closed when the timer cannot be read either', async () => {
+    const timer = await showRunning();
+    timer.status = 'missed';
+    const transport = global.fetch;
+    global.fetch = async (url, init) => {
+      if (String(url).endsWith('/sessions/active')) throw new TypeError('Network request failed');
+      return transport(url, init);
+    };
+    await choose('Cancel Safe Return');
+    await waitFor(() => expect(told()).toEqual(['Not cancelled']));
+    expect((Alert.alert as jest.Mock).mock.calls.at(-1)![1]).toMatch(/If its check-in was missed, press "I'm Safe"/);
+    expect(onEnded).not.toHaveBeenCalled();
+    expect(onUpdated).not.toHaveBeenCalled();
+  });
+
+  test('a cancel that was refused because Safe Return is switched off does not say that the timer is closed or missed', async () => {
+    const timer = await showRunning();
+    const transport = global.fetch;
+    global.fetch = async (url, init) => {
+      if (String(url).endsWith('/sessions/active')) return reply(200, { session: null, featureEnabled: false }) as never;
+      if (String(url).endsWith('/cancel')) return reply(404, { error: 'feature_disabled' }) as never;
+      return transport(url, init);
+    };
+    await choose('Cancel Safe Return');
+    await waitFor(() => expect(told()).toEqual(['Not cancelled']));
+    expect((Alert.alert as jest.Mock).mock.calls.at(-1)![1]).toMatch(/may still be running/);
+    expect(onEnded).not.toHaveBeenCalled();
+    expect(timer.status).toBe('active');
+  });
+
+  test('an arrival that gets no answer is told, frees every button, and still closes the timer when it is answered late', async () => {
+    const timer = newTimer('traveler');
+    Object.assign(timer, { status: 'active', timerStartAt: new Date().toISOString() });
+    let answer!: (result: { ok: boolean }) => void;
+    const arrive = jest.fn(() => new Promise<{ ok: boolean }>(resolve => { answer = resolve; }));
+    await render(<ActiveSafeReturnCard session={publicRow(timer) as never} deadlineLocked onConfirmArrival={arrive} onSessionEnded={onEnded} />);
+    jest.useFakeTimers();
+    try {
+      await fireEvent.press(screen.getByLabelText("I'm back at the airport"));
+      await act(async () => { await jest.advanceTimersByTimeAsync(15_000); });
+      expect(told()).toEqual([]);
+      await act(async () => { await jest.advanceTimersByTimeAsync(10_000); });
+      expect(told()).toEqual(['Timer update not confirmed']);
+      expect(screen.getByLabelText("I'm back at the airport")).toBeEnabled();
+      await fireEvent.press(screen.getByText('Cancel Safe Return'));
+      expect(questions()).toBe(1);
+      await act(async () => { answer({ ok: true }); });
+      expect(onEnded).toHaveBeenCalledTimes(1);
+      await answerQuestion(0);
+      expect(told()).toEqual(['Timer update not confirmed', 'Timer already closed']);
+      expect(posts('/cancel')).toBe(0);
+    } finally { jest.useRealTimers(); }
+  });
+
+  test('a cancellation that fails after a late arrival has closed the timer does not call it "Not cancelled"', async () => {
+    const timer = newTimer('traveler');
+    Object.assign(timer, { status: 'active', timerStartAt: new Date().toISOString() });
+    let answer!: (result: { ok: boolean }) => void;
+    const arrive = () => new Promise<{ ok: boolean }>(resolve => { answer = resolve; });
+    await render(<ActiveSafeReturnCard session={publicRow(timer) as never} deadlineLocked onConfirmArrival={arrive} onSessionEnded={onEnded} />);
+    jest.useFakeTimers();
+    try {
+      await fireEvent.press(screen.getByLabelText("I'm back at the airport"));
+      await act(async () => { await jest.advanceTimersByTimeAsync(25_000); });
+    } finally { jest.useRealTimers(); }
+    timer.status = 'safe';
+    await holdAnswer('Cancel Safe Return', '/cancel');
+    await act(async () => { answer({ ok: true }); });
+    offline = true;
+    await release();
+    await waitFor(() => expect(told()).toEqual(['Timer update not confirmed', 'Timer already closed']));
+    expect(onEnded).toHaveBeenCalledTimes(1);
+  });
+
+  test('a cancel of a timer that was closed elsewhere says so and closes the card', async () => {
+    const timer = await showRunning();
+    timer.status = 'safe';
+    await choose('Cancel Safe Return');
+    await done('/cancel');
+    expect(told()).toEqual(['Timer already closed']);
+  });
+
+  test.each([true, false])('a missed timer offers "I\'m Safe" and no cancellation (compact: %s)', async compact => {
+    const timer = newTimer('traveler', 0, -60_000);
+    timer.status = 'missed';
+    await render(<ActiveSafeReturnCard session={publicRow(timer) as never} compact={compact} />);
+    if (compact) await fireEvent.press(screen.getByLabelText(/^Open Safe Return/));
+    expect(screen.getByLabelText("I'm Safe")).toBeTruthy();
+    expect(screen.queryByText('Cancel Safe Return')).toBeNull();
+  });
+
   test('Share Location still asks for a new sign-in while Discovery is anonymous', async () => {
     await showRunning();
     await act(async () => { openDiscoveryLease(null); });

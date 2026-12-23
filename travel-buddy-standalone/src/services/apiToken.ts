@@ -52,8 +52,14 @@ export async function freshToken(): Promise<string | null> {
       session.expires_at - EXPIRY_MARGIN_SECONDS <= Math.floor(Date.now() / 1000);
 
     if (needsRefresh) {
-      const { data: refreshed } = await _client.auth.refreshSession();
-      return refreshed?.session?.access_token || null;
+      const refreshed = await _client.auth.refreshSession().catch(() => null);
+      if (refreshed?.data?.session?.access_token) return refreshed.data.session.access_token;
+      // The SDK repeats one failed refresh for a minute, also when the connection is back by then. The present token
+      // counts until it runs out, unless the login has ended or changed meanwhile. The server still judges it.
+      const inUse = () => !!session?.access_token && (session.expires_at ?? 0) * 1000 > Date.now();
+      if (!session || !inUse()) return null;
+      const { data: now } = await _client.auth.getSession();
+      return now?.session?.access_token === session.access_token && inUse() ? session.access_token : null;
     }
 
     return session.access_token;

@@ -68,9 +68,16 @@ jest.mock('../../hooks/useRoutePlan', () => ({
   }),
 }));
 // NOTE: intentional stub — map rendering needs native modules.
-jest.mock('../RouteMinimapView', () => ({ RouteMinimapView: () => null }));
+jest.mock('../RouteMinimapView', () => ({
+  RouteMinimapView: ({ onExpand }: { onExpand: () => void }) => {
+    const { Text } = require('react-native');
+    return require('react').createElement(Text, { onPress: onExpand }, 'Open map');
+  },
+}));
 // NOTE: intentional stub — map rendering needs native modules.
-jest.mock('../RouteFullMapModal', () => ({ RouteFullMapModal: () => null }));
+jest.mock('../RouteFullMapModal', () => ({
+  RouteFullMapModal: ({ visible }: { visible: boolean }) => visible ? require('react').createElement(require('react-native').Text, null, 'Full map') : null,
+}));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../services/compass', () => ({ postCompassAsk: async () => ({}) }));
 // NOTE: intentional stub — not under test here.
@@ -182,6 +189,19 @@ describe.each(Object.keys(PLACES))('Safe Return from %s', name => {
     expect(screen.getAllByText(/^Checking/)).not.toHaveLength(0);
   });
 
+  // iOS can refuse the form while another sheet is open. The button can only be pressed when no form covers it.
+  it('starts a new check when the form should be open but the button can still be pressed', async () => {
+    await openWithCheckRunning();
+    await answerCheck({ session: null });
+    expect(button()).toBeEnabled();
+    await fireEvent.press(button());
+    expect(mockTimer.getActiveSession).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByText(/^Checking/)).not.toHaveLength(0);
+    expect(screen.queryByText('Start Safe Return')).toBeNull();
+    await answerCheck({ session: null });
+    expect(screen.getAllByText('Start Safe Return')).toHaveLength(1);
+  });
+
   it('confirms a timer that was just started', async () => {
     await openWithCheckRunning();
     await answerCheck({ session: null });
@@ -210,6 +230,62 @@ it.each([
   expect(screen.queryByText('Start Safe Return')).toBeNull();
   expect(alert).not.toHaveBeenCalled();
   // The person can ask for Safe Return again.
+  expect(button()).toBeEnabled();
+  await fireEvent.press(button());
+  await answerCheck({ session: null });
+  expect(screen.getByText('Start Safe Return')).toBeTruthy();
+});
+
+it.each([
+  ['Call', 'CALL'], ['Block or report', 'BLOCK_OR_REPORT'], ['Share where you are', 'LOCATION_SCOPE'], ['Emergency help', 'OFFICIAL_HELP'],
+])('"%s" in the safety bar ends a check that the bar or the panel below it has on its way', async (label, id) => {
+  const opened = jest.fn();
+  const everything = { ...SAFETY, affordances: { promoted: ['ROUTE_OR_RETURN', id], deprioritized: [] } } as SafetyModeResponse;
+  await render(<>
+    <SafetyModeBar threadId="t1" initialResponse={everything} onCall={opened} onBlockOrReport={opened} onLocationScope={opened} />
+    <CoordinationPanel threadId="t1" initialResponse={RETURNING} />
+  </>);
+  for (const place of ['the safety bar', 'the coordination panel']) {
+    await fireEvent.press(PLACES[place]!.button());
+    expect(screen.getAllByText(/^Checking/)).not.toHaveLength(0);
+    await fireEvent.press(screen.getByLabelText(label));
+    expect(screen.queryByText(/^Checking/)).toBeNull();
+    await answerCheck({ session: null });
+    expect(screen.queryByText('Start Safe Return')).toBeNull();
+    expect(PLACES[place]!.button()).toBeEnabled();
+  }
+  expect(opened).toHaveBeenCalledTimes(id === 'OFFICIAL_HELP' ? 0 : 2);
+});
+
+it('draws no safety control that the screen cannot perform', async () => {
+  const everything = { ...SAFETY, affordances: { promoted: ['CALL', 'BLOCK_OR_REPORT', 'LOCATION_SCOPE'], deprioritized: [] } } as SafetyModeResponse;
+  await render(<SafetyModeBar threadId="t1" initialResponse={everything} />);
+  for (const label of ['Call', 'Block or report', 'Share where you are']) expect(screen.queryByLabelText(label)).toBeNull();
+});
+
+it('gives one form when two places of a chat were both asked for Safe Return', async () => {
+  await render(<>
+    <SafetyModeBar threadId="t1" initialResponse={SAFETY} />
+    <CoordinationPanel threadId="t1" initialResponse={RETURNING} />
+  </>);
+  await fireEvent.press(PLACES['the safety bar']!.button());
+  const answerFirst = answerCheck;
+  await fireEvent.press(PLACES['the coordination panel']!.button());
+  expect(PLACES['the safety bar']!.button()).toBeEnabled();
+  await answerFirst({ session: null });
+  expect(screen.queryByText('Start Safe Return')).toBeNull();
+  await answerCheck({ session: null });
+  expect(screen.getAllByText('Start Safe Return')).toHaveLength(1);
+});
+
+it('the full map of the route screen ends a check on its way, and Safe Return can be asked for again', async () => {
+  const { show, button } = PLACES['the route screen']!;
+  await show();
+  await fireEvent.press(button());
+  await fireEvent.press(screen.getByText('Open map'));
+  expect(screen.getByText('Full map')).toBeTruthy();
+  await answerCheck({ session: null });
+  expect(screen.queryByText('Start Safe Return')).toBeNull();
   expect(button()).toBeEnabled();
   await fireEvent.press(button());
   await answerCheck({ session: null });

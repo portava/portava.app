@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Platform } from 'react-native';
 import { router } from 'expo-router';
 import { showAlert } from '../../lib/showAlert.ts';
@@ -19,6 +19,17 @@ function tellTimer(title: string, message: string, onAnswered: () => void) {
   ]);
 }
 
+/** Ends the check that is on its way, if there is one. */
+let endCheck: (() => void) | null = null;
+
+/**
+ * For a place that opens another sheet: the answer of a check still on its way would open the setup form over it.
+ * iOS refuses a second sheet on the same screen, and the form would be lost without a word.
+ */
+export function endSafeReturnCheck(): void {
+  endCheck?.();
+}
+
 /**
  * Safe Return setup from a screen that does not show the person's timer itself. The sheet stays
  * closed when a timer is already open, and closes when one was started, so without a word the
@@ -29,7 +40,7 @@ function tellTimer(title: string, message: string, onAnswered: () => void) {
  * a text that must be read now can be missed behind it.
  */
 export function useSafeReturnSetup() {
-  const [visible, setVisible] = useState(false);
+  const [form, setForm] = useState<'closed' | 'anew' | 'open'>('closed');
   const [checking, setChecking] = useState(false);
   const checkingNow = useRef(false);
   const telling = useRef(false);
@@ -37,11 +48,21 @@ export function useSafeReturnSetup() {
   const open = useCallback(() => {
     // On Android another dialog may have replaced the last one, without a press on any of its buttons.
     telling.current = false;
-    setVisible(true);
+    // The button can be pressed, so a form that should be open is not on the screen: the check starts anew.
+    const checkingAlready = checkingNow.current;
+    setForm(now => now === 'closed' ? 'open' : checkingAlready ? now : 'anew');
   }, []);
+  // The sheet has gone for one drawing by now, so this opens a new one.
+  useLayoutEffect(() => { if (form === 'anew') setForm('open'); }, [form]);
+  const onClose = useCallback(() => setForm('closed'), []);
   const sheet = useMemo(() => ({
-    onClose: () => setVisible(false),
+    onClose,
     onCheckingChange: (value: boolean) => {
+      if (value) {
+        // Two places of one screen can each ask. Only the last one gets its form.
+        if (endCheck !== onClose) endCheck?.();
+        endCheck = onClose;
+      } else if (endCheck === onClose) endCheck = null;
       if (value && !checkingNow.current && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(SAFE_RETURN_CHECKING);
       checkingNow.current = value;
       setChecking(value);
@@ -60,6 +81,6 @@ export function useSafeReturnSetup() {
         else answered();
       }, AFTER_FORM_MS);
     },
-  }), []);
-  return { open, checking, isTelling, sheet: { visible, ...sheet } };
+  }), [onClose]);
+  return { open, checking, isTelling, sheet: { visible: form === 'open', ...sheet } };
 }

@@ -25,7 +25,7 @@ jest.mock('react-native', () => {
 jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
 // NOTE: intentionally exhaustive — the phone's key store, always empty here.
 jest.mock('../../lib/secureStore.ts', () => ({ getSecure: async () => null, setSecure: async () => {}, deleteSecure: async () => {} }));
-jest.mock('../../services/apiToken.ts', () => ({ ...jest.requireActual('../../services/apiToken.ts'), freshToken: async () => mockTokenAsked() ?? mockTokens.shift() ?? null }));
+jest.mock('../../services/apiToken.ts', () => ({ ...jest.requireActual('../../services/apiToken.ts'), freshToken: async () => await mockTokenAsked() ?? mockTokens.shift() ?? null }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, left: 0, bottom: 0, right: 0 }),
 }));
@@ -39,7 +39,7 @@ const TOKEN = observedOwnerAccessToken('traveler', 'session-1');
 /** One answer for each time the app asks for a token. An empty list means that none can be had. */
 let mockTokens: (string | null)[] = [];
 /** What else asking for a token does, such as renewing it. */
-let mockTokenAsked: () => string | null = () => null;
+let mockTokenAsked: () => string | null | Promise<string | null> = () => null;
 let sent: string[] = [];
 const realFetch = global.fetch;
 const realBase = process.env.EXPO_PUBLIC_API_BASE_URL;
@@ -130,6 +130,34 @@ describe('the missed check-in prompt after a failed token refresh', () => {
       expect(sent).toEqual([`POST /api/me/safe-return/sessions/timer-1/${path}`]);
       expect(Alert.alert).not.toHaveBeenCalled();
     });
+
+  it.each([['safe', /I'm Safe/i], ['extend', /Extend/i]] as const)(
+    'tells that "%s" was not confirmed when Discovery becomes anonymous during the press', async (_action, label) => {
+      const dismissed = jest.fn();
+      await render(<MissedCheckinPrompt visible session={timer('missed')} onDismiss={dismissed} />);
+      mockTokenAsked = () => { openDiscoveryLease(null); return null; };
+      await press(label);
+      await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith(...NOT_CONFIRMED));
+      expect(sent).toEqual([]);
+      expect(dismissed).not.toHaveBeenCalled();
+    });
+
+  it('sends "I\'m Safe" with the present token when a refresh has just failed', async () => {
+    const { freshToken, _setTestSupabase, _resetTestSupabase } = jest.requireActual<typeof import('../../services/apiToken.ts')>('../../services/apiToken.ts');
+    _setTestSupabase({ auth: {
+      getSession: async () => ({ data: { session: { access_token: TOKEN, expires_at: Math.floor(Date.now() / 1000) + 40 } } }),
+      refreshSession: async () => ({ data: { session: null } }),
+    } });
+    mockTokenAsked = freshToken;
+    const safe = jest.fn();
+    try {
+      await render(<MissedCheckinPrompt visible session={timer('missed')} onDismiss={jest.fn()} onSafe={safe} />);
+      await press(/I'm Safe/i);
+      await waitFor(() => expect(safe).toHaveBeenCalledTimes(1));
+      expect(sent).toEqual(['POST /api/me/safe-return/sessions/timer-1/confirm']);
+      expect(Alert.alert).not.toHaveBeenCalled();
+    } finally { _resetTestSupabase(); }
+  });
 
   it('tells that it was not confirmed when the prompt was put away meanwhile, and leaves the page alone', async () => {
     const page = jest.fn();
