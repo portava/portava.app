@@ -37,7 +37,7 @@ import {
 import {
   syncTripSavedPlaces,
   removeTripSavedPlace,
-  applyTripSaveToggle, heldIds, idsOfPlace, savesLeftAfterRemoval,
+  applyTripSaveToggle, beginRemoval, forgetRemoved, heldIds, idsOfPlace, isCrewSave, isDeleted, removalSince, removalsSoFar, savesLeftAfterRemoval,
   type TripSavedPlace,
   type TripSavesSync,
 } from '../features/trips/savedPlaces/tripSavedPlacesSync.ts'; import { groupByTripPlace } from '../lib/tripPlaceId.ts';
@@ -67,6 +67,14 @@ function isTripSave(p: BookmarkedPlace): p is TripSavedPlace {
 
 const entryOf = (p: BookmarkedPlace): string | null => (p as TripSavedPlace).entryId ?? null;
 
+/** Whether this line is the save that was removed. One without a row is the device's own copy: what is shown when the trip's list cannot be read. */
+const isSave = (p: BookmarkedPlace, removed: BookmarkedPlace): boolean =>
+  (entryOf(p) ? p.id === removed.id && entryOf(p) === entryOf(removed) : heldIds(p).every((id) => heldIds(removed).includes(id)));
+
+/** The list once these saves are gone, and every other that was deleted from here. A crewmate's save of the same place is theirs, so it stays. */
+const without = (list: readonly BookmarkedPlace[], removed: readonly BookmarkedPlace[]): BookmarkedPlace[] =>
+  list.flatMap((p) => (isDeleted(p) || removed.some((r) => isSave(p, r)) ? without(savesLeftAfterRemoval(p), removed) : [p]));
+
 export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
   const [places, setPlaces] = useState<BookmarkedPlace[]>([]);
   const [loading, setLoading] = useState(true);
@@ -79,14 +87,11 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
 
   const [syncLabel, setSyncLabel] = useState<string | null>(null);
 
-  // The trip's rows that were deleted here. A list that was read before the deletion still holds them.
-  const deleted = useRef(new Set<string>());
-  const withoutDeleted = useCallback((list: readonly BookmarkedPlace[]) =>
-    list.flatMap((p) => (deleted.current.has(entryOf(p) ?? '') ? savesLeftAfterRemoval(p) : [p])), []);
-
   const load = useCallback(() => {
     setLoading(true);
     setError(null);
+    // What is removed from here on can still be in the lists that are read now.
+    const readAt = removalsSoFar();
     // Read the device's own copy FIRST: listSaved() replaces it with the
     // wishlist server's list, which does not carry a trip save that is still
     // pending (WP10-D1 rule 1).
@@ -96,13 +101,13 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
         const all = await listSaved(tripId);
         const byId = new Map<string, BookmarkedPlace>();
         for (const p of [...deviceOnly, ...all]) byId.set(p.id, p);
-        const sync: TripSavesSync = await syncTripSavedPlaces(tripId, [...byId.values()])
+        const sync: TripSavesSync = await syncTripSavedPlaces(tripId, [...byId.values()], readAt)
           .catch((e: any) => ({ state: 'unavailable', detail: String(e?.message ?? 'sync failed') }) as TripSavesSync);
         if (sync.state === 'ok') {
-          setPlaces(withoutDeleted(sync.places));
+          setPlaces(without(sync.places, []));
           setSyncLabel(sync.pending > 0 ? `${sync.pending} waiting to sync` : null);
         } else {
-          setPlaces(oneLinePerPlace(all));
+          setPlaces(oneLinePerPlace(all.filter((p) => removalSince(readAt, tripId, p.id) !== 'ended')));
           setSyncLabel(sync.state === 'unavailable' ? 'this device only' : null);
         }
         setLoading(false);
@@ -112,7 +117,7 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
         setError(e?.message ?? "Couldn't load your saved places.");
         setLoading(false);
       });
-  }, [tripId, withoutDeleted]);
+  }, [tripId]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -134,21 +139,21 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
   // save, which a second tap was not about. A ref, not state: that tap can come before a render.
   const removing = useRef(new Set<string>());
   const isRemoving = useCallback((place: BookmarkedPlace) => idsOfPlace(place).some((id) => removing.current.has(id)), []);
+  /** Names these removals, to this page and to a sync that still has the places in hand. Call what it returns when they are over. */
+  const begin = useCallback((saves: readonly BookmarkedPlace[]) => {
+    const ids = saves.flatMap(idsOfPlace), end = beginRemoval(tripId, saves.filter((p) => !isCrewSave(p)).flatMap(idsOfPlace));
+    for (const id of ids) removing.current.add(id);
+    return (done: boolean) => { end(done); for (const id of ids) removing.current.delete(id); };
+  }, [tripId]);
 
   const remove = useCallback(async (place: BookmarkedPlace): Promise<void> => {
     if (isRemoving(place)) return;
-    const ids = idsOfPlace(place), held = heldIds(place);
-    for (const id of ids) removing.current.add(id);
-    const settled = () => { for (const id of ids) removing.current.delete(id); };
+    const settled = begin([place]);
     const snapshot = places;
     // Optimistic: drop the place from the list immediately so the UI responds
     // before the storage write completes. A crewmate's save of the same place
-    // is theirs, so it stays in the list, also when this removal was asked for before it took the line.
-    // A line without a row is the device's own copy: what is shown when the trip's list cannot be read.
-    const isThisSave = (p: BookmarkedPlace) =>
-      (entryOf(p) ? p.id === place.id && entryOf(p) === entryOf(place) : heldIds(p).every((id) => held.includes(id)));
-    const withoutIt = (list: BookmarkedPlace[]) => list.flatMap((p) => (isThisSave(p) ? savesLeftAfterRemoval(p) : [p]));
-    setPlaces(withoutIt);
+    // stays, also when this removal was asked for before it took the line.
+    setPlaces((now) => without(now, [place]));
     try {
       // removeSavedFromList reads/writes directly (no silent-catch helpers) so
       // any AsyncStorage failure propagates here and triggers the rollback.
@@ -159,37 +164,37 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
       if (isTripSave(place) && place.entryId) {
         const w = await removeTripSavedPlace(tripId, place);
         if (w.state !== 'done') throw new Error(w.state === 'refused' ? w.reason : w.detail);
-        for (const id of [place.entryId, ...(place.ownEntryIds ?? [])]) deleted.current.add(id);
       }
-      for (const id of held) await removeSavedFromList(id, tripId);
+      for (const id of heldIds(place)) await removeSavedFromList(id, tripId);
+      await forgetRemoved(tripId, [place]);
       // The page may have read the list again meanwhile, and shown the place as it was.
-      settled(); setPlaces((now) => withoutIt(withoutDeleted(now)));
+      settled(true); setPlaces((now) => without(now, [place]));
     } catch {
       // Rollback so the item reappears and the caller can surface an error. A list read meanwhile that has it is the newer one.
-      settled(); setPlaces((now) => (now.some(isThisSave) ? [...now] : snapshot));
+      settled(false); setPlaces((now) => (now.some((p) => isSave(p, place)) ? [...now] : snapshot));
       throw new Error('remove_failed');
     }
-  }, [places, tripId, isRemoving, withoutDeleted]);
+  }, [places, tripId, isRemoving, begin]);
 
   const clearAll = useCallback(async (): Promise<void> => {
-    const snapshot = places;
-    // Optimistic: empty the list immediately so the UI responds instantly.
-    setPlaces([]);
+    // This member's saves on the trip's list go too; a crewmate's are theirs.
+    const snapshot = places, own = places.filter((p) => !isCrewSave(p));
+    const settled = begin(own);
+    // Optimistic: take them away immediately so the UI responds instantly.
+    setPlaces((now) => without(now, own));
     try {
-      // This member's saves on the trip's list go too; a crewmate's are theirs.
-      for (const p of snapshot) {
-        if (isTripSave(p) && p.mine && p.entryId) {
-          const w = await removeTripSavedPlace(tripId, p);
-          if (w.state !== 'done') throw new Error('clear_failed');
-        }
+      for (const p of own) {
+        if (isTripSave(p) && (await removeTripSavedPlace(tripId, p)).state !== 'done') throw new Error('clear_failed');
       }
       await clearAllSaved();
+      await forgetRemoved(tripId, own);
+      settled(true); setPlaces((now) => without(now, own)); // As above: a list read meanwhile.
     } catch {
-      // Rollback so the caller can surface an error.
-      setPlaces(snapshot);
+      // Rollback so the caller can surface an error. What did go stays away.
+      settled(false); setPlaces((now) => without(now.some((p) => own.some((o) => isSave(p, o))) ? now : snapshot, []));
       throw new Error('clear_failed');
     }
-  }, [places, tripId]);
+  }, [places, tripId, begin]);
 
   return { places, loading, error, toggle, remove, isRemoving, refresh: load, clearAll, syncLabel };
 }

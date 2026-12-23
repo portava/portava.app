@@ -26,6 +26,10 @@
  *      place does not, so their later removal cannot take this member's save
  *      with it.
  *   4. An unreadable server list decides nothing: no push, no drop.
+ *   5. What this member removes is not pushed while the removal runs, nor from a
+ *      device list that was read before its end: that list still has the place.
+ *      Its acknowledgement is forgotten last. Until the device's copy is gone,
+ *      a removal that stops halfway is finished by rule 2.
  *
  * ONE PLACE, SEVERAL IDS. Older apps stored a community place under another id
  * (lib/tripPlaceId.ts). The rules above work on the stored ids, which stay as
@@ -65,15 +69,15 @@ export interface TripSavedPlace extends BookmarkedPlace {
   crewSaves?: TripSavedPlace[];
 }
 
-/** The ids to drop from the device when this line is removed. */
-export function heldIds(place: BookmarkedPlace): string[] {
-  const held = (place as TripSavedPlace).heldIds;
-  return held?.length ? held : [place.id];
-}
-
 /** True for a crewmate's save: removing it deletes what somebody else saved. */
 export function isCrewSave(place: BookmarkedPlace): boolean {
   return (place as TripSavedPlace).mine === false;
+}
+
+/** The ids to drop from the device when this line is removed. None for a crewmate's save: a copy here would be this member's own. */
+export function heldIds(place: BookmarkedPlace): string[] {
+  const held = (place as TripSavedPlace).heldIds;
+  return held?.length ? held : isCrewSave(place) ? [] : [place.id];
 }
 
 /** Every id the place of this line has, to tell that two lines are the same place. */
@@ -116,7 +120,7 @@ interface Deps {
 }
 let _testDeps: Deps | null = null;
 /** Test seam; null restores the real account, storage and bookmark store. */
-export function _setTestDeps(d: Deps | null): void { _testDeps = d; }
+export function _setTestDeps(d: Deps | null): void { _testDeps = d; removals.clear(); deletedRows.clear(); }
 
 async function deps(): Promise<Deps> {
   if (_testDeps) return _testDeps;
@@ -144,7 +148,12 @@ async function readAcked(d: Deps, key: string): Promise<Set<string>> {
     return new Set(Array.isArray(arr) ? arr.filter((x: unknown): x is string => typeof x === 'string') : []);
   } catch { return new Set(); }
 }
-async function writeAcked(d: Deps, key: string, acked: Set<string>): Promise<void> {
+/** Applies a change to what is stored now: a sync and a removal can run at the same time. */
+async function changeAcked(d: Deps, key: string, add: readonly string[], drop: readonly string[]): Promise<void> {
+  if (add.length + drop.length === 0) return;
+  const acked = await readAcked(d, key);
+  for (const id of drop) acked.delete(id);
+  for (const id of add) acked.add(id);
   try { await d.setItem(key, JSON.stringify([...acked])); } catch { /* next sync re-derives it from 409s */ }
 }
 
@@ -155,6 +164,43 @@ async function context(): Promise<{ d: Deps; account: string } | null> {
   const d = await deps();
   const account = await d.accountId();
   return account ? { d, account } : null;
+}
+
+/** This member's removals by trip and place id: without an end while one runs, then in the order in which they ended. */
+const removals = new Map<string, number>();
+let lastEnded = 0;
+/** The trip's rows that were deleted from here. A list that was read before still holds them. */
+const deletedRows = new Set<string>();
+
+/** Where the removals stand. Ask it BEFORE the device's list is read. */
+export const removalsSoFar = (): number => lastEnded;
+
+/** What became of this member's removal of a place since then. */
+export function removalSince(readAt: number, tripId: string, placeId: string): 'running' | 'ended' | null {
+  const end = removals.get(`${tripId}:${placeId}`) ?? 0;
+  return end === Infinity ? 'running' : end > readAt ? 'ended' : null;
+}
+
+/** This member's saves of these places are being removed. Call what it returns when that is over: `done` when they are gone, the device's copies included. */
+export function beginRemoval(tripId: string, placeIds: readonly string[]): (done: boolean) => void {
+  const keys = placeIds.map((id) => `${tripId}:${id}`);
+  for (const key of keys) removals.set(key, Infinity);
+  return (done) => {
+    if (done) lastEnded += 1;
+    for (const key of keys) if (done) removals.set(key, lastEnded); else removals.delete(key);
+  };
+}
+
+/** The rows that a removal of this line deletes: all of this member's for the place, or the crewmate's shown. */
+function rowsOf(place: BookmarkedPlace): string[] {
+  const { ownEntryIds, entryId } = place as Partial<TripSavedPlace>;
+  return ownEntryIds?.length ? ownEntryIds : entryId ? [entryId] : [];
+}
+
+/** Whether they are all deleted. A list that was read before still has the line. */
+export function isDeleted(place: BookmarkedPlace): boolean {
+  const rows = rowsOf(place);
+  return rows.length > 0 && rows.every((id) => deletedRows.has(id));
 }
 
 /** A request that nobody answers. Without an end to the wait, its place could not be changed again. */
@@ -206,20 +252,21 @@ function fromServer(r: ServerSavedPlace, tripId: string, account: string): TripS
 /**
  * Read the trip's list, apply the merge rule to this device's saves for the
  * trip, and return what to show: the crew's saves (one per place, the
- * member's own row preferred) plus anything still pending here.
+ * member's own row preferred) plus anything still pending here. `readAt` is what
+ * removalsSoFar() said before this device's saves were read.
  */
-export async function syncTripSavedPlaces(tripId: string, localForTrip: readonly BookmarkedPlace[]): Promise<TripSavesSync> {
+export async function syncTripSavedPlaces(tripId: string, localForTrip: readonly BookmarkedPlace[], readAt = removalsSoFar()): Promise<TripSavesSync> {
   const ctx = await context();
   if (!ctx) return { state: 'off' };
   const { d, account } = ctx;
   const read = await readServer(tripId);
   if (read.state === 'off') return { state: 'off' };
   if (read.state === 'unavailable') return { state: 'unavailable', detail: read.detail };
-  const rows = [...read.data.savedPlaces];
+  const rows = read.data.savedPlaces.filter((r) => !deletedRows.has(r.id));
 
   const key = ackKey(account, tripId);
   const acked = await readAcked(d, key);
-  const before = JSON.stringify([...acked].sort());
+  const before = new Set(acked);
   const mine = new Set(rows.filter((r) => r.user_id === account && r.place_id).map((r) => r.place_id as string));
   const pending: BookmarkedPlace[] = [];
   const myGems = new Set<string>();
@@ -233,7 +280,11 @@ export async function syncTripSavedPlaces(tripId: string, localForTrip: readonly
       try { await d.removeLocal(p.id, tripId); } catch { /* dropped next time */ }
       continue;
     }
+    if (removalSince(readAt, tripId, p.id)) continue;               // rule 5
     const pushed = await push(tripId, p);                           // rule 1: union
+    // Rule 5, for a place that was removed while it was being sent: the new row goes too. When it cannot, it is shown.
+    if (removalSince(readAt, tripId, p.id)
+      && (pushed === null || pushed === 'acked' || (await deleteEntries(tripId, [pushed.id])).state === 'done')) continue;
     if (pushed === null) {
       // Kept on the device until acknowledged, whatever else rewrote the device list meanwhile.
       pending.push(p);
@@ -245,7 +296,7 @@ export async function syncTripSavedPlaces(tripId: string, localForTrip: readonly
   }
   // Every row of mine is acknowledged, wherever it was saved from.
   for (const id of mine) acked.add(id);
-  if (JSON.stringify([...acked].sort()) !== before) await writeAcked(d, key, acked);
+  await changeAcked(d, key, [...acked].filter((id) => !before.has(id)), [...before].filter((id) => !acked.has(id)));
 
   const saves = rows.map((r): TripSavedPlace => {
     const t = fromServer(r, tripId, account);
@@ -268,6 +319,7 @@ async function deleteEntries(tripId: string, entryIds: readonly string[]): Promi
   for (const entryId of entryIds) {
     const w = await answerWithin(CHANGE_ANSWER_MS, (signal) => sendTripWrite<null>('DELETE', `/api/trips/${tripId}/saved-places/${entryId}`, undefined, { signal }), NO_ANSWER);
     if (w.state !== 'done' && !(w.state === 'refused' && w.reason === 'not_found')) return w;
+    deletedRows.add(entryId);
   }
   return { state: 'done', data: null, status: 204 };
 }
@@ -275,21 +327,19 @@ async function deleteEntries(tripId: string, entryIds: readonly string[]): Promi
 /**
  * Remove a save from the trip: DELETE every row that is this member's for the
  * place, or as the owner the crewmate's row shown; a pending one exists only
- * here. After a removal in part the acknowledgements stay, so the next sync
- * drops the device copy of a deleted row (rule 2) and does not push it back.
+ * here. The acknowledgements stay until forgetRemoved(), so that after a removal
+ * in part the next sync drops the device copy of a deleted row (rule 2) and does
+ * not push it back.
  */
-export async function removeTripSavedPlace(tripId: string, place: TripSavedPlace): Promise<ApiWrite<null>> {
-  if (!place.entryId) return { state: 'done', data: null, status: 204 };
-  const w = await deleteEntries(tripId, place.ownEntryIds?.length ? place.ownEntryIds : [place.entryId]);
-  if (w.state === 'done') {
-    const ctx = await context();
-    if (ctx) {
-      const key = ackKey(ctx.account, tripId);
-      const acked = await readAcked(ctx.d, key);
-      if (heldIds(place).filter((id) => acked.delete(id)).length > 0) await writeAcked(ctx.d, key, acked);
-    }
-  }
-  return w;
+export function removeTripSavedPlace(tripId: string, place: TripSavedPlace): Promise<ApiWrite<null>> {
+  return deleteEntries(tripId, rowsOf(place));
+}
+
+/** The last step of a removal, once the device's copies are gone: a later save that stays pending must not read as removed elsewhere (rule 2). */
+export async function forgetRemoved(tripId: string, places: readonly BookmarkedPlace[]): Promise<void> {
+  const ids = places.filter((p) => rowsOf(p).length > 0).flatMap(heldIds);
+  const ctx = ids.length > 0 ? await context() : null;
+  if (ctx) await changeAcked(ctx.d, ackKey(ctx.account, tripId), [], ids);
 }
 
 export type ToggleSync = { state: 'synced' } | { state: 'pending' } | { state: 'off' } | { state: 'failed'; detail: string };
@@ -303,27 +353,30 @@ export type ToggleSync = { state: 'synced' } | { state: 'pending' } | { state: '
 export async function applyTripSaveToggle(tripId: string, place: BookmarkedPlace, added: boolean): Promise<ToggleSync> {
   const ctx = await context();
   if (!ctx) return { state: 'off' };
-  const key = ackKey(ctx.account, tripId);
+  const key = ackKey(ctx.account, tripId), ids = tripPlaceIds(place.id);
   if (added) {
+    for (const id of ids) removals.delete(`${tripId}:${id}`); // It was removed before, and is wanted again.
     const pushed = await push(tripId, place);
-    if (pushed === null) return { state: 'pending' };
-    const acked = await readAcked(ctx.d, key);
-    acked.add(place.id);
-    await writeAcked(ctx.d, key, acked);
-    return { state: 'synced' };
+    // While it waits it has no acknowledgement, not even one from an earlier save (rule 2).
+    await changeAcked(ctx.d, key, pushed ? [place.id] : [], pushed ? [] : [place.id]);
+    return { state: pushed ? 'synced' : 'pending' };
   }
+  const end = beginRemoval(tripId, ids);
+  let result: ToggleSync | null = null;
+  try { return result = await unsave(ctx, tripId, place, ids); } finally { end(result?.state === 'synced'); }
+}
+
+async function unsave(ctx: { d: Deps; account: string }, tripId: string, place: BookmarkedPlace, ids: string[]): Promise<ToggleSync> {
   const rollback = async (detail: string): Promise<ToggleSync> => {
     try { await ctx.d.ensureLocal(place, tripId); } catch { /* the next sync restores it from the server */ }
     return { state: 'failed', detail };
   };
   const read = await readServer(tripId);
   if (read.state !== 'ok') return rollback(read.state === 'unavailable' ? read.detail : 'not signed in');
-  const ids = tripPlaceIds(place.id);
   const own = read.data.savedPlaces.filter((r) => r.user_id === ctx.account && r.place_id !== null && ids.includes(r.place_id));
   const w = await deleteEntries(tripId, own.map((r) => r.id));
   if (w.state !== 'done') return rollback(w.detail);
-  const acked = await readAcked(ctx.d, key);
   // Forgotten under every id: a later save that stays pending must not read as removed elsewhere (rule 2).
-  if (ids.filter((id) => acked.delete(id)).length > 0) await writeAcked(ctx.d, key, acked);
+  await changeAcked(ctx.d, ackKey(ctx.account, tripId), [], ids);
   return { state: 'synced' };
 }

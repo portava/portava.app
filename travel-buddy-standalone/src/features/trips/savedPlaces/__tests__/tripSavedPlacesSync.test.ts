@@ -18,6 +18,9 @@ let failPostFor = new Set<string>();
 let failGet = false;
 let failDelete = false;
 let failDeleteOf = '';
+/** What happens while the next POST is on its way. */
+let duringPost: (() => unknown) | null = null;
+let beforeFailure: (() => unknown) | null = null;
 /** When set, GET answers this list instead of `server` (a read that lags a write). */
 let getOverride: any[] | null = null;
 const realFetch = globalThis.fetch;
@@ -33,12 +36,15 @@ globalThis.fetch = (async (url: string, init?: RequestInit) => {
     return new Response(JSON.stringify({ savedPlaces: getOverride ?? server }), { status: 200 });
   }
   if (method === 'POST') {
-    if (failPostFor.has(body.placeId)) throw new Error('offline');
+    if (failPostFor.has(body.placeId)) { beforeFailure?.(); throw new Error('offline'); }
     if (server.some((r) => r.user_id === 'me' && r.place_id === body.placeId)) {
       return new Response(JSON.stringify({ error: 'duplicate', message: 'This place is already saved to the trip' }), { status: 409 });
     }
     const row = { id: `e${nextId++}`, place_id: body.placeId, place_name: body.placeName, place_type: body.placeType ?? null, lat: body.lat ?? null, lng: body.lng ?? null, notes: null, user_id: 'me', saved_at: '2026-09-29T00:00:00Z' };
     server.push(row);
+    const meanwhile = duringPost;
+    duringPost = null;
+    await meanwhile?.();
     return new Response(JSON.stringify(row), { status: 201 });
   }
   if (method === 'DELETE') {
@@ -64,6 +70,8 @@ describe('trip saved places sync', () => {
     mod = await import('../tripSavedPlacesSync.ts');
     const { _setTestToken } = await import('../../shared/auth.ts');
     _setTestToken(async () => 'tok');
+  });
+  beforeEach(() => {
     mod._setTestDeps({
       accountId: async () => 'me',
       getItem: async (k) => store.get(k) ?? null,
@@ -71,8 +79,8 @@ describe('trip saved places sync', () => {
       removeLocal: async (id) => { removedLocal.push(id); },
       ensureLocal: async (p) => { readdedLocal.push(p.id); },
     });
+    calls = []; server = []; store.clear(); failPostFor = new Set(); failGet = false; failDelete = false; failDeleteOf = ''; getOverride = null; duringPost = null; beforeFailure = null; removedLocal = []; readdedLocal = [];
   });
-  beforeEach(() => { calls = []; server = []; store.clear(); failPostFor = new Set(); failGet = false; failDelete = false; failDeleteOf = ''; getOverride = null; removedLocal = []; readdedLocal = []; });
 
   it('preserves a gem hint only on my exact acknowledged trip save, without overriding server details', async () => {
     server = [row('e1', 'b', 'me'), row('e2', 'x', 'crew'), row('e3', 'y', 'me')];
@@ -189,6 +197,89 @@ describe('trip saved places sync', () => {
     assert.equal(server.some((r) => r.place_id === 'z'), false);
   });
 
+  describe('while a place is being removed', () => {
+    const posts = () => calls.filter((c) => c.method === 'POST').map((c) => c.body.placeId);
+    const deletes = () => calls.filter((c) => c.method === 'DELETE').map((c) => c.url.split('/').pop());
+    const shown = (r: Awaited<ReturnType<Mod['syncTripSavedPlaces']>>) => (r.state === 'ok' ? r.places.map((p) => p.id) : r.state);
+    const acknowledged = () => JSON.parse(store.get('@travel_buddy/trip_saved_places_acked_v1:me:t1') ?? '[]').sort();
+
+    it('it is not pushed, nor from a device list that was read before the end', async () => {
+      const readAt = mod.removalsSoFar();
+      const end = mod.beginRemoval('t1', ['a']);
+      assert.deepEqual(shown(await mod.syncTripSavedPlaces('t1', [local('a'), local('b')], readAt)), ['b']);
+      end(true);
+      assert.deepEqual(shown(await mod.syncTripSavedPlaces('t1', [local('a')], readAt)), ['b']);
+      assert.deepEqual(posts(), ['b']);
+      server = [];
+      await mod.syncTripSavedPlaces('t2', [local('a', { listId: 't2' })], readAt);
+      assert.deepEqual(posts(), ['b', 'a'], 'the same place in another trip is another save');
+      server = [];
+      await mod.syncTripSavedPlaces('t1', [local('a')]);
+      assert.deepEqual(posts(), ['b', 'a', 'a'], 'what the device holds after the end was saved again');
+    });
+
+    it('a removal that failed leaves it to be pushed', async () => {
+      const readAt = mod.removalsSoFar();
+      mod.beginRemoval('t1', ['a'])(false);
+      await mod.syncTripSavedPlaces('t1', [local('a')], readAt);
+      assert.deepEqual(posts(), ['a']);
+    });
+
+    it('a save that was on its way is deleted again, and is shown when that fails', async () => {
+      duringPost = () => mod.beginRemoval('t1', ['a'])(true);
+      assert.deepEqual(shown(await mod.syncTripSavedPlaces('t1', [local('a')])), []);
+      assert.deepEqual([server, deletes().length, acknowledged()], [[], 1, []]);
+      failDelete = true;
+      duringPost = () => mod.beginRemoval('t1', ['a'])(true);
+      assert.deepEqual(shown(await mod.syncTripSavedPlaces('t1', [local('a')])), ['a']);
+      assert.deepEqual([server.length, acknowledged()], [1, ['a']]);
+    });
+
+    it('a push that fails does not put it back on the device', async () => {
+      failPostFor = new Set(['a']);
+      beforeFailure = () => mod.beginRemoval('t1', ['a'])(true);
+      const r = await mod.syncTripSavedPlaces('t1', [local('a')]);
+      assert.deepEqual([shown(r), r.state === 'ok' && r.pending, readdedLocal], [[], 0, []]);
+    });
+
+    it('saved again while the first save was on its way, it stays', async () => {
+      duringPost = async () => {
+        mod.beginRemoval('t1', ['a'])(true);
+        assert.equal((await mod.applyTripSaveToggle('t1', local('a') as any, true)).state, 'synced');
+      };
+      assert.deepEqual(shown(await mod.syncTripSavedPlaces('t1', [local('a')])), ['a']);
+      assert.deepEqual([server.map((r) => r.place_id), deletes()], [['a'], []]);
+    });
+
+    it('a sync that ends after the removal does not bring back its acknowledgement', async () => {
+      server = [row('e1', 'a', 'me')];
+      const r = await mod.syncTripSavedPlaces('t1', [local('a')]);
+      assert.deepEqual(acknowledged(), ['a']);
+      const [line] = r.state === 'ok' ? r.places : [];
+      duringPost = async () => { await mod.removeTripSavedPlace('t1', line!); await mod.forgetRemoved('t1', [line!]); };
+      await mod.syncTripSavedPlaces('t1', [local('a'), local('b')]);
+      assert.deepEqual(acknowledged(), ['b']);
+    });
+
+    it('until its copy is gone from the device it stays acknowledged, so that a sync drops the copy and pushes nothing', async () => {
+      server = [row('e1', 'a', 'me')];
+      const r = await mod.syncTripSavedPlaces('t1', [local('a')]);
+      assert.equal((await mod.removeTripSavedPlace('t1', (r.state === 'ok' ? r.places : [])[0]!)).state, 'done');
+      assert.deepEqual(shown(await mod.syncTripSavedPlaces('t1', [local('a')])), []);
+      assert.deepEqual([posts(), removedLocal], [[], ['a']]);
+    });
+
+    it('a new save that has to wait does not count as acknowledged by an earlier one', async () => {
+      await mod.applyTripSaveToggle('t1', local('a') as any, true);
+      server = []; // Removed on another device. This one has not read the list since.
+      failPostFor = new Set(['a']);
+      assert.equal((await mod.applyTripSaveToggle('t1', local('a') as any, true)).state, 'pending');
+      failPostFor = new Set();
+      assert.deepEqual(shown(await mod.syncTripSavedPlaces('t1', [local('a')])), ['a']);
+      assert.deepEqual(removedLocal, []);
+    });
+  });
+
   describe('one place under several ids', () => {
     const U = '5e000000-0000-4000-8000-0000000000aa';
     const [DB, PLACE] = [`db/${U}`, `place:${U}`];
@@ -217,6 +308,7 @@ describe('trip saved places sync', () => {
       assert.equal((await mod.removeTripSavedPlace('t1', places[0]!)).state, 'done');
       assert.deepEqual(deleted().sort(), ['e1', 'e2', 'e3']);
       assert.deepEqual(server.map((r) => r.id), ['e4']);
+      await mod.forgetRemoved('t1', [places[0]!]);
       assert.deepEqual(JSON.parse([...store.values()][0]!), [], 'every removed id is forgotten, so a later save is pushed again');
     });
 
