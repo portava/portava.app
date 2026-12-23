@@ -46,7 +46,7 @@ import { requireBookingKyc, MARKET_DECIDED_LATER } from "../lib/rentBuddyKycGate
 import { notifyBookingParty } from "../lib/bookingNotify.js";
 import { loadTravelerIdentity, readVerifiedAgeSignal } from "../lib/travelerVerification.js";
 import {
-  AWAITING_BUDDY_STATUSES, ACCEPTED_STATUSES, UPCOMING_STATUSES,
+  AWAITING_BUDDY_STATUSES, ACCEPTED_STATUSES,
   CANCELLABLE_STATUSES, CHANGE_ALLOWED_STATUSES, THREAD_ALLOWED_STATUSES,
   isOneOf,
 } from "../lib/rentBuddyBookingStatus.js"; import { keptOutByABlock, openBookingChat } from "../lib/rentBuddyBookingChat.js"; import { answerWindowClosesAt, answerWindowOpen, awaitingBuddyAnswer } from "../lib/rentBuddyAnswerWindow.js";
@@ -108,7 +108,7 @@ import {
 } from "../lib/buddyMapRead.js";
 
 import { flagsForAdministrators } from "../lib/rentBuddyOffAppCases.js";
-import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, logIfOnlyAdministrator, anotherAdministrator, ownBookingIds, ownBookingsOr500, ownCasesOr500, refusedAsOwnBooking, refusedOwnRow, refusedOwnAccount, refusedOwnBuddy } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js";
+import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { randomUUID } from "node:crypto"; import { SAFETY_ALERT_STATUSES, listSafetyAlerts, logSafetyAlertAccess, parseAlertCursor, type SafetyAlertStatus } from "../lib/rentBuddySafetyAlerts.js"; import { exitAlertId, storeSafetyAlert, tellAdministratorsLater } from "../services/notifications/buddySafetyAlertNotifier.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { FLAG_PEOPLE, SUPPORT_PEOPLE, isOwnCase, leaveOutOwnCases, logOwnCasesNobodyReads, logIfOnlyAdministrator, anotherAdministrator, ownBookingIds, ownBookingsOr500, ownCasesOr500, refusedAsOwnBooking, refusedOwnRow, refusedOwnAccount, refusedOwnBuddy } from "../lib/adminOwnCases.js"; import { readReviewNotes } from "../lib/rentBuddyReviewNotes.js"; import { answerAbout, buddySafetyBookings, placeAlert, saidBy, unreadOf, wasGuessed, type AlertPlace } from "../lib/rentBuddySessionNow.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
 // The module logger, for the two Telegraph emitters below. They are called
 // without a `req.log` (see RouteLog) and their failures must still be visible;
@@ -323,8 +323,8 @@ async function checkRentBuddyEnabled(sc: any): Promise<boolean> {
  * The exemption is scoped to ADMIN, never to "an ordinary user acting on their
  * own row".
  */
-export async function requireRentBuddyEnabled(sc: any, res: any): Promise<boolean> {
-  const enabled = await checkRentBuddyEnabled(sc);
+export async function requireRentBuddyEnabled(sc: any, res: any, unread: "refuses" | "goes on" = "refuses"): Promise<boolean> { // "goes on": only for a call for help
+  const enabled = unread === "goes on" ? !await wasReadAsOff(sc, res.req?.log) : await checkRentBuddyEnabled(sc);
   if (!enabled) {
     res.status(403).json({ error: "feature_disabled", gate: "rent_buddy_enabled", message: "Rent a Buddy is not available yet." });
     return false;
@@ -5262,51 +5262,51 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/checkin", async (req, res)
   return res.json({ ok: true });
 });
 
+// For installed apps. The new app sends every alert to POST /rent-a-buddy/safety/alert
+// (at the foot of this file) and comes here only when a server does not know that
+// route yet. Both find the booking with the same function (placeAlert) and store the
+// alert with the same one (storeCallForHelp). The difference is that this route has a
+// booking in its address: a booking that does not exist, or that is not theirs, is
+// refused as before.
+//
+// A booking that could NOT BE READ is something else. It was answered "not found"
+// until 2026-12-23, and the alert was lost. Now the alert is stored with that id
+// marked as not verified, and it is looked at again before anybody is told. It is the
+// same with the switch: only one that was really read as off refuses the person.
 router.post("/rent-a-buddy/bookings/:bookingId/safety/feel-unsafe", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const serviceClient = sc(auth.client);
-  if (!await requireRentBuddyEnabled(serviceClient, res)) return;
+  if (!await requireRentBuddyEnabled(serviceClient, res, "goes on")) return;
 
   const { bookingId } = req.params;
-  const { data: booking } = await serviceClient
-    .from("rent_buddy_bookings")
-    .select("traveler_id, buddy_id")
-    .eq("id", bookingId)
-    .maybeSingle();
-  if (!booking) return res.status(404).json({ error: "not_found" });
-
-  const party = await requireBookingParty(serviceClient, booking, auth.user.id, res);
-  if (!party) return;
+  const place = await placeAlert(
+    serviceClient, req.log, auth.user.id,
+    { id: bookingId, chosen: !wasGuessed(req.body) }, // a booking that a person chose stays; one that the app only guessed gives way to the meeting of now
+    { offset: req.body?.tzOffsetMinutes },
+  );
+  if (place.named === "missing") return res.status(404).json({ error: "not_found" });
+  if (place.named === "foreign") return res.status(403).json({ error: "forbidden" });
 
   // The safety event is written FIRST and its failure is fatal: this row is the
   // alert. Administrators read it in GET /admin/safety/events?status=open, and
   // the notice that tells them to look is made from it (buddySafetyAlertNotifier). If
   // it does not land, nobody has been told, and answering {ok:true} would tell a
   // traveller who has just said they feel unsafe that the safety team is on it.
+  // It is tried again from memory all the same.
   //
-  // supabase-js RESOLVES on a rejected write rather than throwing, so this has to
-  // be an explicit error check; a try/catch around it would be dead code.
-  const alertId = randomUUID(); const { error: safetyEventError } = await serviceClient
-    .from("rent_buddy_safety_events")
-    .insert({ id: alertId,
-      booking_id: bookingId,
-      actor_user_id: auth.user.id,
-      event_type: "feel_unsafe",
-      event_status: "open",
-      metadata: storable(req.body ?? {}),
-    });
-  if (safetyEventError) return sendError(res, "db_error", safetyEventError.message); tellAdministratorsLater(serviceClient, req.log, alertId);
+  // Secondary, in the same function: a mark on the booking. The alert is stored and
+  // names its booking, so a mark that fails is only logged: an error would say that
+  // nobody was told.
+  if (!await storeCallForHelp(serviceClient, req.log, auth.user.id, req.body, place)) {
+    return sendError(res, "db_error", "The alert could not be stored yet.");
+  }
 
-  // Secondary: flags the booking for the same admin queue. Also checked, because
-  // a booking left un-flagged is one the queue cannot correlate.
-  const { error: bookingFlagError } = await serviceClient
-    .from("rent_buddy_bookings")
-    .update({ safety_status: "uncomfortable" }) // not updated_at: both people can read it
-    .eq("id", bookingId).neq("safety_status", "emergency"); // the stronger flag stays
-  if (bookingFlagError) return sendError(res, "db_error", bookingFlagError.message);
-
-  return res.json({ ok: true });
+  // The app is told when the alert is not about the booking it named.
+  return res.json({
+    ok: true,
+    ...(place.moved || (place.unread && !place.certain) ? { about: await answerAbout(serviceClient, place, auth.user.id) } : {}),
+  });
 });
 
 router.post("/rent-a-buddy/bookings/:bookingId/safety/end-early", async (req, res) => {
@@ -5412,7 +5412,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/end-early", async (req, re
     id: alertId,
     booking_id: bookingId,
     actor_user_id: auth.user.id,
-    event_type: "end_early", metadata: storable(req.body ?? {}),
+    event_type: "end_early", metadata: saidBy(req.body),
   }).finally(() => exitsBeingStored.delete(alertId));
   if (alert === "kept") return exitReportNotStored(res, finalStatus);
 
@@ -5435,20 +5435,19 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/emergency-phrase", async (
   const auth = await requireUser(req, res);
   if (!auth) return;
   const serviceClient = sc(auth.client);
-  if (!await requireRentBuddyEnabled(serviceClient, res)) return;
+  if (!await requireRentBuddyEnabled(serviceClient, res, "goes on")) return;
 
+  // The same rule as feel-unsafe: only what was really read as wrong is refused. A
+  // booking that could not be read, or not in time, is noted as not verified, and it
+  // is looked at again before anybody is told. The other meetings of now are noted too.
   const { bookingId } = req.params;
-  // buddy_id is selected so the safety event below can name a target. It is a
-  // rent_buddy_profiles id, NOT a user id, so it needs resolving.
-  const { data: booking } = await serviceClient
-    .from("rent_buddy_bookings")
-    .select("traveler_id, buddy_id")
-    .eq("id", bookingId)
-    .maybeSingle();
-  if (!booking) return res.status(404).json({ error: "not_found" });
+  const place = await placeAlert(serviceClient, req.log, auth.user.id,
+    { id: bookingId, chosen: true }, { offset: req.body?.tzOffsetMinutes });
+  if (place.named === "missing") return res.status(404).json({ error: "not_found" });
 
   // Emergency phrase is traveler-ONLY — buddy cannot trigger it
-  if ((booking as any).traveler_id !== auth.user.id) {
+  const booking = place.first?.row;
+  if (place.named === "foreign" || (booking && booking.traveler_id !== auth.user.id)) {
     return res.status(403).json({ error: "forbidden" });
   }
 
@@ -5459,40 +5458,41 @@ router.post("/rent-a-buddy/bookings/:bookingId/safety/emergency-phrase", async (
   // The endpoint is traveller-only, so the target is unambiguously the buddy —
   // no judgement call, unlike the end-early case. Resolved through
   // rent_buddy_profiles because buddy_id is a profile id; coerced to null rather
-  // than "" because target_user_id is an FK to profiles.id.
+  // than "" because target_user_id is an FK to profiles.id. Without the Buddy the
+  // event still records that this happened, so it waits only a moment for them.
   let emergencyTargetUserId: string | null = null;
-  try {
-    const { data: bp } = await serviceClient
+  if (booking) {
+    const { data: bp, error } = await within<{ data: any; error: unknown }>(TARGET_MS, "the Buddy of the booking", Promise.resolve(serviceClient
       .from("rent_buddy_profiles")
       .select("user_id")
-      .eq("id", (booking as any).buddy_id)
-      .maybeSingle();
-    emergencyTargetUserId = ((bp as any)?.user_id as string | undefined) || null;
-  } catch {
-    /* non-fatal — an unattributed event still records that this happened */
+      .eq("id", booking.buddy_id)
+      .maybeSingle())).catch((err: unknown) => ({ data: null, error: err }));
+    if (error) req.log?.error?.({ err: error, bookingId }, "emergency-phrase: the Buddy could not be read — the alert is stored without them");
+    emergencyTargetUserId = (bp?.user_id as string | undefined) || null;
   }
 
   // Emergency phrase — the highest-stakes write in this file. It is the only
   // record that a traveller used the duress phrase, and it is checked for the
   // same reason as feel-unsafe: a discarded error meant the phrase was triggered,
   // nothing was recorded, and the traveller still saw the reassuring prompt.
-  const alertId = randomUUID(); const { error: emergencyEventError } = await serviceClient
-    .from("rent_buddy_safety_events")
-    .insert({ id: alertId,
-      booking_id: bookingId,
-      actor_user_id: auth.user.id,
-      target_user_id: emergencyTargetUserId,
-      event_type: "emergency_phrase_triggered",
-      event_status: "open",
-      metadata: { phrase: "I need to check my passport" },
-    });
-  if (emergencyEventError) return sendError(res, "db_error", emergencyEventError.message); tellAdministratorsLater(serviceClient, req.log, alertId);
+  // One that is refused, or not answered, is tried again from memory.
+  const alertId = randomUUID();
+  const alert = await storeSafetyAlert(serviceClient, req.log, {
+    id: alertId,
+    booking_id: booking?.id ?? null,
+    actor_user_id: auth.user.id,
+    target_user_id: emergencyTargetUserId,
+    event_type: "emergency_phrase_triggered",
+    metadata: { phrase: "I need to check my passport", about: place.about },
+  });
+  if (alert === "kept") return sendError(res, "db_error", "The alert could not be stored yet.");
 
-  const { error: checkRequestedError } = await serviceClient
-    .from("rent_buddy_bookings")
-    .update({ safety_status: "check_requested" }) // not updated_at: both people can read it
-    .eq("id", bookingId).neq("safety_status", "emergency"); // the stronger flag stays
-  if (checkRequestedError) return sendError(res, "db_error", checkRequestedError.message);
+  if (booking) { // secondary, as in feel-unsafe
+    const { error: checkRequestedError } = await within(MARK_MS, "marking the booking", Promise.resolve(serviceClient.from("rent_buddy_bookings")
+      .update({ safety_status: "check_requested" }) // not updated_at: both people can read it
+      .eq("id", bookingId).neq("safety_status", "emergency"))).catch((err: unknown) => ({ error: err })); // the stronger flag stays
+    if (checkRequestedError) req.log?.error?.({ err: checkRequestedError, bookingId, alertId }, "emergency-phrase: the alert is stored, but the booking could not be marked");
+  }
 
   // Private prompt — returned to traveler ONLY. Buddy is never informed.
   return res.json({
@@ -5725,23 +5725,23 @@ router.get("/rent-a-buddy/me/requests", async (req, res) => {
   const serviceClient = sc(auth.client);
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
-  const { data: bp } = await serviceClient
+  const { data: bp, error: profileErr } = await serviceClient
     .from("rent_buddy_profiles")
     .select("id")
     .eq("user_id", auth.user.id)
     .maybeSingle();
-  if (!bp) return res.json({ requests: [] });
+  if (profileErr) return sendError(res, "db_error", profileErr.message); if (!bp) return res.json({ requests: [] });
 
-  const { data } = await serviceClient
-    .from("rent_buddy_bookings")
-    .select("*")
-    .eq("buddy_id", (bp as any).id)
-    // "requested" (canonical creation) and "scheduled" (accept) were both absent,
-    // so this list showed neither new requests nor accepted upcoming bookings.
-    .in("status", UPCOMING_STATUSES as unknown as string[])
-    .order("booking_date", { ascending: true });
-
-  return res.json({ requests: (data ?? []).map(mapBooking) });
+  // What has not begun, the meeting of now FIRST, and sessions that ended a moment
+  // ago (the rule in lib/rentBuddySessionNow.ts). The Buddy's Safety Tools find here whom an
+  // emergency alert, a report and a cash flag are about. Until 2026-12-23 a running
+  // session was missing, so they found no booking, or the meeting of another day.
+  // Installed older apps look for "in_progress" first, then "scheduled", and pass
+  // over every other status, so they find the right one without an update.
+  const { data, error, names, starts } = await buddySafetyBookings(serviceClient, req.log, (bp as any).id, req.query.old === "1"); // an app that asks for old open sessions knows the rule
+  // Never "no booking" when it could not be read.
+  if (error) return sendError(res, "db_error", error.message);
+  return res.json({ requests: data.map((row) => ({ ...mapBooking(row), ...(starts.has(row.id) ? { startsAt: starts.get(row.id) } : {}), travelerName: names.get(row.id) ?? null })) });
 });
 
 // ── Saved ─────────────────────────────────────────────────────────────────────
@@ -9757,7 +9757,7 @@ async function keptReasonAfterTheEnd(press: {
   else if (before?.length) return { reportStored: await addMissingWords(serviceClient, log, before[0], words) };
 
   const alert = await storeSafetyAlert(serviceClient, log, {
-    id, booking_id: bookingId, actor_user_id: actorId, event_type: "end_early", metadata: storable((words as any) ?? {}),
+    id, booking_id: bookingId, actor_user_id: actorId, event_type: "end_early", metadata: saidBy(words),
   });
   const stored = { reportStored: alert !== "kept" };
   if (alert === "already") return stored;
@@ -9795,9 +9795,9 @@ async function isOwnSupportReport(req: any, res: any, client: any, adminId: stri
 async function addMissingWords(serviceClient: any, log: RouteLog, event: any, words: unknown): Promise<boolean> {
   const empty = (v: unknown) => v == null || (typeof v === "string" && v.trim() === "");
   const stored = event.metadata ?? {};
-  const news = Object.entries(storable((words as any) ?? {})).filter(([key, value]) => !empty(value) && empty(stored[key]));
+  const news = Object.entries(saidBy(words)).filter(([key, value]) => !empty(value) && empty(stored[key]));
   if (news.length === 0) return true;
-  const { error } = await serviceClient.from("rent_buddy_safety_events").update({ metadata: { ...stored, ...Object.fromEntries(news) } }).eq("id", event.id);
+  const { error } = await serviceClient.from("rent_buddy_safety_events").update({ metadata: saidBy({ ...stored, ...Object.fromEntries(news) }) }).eq("id", event.id);
   if (error) log?.error?.({ code: error.code, eventId: event.id }, "end-early: the reason given later was NOT STORED");
   else if (event.event_status !== "open") log?.error?.({ eventId: event.id, eventStatus: event.event_status }, "end-early: a reason was added to an alert that is no longer in the open list");
   return !error;
@@ -9864,3 +9864,58 @@ router.post("/rent-a-buddy/buddies/:buddyId/booking-link-taps", asyncHandler(asy
   if (error) return res.status(503).json({ error: "booking_link_tap_unavailable" });
   return res.json({ ok: true });
 }));
+
+/**
+ * POST /rent-a-buddy/safety/alert — every emergency alert of the app.
+ *
+ * `bookingId`: the booking it is about, if there is one. `guessed`: the app picked that
+ * booking and no person did. The server checks that the person is on it, looks for the
+ * meeting of now itself (the rule in lib/rentBuddySessionNow.ts), for a moment and a
+ * half at most, and stores the alert whatever it found: it always names the person who
+ * pressed. So there is no refusal that would need a second call, and nothing the person
+ * chose is lost. `about` in the answer says which booking the alert names, whether that
+ * is certain, and which others it may be about; the app says exactly that.
+ *
+ * A booking that is not theirs, or that does not exist, is not mentioned to anybody.
+ *
+ * THE PRODUCT CAN BE SWITCHED OFF. On purpose this route does NOT ask the master
+ * switch (requireRentBuddyEnabled): it is a call for help. The switch closes the
+ * product. It must not leave a person alone who is standing with a stranger in the
+ * moment it is turned. This is the decision of 2026-12-23, and the only write of
+ * Rent a Buddy with this exception (test/rentBuddyHandlerGating.test.ts knows it by name).
+ */
+router.post("/rent-a-buddy/safety/alert", asyncHandler(async (req, res) => {
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const serviceClient = sc(auth.client);
+  const id = typeof req.body?.bookingId === "string" ? req.body.bookingId : null;
+  const place = await placeAlert(serviceClient, req.log, auth.user.id, { id, chosen: !wasGuessed(req.body) }, { offset: req.body?.tzOffsetMinutes });
+  if (!await storeCallForHelp(serviceClient, req.log, auth.user.id, req.body, place)) {
+    return sendError(res, "db_error", "The alert could not be stored yet."); // tried again from memory, so the app says "may or may not have arrived"
+  }
+  return res.json({ ok: true, about: await answerAbout(serviceClient, place, auth.user.id) });
+}));
+
+/** Stores an alert and marks its booking. False: it is not stored yet. A guess that is not certain marks nobody's booking. */
+async function storeCallForHelp(serviceClient: any, log: RouteLog, actorId: string, body: unknown, { first, certain, about }: AlertPlace): Promise<boolean> {
+  const alertId = randomUUID(), bookingId = first?.row.id ?? null;
+  const alert = await storeSafetyAlert(serviceClient, log, {
+    id: alertId, booking_id: bookingId, actor_user_id: actorId, event_type: "feel_unsafe", metadata: { ...saidBy(body), about },
+  });
+  if (alert === "kept") return false;
+  if (!certain || !bookingId) return true;
+  const { error } = await within(MARK_MS, "marking the booking", Promise.resolve(serviceClient.from("rent_buddy_bookings")
+    .update({ safety_status: "uncomfortable" }) // not updated_at: both people can read it
+    .eq("id", bookingId).neq("safety_status", "emergency"))).catch((err: unknown) => ({ error: err })); // the stronger flag stays
+  if (error) log?.error?.({ err: error, bookingId, alertId }, "feel-unsafe: the alert is stored, but the booking could not be marked");
+  return true;
+}
+const MARK_MS = 1_500, SWITCH_MS = 1_500, TARGET_MS = 1_000;
+/** True only when the switch of Rent a Buddy was really read and is off. A read that fails or takes too long is no reason to refuse an alert. */
+async function wasReadAsOff(serviceClient: any, log: RouteLog): Promise<boolean> {
+  const read = await within<{ data: any; error: unknown; status?: number }>(SWITCH_MS, "the switch of Rent a Buddy", Promise.resolve(serviceClient.from("feature_flags")
+    .select("enabled").eq("flag", "rent_buddy_enabled").maybeSingle())).catch((err: unknown) => ({ data: null, error: err })), error = unreadOf(read);
+  if (error) log?.error?.({ err: error }, "safety alert: the switch of Rent a Buddy could not be read — the alert is stored all the same");
+  return !error && !read.data?.enabled;
+}
+import { within } from "../lib/boundedReads.js";

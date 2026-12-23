@@ -270,6 +270,7 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
     "POST /rent-a-buddy/bookings/:bookingId/safety/emergency-phrase",
     "POST /rent-a-buddy/bookings/:bookingId/safety/feel-unsafe",
     "POST /rent-a-buddy/bookings/:bookingId/support/report",
+    "POST /rent-a-buddy/safety/alert",
     "POST /threads/:threadId/coordination",
   ]],
   ["Stops or delays a Safe Return alarm: a refusal would let a false alarm go out", [

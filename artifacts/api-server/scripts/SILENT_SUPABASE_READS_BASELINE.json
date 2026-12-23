@@ -38,7 +38,6 @@
   "artifacts/api-server/src/routes/posts.ts::S3": 2,
   "artifacts/api-server/src/routes/pulse.ts::S2": 16,
   "artifacts/api-server/src/routes/pulse.ts::S4": 3,
-  "artifacts/api-server/src/routes/rentABuddy.ts::S2": 1,
   "artifacts/api-server/src/routes/reviews.ts::S2": 1,
   "artifacts/api-server/src/routes/safeReturn.ts::S2": 3,
   "artifacts/api-server/src/routes/tags.ts::S2": 5,

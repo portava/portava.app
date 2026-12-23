@@ -12,7 +12,8 @@
  * Run: pnpm --dir travel-buddy-standalone test:component
  */
 import React from 'react';
-import { render,screen,waitFor } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { act,fireEvent,render,screen,waitFor } from '@testing-library/react-native';
 
 // NOTE: intentional stub — only Stack (rendered when on) and router (Back) are read.
 jest.mock('expo-router', () => ({
@@ -51,6 +52,8 @@ jest.mock('../index', () => () => {
   return <Text>Buddy marketplace</Text>;
 });
 
+jest.mock('../../../src/services/adminApi.ts', () => ({ ...jest.requireActual('../../../src/services/adminApi.ts'), freshToken: async () => 'synthetic' }));
+
 import RentABuddyLayout from '../_layout';
 import RentABuddyTab from '../../(tabs)/rab';
 
@@ -88,6 +91,46 @@ describe('(rent-a-buddy) layout gate', () => {
   });
 });
 
+
+describe('the alert to the safety team while the product cannot be used', () => {
+  const originalFetch = global.fetch;
+  afterEach(() => { global.fetch = originalFetch; mockUserId = 'traveler'; });
+  it.each(['off', 'unknown'] as const)('%s: a person who is signed in has it, with the call; it is sent without a booking', async (state) => {
+    mockState = state; mockUserId = 'traveler';
+    const sent: string[] = [];
+    global.fetch = (async (url: string) => { sent.push(url); return { ok: true, status: 200, headers: new Headers(), json: async () => ({ ok: true, about: null }) }; }) as never;
+    const said = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<RentABuddyLayout />);
+    expect(screen.getByTestId('emergency-call')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('safety-alert-button'));
+    const [, text, buttons] = said.mock.calls.at(-1)!;
+    expect(text).toMatch(/We cannot say when they will read it/);
+    await act(async () => { buttons!.find((b) => b.text === 'Notify safety team')!.onPress!(); });
+    await waitFor(() => expect(said.mock.calls.at(-1)![0]).toBe('Safety team notified'));
+    expect(sent.filter((u) => /safety/.test(u))).toEqual([expect.stringMatching(/rent-a-buddy\/safety\/alert$/)]);
+    said.mockRestore();
+  });
+  it('while the switch is being read it comes after two seconds, and it goes when the switch is read', async () => {
+    jest.useFakeTimers();
+    try {
+      mockState = 'loading'; mockUserId = 'traveler';
+      const view = await render(<RentABuddyLayout />);
+      await act(async () => { await jest.advanceTimersByTimeAsync(1_900); });
+      expect(screen.queryByTestId('safety-alert-panel')).toBeNull();
+      await act(async () => { await jest.advanceTimersByTimeAsync(200); });
+      expect(screen.getByTestId('safety-alert-button')).toBeTruthy();
+      expect(screen.getByTestId('emergency-call')).toBeTruthy();
+      mockState = 'on';
+      await view.rerender(<RentABuddyLayout />);
+      expect(screen.queryByTestId('safety-alert-panel')).toBeNull();
+    } finally { jest.useRealTimers(); mockState = 'on'; }
+  });
+  it('nobody is signed in: there is no alert to send', async () => {
+    mockState = 'off'; mockUserId = null;
+    await render(<RentABuddyLayout />);
+    expect(screen.queryByTestId('safety-alert-panel')).toBeNull();
+  });
+});
 
 it('reads the minimal saved receipt on a fresh offline mount only for its owner',async()=>{
   const store=jest.requireActual('../../../src/services/rabMeetingCard');

@@ -23,7 +23,7 @@ import { ownerSaysAll, reportsAbout, type Reported } from "./reportedPeople.js";
 type Row = Record<string, any>;
 export { UnreadableError } from "./boundedReads.js";
 
-/** More ids than this do not fit into one address. */
+/** More ids than this do not fit into one address. An alert list with more is read without them and filtered here (rentBuddySafetyAlerts.ts). */
 const MOST = 150;
 
 /** The bookings this person is on, as traveller, as the one who leads the group, or as the Buddy. */
@@ -84,13 +84,43 @@ export async function withoutOwnOffAppCases(req: any, sc: any, adminId: string, 
   return { ...read, data, leftOut: data.length < read.data.length };
 }
 
-/** What `leaveOutOwnCases` needs for `table`, which has a `booking_id`. */
-export async function readOwnCases(sc: any, adminId: string, table: string): Promise<OwnCases> {
-  let bookings = (await bookingsOf(sc, adminId)).bookings.map((b) => b.id as string);
-  const rows = table === "rent_buddy_policy_flags" ? await offAppCasesWith(sc, bookings) : [];
+/**
+ * The safety alerts that may be about one of these bookings without being stored on
+ * it (lib/rentBuddySessionNow.ts): it is noted as plausible too, or the person of that
+ * booking pressed while no booking could be read. Such an alert comes from somebody
+ * who is on a booking with this administrator. Only the note of the server is read and
+ * never what a person wrote; `narrow` picks the alerts the answer is about.
+ */
+async function alertsThatMayBeAbout(sc: any, adminId: string, own: { bookings: Row[]; profiles: string[] }, narrow: (query: any) => any): Promise<string[]> {
+  const buddies = await inChunks("the Buddies of the administrator's bookings", unique(own.bookings.map((b) => b.buddy_id)).filter((p) => !own.profiles.includes(p)),
+    (chunk) => sc.from("rent_buddy_profiles").select("id, user_id").in("id", chunk));
+  const people = unique([...own.bookings.flatMap((b) => [b.traveler_id, b.group_lead_id]), ...buddies.map((p) => p.user_id)]).filter((p) => p !== adminId);
+  const mine = new Set(own.bookings.map((b) => b.id));
+  return (await inChunks("the alerts of people on the administrator's bookings", people, (chunk) => narrow(sc.from("rent_buddy_safety_events").select("id, booking_id, event_type, about:metadata->about").in("event_type", [...NOTED_ON])).in("actor_user_id", chunk)))
+    .filter((e) => !mine.has(e.booking_id) && mayBeAbout(e, mine)).map((e) => e.id as string);
+}
+/** The server writes `about` for these two kinds only. On every other one it can only be what a person sent. */
+export const NOTED_ON: readonly string[] = ["feel_unsafe", "emergency_phrase_triggered"];
+/** So many other bookings are noted on one alert at most, and read back. */
+export const MOST_NOTED = 20;
+const noteOf = (alert: Row): Row | null | undefined => (NOTED_ON.includes(alert.event_type) ? alert.about ?? alert.metadata?.about : null);
+/** The bookings an alert names beside its own one: those it may be about too, and the one the app had named. */
+export function bookingsNoted(alert: Row): string[] {
+  const about = noteOf(alert), noted = Array.isArray(about?.others) ? about.others.slice(0, MOST_NOTED).map((o: any) => o?.booking_id) : [];
+  return unique([about?.named_booking_id, ...noted]).filter((id) => UUID.test(id));
+}
+const mayBeAbout = (alert: Row, bookings: Set<string>) => noteOf(alert)?.session === "unreadable" || bookingsNoted(alert).some((id) => bookings.has(id));
+/** More of their own cases than one address holds: the caller leaves them out of the rows it read. */
+export const tooManyToName = (own: OwnCases): boolean => own.bookings.length + own.rows.length > MOST;
+
+/** What `leaveOutOwnCases` needs for `table`, which has a `booking_id`. For the safety alerts there can be `tooManyToName`: one person can raise any number, and that must never close the list. `narrow`: the alerts that are asked about, by their status or id; without it all of them. */
+export async function readOwnCases(sc: any, adminId: string, table: string, narrow: (query: any) => any = (query) => query): Promise<OwnCases> {
+  const own = await bookingsOf(sc, adminId);
+  let bookings = own.bookings.map((b) => b.id as string);
+  const rows = table === "rent_buddy_policy_flags" ? await offAppCasesWith(sc, bookings) : table === "rent_buddy_safety_events" ? await alertsThatMayBeAbout(sc, adminId, own, narrow) : [];
   if (bookings.length + rows.length > MOST) {
     bookings = unique((await inChunks(table, bookings, (chunk) => bookingCases(sc, table).in("booking_id", chunk))).map((r) => r.booking_id));
-    if (bookings.length + rows.length > MOST) throw new UnreadableError(table, `${bookings.length + rows.length} of the administrator's own bookings have rows here: too many to leave out`);
+    if (bookings.length + rows.length > MOST && table !== "rent_buddy_safety_events") throw new UnreadableError(table, `${bookings.length + rows.length} of the administrator's own bookings have rows here: too many to leave out`);
   }
   return { adminId, bookings, rows };
 }
@@ -102,15 +132,18 @@ export function leaveOutOwnCases<Q>(query: Q, own: OwnCases, people: readonly st
   if (own.bookings.length) q = q.or(`booking_id.is.null,booking_id.not.in.(${own.bookings.join(",")})`);
   return leaveOutIds(q, own.rows);
 }
-export function isOwnCase(row: Row, own: OwnCases, people: readonly string[]): boolean {
-  return own.bookings.includes(row.booking_id) || own.rows.includes(row.id) || people.some((column) => row[column] === own.adminId);
+export const isOwnCase = (row: Row, own: OwnCases, people: readonly string[]): boolean => isOneOfTheirs(own, people)(row);
+/** The same for many rows of somebody with many cases. */
+export function isOneOfTheirs(own: OwnCases, people: readonly string[]): (row: Row) => boolean {
+  const bookings = new Set(own.bookings), rows = new Set(own.rows);
+  return (row) => bookings.has(row.booking_id) || rows.has(row.id) || people.some((column) => row[column] === own.adminId);
 }
 
 /** For a list that left out the administrator's own cases: not awaited, never throws. `narrow` picks the rows the list is about. */
 export async function logOwnCasesNobodyReads(log: any, sc: any, own: OwnCases, table: string, reporter: string, narrow: (query: any) => any): Promise<void> {
   if (own.bookings.length === 0) return;
   try {
-    const cases = await everyRow(table, () => narrow(bookingCases(sc, table)).in("booking_id", own.bookings).or(`${reporter}.is.null,${reporter}.neq.${own.adminId}`));
+    const cases = await inChunks(table, own.bookings, (chunk) => narrow(bookingCases(sc, table)).in("booking_id", chunk).or(`${reporter}.is.null,${reporter}.neq.${own.adminId}`));
     await logCasesNobodyReads(log, sc, own.adminId, table, cases.map((c) => c.id as string), async (colleague, left) => {
       const theirs = new Set((await bookingsOf(sc, colleague)).bookings.map((b) => b.id));
       return left.filter((id) => theirs.has(cases.find((c) => c.id === id)!.booking_id));
@@ -121,9 +154,9 @@ export async function logOwnCasesNobodyReads(log: any, sc: any, own: OwnCases, t
 }
 
 /** For a route: what to leave out, or null after it answered that this could not be read. */
-export async function ownCasesOr500(req: any, res: any, sc: any, adminId: string, table: string): Promise<OwnCases | null> {
+export async function ownCasesOr500(req: any, res: any, sc: any, adminId: string, table: string, narrow?: (query: any) => any): Promise<OwnCases | null> {
   try {
-    return await readOwnCases(sc, adminId, table);
+    return await readOwnCases(sc, adminId, table, narrow);
   } catch (err) { return unreadable(req, res, adminId, table, err); }
 }
 function unreadable(req: any, res: any, adminId: string, table: string, err: unknown, list = "This list"): null {
@@ -517,7 +550,7 @@ export async function refusedAsOwnReport(req: any, res: any, sc: any, adminId: s
  */
 export async function leaveOutOwnAlertNotices<Q>(req: any, res: any, sc: any, adminId: string, query: Q, page: Page, narrow: (query: any) => any): Promise<{ query: Q } | null> {
   try {
-    const { bookings } = await readOwnCases(sc, adminId, "rent_buddy_safety_events");
+    const { bookings, rows } = await readOwnCases(sc, adminId, "rent_buddy_safety_events");
     const alerts = await inChunks("the alerts on the administrator's bookings", bookings, (chunk) => sc.from("rent_buddy_safety_events").select("id").in("booking_id", chunk));
     const flags = await readOwnCases(sc, adminId, "rent_buddy_policy_flags");
     const cases = [...flags.rows, ...(await Promise.all([
@@ -526,7 +559,7 @@ export async function leaveOutOwnAlertNotices<Q>(req: any, res: any, sc: any, ad
     ])).flat().map((f) => f.id)];
     const noticesAbout = async (source: string, ids: string[]) => (await inChunks("the notices about these cases", unique(ids), (chunk) =>
       sc.from("notifications").select("id").eq("source_type", source).in("source_id", chunk))).map((n) => n.id);
-    const notices = unique([...await noticesAbout("rent_buddy_safety_event", alerts.map((a) => a.id)), ...await noticesAbout("rent_buddy_policy_flag", cases)]);
+    const notices = unique([...await noticesAbout("rent_buddy_safety_event", [...alerts.map((a) => a.id), ...rows]), ...await noticesAbout("rent_buddy_policy_flag", cases)]);
     if (notices.length > MOST) { // every alert has one for each administrator
       const out = new Set(notices);
       const answer = await readInParts(() => query, page, (row) => out.has(row.notification_id));

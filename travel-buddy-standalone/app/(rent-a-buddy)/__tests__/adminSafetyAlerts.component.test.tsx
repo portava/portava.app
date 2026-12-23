@@ -103,6 +103,45 @@ describe('safety alerts', () => {
     expect(mockPush).toHaveBeenCalledWith('/u/tess');
   });
 
+  it('S1 one press that left an emergency phrase and an alert is shown as one matter, and nothing else is', async () => {
+    const at = (s: number) => new Date(Date.now() - 5 * 60_000 + s * 1000).toISOString(), SAME = /Within a minute the same person also sent/;
+    const phrase = (over = {}) => alert('p', { event_type: 'emergency_phrase_triggered', created_at: at(0), booking_id: null, booking: null, metadata: { phrase: 'x', about: { session: 'unreadable', unverified_booking_id: 'bk-12345678', chosen: true } }, ...over });
+    for (const [events, shown] of [
+      [[phrase(), alert('a', { created_at: at(12) })], 2], [[phrase({ booking_id: 'bk-12345678' }), alert('a', { created_at: at(60) })], 2], [[phrase(), alert('a', { created_at: at(61) })], 0],
+      [[phrase(), alert('a', { created_at: at(12), reporter: { id: 'u-x', name: 'Eve', handle: 'eve', role: 'traveler' } })], 0], [[phrase({ booking_id: 'bk-9' }), alert('a', { created_at: at(12) })], 0], [[phrase({ reporter: null }), alert('a', { created_at: at(1), reporter: null })], 0],
+    ] as const) {
+      mockGet.mockResolvedValue(page([...events]));
+      const ui = await render(<AdminSafetyAlerts />);
+      await ui.findByText('Emergency phrase', {}, wait);
+      expect(ui.queryAllByText(SAME)).toHaveLength(shown);
+      if (shown) { ui.getByText('Within a minute the same person also sent: Emergency phrase. Both can be about the same moment.'); }
+      await ui.unmount();
+    }
+    mockGet.mockResolvedValue(page([phrase()]));
+    const ui = await render(<AdminSafetyAlerts />);
+    await ui.findByText('The person chose a booking that could not be read yet. It is looked up again.', {}, wait);
+  });
+
+  it('S1 says when no booking was named, when the session had not begun, and when the app named another one', async () => {
+    const none = { booking_id: null, booking: null, other_person: null };
+    mockGet.mockResolvedValue(page([
+      alert('e1', { ...none, metadata: { details: 'Emergency button pressed from Safety Tools.', about: { session: 'none' } } }),
+      alert('e2', { ...none, metadata: { about: { session: 'unreadable' } } }),
+      alert('e3', { metadata: { about: { kind: 'next', named_status: 'scheduled' } } }),
+      alert('e4', { metadata: { about: { named_status: 'scheduled', named_booking_id: 'bk-other', kind: 'running' } } }),
+      alert('e5', { booking: null }),
+    ]));
+    const ui = await render(<AdminSafetyAlerts />);
+    const card = async (id: string) => within(await ui.findByTestId(`alert-${id}`, {}, wait));
+    expect((await card('e1')).getByText('No booking was named: no running session was found at that moment.')).toBeTruthy();
+    expect((await card('e2')).getByText('No booking was named: the bookings could not be read at that moment.')).toBeTruthy();
+    for (const id of ['e1', 'e2']) { expect((await card(id)).queryByText(/no longer exists|^Booking /)).toBeNull(); }
+    expect((await card('e3')).getByText('This session had not begun when the button was pressed.')).toBeTruthy();
+    expect((await card('e4')).getByText(/^The app named another booking \(bk-other\)/)).toBeTruthy();
+    expect((await card('e5')).getByText('The booking no longer exists.')).toBeTruthy();
+    expect(ui.queryByText(/“/)).toBeNull();
+  });
+
   it.each([
     [{ ok: false, error: 'boom' }, "Couldn't load this list"],
     [{ ok: true, data: {} }, "Couldn't load this list"],
@@ -118,6 +157,60 @@ describe('safety alerts', () => {
     mockGet.mockResolvedValue(page([]));
     const ui = await render(<AdminSafetyAlerts />);
     expect(await ui.findByText('No open alerts', {}, wait)).toBeTruthy();
+  });
+
+  it('S1 says when it is not certain which meeting is meant, and names the others with person and date', async () => {
+    const noted = [
+      { booking_id: 'bk-a', booking_date: '2026-12-20', start_time: '14:00:00', person: { id: 'u-a', name: 'Ann', handle: 'ann', role: 'traveler' } },
+      { booking_id: 'bk-b', booking_date: '2026-12-01', start_time: null, person: null },
+    ];
+    mockGet.mockResolvedValue(page([
+      alert('e1', { noted, metadata: { about: { named_status: 'completed', certain: false, kind: 'ended', others: [{ booking_id: 'bk-a', kind: 'near' }, { booking_id: 'bk-b', kind: 'open' }] } } }),
+      alert('e2', { noted, metadata: { about: { named_status: 'completed', named_booking_id: 'bk-a', kind: 'running' } } }),
+      alert('e3', { metadata: { about: { named_status: 'in_progress', certain: false, kind: 'open' } } }),
+    ]));
+    const ui = await render(<AdminSafetyAlerts />);
+    const card = async (id: string) => within(await ui.findByTestId(`alert-${id}`, {}, wait));
+    expect((await card('e1')).getByText('It is not certain that this is the right booking. It may also be about: Ann, 2026-12-20 at 14:00 (booked for about that time, nobody had pressed Start); somebody without a name, 2026-12-01 (started and never closed).')).toBeTruthy();
+    expect((await card('e2')).getByText('The app named another booking (Ann, 2026-12-20 at 14:00). The alert is about the session of that moment.')).toBeTruthy();
+    expect((await card('e3')).getByText('This is an old session that was started and never closed. It is not certain that this is the right booking.')).toBeTruthy();
+  });
+
+  it('S1 says no more than is known of a booking that nobody started, and what the person chose', async () => {
+    const noted = [{ booking_id: 'bk-a', booking_date: '2026-12-20', start_time: '14:00:00', person: { id: 'u-a', name: 'Ann', handle: 'ann', role: 'traveler' } }];
+    const none = { booking_id: null, booking: null, other_person: null };
+    const texts: Array<[object, string | null]> = [
+      [{ kind: 'now', named_status: 'scheduled' }, 'Nobody had pressed Start. The booked time was running at that moment.'],
+      [{ kind: 'near', named_status: 'confirmed', certain: false }, 'Nobody had pressed Start. It was booked for about that time. It is not certain that this is the right booking.'],
+      [{ kind: 'next', named_status: 'scheduled', chosen: true }, 'The person sent it from this booking or chose it. This session had not begun when the button was pressed.'],
+      [{ named_status: 'scheduled', chosen: true }, 'The person sent it from this booking or chose it. Nobody had pressed Start.'],
+      [{ named_status: 'requested', chosen: true, others: [{ booking_id: 'bk-a', kind: 'running' }] }, 'The person sent it from this booking or chose it. This booking had not been accepted. At that moment there was also: Ann, 2026-12-20 at 14:00 (running).'],
+      [{ named_status: 'cancelled_by_buddy', chosen: true }, 'The person sent it from this booking or chose it. This booking had been cancelled.'],
+      [{ kind: 'running' }, null],
+    ];
+    mockGet.mockResolvedValue(page([
+      ...texts.map(([about], i) => alert(`t${i}`, { noted, metadata: { about } })),
+      alert('u1', { ...none, noted, metadata: { about: { session: 'none', others: [{ booking_id: 'bk-a', kind: 'cancelled' }] } } }),
+      alert('u2', { ...none, metadata: { about: { session: 'unreadable', unverified_booking_id: 'bk-a', chosen: true } } }),
+      // A note that a person wrote into another kind of alert is not one of the server.
+      alert('w1', { event_type: 'end_early', metadata: { about: { kind: 'next', certain: false, others: [{ booking_id: 'bk-a' }] } } }),
+    ]));
+    const ui = await render(<AdminSafetyAlerts />);
+    const card = async (id: string) => within(await ui.findByTestId(`alert-${id}`, {}, wait));
+    for (const [i, [, text]] of texts.entries()) {
+      if (text) expect((await card(`t${i}`)).getByText(text)).toBeTruthy();
+      else expect((await card(`t${i}`)).queryByText(/Start|certain|begun/)).toBeNull();
+    }
+    for (const i of [0, 1]) expect((await card(`t${i}`)).queryByText(/had not begun/)).toBeNull();
+    expect((await card('u1')).getByText('No booking was named: no running session was found at that moment. It may be about: Ann, 2026-12-20 at 14:00 (cancelled shortly before, booked for that time).')).toBeTruthy();
+    expect((await card('u2')).getByText('The person chose a booking that could not be read yet. It is looked up again.')).toBeTruthy();
+    expect((await card('w1')).queryByText(/begun|certain|may also/)).toBeNull();
+  });
+
+  it('S1 says that the other bookings beside a chosen one could not be read', async () => {
+    mockGet.mockResolvedValue(page([alert('e1', { metadata: { about: { kind: 'today', chosen: true, session: 'unreadable' } } })]));
+    const ui = await render(<AdminSafetyAlerts />);
+    expect(await ui.findByText('The person sent it from this booking or chose it. The other bookings of that moment could not be read yet.', {}, wait)).toBeTruthy();
   });
 
   it('S3 takes an alert; a colleague who was faster is named by the server and the list is read again', async () => {

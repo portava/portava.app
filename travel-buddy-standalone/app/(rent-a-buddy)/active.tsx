@@ -9,8 +9,8 @@ import {
 } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState } from '../../src/components/primitives';
-import { getBooking, addExtraTime, reportBooking, safetyCheckin, feelUnsafe, endBookingEarly, type BuddyBooking, bookingErrorCopy, completeBooking, submitCheckIn, triggerEmergencyPhrase, type EmergencyPhraseOption } from '../../src/services/rentABuddy';
-import { noReply } from '../../src/services/rentABuddyBookingErrors';
+import { getBooking, addExtraTime, reportBooking, safetyCheckin, endBookingEarly, type BuddyBooking, bookingErrorCopy, completeBooking, submitCheckIn, triggerEmergencyPhrase, type EmergencyPhraseOption } from '../../src/services/rentABuddy';
+import { changeNotice, mayHaveArrived, noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../src/lib/refreshFailure'; import { StaleNote } from '../../src/components/rentabuddy/StaleNote'; import { DANGER, EmergencyStrip, NO_PROMISE, SafetyAlertPanel, alertInstead, askAndAlert, callForHelp, loginEnded, type Told } from '../../src/components/rentabuddy/SafetyAlertPanel'; import { whyNotEnded } from '../../src/services/rentABuddySafetyBooking'; import { currentAccountKey } from '../../src/services/observedOwnerSnapshot';
 import { describeGateRefusal, type GateRefusal } from '../../src/services/rentABuddyGates';
 import { RabGateRefusalState } from '../../src/components/rentabuddy/RabGateRefusalState';
 import {
@@ -183,7 +183,7 @@ export default function RentABuddyActive() {
   const [error, setError] = useState<string | null>(null);
 
   const [elapsed, setElapsed] = useState(0);
-  const [addedH, setAddedH] = useState(0);
+  const [addedH, setAddedH] = useState(0), [stale, setStale] = useState<'old' | 'checking' | null>(null); // as on the booking page: until the booking was read, no more time
   const [safeReturn, setSafeReturn] = useState(false);
   const [shareOwner] = useState(captureMessagingOwnerRequest);
   const [shareRevision, setShareRevision] = useState(0);
@@ -205,20 +205,20 @@ export default function RentABuddyActive() {
   const [phrasePrompt, setPhrasePrompt] = useState<string | null>(null);
   const [phraseOptions, setPhraseOptions] = useState<EmergencyPhraseOption[]>([]);
   const [ending, setEnding] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null), shown = useRef(false); shown.current = !!booking;
 
   const load = useCallback(async () => {
     if (!bookingId) return;
-    setLoading(true);
+    if (!shown.current) setLoading(true); setError(null); // SOS and the safety panel stay on screen while it is read again
     const res = await getBooking(bookingId);
     setLoading(false);
-    if (!res.ok) {
+    if (!res.ok) { if (shown.current && isTemporaryFailure(res) && !describeGateRefusal(res.error, res.gate)) { setStale('old'); return; }
       const g = describeGateRefusal(res.error, res.gate);
       if (g) { setGate(g); return; }
       setError(bookingErrorCopy(res.error, "Couldn't load this session."));
       return;
     }
-    setBooking(res.data.booking);
+    setBooking(res.data.booking); setAddedH(0); setStale(null); return res.data.booking ?? undefined;
   }, [bookingId]);
 
   useEffect(() => { load(); }, [load]);
@@ -323,36 +323,58 @@ export default function RentABuddyActive() {
     }
     const g = describeGateRefusal(res.error, res.gate);
     if (g) { setGate(g); return; }
+    if (noReply(res)) {
+      const now = await load();
+      if (now?.status === 'completed') { router.replace({ pathname: '/(rent-a-buddy)/review' as any, params: { bookingId: booking.id } }); return; }
+      if (now?.status === 'completed_pending_traveler_confirmation') { router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: booking.id } }); return; }
+      Alert.alert('No reply yet', now ? 'Portava did not answer, and the session is still open. You can end it again.' : 'Portava did not answer, so the session may or may not have ended. You can end it again: it ends only once.');
+      return;
+    }
     Alert.alert("Couldn't end the session", bookingErrorCopy(res.error, 'The session could not be completed. Please try again.'));
   };
 
   const recordCheckIn = async (type: 'arrival' | 'check_ok' | 'start_safe_return', done: string) => {
-    if (!bookingId) return;
+    if (!bookingId) return false;
     const res = await submitCheckIn(bookingId, type, booking?.city);
-    if (res.ok) { Alert.alert('Check-in recorded', done); return; }
+    if (res.ok) { Alert.alert('Check-in recorded', done); return true; }
     const g = describeGateRefusal(res.error, res.gate);
-    if (g) { setGate(g); return; }
-    Alert.alert("Check-in didn't save", bookingErrorCopy(res.error, 'Please try again. If you feel unsafe, use the SOS button.'));
+    if (g) { setGate(g); return false; }
+    Alert.alert(...changeNotice(res, "Check-in didn't save", 'Please try again. If you feel unsafe, use the SOS button.', 'Portava did not answer, so your check-in may or may not have been recorded. You can send it again. If you feel unsafe, use the SOS button.')); return false;
   };
 
   const handlePhrase = async () => {
     if (!bookingId) return;
-    const res = await triggerEmergencyPhrase(bookingId);
+    const account = currentAccountKey(), res = await triggerEmergencyPhrase(bookingId); if (loginEnded(account)) return;
     if (res.ok) {
       setPhraseOptions(res.data.options ?? []);
       setPhrasePrompt(res.data.prompt ?? 'Are you okay? Only you can see this message.');
       return;
     }
-    // Never leave a person who reached for the duress phrase with nothing: the
-    // fallback is the emergency number, whatever went wrong.
-    Alert.alert(
-      'Safety check not recorded',
-      bookingErrorCopy(res.error, 'If you are in danger, call emergency services now.'),
+    // Never leave a person who reached for the duress phrase with nothing: where it is refused, or nobody knows whether it was recorded, an alert
+    // about this booking goes out, once: two for one press are better than none. The emergency number is there, whatever went wrong.
+    const unknown = mayHaveArrived(res), alone = res.error === 'unauthenticated' ? undefined : await alertInstead(bookingId, unknown ? 'Emergency phrase. The app could not tell whether it was recorded, so it may be in the list too.' : 'Emergency phrase, refused for the booking.'); if (alone !== undefined && loginEnded(account)) return; Alert.alert(
+      noReply(res) ? 'No reply yet' : unknown ? 'Safety check may not be recorded' : 'Safety check not recorded',
+      unknown ? `${noReply(res) ? 'Portava did not answer' : 'Something went wrong at Portava'}, so your safety check may or may not have been recorded. ${alone ? `Our safety team has an alert too.${alone.names && ` ${alone.names}`} ${NO_PROMISE}` : 'We also tried to send an alert to our safety team, and we do not know that it arrived.'} ${DANGER}` : alone ? `It could not be recorded for this session. Our safety team has an alert instead.${alone.names && ` ${alone.names}`} ${NO_PROMISE} ${DANGER}` : res.error === 'unauthenticated' ? 'Portava did not answer. If you are in danger, call emergency services now.' : bookingErrorCopy(res.error, 'If you are in danger, call emergency services now.'),
       [
-        { text: 'OK' },
+        { text: 'OK' }, ...(alone?.another ?? []),
         { text: 'Call emergency services', style: 'destructive', onPress: () => Linking.openURL('tel:112') },
       ],
     );
+  };
+
+  /** The server refused to end it: read it again, and say what is true. `told`: the news of an alert, which this dialog can push away, so it is said again. */
+  const sayWhyNotEnded = async (told?: Told | null) => {
+    const { title, text, cancel } = whyNotEnded((await load())?.status);
+    Alert.alert(title, `${told ? `${told.said} ` : ''}${text} ${DANGER}`, [{ text: 'OK' }, ...(told?.another.length ? told.another : cancel ? [{ text: 'Open the booking', onPress: () => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } }) }] : []), callForHelp]);
+  };
+
+  /** Ends the session after an alert. `told`: it was asked for together with the alert. Without it the person pressed a button for it, and is told when it is done. */
+  const endAfterAlert = async (told?: Told | null) => {
+    const res = await endBookingEarly(bookingId, 'unsafe_behavior').catch(() => ({ ok: false as const, error: 'no_answer' }));
+    // Over, or over without this second report: the alert says why.
+    if (res.ok || res.error === 'report_not_stored' || res.error === 'exit_report_unconfirmed') { if (told === undefined) { Alert.alert('The session has ended', DANGER, [{ text: 'OK' }, callForHelp]); void load(); } return; }
+    if (res.error === 'invalid_transition') { await sayWhyNotEnded(told); return; }
+    Alert.alert('The session may still be open', `${told ? `${told.said} ` : ''}We could not make sure that it ended. You can end it with "End session". ${DANGER}`, [{ text: 'OK' }, ...(told?.another ?? []), callForHelp]);
   };
 
   const choosePhraseOption = async (id: string) => {
@@ -363,8 +385,8 @@ export default function RentABuddyActive() {
       if (r.ok) {
         Alert.alert('Session ended', 'The session has been ended and our safety team can see why.');
         router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } });
-      } else if (r.error === 'report_not_stored' || r.error === 'exit_report_unconfirmed') { const leave = () => router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } }); Alert.alert(r.error === 'exit_report_unconfirmed' ? 'Session ended, report unconfirmed' : 'Session ended, report not sent', bookingErrorCopy(r.error), [{ text: 'Not now', style: 'cancel', onPress: leave }, { text: 'Call emergency services', style: 'destructive', onPress: () => { void Linking.openURL('tel:112'); leave(); } }, { text: 'Send it again', onPress: () => { void choosePhraseOption(id); } }]); } else {
-        Alert.alert('Could not end the session', 'Please call emergency services if you are in danger.', [
+      } else if (r.error === 'report_not_stored' || r.error === 'exit_report_unconfirmed') { const leave = () => router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } }); Alert.alert(r.error === 'exit_report_unconfirmed' ? 'Session ended, report unconfirmed' : 'Session ended, report not sent', bookingErrorCopy(r.error), [{ text: 'Not now', style: 'cancel', onPress: leave }, { text: 'Call emergency services', style: 'destructive', onPress: () => { void Linking.openURL('tel:112'); leave(); } }, { text: 'Send it again', onPress: () => { void choosePhraseOption(id); } }]); } else if (r.error === 'invalid_transition') { await sayWhyNotEnded(); } else {
+        Alert.alert(noReply(r) ? 'No reply yet' : 'Could not end the session', (noReply(r) ? 'The session may or may not have ended, and our safety team may not know why. ' : '') + 'Please call emergency services if you are in danger.', [
           { text: 'OK' },
           { text: 'Call emergency services', style: 'destructive', onPress: () => Linking.openURL('tel:112') },
         ]);
@@ -372,25 +394,25 @@ export default function RentABuddyActive() {
       return;
     }
     if (id === 'share_location') { void chooseRecipient(); return; }
-    if (id === 'safe_return') {
-      setSafeReturn(true);
-      await recordCheckIn('start_safe_return', 'Safe Return check-in is on for this session.');
+    if (id === 'safe_return') { // shown as on only when Portava recorded it
+      setSafeReturn(await recordCheckIn('start_safe_return', 'Safe Return check-in is on for this session.'));
       return;
     }
     if (id === 'contact_support') {
       const r = await reportBooking(bookingId, { reason: 'safety_concern' });
       Alert.alert(
-        r.ok ? 'Support contacted' : 'Could not reach support',
-        r.ok ? 'Our safety team will review this session.' : 'Please call emergency services if you are in danger.',
+        r.ok ? 'Support contacted' : noReply(r) ? 'No reply yet' : 'Could not reach support',
+        r.ok ? 'Our safety team will review this session.' : `${noReply(r) ? 'Your report may or may not have arrived. ' : ''}Please call emergency services if you are in danger.`,
+        r.ok ? undefined : [{ text: 'OK' }, { text: 'Call emergency services', style: 'destructive', onPress: () => { void Linking.openURL('tel:112'); } }],
       );
       return;
     }
     if (id === 'emergency') { Linking.openURL('tel:112'); }
   };
 
-  if (loading) return <TravelLoadingState label="Loading session…" />;
-  if (gate && !booking) return <RabGateRefusalState refusal={gate} onRetry={() => { setGate(null); void load(); }} />;
-  if (error) return <TravelErrorState title="Couldn't load session" sub={error} onRetry={load} />;
+  const withHelp = (state: React.ReactNode) => <View style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom, backgroundColor: color.paper }}><View style={{ flex: 1 }}>{state}</View><SafetyAlertPanel bookingId={bookingId || null} /></View>; if (loading) return withHelp(<TravelLoadingState label="Loading session…" />);
+  if (gate && !booking) return withHelp(<RabGateRefusalState refusal={gate} onRetry={() => { setGate(null); void load(); }} />);
+  if (error) return withHelp(<TravelErrorState title="Couldn't load session" sub={error} onRetry={load} />);
 
   return (
     <View style={styles.page}>
@@ -420,6 +442,7 @@ export default function RentABuddyActive() {
         </Pressable>
       </View>
 
+      <EmergencyStrip bookingId={bookingId || undefined} /><StaleNote show={stale === 'old'} onRetry={() => { void load(); }} />
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={{ paddingBottom: barInset }}
@@ -500,7 +523,7 @@ export default function RentABuddyActive() {
                     const checkin = await safetyCheckin(bookingId, {
                       checkinType: 'check_ok', // rent_buddy_checkin_type (0047/0113) has no 'safe_return_enabled'; 'start_safe_return' would open a distress event
                       response: 'ok',
-                    }).catch(() => null); if (!checkin?.ok) { setSafeReturn(false); Alert.alert('Safe Return check-in failed', 'We could not record your check-in. Please try again.'); }
+                    }).catch(() => null); if (!checkin?.ok) { setSafeReturn(false); Alert.alert(...changeNotice(checkin ?? { ok: false, error: 'no_answer' }, 'Safe Return check-in failed', 'We could not record your check-in. Please try again.', 'Portava did not answer, so your check-in may or may not have been recorded. You can turn Safe Return on again.')); }
                   }
                 }}
                 trackColor={{ true: color.success, false: color.haze }}
@@ -529,42 +552,14 @@ export default function RentABuddyActive() {
             <Pressable
               style={styles.unsafeBtn}
               onPress={() => {
-                Alert.alert(
-                  'Are you feeling unsafe?',
-                  'We’ll try to alert the safety team and end this session. If you are in immediate danger, use the SOS button.',
-                  [
-                    { text: 'Cancel', style: 'cancel' },
-                    {
-                      text: 'Alert team and end session',
-                      style: 'destructive',
-                      onPress: async () => {
-                        const [unsafeRes, exitRes] = await Promise.allSettled([
-                          feelUnsafe(bookingId),
-                          endBookingEarly(bookingId, 'unsafe_behavior'),
-                        ]);
-                        const recorded = unsafeRes.status === 'fulfilled' && unsafeRes.value.ok;
-                        const exit = exitRes.status === 'fulfilled' ? exitRes.value : null;
-                        const ended = exit?.ok || exit?.error === 'report_not_stored' || exit?.error === 'exit_report_unconfirmed';
-                        const report = !exit || exit.ok ? '' :
-                          exit.error === 'report_not_stored' ? ' The separate exit report was not saved.' :
-                          exit.error === 'exit_report_unconfirmed' ? ' We could not confirm delivery of the exit report.' : '';
-                        Alert.alert(
-                          recorded ? 'Safety alert recorded' : 'Safety alert not confirmed',
-                          (ended ? 'This session has ended.' : 'We could not confirm that this session ended. It may still be active.') +
-                            report + ' If you are in immediate danger, call emergency services.',
-                          [
-                            { text: 'OK' },
-                            {
-                              text: 'Call emergency services',
-                              style: 'destructive',
-                              onPress: () => Linking.openURL('tel:112'),
-                            },
-                          ],
-                        );
-                      },
-                    },
-                  ],
-                );
+                // The alert is about the session the person has open. The end of the session comes after it and is told apart:
+                // an alert must not depend on it, and what became of the alert is said as soon as it is known.
+                // Only a session that was read as running can be ended.
+                const running = !!bookingId && booking?.status === 'in_progress';
+                askAndAlert(bookingId || null, running ? ' about this session, and end the session' : bookingId ? ' about this booking' : '', (told) => { if (running) void endAfterAlert(told); },
+                  // It was started after this screen read it: the server says so with the alert, and the end is offered then.
+                  (about) => (!running && about.bookingId === bookingId && about.status === 'in_progress'
+                    ? { button: { text: 'End the session', onPress: () => { void endAfterAlert(); } }, text: 'You can end it with "End session".' } : null));
               }}
             >
               <AlertTriangle size={13} color={color.signal} />
@@ -605,6 +600,8 @@ export default function RentABuddyActive() {
                         const res = await reportBooking(bookingId, { reason: 'safety_concern' });
                         if (res.ok) {
                           Alert.alert('Report submitted', 'Our safety team will review this session.');
+                        } else if (noReply(res)) {
+                          Alert.alert('No reply yet', 'Portava did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm. If you are in danger, use the SOS button.');
                         } else {
                           Alert.alert('Error', 'Could not submit report. Please try again.');
                         }
@@ -624,7 +621,8 @@ export default function RentABuddyActive() {
       {/* Bottom actions */}
       <View style={[styles.bottomBar, { paddingBottom: insets.bottom + space.sm }]} onLayout={onBarLayout}>
         <Pressable
-          style={({ pressed }) => [styles.addTimeBtn, pressed && { opacity: layout.pressedOpacity }]}
+          style={({ pressed }) => [styles.addTimeBtn, (pressed || !!stale) && { opacity: layout.pressedOpacity }]}
+          disabled={!!stale} accessibilityState={{ disabled: !!stale }}
           onPress={() => setAddTimeVisible(true)}
         >
           <Plus size={16} color={color.ink} />
@@ -642,7 +640,7 @@ export default function RentABuddyActive() {
       <AddTimeModal visible={addTimeVisible} onClose={() => setAddTimeVisible(false)} onAdd={h => void once(async () => {
         const res = await addExtraTime(bookingId, h);
         if (res.ok) setAddedH(a => a + h);
-        else if (noReply(res)) Alert.alert('No reply yet', 'The time may have been added. Check this booking before you try again.');
+        else if (noReply(res)) { setStale('checking'); Alert.alert('No reply yet', 'The time may have been added. Check this booking before you try again.'); await load(); }
         else Alert.alert('Error', bookingErrorCopy(res.error, 'Could not add time'));
       })} />
       <EndModal visible={endVisible} onClose={() => setEndVisible(false)} onEnd={() => { void handleEnd(); }} />

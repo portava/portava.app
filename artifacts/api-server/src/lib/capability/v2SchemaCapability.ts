@@ -286,7 +286,7 @@ const dependencies: Record<string, readonly string[]> = {
     "notification_dispatch_pending",
     "notification_dispatch_pending.claim_id",
     "notification_dispatch_pending.notification_id",
-    "notification_dispatch_start()",
+    "notification_dispatch_start()", "rent_buddy_bookings.rab_starts_at", "rent_buddy_bookings.rab_zone",
   ],
   trust_engine_enabled: [
     "forget_settled_identity_requests()",
@@ -430,7 +430,7 @@ const dependencies: Record<string, readonly string[]> = {
     "rent_buddy_bookings.rab_generation",
     "rent_buddy_bookings.rab_open_key",
     "rent_buddy_bookings.rab_quote_version", "rent_buddy_bookings.rab_request_id",
-    "rent_buddy_bookings.rab_supersedes",
+    "rent_buddy_bookings.rab_starts_at", "rent_buddy_bookings.rab_supersedes", "rent_buddy_bookings.rab_zone",
     "rent_buddy_offers.rab_gap_plan",
   ],
   trip_operational_projections_enabled: [

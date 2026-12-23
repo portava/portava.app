@@ -5,10 +5,10 @@
  * Pattern: same as tripCrewLocation.ts / hiddenGems.ts —
  * EXPO_PUBLIC_API_BASE_URL + Supabase Bearer token via authHeaders().
  */
-import { bookingFailureCode } from './rentABuddyBookingErrors.ts';
+import { bookingFailureCode, noReply } from './rentABuddyBookingErrors.ts'; import type { SafetyBookingKind } from './rentABuddySafetyBooking.ts';
 import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { freshToken } from './adminApi.ts';
-import { cityCoordSpread } from '../lib/cityCoords.ts'; import { answerWithin } from '../lib/answerWithin.ts'; import { lackedToken, signedInAccount } from './missingToken.ts';
+import { cityCoordSpread } from '../lib/cityCoords.ts'; import { answerWithin, CHANGE_ANSWER_MS, PROVIDER_ANSWER_MS, READ_ANSWER_MS } from '../lib/answerWithin.ts'; import { lackedToken, signedInAccount } from './missingToken.ts';
 import type { BuddyCancelledPayment, BuddyMoneyBack } from '../lib/buddyCancelledPayment.ts';
 
 // Booking-refusal classification + copy. Defined in their own import-free module
@@ -172,7 +172,7 @@ export interface BuddyBooking {
   status: BookingStatus;
   cancelledAt: string | null;
   confirmedAt: string | null;
-  completedAt: string | null;
+  completedAt: string | null; startedAt?: string | null; /** Only in getMyRequests, for a booking the Buddy accepted. */ travelerName?: string | null;
   createdAt: string;
   updatedAt: string;
   routePlan: Array<{ location: string; description?: string }>;
@@ -295,39 +295,39 @@ type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string; transpor
 /** For the panels that ask every few seconds: a request may stay open without an answer, and Stop must not wait for it. */
 const ANSWER_LIMIT_MS = 10_000, NO_ANSWER = {ok:false as const,error:'network_error',transportFailed:true};
 
-async function apiFetch<T>(
-  path: string,
-  opts: RequestInit = {},
-  includeTransportStatus=false,
-): Promise<ApiResult<T>> {
+/** Every request ends. `read`: a POST that changes nothing. `limitMs`: more time, for a payment. With a signal, the caller has set the limit. */
+async function apiFetch<T>(path: string, { read, limitMs, ...opts }: RequestInit & { read?: boolean; limitMs?: number } = {}): Promise<ApiResult<T>> {
+  if (opts.signal) return sendOnce<T>(path, opts);
+  const change = !read && !!opts.method && opts.method !== 'GET', r = await answerWithin<ApiResult<T>, ApiResult<T>>(limitMs ?? (change ? CHANGE_ANSWER_MS : READ_ANSWER_MS), signal => sendOnce<T>(path, { ...opts, signal }), NO_ANSWER);
+  return change && !r.ok && noReply(r) && (r.transportFailed || r.error.startsWith('HTTP ')) ? { ...r, error: 'no_answer' } : r; // the server may have done it
+}
+async function sendOnce<T>(path: string, opts: RequestInit): Promise<ApiResult<T>> {
   try {
-    const safety = opts.method === 'POST' && /^\/api\/rent-a-buddy\/bookings\/[^/]+\/safety\/(feel-unsafe|end-early|emergency-phrase)$/.test(path);
+    const safety = opts.method === 'POST' && /^\/api\/rent-a-buddy\/(safety\/alert|bookings\/[^/]+\/safety\/(feel-unsafe|end-early|emergency-phrase))$/.test(path);
     const owner = safety ? captureMessagingOwnerRequest() : null;
-    const account = signedInAccount();
-    const headers = await authHeaders();
-    if (opts.signal?.aborted) return NO_ANSWER;
-    const url = `${apiBase()}${path}`;
-    if (owner && !owner.isCurrent()) return {ok:false, error:'unauthenticated'};
-    // Only the sign-in gate can confirm that no action ran. Never repeat a lost
-    // reply, an arbitrary 503 or a request from another sign-in.
-    const send = () => fetch(url, { ...opts, headers: { ...headers, ...(opts.headers as Record<string, string> | undefined) } });
+    const account = signedInAccount(), headers = await authHeaders(); if (opts.signal?.aborted) return NO_ANSWER; // never send a late request
+    if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
+    const send = () => fetch(`${apiBase()}${path}`, {
+      ...opts,
+      headers: { ...headers, ...(opts.headers as Record<string, string> | undefined) },
+    });
     let res: Response;
-    try { res = await send(); } catch (error) { return {ok:false,error:error instanceof Error?error.message:"network_error",...(includeTransportStatus?{transportFailed:true}:{})}; }
+    try { res = await send(); } catch (error) { return {ok:false,error:error instanceof Error?error.message:"network_error",transportFailed:true}; }
     if (!res.ok) {
       let body = await res.json().catch(() => ({}));
-      if (owner && headers.Authorization && res.status === 503 && body?.error === 'degraded_unavailable' &&
-          body.reason === 'sign_in_unchecked' && body.retryable === true) {
-        await new Promise(resolve => setTimeout(resolve, 500));
-        if (!owner.isCurrent()) return {ok:false, error:'unauthenticated'};
+      // Only the sign-in gate can say for certain that nothing ran. A lost reply or any other 503 is never sent again from here.
+      if (owner && headers.Authorization && res.status === 503 && body?.error === 'degraded_unavailable' && body.reason === 'sign_in_unchecked' && body.retryable === true) {
+        await new Promise((done) => setTimeout(done, 500));
+        if (!owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
         if (opts.signal?.aborted) return NO_ANSWER;
-        res = await send();
-        if (res.ok) return {ok:true, data:await res.json() as T};
+        try { res = await send(); } catch (error) { return {ok:false,error:error instanceof Error?error.message:"network_error",transportFailed:true}; }
+        if (res.ok) try { return { ok: true, data: await res.json() as T }; } catch { return { ok: false, error: 'network_error', transportFailed:true }; }
         body = await res.json().catch(() => ({}));
       }
-      return { ok: false, ...(includeTransportStatus?(lackedToken(res.status, headers, account) ? {transportFailed:true} : {httpStatus:res.status}):{}), error: bookingFailureCode(body, res.status), ...(typeof (body as any)?.gate === 'string' ? { gate: (body as any).gate as string } : {}), ...(typeof (body as any)?.reportStored === 'boolean' ? { reportStored: (body as any).reportStored as boolean } : {}) };
+      return { ok: false, ...(lackedToken(res.status, headers, account) ? {transportFailed:true} : {httpStatus:res.status}), error: bookingFailureCode(body, res.status), ...(typeof (body as any)?.gate === 'string' ? { gate: (body as any).gate as string } : {}), ...(typeof (body as any)?.reportStored === 'boolean' ? { reportStored: (body as any).reportStored as boolean } : {}) };
     }
     try { return { ok: true, data: await res.json() as T }; }
-    catch { return { ok: false, error: 'network_error', ...(includeTransportStatus?{transportFailed:true}:{}) }; } // accepted, but the reply was cut short
+    catch { return { ok: false, error: 'network_error', transportFailed:true }; } // accepted, but the reply was cut short
   } catch (err: any) {
     return { ok: false, error: err?.message ?? 'network_error' };
   }
@@ -337,7 +337,7 @@ async function apiFetch<T>(
 
 export async function searchBuddies(params: BuddySearchParams): Promise<ApiResult<BuddySearchResult>> {
   return apiFetch<BuddySearchResult>('/api/rent-a-buddy/search', {
-    method: 'POST',
+    method: 'POST', read: true,
     body: JSON.stringify(params),
   });
 }
@@ -443,7 +443,7 @@ export function findExactBuddies(
   return apiFetch<{ results: ExactBuddyMatch[]; total: number; snapshot: string }>(
     '/api/rent-a-buddy/match',
     {
-      method: 'POST',
+      method: 'POST', read: true,
       body: JSON.stringify({
         appointment: request.appointment,
         sourceVersion: request.sourceVersion,
@@ -462,7 +462,7 @@ export interface LaterBuddyTime {
 }
 export function getLaterBuddyTimes(buddyId: string, original: PublishedAppointment, after?: string) {
   return apiFetch<{ options: LaterBuddyTime[]; next: string | null }>('/api/rent-a-buddy/appointments/later-times', {
-    method: 'POST', body: JSON.stringify({ buddyId, original: original.termsDigest, sourceVersion: original.sourceVersion, after }),
+    method: 'POST', read: true, body: JSON.stringify({ buddyId, original: original.termsDigest, sourceVersion: original.sourceVersion, after }),
   });
 }
 
@@ -492,7 +492,7 @@ export function checkoutAppointmentOptions(intent: {
   party: number;
 }) {
   return apiFetch<{ options: AppointmentOption[] }>('/api/rent-a-buddy/appointment-options', {
-    method: 'POST',
+    method: 'POST', read: true,
     body: JSON.stringify(intent),
   });
 }
@@ -529,7 +529,7 @@ export async function createBooking(payload: {
   return apiFetch('/api/rent-a-buddy/bookings', {
     method: 'POST',
     body: JSON.stringify(payload),
-  }, true);
+  });
 }
 
 export async function listMyBookings(): Promise<ApiResult<{ bookings: BuddyBooking[] }>> {
@@ -537,7 +537,7 @@ export async function listMyBookings(): Promise<ApiResult<{ bookings: BuddyBooki
 }
 
 export async function getBooking(bookingId: string): Promise<ApiResult<{ booking: BuddyBooking | null }>> {
-  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}`,{},true);
+  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}`);
 }
 
 export async function cancelBooking(
@@ -546,9 +546,9 @@ export async function cancelBooking(
   cancelTerms?: BuddyBooking['cancelTerms'],
 ): Promise<ApiResult<{ ok: boolean; payment?: BuddyCancelledPayment }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/cancel`, {
-    method: 'POST',
+    method: 'POST', limitMs: PROVIDER_ANSWER_MS, // the server also asks the payment provider to stop open payments
     body: JSON.stringify({ cancellation_reason: reason?.trim() || undefined, cancelTerms }),
-  }, true);
+  });
 }
 
 // ── Reviews ───────────────────────────────────────────────────────────────────
@@ -615,21 +615,20 @@ export async function submitProfileForReview(opts?: {
   acceptBoundaries?: boolean;
 }): Promise<ProfileSubmitResult> {
   try {
-    const headers = await authHeaders();
+    return await answerWithin(CHANGE_ANSWER_MS, async (signal): Promise<ProfileSubmitResult> => {
+    const headers = await authHeaders(); if (signal.aborted) return { ok: false, error: 'no_answer' };
     const res = await fetch(`${apiBase()}/api/me/buddy-profile/submit`, {
-      method: 'POST',
+      method: 'POST', signal,
       headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify(opts ?? {}),
     });
-    const body = await res.json().catch(() => ({})) as Record<string, unknown>;
+    const body = await res.json().catch(() => (res.status === 502 || res.status === 504 ? { error: 'no_answer' } : {})) as Record<string, unknown>;
     if (!res.ok) {
       // Preserve full body so callers can read missing[], verification_status, etc.
       return { ok: false, ...body } as ProfileSubmitResult;
     }
-    return { ok: true, ...body } as ProfileSubmitResult;
-  } catch (err: any) {
-    return { ok: false, error: err?.message ?? 'network_error' };
-  }
+    return { ok: true, ...body } as ProfileSubmitResult; }, { ok: false, error: 'no_answer' });
+  } catch { return { ok: false, error: 'no_answer' }; }
 }
 
 // ── Saved ─────────────────────────────────────────────────────────────────────
@@ -893,13 +892,13 @@ export interface LateRescue {
 }
 export type CashRescueAlert = {offer:string;proof:string;service:string;market:string;meeting:string;party:number;start:string;end:string;expires:string;price:number;responded:boolean};
 export function cashRescueAlerts(response?:{offer:string;proof:string;accept:boolean}) {
-  return apiFetch<{alerts:CashRescueAlert[]}>('/api/rent-a-buddy/rescue-alerts',response?{method:'POST',body:JSON.stringify(response)}:undefined,true);
+  return apiFetch<{alerts:CashRescueAlert[]}>('/api/rent-a-buddy/rescue-alerts',response?{method:'POST',body:JSON.stringify(response)}:undefined);
 }
 export function setCashRescueWait(id:string,generation:number,revision:number,minutes:number) {
-  return apiFetch<{ok:true}>('/api/rent-a-buddy/bookings/'+id+'/late-rescue',{method:'POST',body:JSON.stringify({action:'wait',generation,revision,minutes})});
+  return answerWithin(ANSWER_LIMIT_MS, signal => apiFetch<{ok:true}>('/api/rent-a-buddy/bookings/'+id+'/late-rescue',{method:'POST',body:JSON.stringify({action:'wait',generation,revision,minutes}),signal}), NO_ANSWER);
 }
 export function getLateRescue(id: string) {
-  return answerWithin(ANSWER_LIMIT_MS, signal => apiFetch<LateRescue>(`/api/rent-a-buddy/bookings/${id}/late-rescue`, {signal}, true), NO_ANSWER);
+  return answerWithin(ANSWER_LIMIT_MS, signal => apiFetch<LateRescue>(`/api/rent-a-buddy/bookings/${id}/late-rescue`, {signal}), NO_ANSWER);
 }
 export function changeLateRescue(
   id: string,
@@ -908,26 +907,26 @@ export function changeLateRescue(
   revision: number,
   instant?: string | null,
 ) {
-  return apiFetch<{ ok: true }>(`/api/rent-a-buddy/bookings/${id}/late-rescue`, {
-    method: 'POST',
+  return answerWithin(ANSWER_LIMIT_MS, signal => apiFetch<{ ok: true }>(`/api/rent-a-buddy/bookings/${id}/late-rescue`, {
+    method: 'POST', signal,
     body: JSON.stringify({
       action,
       generation,
       revision,
       ...(action === 'shorten' ? { returnBy: instant } : { eta: instant }),
     }),
-  });
+  }), NO_ANSWER);
 }
 
-async function rabDeviceRequest<T>(path:string,body:unknown,includeTransportStatus=false,signal?:AbortSignal):Promise<ApiResult<T>> {
+async function rabDeviceRequest<T>(path:string,body:unknown,signal:AbortSignal):Promise<ApiResult<T>> {
   try {
     const {rabDeviceHeaders}=await import('./rabDevice.ts');
-    return await apiFetch<T>(path,{method:'POST',headers:await rabDeviceHeaders(),body:JSON.stringify(body),signal},includeTransportStatus);
+    return await apiFetch<T>(path,{method:'POST',headers:await rabDeviceHeaders(),body:JSON.stringify(body),signal});
   } catch {return {ok:false,error:'registered_device_required'};}
 }
 export function verifyRescueMeetup(id:string,generation:number,revision:number,seconds:number,totalMinor:number,code:string|null,prepare=false){
-  return rabDeviceRequest<{code?:string;expiresAt?:string;verifiedAt?:string;error?:string;prepared?:boolean}>(
-    `/api/rent-a-buddy/bookings/${id}/rescue-meetup`,{generation,revision,seconds,totalMinor,code,prepare});
+  return answerWithin(ANSWER_LIMIT_MS, signal => rabDeviceRequest<{code?:string;expiresAt?:string;verifiedAt?:string;error?:string;prepared?:boolean}>(
+    `/api/rent-a-buddy/bookings/${id}/rescue-meetup`,{generation,revision,seconds,totalMinor,code,prepare},signal), NO_ANSWER);
 }
 export interface ApproachGrant {
   state:'off'|'closed'|'offered'|'current'|'stale'|'awaiting_position'|'new_device'|'stopped';
@@ -935,7 +934,7 @@ export interface ApproachGrant {
 }
 export function approachAction(id:string,action:'offer'|'accept'|'publish'|'read'|'stop',data:Record<string,unknown>={}){
   const path=`/api/rent-a-buddy/bookings/${id}/approach`;
-  return answerWithin(ANSWER_LIMIT_MS, signal => action==='stop'?apiFetch<ApproachGrant>(path,{method:'POST',body:JSON.stringify({action,data}),signal},true):rabDeviceRequest<ApproachGrant>(path,{action,data},true,signal), NO_ANSWER);
+  return answerWithin(ANSWER_LIMIT_MS, signal => action==='stop'?apiFetch<ApproachGrant>(path,{method:'POST',body:JSON.stringify({action,data}),signal}):rabDeviceRequest<ApproachGrant>(path,{action,data},signal), NO_ANSWER);
 }
 export function getRecoveryOptions(offerId:string) {
   return apiFetch<RecoveryOptions>(`/api/rent-a-buddy/bookings/${offerId}/recovery`);
@@ -1009,7 +1008,7 @@ export async function addExtraTime(bookingId: string, hours: number): Promise<Ap
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/add-time`, {
     method: 'POST',
     body: JSON.stringify({ hours }),
-  }, true);
+  });
 }
 
 export async function confirmCashBalance(
@@ -1100,16 +1099,15 @@ export async function safetyCheckin(
   });
 }
 
-export async function feelUnsafe(bookingId: string, details?: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/safety/feel-unsafe`, {
-    method: 'POST',
-    body: JSON.stringify({ details }),
-  });
+/** Every alert goes to one route, with the booking it is about. `guessed`: the app picked it and no person did, so the server may name the meeting of now instead. */ export async function feelUnsafe(bookingId: string | null, details?: string, guessed = false): Promise<ApiResult<SafetyAlertStored>> {
+  const press = (path: string) => apiFetch<SafetyAlertStored>(path, { method: 'POST', limitMs: ANSWER_LIMIT_MS, body: JSON.stringify({ bookingId, details, guessed, tzOffsetMinutes: -new Date().getTimezoneOffset() }) }); // then the screen says to call for help
+  const account = signedInAccount(), res = await press('/api/rent-a-buddy/safety/alert'), unknownRoute = !res.ok && res.httpStatus === 404 && res.error === 'HTTP 404'; // an older server: no route, so no error of its own
+  return unknownRoute && bookingId && signedInAccount() === account ? press(`/api/rent-a-buddy/bookings/${bookingId}/safety/feel-unsafe`) : res;
 }
 
 export async function endBookingEarly(bookingId: string, reason?: string): Promise<ApiResult<{ ok: boolean }>> {
   const owner = captureMessagingOwnerRequest();
-  const press = () => apiFetch<{ ok: boolean }>(`/api/rent-a-buddy/bookings/${bookingId}/safety/end-early`, { method: 'POST', body: JSON.stringify({ reason }) });
+  const press = () => apiFetch<{ ok: boolean }>(`/api/rent-a-buddy/bookings/${bookingId}/safety/end-early`, { method: 'POST', body: JSON.stringify({ reason }), limitMs: READ_ANSWER_MS });
   let r = await press(); // "report_not_stored" or `reportStored: false`: the session is over, but the report is not with the safety team
   if (!r.ok && (r.error === 'report_not_stored' || r.reportStored === false) && owner) {
     await new Promise(resolve => setTimeout(resolve, 1500));
@@ -1135,7 +1133,7 @@ export async function triggerEmergencyPhrase(bookingId: string): Promise<ApiResu
   options: EmergencyPhraseOption[];
 }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/safety/emergency-phrase`, {
-    method: 'POST',
+    method: 'POST', limitMs: ANSWER_LIMIT_MS,
     body: JSON.stringify({}),
   });
 }
@@ -1154,7 +1152,7 @@ export async function updateMyBuddyProfile(patch: Partial<BuddyProfile>): Promis
 }
 
 export async function getMyRequests(): Promise<ApiResult<{ requests: BuddyBooking[] }>> {
-  return apiFetch('/api/rent-a-buddy/me/requests');
+  return apiFetch('/api/rent-a-buddy/me/requests?old=1'); // with old sessions that were never closed: the rule of rentABuddySafetyBooking.ts knows them
 }
 
 // ── Availability settings ──────────────────────────────────────────────────────
@@ -1375,7 +1373,7 @@ export async function runMatch(city: string, preferences?: MatchPreferences, lim
   total: number;
 }>> {
   return apiFetch('/api/rent-a-buddy/match', {
-    method: 'POST',
+    method: 'POST', read: true,
     body: JSON.stringify({ city, preferences, limit }),
   });
 }
@@ -1479,7 +1477,7 @@ export interface MarketCheckout {
     gap?:{tripId:string;returnBy:string;brief:Record<string,unknown>;plan:Record<string,unknown>};meetingPlace:string|null;includedServices:string[];addonsOffered:unknown[];message:string|null;paymentMode:string};
 }
 export async function acceptOffer(offerId: string): Promise<ApiResult<MarketCheckout>> {
-  return apiFetch(`/api/rent-a-buddy/offers/${offerId}/accept`, { method: 'POST',body:JSON.stringify({appointmentProtocol:1}) });
+  return apiFetch(`/api/rent-a-buddy/offers/${offerId}/accept`, { method: 'POST',body:JSON.stringify({appointmentProtocol:1}),read:true }); // answers with the terms and writes nothing
 }
 
 export async function declineOffer(offerId: string): Promise<ApiResult<{ ok: boolean }>> {
@@ -2075,7 +2073,7 @@ export async function openDispute(
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/dispute`, {
     method: 'POST',
     body: JSON.stringify({ reason }),
-  }, true);
+  });
 }
 
 export async function reportNoShow(
@@ -2140,7 +2138,7 @@ export async function rebookBooking(
   return apiFetch(`/api/buddy-bookings/${originalBookingId}/rebook`, {
     method: 'POST',
     body: JSON.stringify(payload),
-  }, true);
+  });
 }
 
 // ── Testing-mode wiring (lane tm-rab, WP-01) ──────────────────────────────────
@@ -2272,7 +2270,7 @@ export const listServiceAppeals=()=>apiFetch<ReviewAppealCase[]>('/api/rent-a-bu
 export const decideServiceAppeal=(id:string,uphold:boolean,reason:string)=>apiFetch<null>(`/api/rent-a-buddy/admin/review-appeals/${id}`,{method:'POST',body:JSON.stringify({uphold,reason})});
 export const listSegmentCases=()=>apiFetch<SegmentCase[]>('/api/rent-a-buddy/admin/segment-settlements'); /** Can anybody else decide the cases that are never listed for this administrator, those of their own bookings? */ export const readSegmentCaseReaders=()=>apiFetch<{otherAdministrator:boolean}>('/api/rent-a-buddy/admin/segment-settlements/readers');
 export type SegmentCorrection = { paymentId:string; deliveredMilestones:string[]; taxCreditMinor:number; taxReference:string|null };
-export const decideSegmentCase=(id:string,dueMinor:number,reference:string,correction?:SegmentCorrection)=>apiFetch<SegmentStatement>(`/api/rent-a-buddy/admin/segment-settlements/${id}`,{method:'POST',body:JSON.stringify({dueMinor,reference,correction})});
+export const decideSegmentCase=(id:string,dueMinor:number,reference:string,correction?:SegmentCorrection)=>apiFetch<SegmentStatement>(`/api/rent-a-buddy/admin/segment-settlements/${id}`,{method:'POST',body:JSON.stringify({dueMinor,reference,correction}),limitMs:PROVIDER_ANSWER_MS});
 
 export type PayoutDisposition = 'unresolved' | 'platform_funded' | 'provider_responsibility';
 export type PayoutDecision = { paymentId: string; payoutId: string; revision: number; disposition: PayoutDisposition; reference: string };
@@ -2312,7 +2310,7 @@ type AgendaCommand =
   | { action: 'approve' | 'decline'; revision: number; generation: number; changeId: string };
 export function sessionAgenda(id: string, command: AgendaCommand) {
   return apiFetch<SessionAgenda>(`/api/rent-a-buddy/bookings/${id}/agenda`, {
-    method: 'POST',
+    method: 'POST', read: command.action === 'read',
     body: JSON.stringify(command),
   });
 }
@@ -2336,7 +2334,7 @@ export function changeSlotAlert(
   sourceVersion?: number,
 ) {
   return apiFetch<{ watchId: string | null }>('/api/rent-a-buddy/appointments/slot-alert', {
-    method: 'POST',
+    method: 'POST', read: action === 'status',
     body: JSON.stringify({ action, buddyId, digest, sourceVersion }),
   });
 }
@@ -2362,9 +2360,16 @@ export interface RefundRequestView {
 }
 const refundRequestPath = (bookingId: string) => `/api/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/refund-request`;
 export function getRefundRequest(bookingId: string) {
-  return apiFetch<RefundRequestView>(refundRequestPath(bookingId), {}, true);
+  return apiFetch<RefundRequestView>(refundRequestPath(bookingId));
 }
 /** `after` is the finished request on the screen, or null. Sending the same thing again is the same request. */
 export function submitRefundRequest(bookingId: string, body: { reason: RefundReason; details: string; after: string | null }) {
-  return apiFetch<RefundRequestView>(refundRequestPath(bookingId), { method: 'POST', body: JSON.stringify(body) }, true);
+  return apiFetch<RefundRequestView>(refundRequestPath(bookingId), { method: 'POST', body: JSON.stringify(body), limitMs: PROVIDER_ANSWER_MS });
 }
+
+/** A booking as the server saw it when the alert was stored. `kind`: its place in the rule of rentABuddySafetyBooking.ts, or null. */
+export interface AlertBooking { bookingId: string; kind: SafetyBookingKind | null; status: string; date: string; startTime: string | null; endedAt: string | null; person: string | null }
+/** The booking an alert names (`bookingId` null: none), whether that is certain, and the others that are plausible. `unread`: the server could not read the bookings and looks again. */
+export type AlertAbout = (AlertBooking | { bookingId: null }) & { certain: boolean; unread?: boolean; others: AlertBooking[] };
+/** An alert the safety team has. An older server says nothing about the booking. */
+export interface SafetyAlertStored { ok: boolean; about?: AlertAbout }

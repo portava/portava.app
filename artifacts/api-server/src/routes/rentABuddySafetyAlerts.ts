@@ -46,7 +46,7 @@ function readFailed(req: any, res: any, err: unknown): void {
 router.get("/rent-a-buddy/admin/safety/events/count", asyncHandler(async (req, res) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const own = await ownCasesOr500(req, res, admin.sc, admin.userId, EVENTS);
+  const own = await ownCasesOr500(req, res, admin.sc, admin.userId, EVENTS, (q) => q.in("event_status", ["open", "reviewing"]));
   if (!own) return;
   try {
     const [open, urgent, reviewing, held_long] = await Promise.all([
@@ -88,7 +88,7 @@ router.patch("/rent-a-buddy/admin/safety/events/:eventId", asyncHandler(async (r
   const loud = (why: object, message: string) => req.log?.error?.({ eventId, adminId, action, ...why }, `safety alert: ${message}`);
   const notChanged = () => sendError(res, "db_error", "The alert was not changed. Please try again.", { exposeDetail: true });
 
-  const own = await ownCasesOr500(req, res, sc, adminId, EVENTS);
+  const own = await ownCasesOr500(req, res, sc, adminId, EVENTS, (q) => q.eq("id", eventId)); // whatever its status is
   if (!own) return;
   try {
     const { data: event, error } = await sc.from("rent_buddy_safety_events")

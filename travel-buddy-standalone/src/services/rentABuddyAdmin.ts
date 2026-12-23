@@ -501,7 +501,7 @@ export interface SafetyAlert {
   id: string;
   event_status: SafetyAlertStatus;
   created_at: string;
-  booking_id: string;
+  booking_id: string | null;
   event_type: string;
   metadata: Record<string, unknown> | null;
   reporter: SafetyAlertPerson | null;
@@ -511,6 +511,8 @@ export interface SafetyAlert {
     booking_date: string | null; start_time: string | null; duration_h: number | null;
   } | null;
   history: SafetyAlertStep[];
+  /** The other bookings the alert may be about, or that the app had named. Missing from an older server. */
+  noted?: Array<{ booking_id: string; booking_date: string | null; start_time: string | null; person: SafetyAlertPerson | null }>;
   /** Taken more than an hour ago and not closed. */
   held_long: boolean;
 }

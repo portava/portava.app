@@ -111,6 +111,9 @@ beforeEach(() => {
   _forgetAlertProgress();
   _resetRateLimit();
   errors.length = logged.length = 0;
+  // The bookings of the tests before are over. An alert notes every other meeting of now of the person, and nobody on one of those is told.
+  if (bookings.length > 0) exec(`SET LOCAL session_replication_role = replica;
+    UPDATE public.rent_buddy_bookings SET status='completed', started_at=now()-interval '5 days', completed_at=now()-interval '5 days'+interval '3 hours' WHERE id IN (${bookings.map((b) => `'${b}'`).join(",")});`, { single: true });
   booking = book(profile);
 });
 
@@ -844,6 +847,20 @@ describe("the notice to administrators", { skip }, () => {
     }
   });
 
+  it("is not sent to an administrator who is on another booking of now of the person who presses, and is not in their list", async () => {
+    const beside = book(adminProfile);
+    for (const path of ["feel-unsafe", "emergency-phrase"]) {
+      const at = book(profile);
+      assert.equal((await press(traveler, path, {}, at)).status, 200);
+      const alert = events(at)[0]!;
+      assert.ok(alert.metadata.about.others.some((o: Row) => o.booking_id === beside), path);
+      const telling = await tellAdministrators(bridge.client, alert.id, log); // after the one that the route started
+      assert.deepEqual([telling.complete, telling.concerned.includes(adminBuddy)], [true, true], path);
+      assert.deepEqual(forUs(notices(alert.id)).map((n) => n.user_id).sort(), [adminA, adminB].sort(), path);
+      assert.deepEqual([(await all(adminBuddy)).some((e) => e.id === alert.id), (await all(adminA)).some((e) => e.id === alert.id)], [false, true], path);
+    }
+  });
+
   it("who is on the booking cannot be read: the person is answered, nobody is told, it is logged and then repeated", async () => {
     // The route reads the booking too, so only the notifier's read of the Buddy's account is refused.
     const fault = ({ method, target, params }: any) => method === "GET" && target === "rent_buddy_profiles" && params.get("id")?.startsWith("in.")
@@ -965,7 +982,7 @@ describe("the notice to administrators", { skip }, () => {
     assert.equal(told(pair[0]!) + told(pair[1]!), 3, "two at the same moment");
     const last = book(profile), x = store("feel_unsafe", 0, last), y = store("feel_unsafe", 0, last);
     await tell(x);
-    await withFault((q: any) => (q.method === "GET" && q.target === "notifications" && q.params.has("source_id") ? { status: 500, body: { code: "57014", message: "down" } } : null), () => tell(y));
+    await withFault((q: any) => (q.method === "GET" && q.target === "notifications" && q.params.get("user_id")?.startsWith("in.") ? { status: 500, body: { code: "57014", message: "down" } } : null), () => tell(y));
     assert.equal(told(y), 3, "unknown who knows already: better twice than not at all");
   });
 
@@ -1149,7 +1166,7 @@ describe("the notice to administrators", { skip }, () => {
       assert.equal(await repeatUntoldAlerts(half, Date.now(), log), true);
       assert.ok(Date.now() - startedAt < 20_000);
       assert.deepEqual([forUs(notices(stuck)).length, forUs(notices(other)).length], [0, 3]);
-      assert.match(logged.join(" | "), /no answer within 1500 ms/);
+      assert.match(logged.join(" | "), /reading whom the alert concerns: no answer within 750 ms/); // half of the attempt: the other half is for a notice that names nobody
       _setAlertLimits();
       assert.equal(await repeatUntoldAlerts(bridge.client, Date.now() + 31_000, log), true);
       assert.deepEqual([forUs(notices(stuck)).length, forUs(notices(other)).length], [3, 3]);

@@ -38,7 +38,7 @@ const TOK = "tok-me";
 /** Tables whose writes should be rejected, to simulate a DB fault. */
 let failWritesOn = new Set<string>();
 /** Every write the handler attempted, so a test can prove it was even tried. */
-let attempted: string[] = [];
+let attempted: string[] = [], errors: string[] = [];
 
 const DB_ERROR = { message: "permission denied for table", code: "42501", details: "", hint: "" };
 
@@ -114,7 +114,7 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    (req as any).log = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
+    (req as any).log = { info: () => {}, warn: () => {}, error: (...args: unknown[]) => { errors.push(JSON.stringify(args)); }, debug: () => {} };
     next();
   });
   app.use("/api", rentABuddyRouter);
@@ -131,7 +131,7 @@ after(() => {
 
 beforeEach(() => {
   failWritesOn = new Set();
-  attempted = [];
+  attempted = []; errors = [];
   const c = makeClient();
   _setTestClient(c, true);
   _setTestServiceClient(c);
@@ -165,12 +165,46 @@ describe("a rejected safety-event write must not return 200", () => {
     assert.notEqual(body.travelerOnly, true, "the duress prompt must not be shown when the duress event was not recorded");
   });
 
-  it("feel-unsafe also fails when only the booking flag is rejected", async () => {
-    // The safety event lands but the booking is left un-flagged, so the admin
-    // queue cannot correlate it. Still a failure, not a success.
+  it("feel-unsafe is ok when only the mark on the booking is rejected, and that is logged", async () => {
+    // The alert is stored, names its booking and is on its way to the administrators.
+    // An error here told a person in danger that nobody had been told.
     failWritesOn.add("rent_buddy_bookings");
-    const res = await post(`${SAFETY}/feel-unsafe`);
-    assert.notEqual(res.status, 200);
+    const res = await post(`${SAFETY}/feel-unsafe`, { note: "he followed me" });
+    assert.deepEqual([res.status, await res.json()], [200, { ok: true }]);
+    assert.ok(attempted.includes("insert:rent_buddy_safety_events") && attempted.includes("update:rent_buddy_bookings"));
+    const logged = errors.filter((line) => line.includes("could not be marked"));
+    assert.equal(logged.length, 1);
+    assert.ok(logged[0]!.includes(BOOKING) && !logged[0]!.includes("he followed me"));
+  });
+
+  it("emergency-phrase gives its prompt when only the mark on the booking is rejected, and that is logged", async () => {
+    failWritesOn.add("rent_buddy_bookings");
+    const res = await post(`${SAFETY}/emergency-phrase`);
+    assert.equal(res.status, 200);
+    assert.equal(((await res.json()) as any).travelerOnly, true);
+    assert.ok(attempted.includes("insert:rent_buddy_safety_events") && attempted.includes("update:rent_buddy_bookings"));
+    const logged = errors.filter((line) => line.includes("could not be marked"));
+    assert.equal(logged.length, 1);
+    assert.ok(logged[0]!.includes(BOOKING) && !logged[0]!.includes("passport"));
+  });
+
+  it("a report is refused when it is not stored, and only then", async () => {
+    failWritesOn.add("rent_buddy_support_reports");
+    assert.equal((await post(`/rent-a-buddy/bookings/${BOOKING}/report`, { reason: "safety_concern" })).status, 500);
+    // What follows the report is refused: the flag about its text, and clearing the Compass cache.
+    failWritesOn = new Set(["rent_buddy_policy_flags", "compass_feed_cache", "compass_cache_invalidations"]);
+    const res = await post(`/rent-a-buddy/bookings/${BOOKING}/report`, { reason: "safety_concern", details: "He asked for an escort" });
+    assert.deepEqual([res.status, await res.json()], [201, { ok: true }]);
+    assert.ok(attempted.includes("insert:rent_buddy_policy_flags"));
+  });
+
+  it("a check-in is refused when it is not stored, and its alert does not decide the answer", async () => {
+    failWritesOn.add("rent_buddy_safety_checkins");
+    assert.equal((await post(`${SAFETY}/checkin`, { checkinType: "uncomfortable" })).status, 500);
+    failWritesOn = new Set(["rent_buddy_safety_events"]);
+    const res = await post(`${SAFETY}/checkin`, { checkinType: "uncomfortable" });
+    assert.deepEqual([res.status, await res.json()], [200, { ok: true }]);
+    assert.ok(errors.some((line) => line.includes("NOT STORED")));
   });
 });
 

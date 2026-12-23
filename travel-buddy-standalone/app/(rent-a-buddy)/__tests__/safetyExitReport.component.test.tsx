@@ -14,10 +14,11 @@ import { Alert } from 'react-native';
 import { act, render, fireEvent, screen } from '@testing-library/react-native';
 
 const mockReplace = jest.fn();
+let mockBookingId: string | undefined = 'bk-1';
 // NOTE: intentional stub — only replace/push/back and the booking id param are read.
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn(), replace: (...a: unknown[]) => mockReplace(...a), canGoBack: () => true },
-  useLocalSearchParams: () => ({ bookingId: 'bk-1' }),
+  useLocalSearchParams: () => ({ bookingId: mockBookingId }), useFocusEffect: (effect: () => void | (() => void)) => require('react').useEffect(effect, [effect]),
 }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -42,13 +43,14 @@ jest.mock('../../../src/services/messagingOwnerRequest.ts', () => ({
   captureMessagingOwnerRequest: () => ({isCurrent: mockCurrent}),
 }));
 import { feelUnsafe, triggerEmergencyPhrase, endBookingEarly } from '../../../src/services/rentABuddy';
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope';
 import RentABuddyActive from '../active';
 import BuddySafetyTools from '../buddy-dashboard/safety';
 
 const BOOKING = {
   id: 'bk-1', buddyId: 'bp', travelerId: 't', packageId: null, tripId: null, bookingDate: '2026-10-10', startTime: '10:00', durationH: 2,
   groupSize: 1, city: 'Testville', category: 'city', notes: null, totalUsd: 60, status: 'in_progress', cancelledAt: null, confirmedAt: null,
-  completedAt: null, createdAt: '', updatedAt: '', routePlan: [], telegraphThreadId: null,
+  completedAt: null, startedAt: '2026-10-10T10:00:00.000Z', travelerName: 'Tess', createdAt: '', updatedAt: '', routePlan: [], telegraphThreadId: null,
 };
 type Answer = [number, object];
 const LOST: Answer = [500, { error: 'report_not_stored', status: 'completed' }];
@@ -59,8 +61,8 @@ const originalFetch = global.fetch;
 const alerts = () => (Alert.alert as jest.Mock).mock.calls as Array<[string, string, Array<{ text: string; onPress?: () => void }>]>;
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  mockReplace.mockReset();
+  jest.useFakeTimers({ now: new Date(BOOKING.startedAt).getTime() + 3_600_000 }); // the session is running
+  mockReplace.mockReset(); mockBookingId = 'bk-1';
   mockCurrent.mockReturnValue(true);
   exits = []; reasons = [];
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -179,4 +181,267 @@ it('does not send a report from a replacement account', async () => {
   await pass(1500);
   expect(await result).toMatchObject({ok:false, error:'report_not_stored'});
   expect(reasons).toHaveLength(1);
+});
+
+it('the alert to the safety team is answered for within ten seconds, and does not wait for the end of the session', async () => {
+  const answered = global.fetch;
+  const asked: string[] = [];
+  global.fetch = ((url: string, init?: RequestInit) => { if (init?.method === 'POST') { asked.push(url); return new Promise(() => {}); } return answered(url, init); }) as never;
+  await render(<RentABuddyActive />);
+  await pass(1);
+  await fireEvent.press(screen.getByText(/unsafe/i));
+  await act(async () => { alerts().at(-1)![2].find((b) => /safety team/i.test(b.text))!.onPress!(); });
+  await pass(9_000);
+  const before = alerts().length;
+  await pass(1_000);
+  expect(alerts().length).toBe(before + 1);
+  expect(alerts().at(-1)!.slice(0, 2).join(': ')).toMatch(/call local emergency services now/i);
+  expect(asked.filter((u) => u.endsWith('/safety/alert'))).toHaveLength(1);
+});
+
+describe('the emergency phrase and "I feel unsafe" of the traveller', () => {
+  /** Presses one of them; `answer` is what the server says to it. */
+  const start = async (what: 'phrase' | 'unsafe', answer: () => Promise<unknown>) => {
+    const answered = global.fetch;
+    global.fetch = ((url: string, init?: RequestInit) => (/emergency-phrase$|safety\/alert$/.test(url) ? answer() : answered(url, init))) as never;
+    exits = [STORED];
+    await render(<RentABuddyActive />);
+    await pass(1);
+    if (what === 'phrase') await act(async () => { fireEvent.press(screen.getByTestId('active-emergency-phrase')); await jest.advanceTimersByTimeAsync(0); });
+    else {
+      await fireEvent.press(screen.getByText(/unsafe/i));
+      await act(async () => { alerts().at(-1)![2].find((b) => /safety team/i.test(b.text))!.onPress!(); });
+    }
+    await pass(1);
+  };
+  const reply = (status: number, body: object) => ({ ok: status < 300, status, json: async () => body });
+  beforeEach(() => setDiscoveryViewerFromSession('me'));
+  afterEach(() => setDiscoveryViewerFromSession(null));
+
+  it.each([
+    ['met an error of the server', 500, 'db_error', 'Safety check may not be recorded', /may or may not have been recorded.*emergency services/],
+    ['was refused', 403, 'forbidden', 'Safety check not recorded', /emergency services/],
+  ])('a phrase that %s: what is known is said, with the call', async (_, status, error, title, text) => {
+    await start('phrase', async () => reply(status, { error }));
+    expect(alerts().at(-1)!.slice(0, 2)).toEqual([title, expect.stringMatching(text)]);
+    expect(alerts().at(-1)![2].map((b) => b.text)).toContain('Call emergency services');
+  });
+
+  it.each([['phrase', 200], ['phrase', 401], ['unsafe', 200], ['unsafe', 401]] as const)('%s, %i after the login changed: another account is told nothing, a person who is signed out how to get help', async (what, status) => {
+    for (const next of ['somebody-else', null]) {
+      setDiscoveryViewerFromSession('me');
+      let yes!: (r: unknown) => void;
+      await start(what, () => new Promise((done) => { yes = done; }));
+      const told = alerts().length;
+      await act(async () => { setDiscoveryViewerFromSession(next); });
+      await act(async () => { yes(reply(status, status === 200 ? { ok: true, prompt: 'Are you okay?', options: [] } : { error: 'unauthenticated' })); });
+      await pass(1);
+      expect(screen.queryByText('Are you okay?')).toBeNull();
+      expect(alerts().slice(told).map((a) => a.slice(0, 2))).toEqual(next ? [] : [['You are signed out', 'If you are in danger, call local emergency services now.']]);
+      if (!next) expect(alerts().at(-1)![2].map((b) => b.text)).toContain('Call emergency services');
+      await screen.unmount();
+    }
+  });
+
+  it.each([['did not answer', () => Promise.reject(new Error('offline')), 'No reply yet', /may or may not have arrived/], ['refused', async () => reply(500, { error: 'db_error' }), 'Could not reach support', /^Please call/]] as const)('contact support: the server %s', async (_, answer, title, text) => {
+    await start('phrase', async () => reply(200, { prompt: 'Are you okay?', options: [{ id: 'contact_support', label: 'Contact support' }] }));
+    global.fetch = (() => answer()) as never;
+    await act(async () => { fireEvent.press(screen.getByTestId('phrase-option-contact_support')); await jest.advanceTimersByTimeAsync(1); });
+    expect(alerts().at(-1)!.slice(0, 2)).toEqual([title, expect.stringMatching(text)]);
+    expect(alerts().at(-1)![2].map((b) => b.text)).toContain('Call emergency services');
+  });
+
+  it.each([[201, true], [500, false]])('Safe Return from the phrase is shown as on only when it was recorded (%i)', async (status, on) => {
+    await start('phrase', async () => reply(200, { prompt: 'Are you okay?', options: [{ id: 'safe_return', label: 'Start Safe Return' }] }));
+    global.fetch = (async () => reply(status, status === 201 ? { checkin: { id: 'c1' } } : { error: 'db_error' })) as never;
+    await act(async () => { fireEvent.press(screen.getByTestId('phrase-option-safe_return')); await jest.advanceTimersByTimeAsync(1); });
+    expect(screen.getAllByRole('switch')[0]!.props.value).toBe(on);
+  });
+});
+
+describe('the alert of the traveller, whatever the screen shows', () => {
+  const reply = (status: number, body: object) => ({ ok: status < 300, status, json: async () => body });
+  let posts: Array<[string, any]>;
+  /** `booking`: the answer to the read of the session. `posted`: the answers to everything that is sent. */
+  const start = async (booking: () => Promise<unknown>, posted: (path: string) => unknown = () => reply(200, { ok: true })) => {
+    posts = [];
+    global.fetch = (async (url: string, init?: RequestInit) => {
+      if (init?.method !== 'POST') return booking();
+      const path = url.replace(/^.*\/rent-a-buddy/, '');
+      posts.push([path, init.body ? JSON.parse(String(init.body)) : null]);
+      return posted(path);
+    }) as never;
+    await render(<RentABuddyActive />);
+    await pass(1);
+  };
+  const press = async () => {
+    await fireEvent.press(screen.getByText('I feel unsafe'));
+    const asked = alerts().at(-1)!;
+    await act(async () => { asked[2].find((b) => b.text === 'Notify safety team')!.onPress!(); });
+    await pass(1);
+    return asked;
+  };
+  const CAREFUL = /We cannot say when they will read it\. If you are in danger, call local emergency services now\./;
+  beforeEach(() => setDiscoveryViewerFromSession('me'));
+  afterEach(async () => { await screen.unmount(); setDiscoveryViewerFromSession(null); });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['is loading', () => new Promise(() => {})],
+    ['is refused', async () => reply(403, { error: 'forbidden' })],
+    ['could not be loaded', async () => reply(500, { error: 'db_error' })],
+    ['is switched off', async () => reply(503, { error: 'feature_disabled', gate: 'rent_buddy_enabled' })],
+  ])('the session %s: the alert and the call are there', async (_, booking) => {
+    await start(booking);
+    expect(screen.getByTestId('emergency-call')).toBeTruthy();
+    const asked = await press();
+    expect(asked[1]).toMatch(CAREFUL);
+    expect(posts[0]).toEqual(['/safety/alert', expect.objectContaining({ bookingId: 'bk-1', guessed: false })]);
+    expect(alerts().some((a) => a[0] === 'Safety team notified' && CAREFUL.test(a[1]))).toBe(true);
+  });
+
+  it('opened without a booking: the alert goes out without one, and nothing is ended', async () => {
+    mockBookingId = undefined;
+    await start(async () => reply(200, { booking: BOOKING }), () => reply(200, { ok: true, about: { bookingId: null, certain: false, others: [] } }));
+    await press();
+    expect(posts).toEqual([['/safety/alert', expect.objectContaining({ bookingId: null })]]);
+    expect(alerts().at(-1)![1]).toMatch(/It names you, but no booking, because we found no session\./);
+  });
+
+  const NAMES = { bookingId: 'bk-1', kind: 'running', status: 'in_progress', date: '2026-10-10', startTime: '10:00:00', endedAt: null, person: 'Bo', certain: true, others: [] };
+  it('the text is what the server answered, and another plausible booking can be chosen from the answer alone', async () => {
+    const other = (id: string, person: string) => ({ ...NAMES, bookingId: id, person, kind: 'near', status: 'scheduled', startTime: '13:00:00' });
+    await start(async () => reply(500, {}), () => reply(200, { ok: true, about: posts.length === 1 ? { ...NAMES, certain: false, others: [other('bk-2', 'Eve'), other('bk-3', 'Flo')] } : { ...other('bk-3', 'Flo'), certain: true, others: [] } }));
+    await press();
+    expect(alerts().at(-1)![1]).toMatch(/It names your session with Bo on .*, which is running now\. We are not sure that this is the right one\. It may also be about your booking with Eve .*; or your booking with Flo .* at 13:00, which nobody has started yet\. We cannot/);
+    for (const [text, asked] of [['It is about another one', /names your booking with Eve/], ['Another one', /names your booking with Flo/]] as const) {
+      await act(async () => { alerts().at(-1)![2].find((b) => b.text === text)!.onPress!(); });
+      expect(alerts().at(-1)![1]).toMatch(asked);
+    }
+    expect(alerts().at(-1)![2].map((b) => b.text)).toEqual(['Cancel', 'Send it']);
+    expect(posts).toHaveLength(1);
+    await act(async () => { alerts().at(-1)![2].find((b) => b.text === 'Send it')!.onPress!(); });
+    await pass(1);
+    expect(posts.at(-1)).toEqual(['/safety/alert', expect.objectContaining({ bookingId: 'bk-3', guessed: false })]);
+    expect(alerts().at(-1)![1]).toMatch(/It names your booking with Flo/);
+    expect(alerts().at(-1)![2].map((b) => b.text)).toEqual(['OK', 'Call emergency services']); // certain now: nothing to choose
+  });
+
+  it('only a session that was read as running is ended with the alert, and only then it is offered', async () => {
+    for (const [status, ends] of [['in_progress', true], ['scheduled', false], ['completed', false], ['disputed', false], [null, false]] as const) {
+      await start(async () => (status ? reply(200, { booking: { ...BOOKING, status } }) : reply(500, {})), () => reply(200, { ok: true, about: NAMES }));
+      const asked = await press();
+      expect([status, /and end the session/.test(asked[1]), posts.map(([p]) => p)]).toEqual([status, ends, ['/safety/alert', ...(ends ? ['/bookings/bk-1/safety/end-early'] : [])]]);
+      await screen.unmount();
+    }
+  });
+
+  it.each([
+    ['completed', 'The session has ended already', null], ['scheduled', 'Nothing to end yet', 'Open the booking'], ['disputed', 'Not ended here', null],
+    ['no_show_pending', 'Not ended here', null], ['cancelled_by_buddy', 'Nothing to end', null], ['in_progress', 'The session is still open', null], [null, 'The session may still be open', null],
+  ])('an end that the server refused is read again, and what is true is said (%s)', async (status, title, button) => {
+    let now: string | null = 'in_progress';
+    await start(async () => (now ? reply(200, { booking: { ...BOOKING, status: now } }) : reply(500, {})), (p) => {
+      if (!p.endsWith('end-early')) return reply(200, { ok: true, about: NAMES });
+      now = status; return reply(409, { error: 'invalid_transition' });
+    });
+    await press(); await pass(1);
+    const [said, text, buttons] = alerts().at(-1)!;
+    expect(said).toBe(title);
+    expect(text).toMatch(/^Our safety team has your alert\. .* If you are in danger, call local emergency services now\.$/); // on Android this dialog closes the first one
+    expect(buttons.map((b) => b.text)).toEqual(['OK', ...(button ? [button] : []), 'Call emergency services']);
+    expect(alerts().map((a) => a[0])).toContain('Safety team notified');
+  });
+
+  const EVE = { ...NAMES, bookingId: 'bk-2', person: 'Eve', certain: undefined, others: undefined };
+  it('what became of the alert is said again with the end of the session, whatever it was', async () => {
+    for (const [status, said] of [[200, /^Our safety team has your alert\. We could not make sure that it ended/], [500, /^Something went wrong at Portava, so your alert may or may not have arrived\. We could not/], [403, /^Our safety team did not get your alert\. We could not/]] as const) {
+      await start(async () => reply(200, { booking: BOOKING }), (p) => (p.endsWith('end-early') ? reply(403, { error: 'forbidden' }) : reply(status, status === 200 ? { ok: true, about: NAMES } : { error: 'x' })));
+      await press(); await pass(1);
+      expect(alerts().at(-1)!.slice(0, 2)).toEqual(['The session may still be open', expect.stringMatching(said)]);
+      expect(alerts().at(-1)![2].map((b) => b.text)).toEqual(['OK', 'Call emergency services']);
+      await screen.unmount();
+    }
+  });
+
+  it('another meeting of now is said beside the chosen booking, and can be named instead, also from the dialog that follows', async () => {
+    await start(async () => reply(200, { booking: BOOKING }), (p) => (p.endsWith('end-early') ? reply(403, { error: 'forbidden' }) : reply(200, { ok: true, about: { ...NAMES, others: [EVE] } })));
+    await press(); await pass(1);
+    const [first, second] = alerts().slice(-2);
+    for (const dialog of [first!, second!]) {
+      expect(dialog[1]).toMatch(/Our safety team has your alert\. It names your session with Bo on .*, which is running now\. There is also your session with Eve on .*, which is running now\./);
+      expect(dialog[2].map((b) => b.text)).toEqual(['OK', 'It is about another one', 'Call emergency services']);
+    }
+    await act(async () => { second![2][1]!.onPress!(); });
+    await act(async () => { alerts().at(-1)![2].find((b) => b.text === 'Send it')!.onPress!(); });
+    await pass(1);
+    expect(posts.at(-1)).toEqual(['/safety/alert', expect.objectContaining({ bookingId: 'bk-2', guessed: false })]);
+  });
+
+  it('a session that was started after the screen read it can be ended from the answer to the alert', async () => {
+    for (const [others, ended] of [[[], 200], [[], 403], [[EVE], 200]] as const) {
+      await start(async () => reply(200, { booking: { ...BOOKING, status: 'scheduled' } }), (p) => (p.endsWith('end-early') ? reply(ended, ended === 200 ? { ok: true } : { error: 'forbidden' }) : reply(200, { ok: true, about: { ...NAMES, others } })));
+      const asked = await press();
+      expect(asked[1]).not.toMatch(/end the session/);
+      expect(posts.map(([p]) => p)).toEqual(['/safety/alert']); // nothing is ended without being asked
+      const [, text, buttons] = alerts().at(-1)!;
+      // Three buttons at most: an Android phone shows no more.
+      expect(buttons.map((b) => b.text)).toEqual(['OK', others.length ? 'It is about another one' : 'End the session', 'Call emergency services']);
+      expect(/You can end it with "End session"\./.test(text)).toBe(others.length > 0);
+      if (!others.length) {
+        await act(async () => { buttons[1]!.onPress!(); }); await pass(1);
+        expect(posts.at(-1)).toEqual(['/bookings/bk-1/safety/end-early', { reason: 'unsafe_behavior' }]);
+        expect(alerts().at(-1)![0]).toBe(ended === 200 ? 'The session has ended' : 'The session may still be open');
+      }
+      await screen.unmount();
+    }
+    // Not when the server names another booking, or one that is not running.
+    for (const about of [{ ...NAMES, bookingId: 'bk-9' }, { ...NAMES, status: 'scheduled', kind: 'now' }]) {
+      await start(async () => reply(200, { booking: { ...BOOKING, status: 'scheduled' } }), () => reply(200, { ok: true, about }));
+      await press();
+      expect(alerts().at(-1)![2].map((b) => b.text)).toEqual(['OK', 'Call emergency services']);
+      await screen.unmount();
+    }
+  });
+
+  it.each([
+    ['got no answer', () => Promise.reject(new Error('offline')), 'No reply yet', 'Portava did not answer'],
+    ['met an error of the server', async () => reply(500, { error: 'db_error' }), 'Safety check may not be recorded', 'Something went wrong at Portava'],
+  ] as const)('a phrase that %s: an alert goes out as well, once, and only what is known is said', async (_, phrase, title, why) => {
+    for (const [status, said] of [
+      [200, /Our safety team has an alert too\. It names your session with Bo on .*, which is running now\. We cannot say when they will read it\. If you are in danger/],
+      [403, /We also tried to send an alert to our safety team, and we do not know that it arrived\. If you are in danger/], [500, /and we do not know that it arrived\. If you are in danger/],
+    ] as const) {
+      await start(async () => reply(200, { booking: BOOKING }), (p) => (p.includes('/bookings/') ? phrase() : reply(status, status === 200 ? { ok: true, about: NAMES } : { error: 'x' })));
+      await act(async () => { fireEvent.press(screen.getByTestId('active-emergency-phrase')); await jest.advanceTimersByTimeAsync(1); });
+      expect(posts).toEqual([['/bookings/bk-1/safety/emergency-phrase', expect.anything()], ['/safety/alert', expect.objectContaining({ bookingId: 'bk-1', guessed: false, details: expect.stringMatching(/^Emergency phrase\. The app could not tell whether it was recorded/) })]]);
+      const [heading, text, buttons] = alerts().at(-1)!;
+      expect([heading, text.startsWith(`${why}, so your safety check may or may not have been recorded. `)]).toEqual([title, true]);
+      expect(text).toMatch(said);
+      if (status !== 200) expect(text).not.toMatch(/has (an|your) alert/);
+      expect(buttons.map((b) => b.text)).toContain('Call emergency services');
+      await screen.unmount();
+    }
+  });
+
+  it('a phrase that is refused offers the other meeting of now too', async () => {
+    await start(async () => reply(200, { booking: BOOKING }), (p) => (p.includes('/bookings/') ? reply(403, { error: 'forbidden' }) : reply(200, { ok: true, about: { ...NAMES, others: [EVE] } })));
+    await act(async () => { fireEvent.press(screen.getByTestId('active-emergency-phrase')); await jest.advanceTimersByTimeAsync(1); });
+    expect(alerts().at(-1)![1]).toMatch(/There is also your session with Eve/);
+    expect(alerts().at(-1)![2].map((b) => b.text)).toEqual(['OK', 'It is about another one', 'Call emergency services']);
+  });
+
+  it('a phrase that is refused sends the alert about this booking, and says which one it names', async () => {
+    await start(async () => reply(200, { booking: BOOKING }), (p) => (p.includes('/bookings/') ? reply(403, { error: 'forbidden' }) : reply(200, { ok: true, about: NAMES })));
+    await act(async () => { fireEvent.press(screen.getByTestId('active-emergency-phrase')); await jest.advanceTimersByTimeAsync(1); });
+    expect(posts.at(-1)).toEqual(['/safety/alert', expect.objectContaining({ bookingId: 'bk-1', guessed: false })]);
+    expect(alerts().at(-1)!.slice(0, 2)).toEqual(['Safety check not recorded', expect.stringMatching(/Our safety team has an alert instead\. It names your session with Bo on .*, which is running now\. We cannot say when they will read it\./)]);
+  });
+
+  it('the end of the session comes after the alert, and its failure does not touch what is said of the alert', async () => {
+    await start(async () => reply(200, { booking: BOOKING }), (p) => (p.endsWith('end-early') ? reply(403, { error: 'forbidden' }) : reply(200, { ok: true })));
+    await press();
+    expect(posts.map(([p]) => p)).toEqual(['/safety/alert', '/bookings/bk-1/safety/end-early']);
+    expect(alerts().slice(-2).map((a) => a[0])).toEqual(['Safety team notified', 'The session may still be open']);
+    expect(alerts().map((a) => a[1]).join()).not.toMatch(/immediately|has been alerted/);
+  });
 });

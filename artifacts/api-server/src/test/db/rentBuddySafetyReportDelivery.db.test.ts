@@ -88,6 +88,9 @@ before(async () => {
 
 beforeEach(() => {
   if (!HAVE_DB) return;
+  // The bookings of the tests before are over. With another meeting of now an alert that the app guessed is not certain, and marks no booking.
+  if (bookings.length > 0) exec(`SET LOCAL session_replication_role = replica;
+    UPDATE public.rent_buddy_bookings SET status='completed', started_at=now()-interval '5 days', completed_at=now()-interval '5 days'+interval '3 hours' WHERE id IN (${bookings.map((b) => `'${b}'`).join(",")});`, { single: true });
   booking = randomUUID();
   bookings.push(booking);
   exec(`SET LOCAL session_replication_role = replica;

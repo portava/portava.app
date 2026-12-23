@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import {
-  View, Text, ScrollView, StyleSheet, Pressable, Alert, Modal, TextInput,
+  View, Text, ScrollView, StyleSheet, Pressable, Alert, Modal, TextInput, ActivityIndicator, Linking, AppState,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft, AlertTriangle, PhoneCall, Flag, UserX,
@@ -12,8 +12,33 @@ import { TravelButton, TravelCard } from '../../../src/components/primitives';
 import { color, space, radius, type as t, icon, avatar, dot} from '../../../src/theme/tokens';
 import {
   getMyRequests, reportBooking, endBookingEarly, feelUnsafe, confirmCashBalance,
-  type BuddyBooking, bookingErrorCopy
+  type AlertAbout, type BuddyBooking, bookingErrorCopy
 } from '../../../src/services/rentABuddy';
+import { describeSafetyBooking, hasBegun, pickSafetyBooking, rankSafetyBookings, whyNotEnded, type NamedBooking as Named, type SafetyChoice } from '../../../src/services/rentABuddySafetyBooking'; import { changeNotice } from '../../../src/services/rentABuddyBookingErrors'; import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
+import { alertChanged, alertCount, alertStarted, useEmergencyAlerts } from '../../../src/components/rentabuddy/emergencyAlerts'; import { ANOTHER, DANGER, EmergencyStrip, NOT_SURE, askAfterEarlier, askOther, callForHelp, fromAnswer, sendAlert, waitingAlerts } from '../../../src/components/rentabuddy/SafetyAlertPanel'; import { currentAccountKey } from '../../../src/services/observedOwnerSnapshot';
+
+const REPORT_AGAIN = 'Portava did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm.';
+
+/** An alert names the booking of now. A person in danger waits this long for it, all reads together; then the alert goes out without it. */
+const EMERGENCY_LOOK_UP_MS = 1_500;
+const FROM_HERE = 'Emergency button pressed from Safety Tools.';
+/** How long a booking that was read is taken for the booking of now, and how often it is read while the screen is in front. */
+const BOOKING_RECENT_MS = 2 * 60_000, READ_AGAIN_MS = 60_000;
+const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`; const openBooking = (b: Named) => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: b.booking.id } });
+const choice = (b: Named) => `${sentence(describeSafetyBooking(b))}${b.booking.startTime ? ` Booked for ${b.booking.startTime.slice(0, 5)}.` : ''}`;
+type Found = SafetyChoice<BuddyBooking>;
+/** Nothing is asked only about this one: the rule is certain, and the session took place. */
+const sure = (b: Found) => b.certain && hasBegun(b);
+/** Another booking to choose, and what is done with it. */
+type Choosing = { title: string; about: string; confirm: string; list: Named[]; go: (chosen: Named) => void };
+/** The same choice in dialogs, one booking after the other, for when the screen with the sheet is gone. */
+function chooseInDialogs(c: Choosing, [b, ...rest]: Named[] = c.list): void {
+  Alert.alert(c.title, `${c.about} ${sentence(describeSafetyBooking(b!))}`, [
+    { text: 'Cancel', style: 'cancel' }, ...(rest.length ? [{ text: 'Another one', onPress: () => chooseInDialogs(c, rest) }] : []), { text: c.confirm, onPress: () => c.go(b!) },
+  ]);
+}
+/** What the person was shown when they opened an action. It is sent about exactly that, whatever is read meanwhile. */
+type Shown = { found: Found | null | undefined; account: string | undefined };
 
 const REPORT_REASONS = [
   'Harassment or disrespectful behaviour',
@@ -37,21 +62,27 @@ const END_REASONS = [
 function ReasonSheet({
   visible,
   title,
+  about,
   sub,
   reasons,
   confirmLabel,
   confirmVariant,
   onClose,
   onConfirm,
+  plain,
 }: {
   visible: boolean;
   title: string;
+  /** The person and the date it is about. */
+  about: string;
   sub: string;
   reasons: string[];
   confirmLabel: string;
   confirmVariant: 'primary' | 'secondary';
   onClose: () => void;
   onConfirm: (reason: string, detail: string) => void;
+  /** Only the choice, without words of the person. */
+  plain?: boolean;
 }) {
   const [reason, setReason] = useState('');
   const [detail, setDetail] = useState('');
@@ -67,6 +98,7 @@ function ReasonSheet({
           </Pressable>
         </View>
         <ScrollView showsVerticalScrollIndicator={false}>
+          <Text style={modal.about}>{about}</Text>
           <Text style={modal.sub}>{sub}</Text>
           {reasons.map((r) => (
             <Pressable
@@ -80,14 +112,14 @@ function ReasonSheet({
               <Text style={[modal.optionText, reason === r && modal.optionTextActive]}>{r}</Text>
             </Pressable>
           ))}
-          <TextInput
+          {!plain && <TextInput
             style={modal.input}
             value={detail}
             onChangeText={setDetail}
             placeholder="Add any additional details (optional)…"
             placeholderTextColor={color.haze}
             multiline
-          />
+          />}
           <TravelButton
             label={confirmLabel}
             variant={reason ? confirmVariant : 'ghost'}
@@ -107,6 +139,7 @@ function SafetyActionButton({
   accent,
   onPress,
   large,
+  disabled,
 }: {
   icon: any;
   label: string;
@@ -114,11 +147,14 @@ function SafetyActionButton({
   accent?: string;
   onPress: () => void;
   large?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <Pressable
-      style={({ pressed }) => [sab.wrap, large && sab.large, pressed && { opacity: 0.85 }]}
+      style={({ pressed }) => [sab.wrap, large && sab.large, pressed && { opacity: 0.85 }, disabled && { opacity: 0.5 }]}
       onPress={onPress}
+      disabled={disabled}
+      accessibilityState={{ disabled: !!disabled }}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
@@ -135,105 +171,195 @@ function SafetyActionButton({
 
 export default function BuddySafetyTools() {
   const insets = useSafeAreaInsets();
-  const [reportOpen, setReportOpen] = useState(false);
-  const [endOpen, setEndOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState<Shown | null>(null);
+  const [endOpen, setEndOpen] = useState<Shown | null>(null);
+  const [choosing, setChoosing] = useState<Choosing | null>(null);
 
-  // These tools act on the buddy's live booking — resolve it on mount so every
-  // action below hits the real backend instead of pretending to.
-  const [activeBooking, setActiveBooking] = useState<BuddyBooking | null>(null);
-  React.useEffect(() => {
-    let alive = true;
-    getMyRequests().then((res) => {
-      if (!alive || !res.ok || !res.data) return;
-      const current = res.data.requests.find((b) => b.status === 'in_progress')
-        ?? res.data.requests.find((b) => b.status === 'scheduled')
-        ?? null;
-      setActiveBooking(current);
-    }).catch(() => {});
-    return () => { alive = false; };
+  // Which booking these tools are about is told by pickSafetyBooking, the one rule for it. The list is read when the
+  // screen or the app comes to the front and every minute while they are, because the screen can stay open until the next booking.
+  const active = React.useRef<Promise<Found | null | undefined> | null>(null);
+  const lastRead = React.useRef<{ bookings: BuddyBooking[]; nr: number; at: number; account: string | undefined } | null>(null), reads = React.useRef(0);
+  const [, drawAgain] = React.useReducer((n: number) => n + 1, 0);
+  /** The booking of now. Null: there is none. Undefined: not known, or read too long ago or for another account. */
+  const bookingNow = (): Found | null | undefined => {
+    const read = lastRead.current, age = Date.now() - (read?.at ?? NaN);
+    return read?.account === currentAccountKey() && age >= 0 && age < BOOKING_RECENT_MS ? pickSafetyBooking(read?.bookings ?? [], Date.now()) : undefined;
+  };
+  const idOf = (b: Found | null | undefined) => (b ? b.booking.id : b); // which alerts are about it
+  /** The bookings the person can choose instead of `than`, the most plausible first. */
+  const others = (than?: Named | null): Named[] => {
+    const read = lastRead.current;
+    return read?.account === currentAccountKey() ? rankSafetyBookings(read?.bookings ?? [], Date.now()).filter((b) => b.booking.id !== than?.booking.id) : [];
+  };
+  // undefined: the bookings could not be read, which is not "no booking".
+  const readActive = React.useCallback(() => {
+    const nr = reads.current += 1, at = Date.now(), account = currentAccountKey(); // of the question: the answer can wait while the app sleeps
+    const read = getMyRequests().then((res) => {
+      if (!res.ok || !Array.isArray(res.data?.requests)) return undefined;
+      if (!lastRead.current || lastRead.current.nr < nr) lastRead.current = { bookings: res.data.requests, nr, at, account };
+      return pickSafetyBooking(res.data.requests, Date.now());
+    }).catch(() => undefined);
+    drawAgain(); // what was read before may be too old by now
+    void read.then(drawAgain);
+    active.current = read;
+    return read;
   }, []);
+  const inFront = React.useRef(false);
+  useFocusEffect(React.useCallback(() => {
+    inFront.current = true; void readActive();
+    const timer = setInterval(() => { if (!['background', 'inactive'].includes(AppState.currentState)) void readActive(); }, READ_AGAIN_MS);
+    const front = AppState.addEventListener('change', (state) => { if (state === 'active') void readActive(); });
+    return () => { inFront.current = false; clearInterval(timer); front.remove(); };
+  }, [readActive]));
 
-  function requireBooking(): BuddyBooking | null {
-    if (!activeBooking) {
+  /** The booking of now, at once when it was read a moment ago and is `enough`, else from the read before or a new one, within `ms`. Null: there is none. Undefined: not known. */
+  function lookUpBooking(ms: number, enough: (b: Found) => boolean = () => true): Promise<Found | null | undefined> {
+    const before = active.current; // may hang: nobody waits for it alone
+    return answerWithin(ms, () => new Promise<Found | null | undefined>((done) => {
+      const ifKnown = () => { const b = bookingNow(); if (b && enough(b)) done(b); };
+      ifKnown();
+      void before?.then(ifKnown);
+      void readActive().then(async (b) => { if (b === undefined) await before; done(b === undefined ? bookingNow() || undefined : b); });
+    }), undefined);
+  }
+
+  const [working, setWorking] = useState<string | null>(null);
+  const workLock = React.useRef(false);
+  /** One action at a time, with `text` on screen while it looks up the booking and is sent. */
+  async function during(text: string, work: () => Promise<void>) {
+    if (workLock.current) return;
+    workLock.current = true;
+    setWorking(text);
+    try { await work(); } finally { workLock.current = false; setWorking(null); }
+  }
+
+  /** For a report, an end and a cash flag. One that is not certain is read again: it may be by now. */
+  async function requireBooking(): Promise<Found | null> {
+    const found = (await lookUpBooking(READ_ANSWER_MS, sure)) ?? (bookingNow() || undefined);
+    if (found) return found;
+    if (lastRead.current && bookingNow() === null) {
       Alert.alert(
         'No active booking',
-        'These tools work on a live booking. Open the booking itself to use its safety actions, or contact us from Settings.',
+        'Nothing was sent. We found no running session, none that ended today and no booking to come. Open the booking itself to use its safety actions, or contact us from Settings.',
       );
-      return null;
-    }
-    return activeBooking;
-  }
-
-  async function handleReport(reason: string, detail: string) {
-    setReportOpen(false);
-    const booking = requireBooking();
-    if (!booking) return;
-    const res = await reportBooking(booking.id, { reason, details: detail || undefined });
-    if (res.ok) {
-      Alert.alert('Report submitted', 'Thank you for reporting. Our safety team will review it.');
     } else {
-      Alert.alert('Could not submit report', bookingErrorCopy(res.error, 'Please try again.'));
+      Alert.alert(
+        'Could not load your booking',
+        `Nothing was sent. Please try again, or open the booking itself. ${DANGER}`,
+      );
     }
+    return null;
   }
 
-  async function handleEndBooking(reason: string, detail: string) {
-    setEndOpen(false);
-    const booking = requireBooking();
-    if (!booking) return;
-    const res = await endBookingEarly(booking.id, detail ? `${reason}: ${detail}` : reason);
+  const showNow = (): Shown => ({ found: bookingNow(), account: currentAccountKey() });
+  const aboutShown = ({ found }: Shown) => (found ? `It is about ${describeSafetyBooking(found)}.` : 'We look up which booking it is about and ask you before anything is sent.');
+  const chooseAnother = (c: Choosing) => { if (inFront.current) setChoosing(c); else chooseInDialogs(c); };
+  /** Asks about one booking by its person and its date, and offers the others. */
+  function askWhich(title: string, found: Named, [no, yes]: [string, string], list: Named[], go: (which: Named) => void) {
+    Alert.alert(title, `${sentence(describeSafetyBooking(found))}${hasBegun(found) ? '' : '\n\nPortava has no start of this session.'}`, [
+      { text: no, style: 'cancel' },
+      ...(list.length ? [{ text: 'Choose another one', onPress: () => chooseAnother({ title: 'Which booking is it about?', about: 'Nothing has been sent yet.', confirm: yes, list, go }) }] : []),
+      { text: yes, onPress: () => go(found) },
+    ]);
+  }
+  /** Sends about a session that is certain and that the person has read the name and the date of. Anything else is asked first. */
+  function sendAbout(shown: Shown, text: string, send: (found: Named) => Promise<void>): Promise<void> {
+    return during(text, async () => {
+      const known = shown.account === currentAccountKey() ? shown.found : undefined;
+      const found = known && sure(known) ? known : await requireBooking();
+      if (!found) return;
+      if (sure(found) && found.booking.id === known?.booking.id) { await send(found); return; }
+      askWhich('Is this the right booking?', found, ['No, send nothing', 'Yes, send it'], others(found), (which) => { void during(text, () => send(which)); });
+    });
+  }
+
+  const handleReport = (reason: string, detail: string) => { setReportOpen(null); return sendAbout(reportOpen ?? showNow(), 'Sending your report…', async (found) => {
+    const res = await reportBooking(found.booking.id, { reason, details: detail || undefined });
+    if (res.ok) {
+      Alert.alert('Report submitted', `Thank you for reporting. Our safety team will review it. It is about ${describeSafetyBooking(found)}.`);
+    } else {
+      Alert.alert(...changeNotice(res, 'Could not submit report', 'Please try again.', REPORT_AGAIN));
+    }
+  }); };
+
+  const leave = () => { if (inFront.current) router.back(); }; // not from another screen
+  async function endNow(found: Named, reason: string, detail: string): Promise<void> {
+    if (!hasBegun(found)) { // nothing to end: it is cancelled on its own page
+      const { title, text, cancel } = whyNotEnded(found.booking.status);
+      Alert.alert(title, `${sentence(describeSafetyBooking(found))} ${cancel ? 'You can cancel it on its page.' : text} ${DANGER}`, [
+        { text: 'Not now', style: 'cancel' },
+        ...(others(found).some(hasBegun) ? [{ text: 'End another one', onPress: () => chooseAnother({ title: 'Which session do you want to end?', about: 'Nothing has been ended yet.', confirm: 'End this session', list: others(found).filter(hasBegun), go: (which) => { void during('Ending the booking…', () => endNow(which, reason, detail)); } }) }] : []),
+        { text: 'Open the booking', onPress: () => openBooking(found) },
+      ]);
+      return;
+    }
+    const res = await endBookingEarly(found.booking.id, detail ? `${reason}: ${detail}` : reason);
     if (res.ok) {
       Alert.alert(
         'Booking ended early',
-        'The booking has been ended and your note recorded. No penalties apply when safety is the reason.',
-        [{ text: 'OK', onPress: () => router.back() }],
+        `${found.booking.travelerName ? `Your session with ${found.booking.travelerName}` : 'The booking'} has been ended and your note recorded. No penalties apply when safety is the reason.`,
+        [{ text: 'OK', onPress: leave }],
       );
-    } else if (res.error === 'report_not_stored' || res.error === 'exit_report_unconfirmed') { Alert.alert(res.error === 'exit_report_unconfirmed' ? 'Booking ended, report unconfirmed' : 'Booking ended, report not sent', bookingErrorCopy(res.error), [{ text: 'Not now', style: 'cancel', onPress: () => router.back() }, { text: 'Send it again', onPress: () => { void handleEndBooking(reason, detail); } }]); } else {
-      Alert.alert('Could not end booking', bookingErrorCopy(res.error, 'Please try again.'));
+    } else if (res.error === 'invalid_transition') { const read = (await readActive()) !== undefined, { title, text, cancel } = whyNotEnded(read ? lastRead.current?.bookings.find((b) => b.id === found.booking.id)?.status ?? '' : undefined); // refused: read again, and say what is true
+      Alert.alert(title, `${text} ${DANGER}`, [{ text: 'OK' }, ...(cancel ? [{ text: 'Open the booking', onPress: () => openBooking(found) }] : []), callForHelp]);
+    } else if (res.error === 'report_not_stored' || res.error === 'exit_report_unconfirmed') { Alert.alert(res.error === 'exit_report_unconfirmed' ? 'Booking ended, report unconfirmed' : 'Booking ended, report not sent', bookingErrorCopy(res.error), [{ text: 'Not now', style: 'cancel', onPress: leave }, { text: 'Send it again', onPress: () => { void during('Ending the booking…', () => endNow(found, reason, detail)); } }]); } else {
+      Alert.alert(...changeNotice(res, 'Could not end booking', 'Please try again.', `Portava did not answer, so the booking may or may not have ended. You can end it again. ${DANGER}`));
     }
   }
+  const handleEndBooking = (reason: string, detail: string): Promise<void> => {
+    const shown = endOpen ?? showNow();
+    setEndOpen(null);
+    return during('Ending the booking…', async () => {
+      const known = shown.account === currentAccountKey() ? shown.found : undefined;
+      const found = known && sure(known) ? known : await requireBooking();
+      if (!found) return;
+      if (!hasBegun(found) || (sure(found) && found.booking.id === known?.booking.id)) { await endNow(found, reason, detail); return; }
+      askWhich('End this session?', found, ['No, do not end it', 'Yes, end it'], others(found).filter(hasBegun), (which) => { void during('Ending the booking…', () => endNow(which, reason, detail)); });
+    });
+  };
 
   function handleFlagUnpaidCash() {
+    const shown = showNow();
     Alert.alert(
       'Flag unpaid cash balance',
-      'This marks the cash payment for your current booking as disputed.',
+      `This marks the cash payment as disputed. ${aboutShown(shown)}`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Flag it',
           style: 'destructive',
-          onPress: async () => {
-            const booking = requireBooking();
-            if (!booking) return;
-            const res = await confirmCashBalance(booking.id, false);
-            if (res.ok) {
-              Alert.alert('Flagged', 'The unpaid balance is now marked as disputed.');
+          onPress: () => sendAbout(shown, 'Flagging the unpaid balance…', async (found) => {
+            const res = await confirmCashBalance(found.booking.id, false); void readActive(); // it is a dispute now, and still the session of now
+            if (res.ok && res.data?.disputed === false) {
+              Alert.alert('Saved, but no dispute opened', 'Your answer is saved. It did not open a dispute. Open the booking to see its status.');
+            } else if (res.ok) {
+              Alert.alert('Flagged', `The unpaid balance is now marked as disputed. It is about ${describeSafetyBooking(found)}.`);
             } else {
-              Alert.alert('Could not flag', bookingErrorCopy(res.error, 'Please try again.'));
+              Alert.alert(...changeNotice(res, 'Could not flag', 'Please try again.', 'Portava did not answer, so this may or may not have been saved. Open the booking to see its cash status.'));
             }
-          },
+          }),
         },
       ],
     );
   }
 
   function handleFlagExtraGuest() {
+    const shown = showNow();
     Alert.alert(
       'Flag unapproved extra guest',
-      'This files a report on the current booking noting an unapproved guest was present.',
+      `This files a report that an unapproved guest was present. ${aboutShown(shown)}`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Flag it',
-          onPress: async () => {
-            const booking = requireBooking();
-            if (!booking) return;
-            const res = await reportBooking(booking.id, { reason: 'Unapproved extra guest', details: 'Flagged from Safety Tools.' });
+          onPress: () => sendAbout(shown, 'Reporting the extra guest…', async (found) => {
+            const res = await reportBooking(found.booking.id, { reason: 'Unapproved extra guest', details: 'Flagged from Safety Tools.' });
             if (res.ok) {
-              Alert.alert('Flagged', 'The unapproved guest has been reported on this booking.');
+              Alert.alert('Flagged', `The unapproved guest has been reported. It is about ${describeSafetyBooking(found)}.`);
             } else {
-              Alert.alert('Could not flag', bookingErrorCopy(res.error, 'Please try again.'));
+              Alert.alert(...changeNotice(res, 'Could not flag', 'Please try again.', REPORT_AGAIN));
             }
-          },
+          }),
         },
       ],
     );
@@ -248,26 +374,63 @@ export default function BuddySafetyTools() {
     );
   }
 
+  // What is known about the alerts is kept outside this screen, so leaving it and coming back forgets nothing.
+  const bookingId = idOf(bookingNow()), sending = useEmergencyAlerts(bookingId).some((a) => a.state === 'sending');
+  /** An alert names no booking of a later time by itself: that traveller has not met the person yet. */
+  const nameable = <T extends Found | null | undefined>(b: T): T | null => (b?.kind === 'next' ? null : b);
+  const notMet = (b: Found | null | undefined) => (b?.kind === 'next' ? ` ${sentence(describeSafetyBooking(b))}` : '');
+
+  /** What the person can choose when an alert is not certain: the bookings the server named as plausible, and those this phone has read by now. */
+  function toChoose(about: AlertAbout | undefined, named: Found | undefined): Named[] {
+    if (about ? about.certain : named?.certain) return [];
+    const than = about ? about.bookingId : named?.booking.id, plausible = (about?.others ?? []).map(fromAnswer);
+    return [...plausible, ...others().filter((b) => b.booking.id !== than && !plausible.some((p) => p.booking.id === b.booking.id))];
+  }
+  /** The person says which booking it is. The first alert has gone out already; this one names what was chosen. */
+  function chooseForAlert(list: Named[]): void {
+    if (!inFront.current) { askOther(list); return; } // the answer can come after the person left: the list of this screen would not be seen
+    setChoosing({
+      title: 'Which booking is it about?', about: 'Your alert has been sent. We send another one that names the booking you choose.', confirm: 'Send it', list,
+      go: (which) => {
+        const alert = alertStarted('Sending an alert to our safety team…');
+        alertChanged(alert.id, { bookingId: which.booking.id });
+        void sendAlert(alert, () => feelUnsafe(which.booking.id), { chosen: true, otherwise: `It names ${describeSafetyBooking(which)}.` });
+      },
+    });
+  }
+
+  async function notifySafetyTeam() {
+    const alert = alertStarted(bookingNow() ? 'Sending an alert to our safety team…' : 'Checking your booking, then sending your alert…');
+    let goNow!: () => void;
+    const hurry = new Promise<undefined>((go) => { goNow = () => go(undefined); });
+    waitingAlerts.add(goNow);
+    const leaving = AppState.addEventListener('change', (state) => { if (state !== 'active') goNow(); });
+    const found = await Promise.race([lookUpBooking(EMERGENCY_LOOK_UP_MS), hurry]);
+    waitingAlerts.delete(goNow); leaving.remove();
+    // An alert that may name an earlier booking helps more than none. Nothing else is sent about a booking read long ago.
+    const named = nameable(found ?? (found === undefined && lastRead.current?.account === alert.account ? pickSafetyBooking(lastRead.current?.bookings ?? [], Date.now()) : undefined)) ?? undefined;
+    alertChanged(alert.id, { bookingId: named?.booking.id, text: 'Sending an alert to our safety team…' });
+    // Without a booking the server looks for the session itself, and stores the alert with it or without.
+    await sendAlert(alert, () => (named ? feelUnsafe(named.booking.id, FROM_HERE, true) : feelUnsafe(null, FROM_HERE)), {
+      otherwise: named ? `It names ${describeSafetyBooking(named)}.${found === undefined ? ' We could not check your bookings just now, so it may name an earlier one.' : named.certain ? '' : ` ${NOT_SURE}`}` : `It names you, but no booking, because ${found === undefined ? 'we could not check your bookings just now' : 'we found no session'}.`,
+      after: (about) => (about.bookingId === null ? notMet(bookingNow()) : ''),
+      another: (about) => { const list = toChoose(about, named); return list.length ? [{ text: ANOTHER, onPress: () => chooseForAlert(list) }] : []; }, // decided now that the answer is here
+    });
+  }
+
   function handleEmergency() {
+    const now = bookingNow(), asked = alertCount(), name = nameable(now); // read now: what is drawn may be older
     Alert.alert(
       '🆘 Emergency',
-      'If you are in immediate danger, call local emergency services now.\n\nDo you also want to notify our safety team?',
+      'If you are in immediate danger, call local emergency services now.\n\n'
+        // Who is named is said before the press, when it is not surely a running session.
+        + (now === undefined || (now?.kind === 'running' && now.certain) ? '' : name ? `An alert would name ${describeSafetyBooking(name)}.${name.certain ? '' : ` ${NOT_SURE}`}\n\n`
+          : `We found no session here. Our server looks once more, and the answer tells you which booking the alert names, if there is one.${notMet(now)}\n\n`) + askAfterEarlier(idOf(now)),
       [
         { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Notify safety team',
-          style: 'destructive',
-          onPress: async () => {
-            const booking = requireBooking();
-            if (!booking) return;
-            const res = await feelUnsafe(booking.id, 'Emergency button pressed from Safety Tools.');
-            if (res.ok) {
-              Alert.alert('Safety team notified', 'Our safety team has been alerted about this booking. Stay safe.');
-            } else {
-              Alert.alert('Could not notify', bookingErrorCopy(res.error, 'Please call local emergency services if you are in danger.'));
-            }
-          },
-        },
+        callForHelp,
+        // Two quick presses open this twice: the second must not send again without saying so.
+        { text: 'Notify safety team', style: 'destructive', onPress: () => (asked === alertCount() ? notifySafetyTeam() : handleEmergency()) },
       ],
     );
   }
@@ -280,6 +443,13 @@ export default function BuddySafetyTools() {
         </Pressable>
         <Text style={s.headerTitle}>Safety Tools</Text>
       </View>
+      <EmergencyStrip bookingId={bookingId} />
+      {working && (
+        <View style={[strip.wrap, strip.row]} testID="safety-working">
+          <ActivityIndicator color={color.signal} />
+          <Text style={strip.text} accessibilityRole="alert" accessibilityLiveRegion="polite">{working}</Text>
+        </View>
+      )}
 
       <ScrollView
         contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + 48 }}
@@ -303,6 +473,7 @@ export default function BuddySafetyTools() {
         <Pressable
           style={({ pressed }) => [emg.btn, pressed && { opacity: 0.85 }]}
           onPress={handleEmergency}
+          accessibilityState={{ busy: sending }}
           accessibilityRole="button"
           accessibilityLabel="Emergency button"
         >
@@ -321,14 +492,14 @@ export default function BuddySafetyTools() {
             label="End booking early"
             sub="Stop the current booking immediately. No penalty when safety-related."
             accent={color.signal}
-            onPress={() => setEndOpen(true)}
+            onPress={() => setEndOpen(showNow())} disabled={working !== null}
           />
           <SafetyActionButton
             icon={Flag}
             label="Report traveller"
             sub="Report inappropriate behaviour, policy violations, or safety concerns."
             accent={color.signal}
-            onPress={() => setReportOpen(true)}
+            onPress={() => setReportOpen(showNow())} disabled={working !== null}
           />
         </View>
 
@@ -340,14 +511,14 @@ export default function BuddySafetyTools() {
             label="Flag unpaid cash balance"
             sub="Traveller hasn't paid the agreed cash amount. Marks the payment as disputed."
             accent={color.warn}
-            onPress={handleFlagUnpaidCash}
+            onPress={handleFlagUnpaidCash} disabled={working !== null}
           />
           <SafetyActionButton
             icon={Users}
             label="Flag unapproved extra guest"
             sub="Traveller brought an extra person not agreed to in the booking."
             accent={color.warn}
-            onPress={handleFlagExtraGuest}
+            onPress={handleFlagExtraGuest} disabled={working !== null}
           />
         </View>
 
@@ -376,26 +547,37 @@ export default function BuddySafetyTools() {
       </ScrollView>
 
       <ReasonSheet
-        visible={reportOpen}
-        title="Report traveller"
+        visible={reportOpen !== null}
+        title="Report traveller" about={reportOpen ? aboutShown(reportOpen) : ''}
         sub="Tell us what happened. This report is confidential and reviewed by our safety team."
         reasons={REPORT_REASONS}
         confirmLabel="Submit report"
         confirmVariant="secondary"
-        onClose={() => setReportOpen(false)}
+        onClose={() => setReportOpen(null)}
         onConfirm={handleReport}
       />
 
       <ReasonSheet
-        visible={endOpen}
-        title="End booking early"
+        visible={endOpen !== null}
+        title="End booking early" about={endOpen ? aboutShown(endOpen) : ''}
         sub="Please tell us why you're ending this booking. No penalties apply for safety reasons."
         reasons={END_REASONS}
         confirmLabel="End booking now"
         confirmVariant="secondary"
-        onClose={() => setEndOpen(false)}
+        onClose={() => setEndOpen(null)}
         onConfirm={handleEndBooking}
       />
+
+      {choosing && <ReasonSheet
+        visible plain
+        title={choosing.title} about={choosing.about}
+        sub="These are your bookings of about now, and the ones to come."
+        reasons={choosing.list.map(choice)}
+        confirmLabel={choosing.confirm}
+        confirmVariant="secondary"
+        onClose={() => setChoosing(null)}
+        onConfirm={(said) => { const which = choosing.list.find((b) => choice(b) === said); setChoosing(null); if (which) choosing.go(which); }}
+      />}
     </View>
   );
 }
@@ -412,6 +594,12 @@ const s = StyleSheet.create({
   actionList: { gap: space.sm },
   policyTitle: { ...t.bodyStrong, color: color.ink, marginBottom: space.sm },
   policyBody: { ...t.small, color: color.mute, lineHeight: 19 },
+});
+
+const strip = StyleSheet.create({
+  wrap: { padding: space.lg, gap: space.md, backgroundColor: color.paperRaised, borderBottomWidth: 1, borderBottomColor: color.haze },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  text: { ...t.bodyStrong, color: color.ink, flex: 1 },
 });
 
 const emg = StyleSheet.create({
@@ -448,6 +636,7 @@ const modal = StyleSheet.create({
     marginBottom: space.md,
   },
   title: { ...t.heading, color: color.ink },
+  about: { ...t.bodyStrong, color: color.ink, marginBottom: space.sm },
   sub: { ...t.body, color: color.mute, marginBottom: space.lg, lineHeight: 22 },
   option: {
     flexDirection: 'row', alignItems: 'center', gap: space.md,

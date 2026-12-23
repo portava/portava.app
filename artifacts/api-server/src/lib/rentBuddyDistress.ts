@@ -6,7 +6,7 @@
  * told anybody. This is the one list for both of them.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { storeSafetyAlert } from "../services/notifications/buddySafetyAlertNotifier.js";
+import { storeSafetyAlert } from "../services/notifications/buddySafetyAlertNotifier.js"; import { saidBy } from "./rentBuddySessionNow.js";
 
 /** The check-in types, and the same words as an answer, that mean distress. */
 export const DISTRESS_CHECKINS: readonly string[] = [
@@ -81,6 +81,6 @@ export async function alertOnDistress(
   }
   await storeSafetyAlert(sc, log, {
     booking_id: bookingId, actor_user_id: actorId, target_user_id: target,
-    event_type: "comfort_check_distress", metadata: storable({ checkin_type: type, response }),
+    event_type: "comfort_check_distress", metadata: saidBy({ checkin_type: type, response }),
   }, Math.max(0, Math.min(storageBudget, Math.floor(until - performance.now()))));
 }

@@ -41,12 +41,14 @@ const mockGet = jest.fn();
 const mockComplete = jest.fn();
 const mockPhrase = jest.fn();
 const mockCheckIn = jest.fn();
+const mockAddTime = jest.fn();
 jest.mock('../../../src/services/rentABuddy', () => ({
   ...jest.requireActual('../../../src/services/rentABuddy'),
   getBooking: (...a: unknown[]) => mockGet(...a),
   completeBooking: (...a: unknown[]) => mockComplete(...a),
   triggerEmergencyPhrase: (...a: unknown[]) => mockPhrase(...a),
   submitCheckIn: (...a: unknown[]) => mockCheckIn(...a),
+  addExtraTime: (...a: unknown[]) => mockAddTime(...a),
 }));
 
 import { router } from 'expo-router';
@@ -69,7 +71,7 @@ async function pressEnd(getAllByText: (t: string) => unknown[]) {
 
 beforeEach(() => {
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  [mockGet, mockComplete, mockPhrase, mockCheckIn].forEach((m) => m.mockReset());
+  [mockGet, mockComplete, mockPhrase, mockCheckIn, mockAddTime].forEach((m) => m.mockReset());
   (router.replace as jest.Mock).mockClear();
   mockGet.mockResolvedValue({ ok: true, data: { booking: BOOKING } });
 });
@@ -115,5 +117,24 @@ describe('active session', () => {
     const { findByTestId } = await render(<RentABuddyActive />);
     await fireEvent.press(await findByTestId('active-checkin-arrival', {}, { timeout: 5000 }));
     await waitFor(() => expect(mockCheckIn).toHaveBeenCalledWith('bk-1', 'arrival', 'Lisbon'));
+  });
+
+  it('E5 time that may have been added is not added again before the booking was read', async () => {
+    const lost = { ok: false, error: 'network_error', transportFailed: true };
+    mockAddTime.mockResolvedValue({ ok: false, error: 'no_answer', transportFailed: true });
+    const { findByText, getByText, queryByText, findByTestId, queryByTestId } = await render(<RentABuddyActive />);
+    await fireEvent.press(await findByText('Add time', {}, { timeout: 5000 }));
+    mockGet.mockResolvedValue(lost);
+    await fireEvent.press(getByText(/^Add (1|\d) ?h/));
+    await findByTestId('stale-note');
+    expect((Alert.alert as jest.Mock).mock.calls.at(-1)![0]).toBe('No reply yet');
+    expect(getByText('Add time')).toBeDisabled();
+    await fireEvent.press(getByText('Add time'));
+    expect(queryByText(/^Add (1|\d) ?h/)).toBeNull();
+    expect(mockAddTime).toHaveBeenCalledTimes(1);
+    mockGet.mockResolvedValue({ ok: true, data: { booking: { ...BOOKING, durationH: 3 } } });
+    await fireEvent.press(getByText('Try again'));
+    await waitFor(() => expect(queryByTestId('stale-note')).toBeNull());
+    expect(getByText('Add time')).toBeEnabled();
   });
 });

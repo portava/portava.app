@@ -148,6 +148,13 @@ describe('active.tsx — Safe Return check-in', () => {
     await waitFor(() => expect(Alert.alert).toHaveBeenCalledTimes(1));
     expect(screenSwitchValue(screen.getAllByRole('switch')[0]!)).toBe(false);
   });
+
+  it('without an answer nobody is told that the check-in was not recorded', async () => {
+    mockSafetyCheckin.mockResolvedValue({ ok: false, error: 'no_answer', transportFailed: true });
+    const { screen } = await mountAndFindSafeReturnSwitch();
+    await act(async () => { await fireEvent(screen.getAllByRole('switch')[0]!, 'valueChange', true); });
+    expect(jest.mocked(Alert.alert).mock.calls[0]!.slice(0, 2)).toEqual(['No reply yet', expect.stringMatching(/may or may not have been recorded/)]);
+  });
 });
 
 describe('Buddy live location', () => {

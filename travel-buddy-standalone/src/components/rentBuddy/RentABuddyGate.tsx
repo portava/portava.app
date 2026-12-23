@@ -9,6 +9,7 @@ import { useRentABuddyGate } from '../../hooks/useRentABuddyFlag.ts';
 import { color, space, type as t } from '../../theme/tokens.ts';
 import { TravelErrorState } from '../primitives.tsx';
 import { RabGateRefusalState } from '../rentabuddy/RabGateRefusalState.tsx';
+import { SafetyAlertPanel } from '../rentabuddy/SafetyAlertPanel.tsx';
 import { masterSwitchOffRefusal } from '../../services/rentABuddyGates.ts';
 
 /**
@@ -19,6 +20,11 @@ import { masterSwitchOffRefusal } from '../../services/rentABuddyGates.ts';
  * in Admin → Feature flags; UNKNOWN (the flags could not be read) is a failed
  * read with a retry, never the "off" screen. The server enforces the same flag
  * on every non-admin write; this is only the app's honest reading of it.
+ *
+ * A session does not end when the switch is turned or the network is gone. So
+ * whoever is signed in, traveller or Buddy, can alert the safety team and call
+ * emergency services on both of those screens, and on the first one when it takes
+ * long. The server takes that alert although the product is off.
  */
 export function RentABuddyGate({ children }: React.PropsWithChildren) {
   const { state, retry, transportFailed } = useRentABuddyGate();
@@ -27,11 +33,19 @@ export function RentABuddyGate({ children }: React.PropsWithChildren) {
   const loading = state === 'loading';
   const enabled = state === 'on';
   const insets = useSafeAreaInsets();
+  const [slow, setSlow] = React.useState(false);
+  React.useEffect(() => {
+    if (!loading) { setSlow(false); return; }
+    const timer = setTimeout(() => setSlow(true), 2_000);
+    return () => clearTimeout(timer);
+  }, [loading]);
+  const help = userId ? <SafetyAlertPanel /> : null;
 
   if (loading) {
     return (
       <View style={[styles.center, { paddingTop: insets.top }]}>
         <ActivityIndicator color={color.signal} />
+        {slow && help}
       </View>
     );
   }
@@ -45,6 +59,7 @@ export function RentABuddyGate({ children }: React.PropsWithChildren) {
           sub="The app could not read its feature flags, so it can't tell whether Rent a Buddy is switched on. This is a connection problem, not the feature being off."
           onRetry={retry}
         />
+        {help}
       </View>
     );
   }
@@ -62,6 +77,7 @@ export function RentABuddyGate({ children }: React.PropsWithChildren) {
         <View style={{ alignSelf: 'stretch' }}>
           <RabGateRefusalState refusal={masterSwitchOffRefusal()} onRetry={retry} compact testID="rab-layout-gate" />
         </View>
+        {help}
         <Text
           style={styles.back}
           onPress={() => router.canGoBack() ? router.back() : router.push('/(tabs)/' as any)}

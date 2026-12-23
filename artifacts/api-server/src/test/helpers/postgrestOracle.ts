@@ -73,6 +73,8 @@ export interface OracleWorld {
   rpc?: Record<string, OracleRpc>;
   /** When "abort", the transport itself fails before any response exists. */
   transport?: "ok" | "abort" | "network";
+  /** Puts something around the in-memory transport, as lib/supabase.ts does around the real one. It may answer itself or ask the one it is given, and nothing else. */
+  around?: (inMemory: typeof fetch) => typeof fetch;
 }
 
 export interface OracleHandle {
@@ -437,7 +439,7 @@ export function makeOracle(world: OracleWorld): OracleHandle {
 
   const client = createClient("http://oracle.invalid", "oracle-key", {
     auth: { persistSession: false, autoRefreshToken: false },
-    global: { fetch: fetchImpl as any },
+    global: { fetch: (world.around?.(fetchImpl as any) ?? fetchImpl) as any },
   });
 
   return {

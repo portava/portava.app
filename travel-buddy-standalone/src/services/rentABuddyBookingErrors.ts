@@ -219,6 +219,7 @@ export function bookingFailureCode(body: unknown, status: number): string {
 const BOOKING_FAILURE_COPY: Record<string, string> = {
   rescue_review_required: 'Nothing was cancelled. The reported delay needs to be resolved before you can cancel.',
   cancel_refused: 'Nothing was cancelled. Check the updated booking before trying again.',
+  no_answer: 'Portava did not answer, so this may or may not have gone through. Check it here before you try again.', unauthenticated: 'Could not check your sign-in, so nothing was changed. Please try again.',
   booking_start_blocked: 'Check the payment status and resolve any pending booking changes before starting.',
   booking_no_show_blocked: 'Resolve the pending booking change before reporting a no-show.',
   booking_no_show_report_saved: 'Your report was saved. The grace period could not start while a booking change is pending.',
@@ -262,6 +263,20 @@ const LAYOVER_BOOKING_COPY: Record<string,string> = {
 };
 
 /** The server may have done it: no reply came back, or a gateway stopped waiting for one. Never call this a failure. */
-export function noReply(res: { ok: boolean; transportFailed?: boolean; httpStatus?: number }): boolean {
-  return !res.ok && (res.transportFailed === true || res.httpStatus === 502 || res.httpStatus === 504);
+export function noReply(res: { ok: boolean; error?: string; transportFailed?: boolean; httpStatus?: number; uncertain?: boolean }): boolean {
+  if (res.ok || res.error === 'unauthenticated') return false; // without a token the server did nothing
+  return res.uncertain === true || res.error === 'no_answer' || res.transportFailed === true || res.httpStatus === 502 || res.httpStatus === 504;
+}
+
+/** After no reply, for a change that the server makes only once however often it arrives. */
+export const REPEAT_IS_SAFE = 'Portava did not answer, so this may or may not have been saved. You can do it again: it is only saved once.';
+
+/** What an alert says about a change that did not succeed, title and text. Without an answer it was neither made nor refused. */
+export function changeNotice(res: Parameters<typeof noReply>[0], title: string, fallback?: string, unanswered = bookingErrorCopy('no_answer')): [string, string] {
+  return noReply(res) ? ['No reply yet', unanswered] : [title, bookingErrorCopy(res.error, fallback)];
+}
+
+/** For an alert to the safety team: no reply, or an error of the server itself, which can come after it stored the alert. */
+export function mayHaveArrived(res: Parameters<typeof noReply>[0]): boolean {
+  return noReply(res) || (!res.ok && (res.httpStatus ?? 0) >= 500);
 }

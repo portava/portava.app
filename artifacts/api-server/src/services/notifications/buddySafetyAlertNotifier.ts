@@ -9,6 +9,11 @@
  * the person reported, even if they are an administrator. When either cannot be
  * read, nobody is told yet and the attempt is repeated: telling the person
  * reported is the worse error. Nobody left to tell is a loud error, and repeated.
+ * That goes too for the bookings an alert may be about (`others` in its note). An
+ * alert stored while the bookings could not be read is looked at again first
+ * (`lookAgain`). When it still cannot be read after a minute whom it concerns, every
+ * administrator is told once that an alert arrived, and nothing about whom
+ * (`tellUnchecked`). The list goes on leaving it out for those it may concern.
  *
  * WHAT. "A Buddy safety alert is open." No name, city, words or kind of alert:
  * the text can stand on a lock screen. The row names the alert by id only.
@@ -50,8 +55,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { activeAdministrators } from "../../lib/activeAdministrators.js";
+import { within } from "../../lib/boundedReads.js";
 import { logger as rootLogger } from "../../lib/logger.js";
-import { NOBODY_KNOWN, SafetyAlertReadError, putBackBy, readAlertHistory, readBookingPeople, tierOf } from "../../lib/rentBuddySafetyAlerts.js";
+import { SafetyAlertReadError, putBackBy, readAlertHistory, readBookingPeople, tierOf } from "../../lib/rentBuddySafetyAlerts.js"; import { NOTED_ON, bookingsNoted } from "../../lib/adminOwnCases.js"; import { placeAlert } from "../../lib/rentBuddySessionNow.js"; import { inChunks } from "../../lib/boundedReads.js";
 import { dispatchStoredNotice } from "./NotificationDispatch.js";
 import { NotificationRouter } from "./NotificationRouter.js";
 import { NotificationService, type CreateNotificationInput } from "./NotificationService.js";
@@ -69,6 +75,10 @@ const THEN_EVERY_MS = 900_000;
 /** Older open alerts are in the list, but no longer worth a push. */
 const LOOK_BACK_MS = 7 * 24 * 60 * 60_000;
 const ONE_NOTICE_MS = 5 * 60_000;
+/** So long the bookings of the person may stay unreadable before the administrators hear of the alert without them. */
+const UNCHECKED_AFTER_MS = 60_000;
+export const UNCHECKED_SOURCE = "rent_buddy_safety_unchecked";
+const UNCHECKED = "An emergency alert arrived. We could not check yet who it concerns. Open the list.";
 let pageSize = 500;
 const AT_ONCE = 4;
 /** How long one attempt may take. An attempt given up goes on in the background; its notices have fixed ids, so nothing is sent twice. */
@@ -98,15 +108,7 @@ export const loudly = (log: Log) => (why: object, message: string) => (log?.erro
 export const withoutWords = (err: unknown) => ((err as any)?.code ? { code: (err as any).code } : err instanceof Error ? { message: err.message } : { code: "unknown" });
 export const causeOf = (err: unknown) => (err instanceof SafetyAlertReadError ? err.cause : err);
 
-/** Rejects when `work` has not answered in time. */
-export async function within<T>(ms: number, what: string, work: PromiseLike<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([work, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${what}: no answer within ${ms} ms`)), ms);
-    })]);
-  } finally { clearTimeout(timer); }
-}
+export { within };
 export async function rowsOf(what: string, read: PromiseLike<{ data: unknown; error: unknown }>): Promise<any[]> {
   const { data, error } = await read;
   if (error || !Array.isArray(data)) throw new SafetyAlertReadError(what, error ?? "not a row list");
@@ -123,22 +125,24 @@ function inTurn<T>(key: string, run: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Who was told within five minutes of another open alert that the same person
- * raised on this booking and that is at least as urgent: by administrator, the
- * alerts they know. Empty for the emergency phrase: it is always told at once.
+ * Who of `admins` was told within five minutes of another open alert that the same
+ * person raised on this booking and that is at least as urgent: by administrator, the
+ * alerts they know. Empty for the emergency phrase: it is always told at once. Read
+ * from the notices of these minutes, which stay few however often somebody presses.
  */
-async function toldAlready(sc: SupabaseClient, event: Row, openSince: string): Promise<Map<string, string[]>> {
+async function toldAlready(sc: SupabaseClient, event: Row, openSince: string, admins: string[]): Promise<Map<string, string[]>> {
   const told = new Map<string, string[]>();
-  if (!event.booking_id || event.event_type === "emergency_phrase_triggered") return told;
-  const others = (await rowsOf("the other alerts of the booking", sc.from("rent_buddy_safety_events").select("id, event_type")
-    .eq("booking_id", event.booking_id).eq("actor_user_id", event.actor_user_id).eq("event_status", "open").in("event_type", [...ALERTS_THAT_NOTIFY]).neq("id", event.id)
-    .order("created_at", { ascending: false }).limit(500))).filter((o) => tierOf(o.event_type) <= tierOf(event.event_type)).map((o) => o.id as string);
+  if (event.event_type === "emergency_phrase_triggered") return told;
   const since = new Date(Date.parse(openSince) - ONE_NOTICE_MS).toISOString();
-  for (let n = 0; n < others.length; n += 100) {
-    for (const notice of await rowsOf("the notices about the booking", sc.from("notifications").select("user_id, source_id")
-      .eq("event_type", BUDDY_SAFETY_ALERT_EVENT).in("source_id", others.slice(n, n + 100)).gte("created_at", since))) {
-      told.set(notice.user_id, [...(told.get(notice.user_id) ?? []), notice.source_id]);
-    }
+  const notices = (await inChunks("the notices of the last minutes", admins, (chunk) => sc.from("notifications").select("id, user_id, source_type, source_id")
+    .eq("event_type", BUDDY_SAFETY_ALERT_EVENT).in("user_id", chunk).gte("created_at", since)))
+    .filter((n) => n.source_id !== event.id && n.source_type !== UNCHECKED_SOURCE); // that one named nobody
+  const same = new Map((await inChunks("the other alerts of the booking", [...new Set(notices.map((n) => n.source_id as string))], (chunk) => {
+    const events = sc.from("rent_buddy_safety_events").select("id, event_type").in("id", chunk); // for an alert without a booking: the person's other alerts without one
+    return (event.booking_id ? events.eq("booking_id", event.booking_id) : events.is("booking_id", null)).eq("actor_user_id", event.actor_user_id).eq("event_status", "open").in("event_type", [...ALERTS_THAT_NOTIFY]);
+  })).map((o) => [o.id as string, o.event_type as string]));
+  for (const { user_id, source_id } of notices) {
+    if (same.has(source_id) && tierOf(same.get(source_id)!) <= tierOf(event.event_type)) told.set(user_id, [...(told.get(user_id) ?? []), source_id]);
   }
   return told;
 }
@@ -156,12 +160,12 @@ const NOT_YET: Telling = { complete: false, told: [], behind: [], reached: [], c
 export async function tellAdministrators(sc: SupabaseClient, eventId: string, log: Log = logger): Promise<Telling> {
   const loud = (why: object, message: string) => loudly(log)({ eventId, ...why }, message);
   const read = async () => (await within(attemptLimitMs, "reading the alert", rowsOf("the alert",
-    sc.from("rent_buddy_safety_events").select("id, booking_id, actor_user_id, target_user_id, event_type, event_status, created_at").eq("id", eventId))))[0];
+    sc.from("rent_buddy_safety_events").select("id, booking_id, actor_user_id, target_user_id, event_type, event_status, metadata, created_at").eq("id", eventId))))[0];
   const waits = (event: Row | undefined) => event?.event_status === "open" && (ALERTS_THAT_NOTIFY as readonly string[]).includes(event.event_type);
   try {
     const event = await read();
     if (!waits(event)) return { ...NOT_YET, complete: true }; // deleted, taken or closed since: nothing waits for anybody
-    return await inTurn(event!.booking_id ?? eventId, () => within(attemptLimitMs, "telling the administrators", tellAbout(sc, event!, loud)));
+    return await inTurn(event!.booking_id ?? `person:${event!.actor_user_id}`, () => within(attemptLimitMs, "telling the administrators", tellAbout(sc, event!, loud)));
   } catch (err) {
     loud({ err: causeOf(err), message: String((err as Error)?.message ?? err) },
       "Buddy safety alert: NO administrator could be told — it is tried again while the alert is open");
@@ -169,24 +173,77 @@ export async function tellAdministrators(sc: SupabaseClient, eventId: string, lo
   }
 }
 
-async function tellAbout(sc: SupabaseClient, event: Row, loud: (why: object, message: string) => void): Promise<Telling> {
-  const eventId = event.id as string;
+/**
+ * An alert that was stored while the bookings could not be read may be about any
+ * booking of the person who pressed. So before anybody is told the bookings are read
+ * again, with more time, and what is found for the moment of the press is written into
+ * the alert (placeAlert; a booking that was not verified is checked, and dropped when it
+ * is not theirs). `bookings`: every recent one of that person, whose people are not
+ * told until that is written. When they cannot be read now either, this throws, and
+ * the attempt is repeated like every other whose people are not known.
+ */
+async function lookAgain(sc: SupabaseClient, event: Row, loud: (why: object, message: string) => void): Promise<{ event: Row; bookings: string[]; done: boolean }> {
+  const noted = NOTED_ON.includes(event.event_type) ? event.metadata?.about : null;
+  if (noted?.session !== "unreadable") return { event, bookings: [], done: true };
+  const actor = event.actor_user_id as string, profiles = await rowsOf("the Buddy profile of the person", sc.from("rent_buddy_profiles").select("id").eq("user_id", actor));
+  const since = new Date(Date.parse(event.created_at) - LOOK_BACK_MS).toISOString().slice(0, 10), recent = (column: string, id: string) => rowsOf("the bookings of the person",
+    sc.from("rent_buddy_bookings").select("id").eq(column, id).gte("booking_date", since));
+  const named = (event.booking_id ?? noted.unverified_booking_id ?? noted.named_booking_id ?? null) as string | null;
+  const bookings = [...new Set([...await recent("traveler_id", actor), ...profiles[0] ? await recent("buddy_id", profiles[0].id) : []].map((b) => b.id as string)), ...(named ? [named] : [])];
+  // A booking the alert was stored about stays: the person was told so. The one found now is noted beside it.
+  const place = await placeAlert(sc, { error: loud }, actor, { id: named, chosen: noted.chosen === true, stays: event.booking_id !== null },
+    { nowMs: Date.parse(event.created_at), waitMs: attemptLimitMs / 4, offset: noted.tz_offset_minutes });
+  if (place.unread) return { event, bookings, done: false };
+  const about = { ...place.about, ...(noted.named_status ? { named_status: noted.named_status } : {}) }; // as it was at the press
+  const found = { booking_id: place.first?.row.id ?? null, metadata: { ...event.metadata, about } };
+  const { error } = await sc.from("rent_buddy_safety_events").update(found).eq("id", event.id);
+  if (error) { loud({ err: withoutWords(error) }, "Buddy safety alert: the session found later could not be written into the alert — it is tried again"); return { event, bookings, done: false }; }
+  return { event: { ...event, ...found }, bookings: [], done: true };
+}
+
+/**
+ * For an alert of which it cannot be read, for a minute now, whom it concerns: one
+ * notice to every administrator that names nobody and no booking. Waiting longer would
+ * leave the person without help; naming anybody could tell the wrong administrator. Of
+ * many presses of one person there is one in a quarter of an hour. The notice about the
+ * alert itself follows as soon as it is known who may have it.
+ */
+async function tellUnchecked(sc: SupabaseClient, event: Row, loud: (why: object, message: string) => void): Promise<void> {
+  const createdMs = Date.parse(event.created_at);
+  if (Date.now() - createdMs < UNCHECKED_AFTER_MS) return;
+  try {
+    const admins = (await activeAdministrators(sc)).active.filter((id) => id !== event.actor_user_id);
+    const noticeOf = new Map(admins.map((id) => [digestId(`${UNCHECKED_SOURCE}|${event.actor_user_id}|${Math.floor(createdMs / THEN_EVERY_MS)}|${id}`), id]));
+    const { missing } = await storeNotices(sc, "Buddy safety alert, not checked yet", noticeOf, { eventType: BUDDY_SAFETY_ALERT_EVENT, sourceType: UNCHECKED_SOURCE, sourceId: event.id, body: UNCHECKED }, loud);
+    if (missing.length > 0) loud({ missing }, "Buddy safety alert: the notice that an alert arrived was NOT STORED for these administrators — it is tried again");
+  } catch (err) { loud({ err: causeOf(err) }, "Buddy safety alert: the administrators could not even be told that an alert arrived — it is tried again"); }
+}
+
+/** The alert as it is now, and who must not be told. Throws when that is not known. */
+async function whomItConcerns(sc: SupabaseClient, read: Row, loud: (why: object, message: string) => void): Promise<{ event: Row; done: boolean; concerned: string[] }> {
+  const { event, bookings, done } = await lookAgain(sc, read, loud), people = await readBookingPeople(sc, [event.booking_id, ...bookingsNoted(event), ...bookings]);
+  return { event, done, concerned: [event.actor_user_id, event.target_user_id, ...[...people.values()].flatMap((p) => p.everyone)] };
+}
+
+async function tellAbout(sc: SupabaseClient, stored: Row, loud: (why: object, message: string) => void): Promise<Telling> {
+  const eventId = stored.id as string;
   const told: string[] = [];
-  const people = (await readBookingPeople(sc, [event.booking_id])).get(event.booking_id) ?? NOBODY_KNOWN;
+  const known = await within(attemptLimitMs / 2, "reading whom the alert concerns", whomItConcerns(sc, stored, loud)).catch(async (err) => { await tellUnchecked(sc, stored, loud); throw err; });
+  const { event, concerned } = known;
   const admins = await activeAdministrators(sc);
-  const concerned = [event.actor_user_id, event.target_user_id, ...people.everyone];
   const reached = admins.active.filter((id) => !concerned.includes(id));
   if (reached.length === 0) {
+    if (!known.done) await tellUnchecked(sc, stored, loud);
     loud({ administrators: admins.withRole, active: admins.active.length }, "Buddy safety alert: there is NO administrator who may be told — the alert waits in the queue unseen");
     return { ...NOT_YET, concerned };
   }
-  let history = true;
+  let history = known.done;
   const putBack = await readAlertHistory(sc, [eventId]).then((h) => putBackBy(h.get(eventId) ?? [])).catch((err) => {
     history = false;
     loud({ err: causeOf(err) }, "Buddy safety alert: it could not be read whether the alert was put back — it is told as a new one, and tried again");
     return null;
   });
-  const already = await toldAlready(sc, event, putBack?.created_at ?? event.created_at).catch((err) => {
+  const already = await toldAlready(sc, event, putBack?.created_at ?? event.created_at, reached).catch((err) => {
     loud({ err: causeOf(err) }, "Buddy safety alert: it could not be read who knows about this booking already — everybody is told");
     return new Map<string, string[]>();
   });
@@ -229,7 +286,7 @@ export async function storeNotices(sc: SupabaseClient, about: string, noticeOf: 
 
 export interface NewSafetyAlert {
   id?: string;
-  booking_id: string;
+  booking_id: string | null;
   actor_user_id: string;
   target_user_id?: string | null;
   event_type: (typeof ALERTS_THAT_NOTIFY)[number];

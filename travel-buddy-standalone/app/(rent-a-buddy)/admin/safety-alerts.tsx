@@ -25,7 +25,7 @@ import {
   listSafetyAlerts, actOnSafetyAlert,
   type SafetyAlert, type SafetyAlertPerson, type SafetyAlertStatus, type SafetyAlertStep,
 } from '../../../src/services/rentABuddyAdmin';
-import { bookingErrorCopy } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, noReply } from '../../../src/services/rentABuddyBookingErrors';
 import { RabAdminScaffold, adminListState, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
 
 const TABS: ReadonlyArray<{ key: SafetyAlertStatus; label: string }> = [
@@ -61,6 +61,50 @@ const STEP: Record<string, string> = {
   safety_alert_taken: 'Taken', safety_alert_released: 'Put back', safety_alert_resolved: 'Closed', safety_alert_reopened: 'Opened again',
 };
 const ROLE = { traveler: 'Traveller', buddy: 'Buddy' } as const;
+
+/** What the server noted about the booking of an alert when the button was pressed (metadata.about). Its status can be another one by now. */
+function noted(item: SafetyAlert): string | null {
+  // The server writes this for these two kinds of alert only. On another kind a person sent it.
+  const about = (URGENT.includes(item.event_type) ? item.metadata?.about : undefined) as {
+    session?: unknown; unverified_booking_id?: unknown; kind?: string; chosen?: unknown; certain?: unknown; named_status?: unknown; named_booking_id?: unknown; others?: unknown;
+  } | undefined;
+  /** Person and date, or the id when the server gave neither. */
+  const which = (id: unknown) => {
+    const n = item.noted?.find((x) => x.booking_id === id);
+    return n?.booking_date ? `${n.person?.name ?? 'somebody without a name'}, ${n.booking_date}${n.start_time ? ` at ${n.start_time.slice(0, 5)}` : ''}` : String(id);
+  };
+  const others = (Array.isArray(about?.others) ? about.others : []).filter((o) => o?.booking_id && o.booking_id !== about?.named_booking_id)
+    .map((o) => `${which(o.booking_id)}${KIND_THEN[o.kind] ? ` (${KIND_THEN[o.kind]})` : ''}`).join('; ');
+  const status = about?.named_booking_id ? '' : String(about?.named_status ?? ''); // of the booking the alert is about
+  const lines = !item.booking_id ? [
+    about?.unverified_booking_id && about.chosen ? 'The person chose a booking that could not be read yet. It is looked up again.'
+      : about?.session === 'unreadable' ? 'No booking was named: the bookings could not be read at that moment.' : 'No booking was named: no running session was found at that moment.',
+    about?.named_booking_id ? `The app named a booking that was cancelled (${which(about.named_booking_id)}).` : null,
+    others ? `It may be about: ${others}.` : null,
+  ] : [
+    about?.chosen ? 'The person sent it from this booking or chose it.' : null,
+    about?.named_booking_id ? `The app named another booking (${which(about.named_booking_id)}). The alert is about the session of that moment.` : null,
+    THEN[about?.kind ?? ''] ?? (['pending', 'requested'].includes(status) ? 'This booking had not been accepted.' : ['confirmed', 'scheduled'].includes(status) ? 'Nobody had pressed Start.'
+      : status.startsWith('cancelled') ? 'This booking had been cancelled.' : null),
+    about?.certain === false ? 'It is not certain that this is the right booking.' : null,
+    about?.session === 'unreadable' ? 'The other bookings of that moment could not be read yet.' : null,
+    others ? `${about?.certain === false ? 'It may also be about' : 'At that moment there was also'}: ${others}.` : null,
+  ];
+  return lines.filter(Boolean).join(' ') || null;
+}
+/** The app sends an ordinary alert after an emergency phrase that got no answer, so one press can leave two alerts. */
+const maybeOnePress = (a: SafetyAlert, b: SafetyAlert) => a.id !== b.id && URGENT.includes(a.event_type) && URGENT.includes(b.event_type) && a.event_type !== b.event_type
+  && !!a.reporter && a.reporter.id === b.reporter?.id && (!a.booking_id || !b.booking_id || a.booking_id === b.booking_id) && Math.abs(Date.parse(a.created_at) - Date.parse(b.created_at)) <= 60_000;
+/** Where the booking of an alert stood at the moment of the press (the server's lib/rentBuddySessionNow.ts). Not more than is known: nobody pressed Start does not say that they had not met. */
+const THEN: Record<string, string> = {
+  now: 'Nobody had pressed Start. The booked time was running at that moment.', near: 'Nobody had pressed Start. It was booked for about that time.',
+  next: 'This session had not begun when the button was pressed.', open: 'This is an old session that was started and never closed.', cancelled: 'This booking had been cancelled shortly before, and its booked time was running.',
+};
+/** The same for another booking beside it. */
+const KIND_THEN: Record<string, string> = {
+  running: 'running', now: 'booked for that time, nobody had pressed Start', ended: 'had just ended', near: 'booked for about that time, nobody had pressed Start', today: 'had ended that day', open: 'started and never closed',
+  cancelled: 'cancelled shortly before, booked for that time',
+};
 
 const plain = (s: string) => (/^[a-z]+(_[a-z]+)*$/.test(s) ? s.replace(/_/g, ' ') : s);
 
@@ -197,6 +241,7 @@ export default function AdminSafetyAlerts() {
     try {
       const r = await actOnSafetyAlert(id, action, text);
       if (r.ok) { setClosing(null); setNote(''); }
+      else if (noReply(r)) Alert.alert('No reply yet', bookingErrorCopy('no_answer')); // the list is read again below
       else Alert.alert("That didn't save", bookingErrorCopy(r.error, r.error === 'forbidden' ? 'This account is not an administrator.' : 'Please try again.'));
       await load();
     } finally {
@@ -225,6 +270,7 @@ export default function AdminSafetyAlerts() {
     const said = words(item.metadata);
     const b = item.booking;
     const held = item.history[0];
+    const twin = rows.find((o) => maybeOnePress(o, item));
     return (
       <View style={c.card} testID={`alert-${item.id}`}>
         <View style={c.row}>
@@ -241,8 +287,10 @@ export default function AdminSafetyAlerts() {
             {[b.city, b.zone, b.booking_date, b.start_time ? `${b.start_time.slice(0, 5)} local time` : null, b.duration_h ? `${b.duration_h} h` : null, `booking ${plain(b.status)}`]
               .filter(Boolean).join(' · ')}
           </Text>
-        ) : <Text style={c.meta}>The booking no longer exists.</Text>}
-        <Text style={c.meta} selectable>Booking {item.booking_id}</Text>
+        ) : item.booking_id ? <Text style={c.meta}>The booking no longer exists.</Text> : null}
+        {noted(item) ? <Text style={c.body}>{noted(item)}</Text> : null}
+        {twin ? <Text style={c.body}>Within a minute the same person also sent: {nameOfKind(twin)}. Both can be about the same moment.</Text> : null}
+        {item.booking_id ? <Text style={c.meta} selectable>Booking {item.booking_id}</Text> : null}
         {item.history.map((s, i) => <Text key={i} style={c.meta}>{stepLine(s)}</Text>)}
         <View style={c.actions}>
           {item.event_status === 'open' ? button(item, 'I am handling this', () => { void act(item.id, 'take'); }, 'alert-take', true) : null}

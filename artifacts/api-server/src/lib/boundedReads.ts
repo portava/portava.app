@@ -50,3 +50,13 @@ export async function inChunks(what: string, ids: string[], read: (chunk: string
   return out;
 }
 export const unique = (values: unknown[]) => [...new Set(values.filter((v): v is string => typeof v === "string" && v !== ""))];
+
+/** Rejects when `work` has not answered in time. */
+export async function within<T>(ms: number, what: string, work: PromiseLike<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${what}: no answer within ${ms} ms`)), ms);
+    })]);
+  } finally { clearTimeout(timer); }
+}

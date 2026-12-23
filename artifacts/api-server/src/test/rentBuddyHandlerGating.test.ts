@@ -399,6 +399,16 @@ const RAB_ROUTERS = [
   "rentABuddyRollout.ts",
 ];
 
+/**
+ * The one write that works although the product is switched off, by decision and for
+ * good: it is a call for help. The switch must not leave a person alone who is with a
+ * stranger in the moment it is turned. Nothing else belongs here.
+ */
+const CALL_FOR_HELP = "rentABuddy.ts POST /rent-a-buddy/safety/alert";
+
+/** Helpers that write a table of the lane, so that a handler which only calls one is seen too. */
+const WRITING_HELPERS: Array<[RegExp, string]> = [[/\b(?:storeSafetyAlert|storeCallForHelp|alertOnDistress)\s*\(/, "rent_buddy_safety_events"], [/\bstoreCallForHelp\s*\(/, "rent_buddy_bookings"]];
+
 /** Every `router.<verb>("<path>", …)` block and the RAB tables it mutates. */
 function collectHandlers(): Handler[] {
   const out: Handler[] = [];
@@ -414,6 +424,7 @@ function collectHandlers(): Handler[] {
       const to = k + 1 < starts.length ? starts[k + 1].i : lines.length;
       const writes = new Set<string>();
       for (let j = from; j < to; j++) {
+        for (const [call, table] of WRITING_HELPERS) if (call.test(lines[j])) writes.add(table);
         const m = lines[j].match(/\.from\(\s*["'`]((?:rent_)?buddy_[a-z_]*)["'`]\s*\)/);
         if (!m) continue;
         // The verb may sit a few lines below the .from(...) in this codebase's
@@ -465,7 +476,8 @@ describe("every Rent-a-Buddy write handler is gated", () => {
     // Anything ELSE that appears here fails the next assertion, not this one.
     const stillUngated = handlers
       .filter((h) => !hasMasterGate(h) && !hasAdminGate(h))
-      .map((h) => `${h.file} ${h.method} ${h.path}`);
+      .map((h) => `${h.file} ${h.method} ${h.path}`)
+      .filter((h) => h !== CALL_FOR_HELP);
     assert.deepEqual(
       stillUngated,
       IN_FLIGHT_EXCEPTIONS,
@@ -473,10 +485,18 @@ describe("every Rent-a-Buddy write handler is gated", () => {
     );
   });
 
+  it("the call for help is the only other one, and it writes nothing but the alert and its mark on the booking", () => {
+    const h = handlers.find((x) => `${x.file} ${x.method} ${x.path}` === CALL_FOR_HELP);
+    assert.ok(h, "the scan no longer sees the route that stores an alert without a booking");
+    assert.deepEqual([hasMasterGate(h), hasAdminGate(h), h.writes], [false, false, ["rent_buddy_safety_events", "rent_buddy_bookings"]]);
+    assert.deepEqual(h.body.match(/\.update\([^)]*\)/g), ['.update({ safety_status: "uncomfortable" })'], "the mark is all that it changes there");
+    assert.match(h.body, /await requireUser\(req, res\);\s*if \(!auth\) return;/, "it still needs a person who is signed in");
+  });
+
   it("no non-admin handler writes Rent-a-Buddy state without the master switch", () => {
     const ungated = handlers
       .filter((h) => !hasMasterGate(h) && !hasAdminGate(h))
-      .filter((h) => !IN_FLIGHT_EXCEPTIONS.includes(`${h.file} ${h.method} ${h.path}`));
+      .filter((h) => ![...IN_FLIGHT_EXCEPTIONS, CALL_FOR_HELP].includes(`${h.file} ${h.method} ${h.path}`));
     assert.deepEqual(
       ungated.map((h) => `${h.file}:${h.line} ${h.method} ${h.path} → ${h.writes.join(",")}`),
       [],
