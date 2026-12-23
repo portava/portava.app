@@ -19,7 +19,7 @@ CREATE UNIQUE INDEX sre_live_share_start_request
 
 CREATE FUNCTION public.safe_return_start_live_share(
   p_session_id uuid, p_user_id uuid, p_contact_id uuid, p_minutes integer,
-  p_recipient uuid, p_request_id uuid
+  p_recipient uuid, p_request_id uuid, p_recover_only boolean
 ) RETURNS TABLE (outcome text, share public.safe_return_live_shares)
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog AS $$
 DECLARE
@@ -76,6 +76,11 @@ BEGIN
     RETURN QUERY SELECT 'replayed'::text,v_share; RETURN;
   END IF;
 
+  -- A missing receipt after rollback, retention or an interrupted dispatch
+  -- cannot turn recovery into a new grant, even with a valid contact.
+  IF p_recover_only IS NOT FALSE THEN
+    RETURN QUERY SELECT 'receipt_missing'::text,NULL::public.safe_return_live_shares; RETURN;
+  END IF;
   -- A retry can never fall through to a legacy insert. A new request needs
   -- the same replacement trigger even after a partial operator rollback.
   LOCK TABLE public.safe_return_live_shares IN ROW EXCLUSIVE MODE;
@@ -95,7 +100,7 @@ BEGIN
   RETURN QUERY SELECT 'ok'::text,v_share;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.safe_return_start_live_share(uuid,uuid,uuid,integer,uuid,uuid)
+REVOKE ALL ON FUNCTION public.safe_return_start_live_share(uuid,uuid,uuid,integer,uuid,uuid,boolean)
   FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.safe_return_start_live_share(uuid,uuid,uuid,integer,uuid,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.safe_return_start_live_share(uuid,uuid,uuid,integer,uuid,uuid,boolean) TO service_role;
 COMMIT;

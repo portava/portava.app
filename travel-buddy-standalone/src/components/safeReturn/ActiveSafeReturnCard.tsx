@@ -245,7 +245,10 @@ function ActiveCard({ session, onSessionEnded, onSessionUpdated, compact = false
       setShareLoading(false);
       // A dropped acknowledgement can still leave a valid grant to withdraw.
       setShareRevision(value => value + 1);
-      if (result.error === 'recipient_changed') {
+      if (result.error === 'share_changed') {
+        Alert.alert('Check your shares', 'We could not confirm the earlier share. Check who can see your area before starting a new share.');
+        return;
+      } else if (result.error === 'recipient_changed') {
         Alert.alert('Contact changed', 'Choose Share Location again to review your current contacts.');
         return;
       }

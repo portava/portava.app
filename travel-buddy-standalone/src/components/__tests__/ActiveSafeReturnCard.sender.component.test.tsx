@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { ActiveSafeReturnCard } from '../safeReturn/ActiveSafeReturnCard.tsx';
 import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, seedObservedOwnerSession, observedOwnerAccessToken } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+import * as safeReturnApi from '../../services/safeReturn.ts';
 import type { SafeReturnSession } from '../../services/safeReturn.ts';
 
 jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
@@ -328,6 +329,18 @@ test('missing recipient information does not become an unreviewed start',async()
   await fireEvent.press(screen.getByText('Share Location'));
   expect(requests.filter(p=>p.endsWith('/start'))).toEqual([]);
   expect(jest.mocked(Alert.alert).mock.calls.at(-1)?.[0]).toBe('Error');
+});
+
+test('an unresolved recovery asks for review and cannot silently start another share', async () => {
+  const request = jest.spyOn(safeReturnApi, 'startLiveShare').mockResolvedValue({ok:false, error:'share_changed'});
+  try {
+    await render(card());
+    await fireEvent.press(screen.getByText('Share Location'));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(Alert.alert).toHaveBeenCalledWith('Check your shares', expect.stringContaining('before starting a new share'));
+  } finally {
+    request.mockRestore();
+  }
 });
 
 test('a reassigned contact requires fresh selection without automatic resubmission',async()=>{

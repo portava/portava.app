@@ -18,7 +18,7 @@ types.setTypeParser(1184, (v) => v);
 
 const LAYER = fixture("safeReturnShareReplacementProposal"), UNDO = fixture("safeReturnShareReplacementRollbackProposal");
 const RECEIPTS = fixture("safeReturnShareReceiptProposal"), DROP_RECEIPTS = fixture("safeReturnShareReceiptRollbackProposal");
-const COMMAND = "public.safe_return_start_live_share(uuid,uuid,uuid,integer,uuid,uuid)";
+const COMMAND = "public.safe_return_start_live_share(uuid,uuid,uuid,integer,uuid,uuid,boolean)";
 const CATALOG = `SELECT jsonb_build_object(
   'functions',(SELECT jsonb_agg(jsonb_build_array(proname,md5(prosrc),prosecdef,proconfig,proacl::text)) FROM pg_proc WHERE oid=to_regprocedure('public.start_safe_return_share()')),
   'triggers',(SELECT jsonb_agg(pg_get_triggerdef(oid)||tgenabled::text ORDER BY tgname) FROM pg_trigger
@@ -31,15 +31,15 @@ it("the rollback names the md5 of the proposed function", () => {
 
 it("a lost, ambiguous or mismatched receipt never triggers a legacy write", async () => {
   const input = { sessionId: randomUUID(), userId: randomUUID(), recipientContactId: randomUUID(),
-    reviewedRecipientUserId: randomUUID(), requestId: randomUUID(), durationMinutes: 30 };
+    reviewedRecipientUserId: randomUUID(), requestId: randomUUID(), recoverOnly: false, durationMinutes: 30 };
   const row = { id: randomUUID(), session_id: input.sessionId, user_id: input.userId, status: "active",
     recipient_contact_id: input.recipientContactId, recipient_user_id: input.reviewedRecipientUserId,
     started_at: "2026-12-23T10:00:00Z", expires_at: "2026-12-23T10:30:00Z" };
   const ok = { outcome: "ok", share: row };
   let writes = 0;
-  const call = (rpc: () => Promise<unknown>) => startShareWithReceipt({
+  const call = (rpc: () => Promise<unknown>, recoverOnly = false) => startShareWithReceipt({
     rpc, from: () => { writes++; throw new Error("unexpected insert"); },
-  } as unknown as Parameters<typeof startShareWithReceipt>[0], input);
+  } as unknown as Parameters<typeof startShareWithReceipt>[0], { ...input, recoverOnly });
   for (const data of [null, [], [ok, ok], [{ outcome: "unknown", share: row }],
     ...[{ recipient_user_id: null }, { session_id: randomUUID() }, { user_id: randomUUID() },
       { recipient_contact_id: randomUUID() }, { status: "stopped" }, { expires_at: row.started_at }]
@@ -50,6 +50,8 @@ it("a lost, ambiguous or mismatched receipt never triggers a legacy write", asyn
   assert.deepEqual(await call(async () => ({ data: [ok], error: { code: "PGRST202" } })), { outcome: "unknown" });
   assert.equal((await call(async () => ({ data: [ok] }))).outcome, "ok");
   assert.equal((await call(async () => ({ data: [{ ...ok, outcome: "replayed" }] }))).outcome, "replayed");
+  assert.deepEqual(await call(async () => ({ data: [ok] }), true), { outcome: "unknown" });
+  assert.deepEqual(await call(async () => ({ data: [{ outcome: "receipt_missing", share: null }] }), true), { outcome: "refused" });
   assert.equal(writes, 0);
 });
 
@@ -245,9 +247,9 @@ describe("PROPOSED: one live share per contact", { skip: !HAVE_DB }, () => {
   });
 
   // Exercise the combined receipt + replacement path last in this disposable clone.
-  const issue = (s: Seat, key: string, minutes = 30) =>
+  const issue = (s: Seat, key: string, minutes = 30, recoverOnly = false) =>
     `SELECT outcome,(share).id::text id,(share).expires_at::text expiry FROM public.safe_return_start_live_share(
-      '${s.session}','${s.traveler}','${s.contact}',${minutes},${s.friend ? `'${s.friend}'` : "NULL"},'${key}')`;
+      '${s.session}','${s.traveler}','${s.contact}',${minutes},${s.friend ? `'${s.friend}'` : "NULL"},'${key}',${recoverOnly})`;
   type Result = { outcome: string; id: string | null; expiry: string | null };
 
   it("installs the receipt command for service callers only and keeps the original replacement trigger", async () => {
@@ -263,12 +265,26 @@ describe("PROPOSED: one live share per contact", { skip: !HAVE_DB }, () => {
   it("the application reads the original receipt through the service client without another insert", async () => {
     const s = open(), db = bridge();
     const input = { sessionId: s.session, userId: s.traveler, recipientContactId: s.contact,
-      reviewedRecipientUserId: s.friend, requestId: randomUUID(), durationMinutes: 45 };
+      reviewedRecipientUserId: s.friend, requestId: randomUUID(), recoverOnly: false, durationMinutes: 45 };
     const first = await startShareWithReceipt(db, input);
     assert.ok(first.outcome === "ok");
-    assert.deepEqual(await startShareWithReceipt(db, input), { outcome: "replayed", share: first.share });
+    assert.deepEqual(await startShareWithReceipt(db, { ...input, recoverOnly: true }), { outcome: "replayed", share: first.share });
     assert.deepEqual(await startShareWithReceipt(db, { ...input, durationMinutes: 60 }), { outcome: "refused" });
     assert.equal(rows(s), "1/1");
+  });
+
+  it("receipt recovery cannot start a share after a lost request or replace a newer share after event removal", async () => {
+    const s = open(), db = await w.session(), key = randomUUID(), recover = issue(s, key, 30, true);
+    assert.equal(await db.one(recover), "receipt_missing");
+    assert.equal(rows(s), "0/0");
+    assert.equal(await db.one(issue(s, key)), "ok");
+    assert.equal(await db.one(recover), "replayed");
+    const replacement = start(s);
+    exec(`DELETE FROM public.safe_return_events WHERE session_id='${s.session}' AND metadata->>'requestId'='${key}'`);
+    const before = rows(s);
+    assert.equal(await db.one(recover), "receipt_missing");
+    assert.equal(active(s), replacement);
+    assert.equal(rows(s), before);
   });
 
   it("two simultaneous attempts with the same request produce one grant and exactly one start receipt", async () => {

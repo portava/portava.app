@@ -390,7 +390,7 @@ describe("starting a share", () => {
 
   const keyed = (body: Record<string, unknown> = {}) => app.request("POST",
     `/me/safe-return/sessions/${SESSION}/live-share/start`, SHARER,
-    { reviewedShare: { recipientContactId: CONTACT, reviewedRecipientUserId: RECIPIENT, requestId: OTHER_SHARE, durationMinutes: 35, ...body } });
+    { reviewedShare: { recipientContactId: CONTACT, reviewedRecipientUserId: RECIPIENT, requestId: OTHER_SHARE, durationMinutes: 35, recoverOnly: false, ...body } });
 
   it("a keyed request needs the reviewed recipient and a valid request id", async () => {
     assert.equal((await keyed({ reviewedRecipientUserId: undefined })).status, 400);
@@ -412,7 +412,7 @@ describe("starting a share", () => {
     Object.assign(store, { rpc: async (name: string, args: unknown) => {
       assert.equal(name, "safe_return_start_live_share");
       assert.deepEqual(args, { p_session_id: SESSION, p_user_id: SHARER, p_contact_id: CONTACT,
-        p_recipient: RECIPIENT, p_minutes: 35, p_request_id: OTHER_SHARE });
+        p_recipient: RECIPIENT, p_minutes: 35, p_request_id: OTHER_SHARE, p_recover_only: calls > 0 });
       if (!calls++) shares().push(row);
       return { data: [{ outcome: calls === 1 ? "ok" : "replayed", share: row }], error: null };
     } });
@@ -421,7 +421,7 @@ describe("starting a share", () => {
     assert.equal(first.body.recipientNotified, true);
     assert.equal(first.body.replayed, false);
     assert.equal(store.rows("notifications").length, 1);
-    const retry = await keyed();
+    const retry = await keyed({ recoverOnly: true });
     assert.equal(retry.status, 200, retry.text);
     assert.deepEqual(retry.body.share, first.body.share);
     assert.equal(retry.body.requestId, OTHER_SHARE);

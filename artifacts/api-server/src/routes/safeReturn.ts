@@ -892,7 +892,7 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
 
   const schema = z.object({
     recipientContactId: z.string().uuid(),
-    reviewedRecipientUserId: z.string().uuid().nullable().optional(), requestId: z.never().optional(),
+    reviewedRecipientUserId: z.string().uuid().nullable().optional(), requestId: z.never().optional(), recoverOnly: z.never().optional(),
     durationMinutes:    z.number().int().min(5).max(240).optional().default(60),
   });
 
@@ -942,7 +942,7 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
   }
   const receipt = requestId && reviewed !== undefined ? await startShareWithReceipt(db, {
     sessionId: session.id, userId: user.id, recipientContactId: parsed.data.recipientContactId,
-    reviewedRecipientUserId: reviewed, durationMinutes: parsed.data.durationMinutes, requestId,
+    reviewedRecipientUserId: reviewed, durationMinutes: parsed.data.durationMinutes, requestId, recoverOnly: parsed.data.recoverOnly,
   }) : null;
   if (receipt && !("share" in receipt)) {
     if (receipt.outcome === "unknown") {
@@ -1411,6 +1411,6 @@ const UNCONFIRMED_START = "We could not confirm that sharing started. It may be 
 const keyedShareStart = z.object({
   reviewedShare: z.object({
     recipientContactId: z.string().uuid(), reviewedRecipientUserId: z.string().uuid().nullable(),
-    durationMinutes: z.number().int().min(5).max(240), requestId: z.string().uuid(),
+    durationMinutes: z.number().int().min(5).max(240), requestId: z.string().uuid(), recoverOnly: z.boolean(),
   }).strict(),
 }).strict().transform(value => value.reviewedShare);

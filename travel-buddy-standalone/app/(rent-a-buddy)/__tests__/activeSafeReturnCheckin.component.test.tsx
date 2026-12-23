@@ -179,6 +179,14 @@ describe('Buddy live location', () => {
     expect(Alert.alert).toHaveBeenCalledWith('Sharing not confirmed', expect.stringContaining('may be active'));
   });
 
+  it('a missing receipt asks for review without issuing a replacement', async () => {
+    mockStart.mockResolvedValueOnce({ok:false, error:'share_changed'});
+    await fireEvent.press(await openPicker());
+    await waitFor(() => expect(mockShares).toHaveBeenCalledTimes(2));
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    expect(Alert.alert).toHaveBeenCalledWith('Check your shares', expect.stringContaining('before starting a new share'));
+  });
+
   it('drops a selection when the account changed while the picker was open', async () => {
     const contact = await openPicker();
     mockOwner.isCurrent.mockReturnValue(false);

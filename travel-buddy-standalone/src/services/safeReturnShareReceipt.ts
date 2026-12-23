@@ -35,9 +35,12 @@ export async function submitReviewedShare(sessionId: string, review: Review, con
       if (await getSecure(key) !== value) return unknown;
     }
     if (!current()) return unknown;
+    // A prior dispatch may have been lost or its receipt retired. Recovery
+    // may only read a receipt. A new start needs a separate selection.
+    const recoverOnly = saved !== null;
     const { requestId } = attempt;
     const result = await fetchOwnedApi(`/api/me/safe-return/sessions/${sessionId}/live-share/start`, {
-      ...context, method: 'POST', body: { reviewedShare: { recipientContactId, reviewedRecipientUserId, durationMinutes, requestId } },
+      ...context, method: 'POST', body: { reviewedShare: { recipientContactId, reviewedRecipientUserId, durationMinutes, requestId, recoverOnly } },
     });
     const data = await result.json();
     if (!current()) return unknown;
@@ -47,7 +50,7 @@ export async function submitReviewedShare(sessionId: string, review: Review, con
     }
     const share = data?.share;
     if (!result.ok || data?.ok !== true || data.requestId !== requestId ||
-        !((result.status === 201 && data.replayed === false && typeof data.recipientNotified === 'boolean') ||
+        !((!recoverOnly && result.status === 201 && data.replayed === false && typeof data.recipientNotified === 'boolean') ||
           (result.status === 200 && data.replayed === true && data.recipientNotified === null)) ||
         share?.status !== 'active' || share.sessionId !== sessionId || share.recipientContactId !== recipientContactId ||
         share.recipientUserId !== reviewedRecipientUserId || typeof share.id !== 'string' || !uuid.test(share.id) ||

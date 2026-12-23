@@ -291,6 +291,9 @@ export default function RentABuddyActive() {
     if (res.ok && res.share) {
       const notice = liveShareNoticeCopy(res, contact.contactName ?? 'Your contact');
       if (notice) Alert.alert(res.replayed ? 'Sharing confirmed' : 'Contact not notified', notice);
+    } else if (res.error === 'share_changed') {
+      Alert.alert('Check your shares', 'We could not confirm the earlier share. Check who can see your area before starting a new share.');
+      return;
     } else if (res.error === 'recipient_changed') {
       Alert.alert('Contact changed', 'Review your trusted contacts before choosing again.');
     } else {

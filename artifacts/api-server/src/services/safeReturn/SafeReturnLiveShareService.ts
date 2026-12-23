@@ -580,17 +580,18 @@ async function storedShare(db: SupabaseClient, id: string, sessionId: string, us
  * command is absent. A lost response may already have replaced a prior share. */
 export async function startShareWithReceipt(db: SupabaseClient, input: {
   sessionId: string; userId: string; recipientContactId: string;
-  reviewedRecipientUserId: string | null; durationMinutes: number; requestId: string;
+  reviewedRecipientUserId: string | null; durationMinutes: number; requestId: string; recoverOnly: boolean;
 }): Promise<{ outcome: "ok" | "replayed"; share: LiveShare } | { outcome: "ended" | "refused" | "unknown" }> {
   try {
     const { data, error } = await db.rpc("safe_return_start_live_share", {
       p_session_id: input.sessionId, p_user_id: input.userId, p_contact_id: input.recipientContactId,
-      p_recipient: input.reviewedRecipientUserId, p_minutes: input.durationMinutes, p_request_id: input.requestId,
+      p_recipient: input.reviewedRecipientUserId, p_minutes: input.durationMinutes, p_request_id: input.requestId, p_recover_only: input.recoverOnly,
     });
     if (error || !Array.isArray(data) || data.length !== 1) return { outcome: "unknown" };
     const { outcome, share } = data[0];
+    if (input.recoverOnly && outcome === "ok") return { outcome: "unknown" };
     if (outcome === "ended") return { outcome };
-    if (["request_changed", "session_closed", "contact_not_found", "not_permitted", "not_enabled"].includes(outcome)) {
+    if (["receipt_missing", "request_changed", "session_closed", "contact_not_found", "not_permitted", "not_enabled"].includes(outcome)) {
       return { outcome: "refused" };
     }
     if ((outcome !== "ok" && outcome !== "replayed") || !share ||
