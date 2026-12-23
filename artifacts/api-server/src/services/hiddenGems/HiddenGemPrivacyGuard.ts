@@ -6,7 +6,7 @@
  *   public              → full exact coords returned
  *   approximate         → approx_lat/lng centroid only (neighbourhood level)
  *   reveal_after_save   → exact coords only if caller has a hidden_gem_saves row
- *   reveal_after_acceptance → exact coords only if caller is an accepted trip member
+ *   reveal_after_acceptance → exact coords only on a trip caller AND submitter are on (resolveGemCoords)
  *   protected           → coords NEVER returned publicly (null always)
  *
  * Called by every route and service before serialising gem data.
@@ -15,7 +15,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { canSeePlanItemLocation, PLAN_ITEM_PRIVACY_COLUMNS } from "../../domain/trips/policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../../server/trips/privateAnchorShares.js";
+import { planItemAccessFor, readAcceptedTripMembers } from "../../server/trips/privateAnchorShares.js";
 import { readCanonicalPlaceVisibility } from '../../lib/places/placeGovernance.js';
 
 const logger = rootLogger.child({ service: "HiddenGemPrivacyGuard" });
@@ -110,28 +110,29 @@ export async function resolveGemCoords(
     }
 
     case "reveal_after_acceptance": {
-      if (!callerId || !db || !callerTripId) break;
-      // Dual check: caller must be an accepted trip member AND the gem must be
-      // explicitly linked to that specific trip via trip_plan_items.
-      // Without the gem↔trip binding check, any accepted trip membership would
-      // reveal coordinates — a caller-controlled over-disclosure vector.
-      // Both reads bind their error for the same reason as reveal_after_save:
-      // a failed read resolves as `null`, which reads as "not a member" /
-      // "not linked to this trip". The refusal is correct — an unverifiable
-      // claim must not unlock exact coordinates — but it must not be silent,
-      // because it is otherwise identical to a caller who simply is not
-      // entitled.
-      const [
-        { data: memberRow, error: memberErr },
-        { data: planRows, error: planErr },
-      ] = await Promise.all([
-        db
-          .from("trip_members")
-          .select("user_id")
-          .eq("trip_id", callerTripId)
-          .eq("user_id", callerId)
-          .eq("status", "accepted")
-          .maybeSingle(),
+      // A gem without a submitter is revealed to nobody: nobody is there whose
+      // trip it could be, or who could have attached it.
+      if (!callerId || !db || !callerTripId || !submitterId) break;
+      // Anybody may make a trip of their own and put a gem they have only read
+      // about in its plan. So a trip opens the exact point only when ALL hold:
+      //   1. the caller is on that trip (an accepted member, or its owner);
+      //   2. a live plan item of that trip names the gem, and the caller may see
+      //      that item's place (census-trips §81: a link made by ANOTHER member's
+      //      private plan item is that member's location, because the gem is the
+      //      place). An item taken out of the plan is no link, not even one's own;
+      //   3. the gem's submitter is on that trip too, or attached the gem to it
+      //      themself. An invitation they have not accepted is neither, or the
+      //      caller could invite them and look.
+      //
+      // A submitter who leaves takes the reveal with them, except for the gems
+      // they attached to this trip themself. A caller who leaves sees none of it.
+      // (Trip kernel or not, the server writes creator_id from the token.)
+      //
+      // Every read binds its error: supabase-js resolves on a failure, and what
+      // could not be read must not unlock the exact point. The refusal is
+      // reported, because it otherwise looks like a caller who is not entitled.
+      const [members, { data: planRows, error: planErr }] = await Promise.all([
+        readAcceptedTripMembers(db, callerTripId),
         db
           .from("trip_plan_items")
           .select("id, removed_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
@@ -139,24 +140,23 @@ export async function resolveGemCoords(
           .eq("source_type", "hidden_gem")
           .eq("source_id", gem.id),
       ]);
-      if (memberErr || planErr) {
+      if (!members || planErr) {
         logger.warn(
           {
-            err: memberErr ?? planErr, memberErr, planErr,
+            err: planErr ?? undefined, membersUnreadable: !members,
             gemId: gem.id, callerId, callerTripId,
             code: "gem_coords_reveal_check_failed",
           },
           "resolveGemCoords: trip membership/link unreadable — withholding exact coords (fail-closed)",
         );
+        break;
       }
-      // census-trips §81: a link made by ANOTHER member's private plan item is
-      // that member's location — the gem is the place. It unlocks nothing for
-      // the caller unless they could see that item (own, public, or a grant
-      // still true). An unreadable grant list leaves only own and public links.
-      const links = memberRow && !planErr ? ((planRows ?? []) as Array<{ id: string; creator_id?: string | null; location_is_private?: boolean | null; removed_at?: string | null }>) : [];
+      if (!members.has(callerId)) break;
+      const links = ((planRows ?? []) as Array<{ id: string; creator_id?: string | null; location_is_private?: boolean | null; removed_at?: string | null }>)
+        .filter((r) => r.removed_at == null && (members.has(submitterId) || r.creator_id === submitterId));
       const linkAccess = links.length ? await planItemAccessFor(db, callerTripId, callerId) : null;
       const planRow = linkAccess ? links.find((r) => canSeePlanItemLocation(linkAccess, r)) : undefined;
-      if (memberRow && planRow) {
+      if (planRow) {
         return { lat: latitude, lng: longitude, coordsRevealed: true, coordsPrecision: "exact" };
       }
       break;
@@ -186,7 +186,7 @@ export async function applyGemPrivacy(
   callerTripId?: string | null, opts: { adminView?: boolean } = {}, // adminView: the caller has already been checked as an administrator
 ): Promise<any> {
   const rows = await visibleGemPlaces(opts.adminView || gemVisibleTo(raw, callerId) ? [raw] : [], db); // "Only me" / "My circle": as if it did not exist
-  return rows.length ? projectGemPrivacy(raw, db, callerId, callerTripId) : null;
+  return rows.length ? projectGemPrivacy(raw, db, callerId, callerTripId, opts.adminView) : null;
 }
 
 async function visibleGemPlaces(rows: any[], db: SupabaseClient | null): Promise<any[]> {
@@ -197,7 +197,7 @@ async function visibleGemPlaces(rows: any[], db: SupabaseClient | null): Promise
   return rows.filter(row => !row.canonical_place_id || state.visibleIds.has(row.canonical_place_id));
 }
 
-async function projectGemPrivacy(raw: any, db: SupabaseClient | null, callerId: string | null, callerTripId?: string | null): Promise<any> {
+async function projectGemPrivacy(raw: any, db: SupabaseClient | null, callerId: string | null, callerTripId?: string | null, adminView = false): Promise<any> {
   const coords = await resolveGemCoords(
     raw,
     db,
@@ -206,10 +206,16 @@ async function projectGemPrivacy(raw: any, db: SupabaseClient | null, callerId: 
     callerTripId,
   );
 
-  const { latitude: _lat, longitude: _lng, approx_latitude: _alat, approx_longitude: _alng, geog: _geog, approx_geog: _ageog, visibility: _visibility, report_count: _reports, ...rest } = raw; // that and how often a gem was reported is for the administrators only, not for its author; `geog` is the exact point again, and a `select("*")` carries it
+  const { latitude: _lat, longitude: _lng, approx_latitude: _alat, approx_longitude: _alng, geog: _geog, approx_geog: _ageog, visibility: _visibility, report_count: _reports, canonical_place_id: placeId, roam_gem_place_key: _placeKey, neighborhood, ...rest } = raw; // that and how often a gem was reported is for the administrators only, not for its author; `geog` is the exact point again, and a `select("*")` carries it
 
   return {
     ...rest,
+    // The linked place is the exact point under another name: anybody may look a
+    // place up by its id. So it goes where the exact point goes and nowhere else.
+    // Whoever needs it inside the server reads the raw row.
+    canonical_place_id: coords.coordsPrecision === "exact" ? placeId ?? null : null,
+    // "Protected: name and city only" is what the submit form promises; whoever reviews the gem reads what was written.
+    neighborhood: adminView || coords.coordsPrecision === "exact" || gemNeighborhoodShown(raw.sensitivity_level) ? neighborhood ?? null : null,
     lat: coords.lat,
     lng: coords.lng,
     coordsPrecision: coords.coordsPrecision,
@@ -227,6 +233,27 @@ export async function applyGemPrivacyBatch(
 ): Promise<any[]> {
   const visible = await visibleGemPlaces(rows.filter((row) => gemVisibleTo(row, callerId)), db);
   return Promise.all(visible.map((r) => projectGemPrivacy(r, db, callerId, callerTripId)));
+}
+
+/** The levels at which everybody may read the neighbourhood. Not protected, and not a level this code does not know. */
+export const NEIGHBORHOOD_SHOWN_LEVELS: readonly string[] = ["public", "approximate", "reveal_after_save", "reveal_after_acceptance"];
+const gemNeighborhoodShown = (level: unknown): boolean => NEIGHBORHOOD_SHOWN_LEVELS.includes(String(level));
+
+/**
+ * Narrow a hidden_gems query to one neighbourhood. A gem whose neighbourhood the
+ * viewer may not read is left out: being in the answer would tell it.
+ */
+export function inNeighborhood<Q>(query: Q, neighborhood: string, viewerId: string | null | undefined): Q {
+  return (query as any).ilike("neighborhood", neighborhood)
+    .or(`sensitivity_level.in.(${NEIGHBORHOOD_SHOWN_LEVELS.join(",")})${ownGemArm(viewerId)}`);
+}
+
+/** May this viewer open the gem's page by its id: visible to them, and live unless it is their own. Blocks are asked separately. */
+export function mayOpenGem(
+  gem: { visibility?: string | null; submitted_by?: string | null; status?: string | null } | null | undefined,
+  viewerId: string,
+): boolean {
+  return !!gem && gemVisibleTo(gem, viewerId) && (gem.status === "active" || gem.submitted_by === viewerId);
 }
 
 /**
@@ -321,6 +348,11 @@ export function onlyVisibleGems<Q>(query: Q, viewerId: string | null | undefined
 /** `mayDiscloseGemIdentity` as a PostgREST `.or()` filter. */
 export function gemIdentityFilter(viewerId: string | null | undefined): string {
   return `and(status.eq.active,visibility.eq.public,sensitivity_level.eq.public)${ownGemArm(viewerId)}`;
+}
+
+/** `mayOpenGem` as a PostgREST `.or()` filter. */
+export function openGemFilter(viewerId: string | null | undefined): string {
+  return `and(status.eq.active,visibility.eq.public)${ownGemArm(viewerId)}`;
 }
 
 /** Above this many ids the block list is applied to the rows only: the filter travels in the URL. */

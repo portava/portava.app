@@ -263,13 +263,13 @@ describe("hidden_gem producer — disclosure policy (spec §20)", () => {
   const PLACES = [{ placeId: "p1", name: "Secret Cove" }];
 
   it("never surfaces a protected gem", async () => {
-    const sc = tableClient({ hidden_gems: [{ id: "g1", canonical_place_id: "p1", sensitivity_level: "protected", status: "active", updated_at: PAST }] });
+    const sc = tableClient({ hidden_gems: [{ id: "g1", canonical_place_id: "p1", sensitivity_level: "protected", visibility: "public", status: "active", updated_at: PAST }] });
     assert.deepEqual(await buildGemLiveCandidates(sc, PLACES, { now: NOW }), []);
   });
 
   it("does not surface a public gem with no confirmed evidence (fresh+qualified only)", async () => {
     // deriveGemProjection over empty aggregates ⇒ 'still_hidden' ⇒ no surfaceable state.
-    const sc = tableClient({ hidden_gems: [{ id: "g1", canonical_place_id: "p1", sensitivity_level: "public", status: "active", updated_at: PAST }] });
+    const sc = tableClient({ hidden_gems: [{ id: "g1", canonical_place_id: "p1", sensitivity_level: "public", visibility: "public", status: "active", updated_at: PAST }] });
     assert.deepEqual(await buildGemLiveCandidates(sc, PLACES, { now: NOW }), []);
   });
 });

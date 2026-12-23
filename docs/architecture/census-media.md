@@ -547,7 +547,7 @@ testable structure by §3 and §4.1. Narrative.
 | MD120 | §16.1 OUTCOME | **N** | No gem outcome record. `compass_outcome_events` belongs to Compass and carries no gem-pipeline semantics; nothing closes the loop from a visit to an outcome for the gem. |
 | MD121 | §16.1 MEMORY / PASSPORT | **C** | `services/media/MyWorldMemoryService.ts:438,584` derives gem memory and early-contributor rank on read. |
 | MD122 | §16.2 Exact location may remain hidden until deliberate open | **C** | `lib/mediaLocationVisibility.ts:94-98` — `protected` / `reveal_after_save` / `reveal_after_acceptance` all map to `'city'`; the finer tier requires the deliberate act. |
-| MD123 | §16.2 Approximate area only for sensitive/fragile locations | **C** | `mediaLocationVisibility.ts:98` `approximate → 'neighborhood'`; `:542` `gemCeilingForItem` matches by 300 m (exact) / 1500 m (approximate) proximity as well as canonical place. |
+| MD123 | §16.2 Approximate area only for sensitive/fragile locations | **C** | `mediaLocationVisibility.ts:98` `approximate → 'neighborhood'`; `:542` `gemCeilingForItem` matches by the gem's grid cell and its eight neighbours (about 2.2 km each; circles of 300 m and 1500 m until chat 08's CX3, whose edge gave the exact point) as well as canonical place. |
 | MD124 | §16.2 Sensitive natural-site and protected-place rules | **C** | `lib/protectedLocations.ts` — server-side, last gate before serialization, fail-closed on unparseable geometry; `2251` indexes gem↔place protection. |
 | MD125 | §16.2 Capacity and overcrowding awareness | **C** | `hiddenGemState.ts:37-50` carries `overcrowding_risk` as a first-class state. |
 | MD126 | §16.2 No popularity-first ranking | **C** | `hiddenGemState.ts:28-31` — *"save_count and visit_count are not ranking inputs"* — and `:20-27` accepts `saveCount` into the signal set and **deliberately ignores it**, which is a stronger guarantee than not reading it. |
@@ -15729,7 +15729,7 @@ or its re-queue write FAILED — an outage told the owner their upload did not e
 
 `markSensitive` and `mergeDuplicate` awaited their UPDATE and dropped the result, so a missing gem
 and a refused write both answered the admin `{ ok: true }`. They now read their row back
-(`artifacts/api-server/src/services/hiddenGems/HiddenGemModerationService.ts:184#.eq("id", gemId).select("id").maybeSingle(); if (error) throw error;`,
+(`artifacts/api-server/src/services/hiddenGems/HiddenGemModerationService.ts:184#.eq("id", gemId).select("id, sensitivity_level, latitude, longitude, approx_latitude, approx_longitude").maybeSingle(); if (error) throw error;`,
 `artifacts/api-server/src/services/hiddenGems/HiddenGemModerationService.ts:208#if (error) throw error; return merged`);
 the routes answer 404 for a missing gem or canonical gem, db_error for a refused write, and 400 for
 a self-merge (`artifacts/api-server/src/routes/hiddenGems.ts:1633#const gemFound = await markSensitive`,

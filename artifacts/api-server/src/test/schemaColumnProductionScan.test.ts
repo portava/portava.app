@@ -399,6 +399,9 @@ describe("the reader's grammar", () => {
       assert.ok(columns("HiddenGemDiscoveryService.ts").has(name), name);
     }
     assert.ok(columns("HiddenGemService.ts").has("submitted_by"));
+    for (const name of ["latitude", "longitude", "approx_latitude", "approx_longitude"]) {
+      assert.ok(columns("mediaFeed.ts").has(name), name);
+    }
   });
 
   it("logicTreeColumns reads columns through and()/or()/not., and marks a dynamic column", () => {

@@ -111,6 +111,7 @@ function tableClient(rowsByTable: Record<string, any[]>, flags: Record<string, b
 const HIDDEN_GEM_ROW = {
   id: "g1",
   sensitivity_level: "public",
+  visibility: "public",
   verification_level: "community",
   status: "active",
   crowd_level: "low",

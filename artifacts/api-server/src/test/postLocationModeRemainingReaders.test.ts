@@ -1309,3 +1309,26 @@ describe("D. The public postcard wall — a postcard's copied venue follows its 
     assert.deepEqual([...(await postcardPostIdsWithPlaceWithheld(sc, [], "me"))], []);
   });
 });
+
+// Appended at the tail so no cited line above moves.
+describe("B, continued. The Wall — a gem as the reason for a post", () => {
+  const h = harness(wallRouter);
+  before(h.start);
+  after(h.stop);
+  const use = (tables: Tables) => { _clearPromotedScopeCache(); _setTestClient(fakeDb({ tables, tokens: WTOK }), true); };
+
+  it("B3a. only a gem that is public in sensitivity and visibility is a reason to show a post at its exact place", async () => {
+    const posts = [1, 2, 3].map((n) => wpost(`post-d${n}`, "wd", "place-myst", "none", n)).concat(wpost("post-gem", "wa", "place-open", "none", 20));
+    const reason = async (over: Record<string, unknown>) => {
+      use(wallWorld({ posts, flags: { wall_discovery_insertions_enabled: true, wall_context_threads_enabled: false }, follows: [["wx", "wd"]], gems: [{ ...gemAt("place-open"), ...over }] }));
+      const res = await h.request("GET", "/api/wall?mode=for_you", "tok-x");
+      assert.equal(res.status, 200);
+      return (res.json.items as any[]).find((i) => i.canonicalObjectId === "post-gem")?.discoveryReason ?? null;
+    };
+    assert.equal(await reason({}), "A Hidden Gem worth exploring");
+    for (const over of [
+      { sensitivity_level: "approximate" }, { sensitivity_level: "protected" }, { sensitivity_level: "reveal_after_save" },
+      { sensitivity_level: "reveal_after_acceptance" }, { sensitivity_level: null }, { visibility: "private" }, { visibility: "circle_only" }, { visibility: null },
+    ]) assert.notEqual(await reason(over), "A Hidden Gem worth exploring", JSON.stringify(over));
+  });
+});

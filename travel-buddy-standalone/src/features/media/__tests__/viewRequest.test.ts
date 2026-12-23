@@ -219,6 +219,7 @@ test('refusalFromResponse: maps the real STATUS table to calm reasons', () => {
   assert.equal(refusalFromResponse(403, 'forbidden'), 'protected_location');
   assert.equal(refusalFromResponse(400, 'invalid_payload'), 'invalid');
   assert.equal(refusalFromResponse(404, null), 'disabled'); // route absent ⇒ dormant
+  assert.equal(refusalFromResponse(404, 'not_found'), 'disabled'); // a place no view can be requested for: no reason given
   assert.equal(refusalFromResponse(500, 'db_error'), 'server');
 });
 
@@ -228,6 +229,7 @@ test('refusalMessage: every reason yields a calm, non-empty, non-shouting line',
     const msg = refusalMessage(r);
     assert.ok(msg.length > 0);
     assert.ok(!/error|fail|!!/i.test(msg), `message should stay calm, got: ${msg}`);
+    assert.ok(!/quiet|protect|hidden|secret/i.test(msg), `message must not say that the place holds a hidden gem, got: ${msg}`);
   }
 });
 

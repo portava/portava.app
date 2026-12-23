@@ -144,6 +144,7 @@ function makeFakeClient(state: FakeState, userId: string) {
         return builder;
       },
       order()  { return builder; },
+      or()     { return builder; }, // only the block list is read with it, and nobody here is blocked
       limit()  { return builder; },
       range()  { return builder; },
       maybeSingle() { return resolveSingle(true); },

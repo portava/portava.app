@@ -42,7 +42,7 @@ export type ViewRequestRefusalReason =
   | 'disabled' // media_request_a_view_enabled is off (feature_disabled / 404)
   | 'rate_limited' // per-viewer or per-place throttle (429)
   | 'duplicate' // an open request for this place already exists (409)
-  | 'protected_location' // restrictive Hidden Gem / protected place (403)
+  | 'protected_location' // a 403; today's server answers a protected place 404 ('disabled'), without the reason
   | 'invalid' // malformed request (400) — defensive, should not happen from UI
   | 'server'; // db_error / transient (5xx) / network
 

@@ -31,7 +31,7 @@ import {
   readLiveClaimEnvelopes,
   type LiveClaimEnvelope,
 } from "../../lib/liveClaimRead.js";
-import { deriveGemProjection } from "../hiddenGems/HiddenGemContributionService.js";
+import { deriveGemProjection } from "../hiddenGems/HiddenGemContributionService.js"; import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; // one line: this file is cited by line
 import { fetchBlockedSet } from "../../lib/blocks.js";
 // The ONE privacy-complete events reader (visibility + friendship + eligibility
 // + block set + show_exact_location redaction). routes/mapProjection.ts and
@@ -86,9 +86,9 @@ const MAX_PRODUCER_PLACES = 12;
  *  never surface a single followed person's movement (spec §23). */
 const SOCIAL_PRESENCE_MIN = 2;
 const SOCIAL_PRESENCE_DAYS = 30;
-/** Gem sensitivity levels whose current state must NOT appear in the strip for an
- *  ordinary viewer (spec §20/§23) — only public/approximate gems may. */
-const PROTECTED_GEM_SENSITIVITY: ReadonlySet<string> = new Set(["protected", "reveal_after_acceptance"]);
+// A gem is shown here only when it is public in sensitivity AND visibility: a strip
+// item names the gem's exact place and carries the gem's id, so for an approximate
+// or reveal-after-* gem it would give the place its own page withholds (§20/§23).
 /** Coarse freshness windows for the resolved (non-intel) kinds. */
 const GEM_FRESH_MS = 3 * 24 * 60 * 60 * 1000; // a confirmed gem stays "fresh" ~3d
 const BUDDY_AVAILABILITY_MS = 30 * 60 * 1000; // `available_now` is a right-now flag
@@ -363,8 +363,8 @@ function boundedPlaces(placeRefs: PublicPlaceRef[]): PublicPlaceRef[] {
 
 /**
  * hidden_gem strip items (spec §20 / TABLE 0). A place among the feed's places
- * that is a qualified, public/approximate Hidden Gem in a fresh state. Protected
- * / reveal-after-acceptance gems are never surfaced; state + confidence come from
+ * that is a qualified, PUBLIC Hidden Gem in a fresh state. Every other gem, and
+ * one whose level cannot be read, is never surfaced; state + confidence come from
  * the canonical hiddenGemState derivation (deriveGemProjection), not re-derived
  * here, and exposure is never optimized for virality.
  */
@@ -381,18 +381,18 @@ export async function buildGemLiveCandidates(
     const { data, error } = await sc
       .from("hidden_gems")
       .select(
-        "id, canonical_place_id, sensitivity_level, verification_level, status, crowd_level, " +
+        "id, canonical_place_id, sensitivity_level, visibility, verification_level, status, crowd_level, " +
           "save_count, visit_count, updated_at, latitude, longitude, approx_latitude, approx_longitude, image_url",
       )
       .in("canonical_place_id", [...byPlace.keys()])
-      .eq("status", "active").eq("visibility", "public");
+      .eq("status", "active").eq("visibility", "public").eq("sensitivity_level", "public");
     if (error || !Array.isArray(data)) return []; // D11: ruled — see LIVE_STRIP_EMPTINESS_RULING at the foot of this file
     const out: LiveForYouCandidate[] = [];
     for (const row of data as any[]) {
       const placeId = row.canonical_place_id ? String(row.canonical_place_id) : null;
       const subject = placeId ? byPlace.get(placeId) : undefined;
       if (!placeId || !subject) continue;
-      if (PROTECTED_GEM_SENSITIVITY.has(String(row.sensitivity_level ?? "public"))) continue; // §20
+      if (!mayDiscloseGemIdentity(row, null)) continue; // §20, again on the row: a missing value is not "public"
       const projection = await deriveGemProjection(sc, row, now.getTime());
       const phrase = GEM_STATE_PHRASE[projection.gemState];
       // §20: current gem state appears ONLY when fresh + qualified — the strip

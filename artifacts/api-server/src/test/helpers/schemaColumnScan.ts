@@ -573,13 +573,19 @@ function filterParts(expr: ts.Expression, sf: ts.SourceFile, env: Env, depth = 0
   const e = unwrap(expr);
   const pos = e.getStart(sf);
   const next = (x: ts.Expression) => filterParts(x, sf, env, depth + 1);
+  // A helper can return a local template directly for the polar case.
+  // Keep the call's column bindings when following that initializer.
+  if (ts.isIdentifier(e) && !env.has(e.text)) {
+    const local = initializerIn(sf, e.text, pos);
+    if (local?.sf === sf) return next(local.init);
+  }
   if (ts.isConditionalExpression(e)) {
     const yes = next(e.whenTrue), no = next(e.whenFalse);
     return yes && no ? [...yes, ...no] : null;
   }
   if (ts.isCallExpression(e) && ts.isIdentifier(e.expression)) {
     const fn = functionNamed(sf, e.expression.text);
-    if (!fn || !/HiddenGem(PrivacyGuard|DiscoveryService)\.ts$/.test(fn.sf.fileName)) return null;
+    if (!fn || !/(?:HiddenGemPrivacyGuard|HiddenGemDiscoveryService|radiusBox)\.ts$/.test(fn.sf.fileName)) return null;
     const bindings = new Map(env);
     fn.decl.parameters.forEach((p, i) => {
       const arg = e.arguments[i];
@@ -645,7 +651,8 @@ function skeleton(expr: ts.Expression, sf: ts.SourceFile, usePos: number, env: E
   if (ts.isTemplateExpression(e)) {
     let acc = [e.head.text];
     for (const span of e.templateSpans) {
-      const v = resolveStrings(span.expression, sf, usePos, 0, env);
+      const v = resolveStrings(span.expression, sf, usePos, 0, env)
+        ?? (ts.isCallExpression(span.expression) ? filterParts(span.expression, sf, env) : null);
       const parts = v && v.length <= 8 ? v : [SENTINEL];
       acc = acc.flatMap((a) => parts.map((p) => a + p + span.literal.text));
       if (acc.length > 64) return null;
@@ -985,6 +992,17 @@ export function provenance(): Provenance {
   for (const name of ["rab_material_change_cancel_preview", "rab_material_change_cancel_booking", "rab_material_change_claim_cancel", "rab_material_change_finish_cancel"]) {
     if (!proposed.functions.has(name)) throw new Error("Missing material cancellation declaration " + name);
     note(out.functions, name, cancellation);
+  }
+  // Proposed, never treated as installed. Validate the actual schema and
+  // retain the service in the unapplied-read ledger until catalog evidence.
+  const levels = "src/test/db/fixtures/hiddenGemAdminLevelProposal.sql";
+  const levelSchema = declarationsIn(fs.readFileSync(path.join(API_ROOT, levels), "utf8"));
+  const table = "hidden_gem_admin_levels";
+  if (!levelSchema.tables.has(table)) throw new Error("Missing gem level declaration");
+  note(out.tables, table, levels);
+  for (const column of ["gem_id", "sensitivity_level", "set_by", "set_at"]) {
+    if (!levelSchema.columns.get(table)?.has(column)) throw new Error("Missing gem level column " + column);
+    note(out.columns, table + "." + column, levels);
   }
   provCache = out;
   return out;

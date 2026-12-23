@@ -22,49 +22,35 @@ import { countryPatterns } from "../../lib/destinationScope.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { scoreGemForRanking } from "../../lib/hiddenGemState.js";
 import { logger as rootLogger } from "../../lib/logger.js";
-import { gemPointFor, gemVisibleTo, notBlockedGemFilter, onlyVisibleGems } from "./HiddenGemPrivacyGuard.js";
+import { gemPointFor, gemVisibleTo, inNeighborhood, notBlockedGemFilter, onlyVisibleGems } from "./HiddenGemPrivacyGuard.js";
+import { inRadiusBox, radiusBox, type RadiusBox } from "./radiusBox.js";
 
 const logger = rootLogger.child({ service: "HiddenGemDiscoveryService" });
 
 /**
- * Lat/lng bounding box for a radius around a point (mirrors lib/mapTravelers).
- * A generous superset of the true circle — the haversine pass below still makes
- * the exact circular cut, so a slightly-too-wide box never changes results,
- * it only bounds how many rows the DB returns.
+ * Saves looked at when a nearby list may use the exact point of a
+ * reveal_after_save gem: the newest of those the answer can depend on.
  */
-function radiusBoundingBox(lat: number, lng: number, radiusKm: number): {
-  minLat: number; maxLat: number; minLng: number; maxLng: number;
-} {
-  const dLat = radiusKm / 111.32;
-  const dLng = radiusKm / (111.32 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
-  return {
-    minLat: Number((lat - dLat).toFixed(5)),
-    maxLat: Number((lat + dLat).toFixed(5)),
-    minLng: Number((lng - dLng).toFixed(5)),
-    maxLng: Number((lng + dLng).toFixed(5)),
-  };
-}
-
-/** One bounding box as a PostgREST condition on a pair of columns. */
-function inBox(b: ReturnType<typeof radiusBoundingBox>, lat: string, lng: string): string {
-  return `${lat}.gte.${b.minLat},${lat}.lte.${b.maxLat},${lng}.gte.${b.minLng},${lng}.lte.${b.maxLng}`;
-}
-
-/** Newest saves looked at when a nearby list may use the exact point of a reveal_after_save gem. */
 const MAX_REVEALED_SAVES = 100;
 const SAFE_ID = /^[A-Za-z0-9_-]+$/;
 
 /**
- * The gems this viewer has saved, which is what reveals a reveal_after_save gem.
+ * The reveal_after_save gems this viewer has saved, which reveals them; of a
+ * search by radius only those whose exact point is in the box. Every other save
+ * changes nothing here, and must not use up the limit.
  * An unreadable list reveals nothing: those gems are then placed by their
  * approximate point, as `resolveGemCoords` does with the same failure.
  */
-async function savedGemIdsOf(db: SupabaseClient, viewerId: string | null | undefined): Promise<Set<string>> {
+async function savedGemIdsOf(db: SupabaseClient, viewerId: string | null | undefined, box: RadiusBox | null): Promise<Set<string>> {
   if (!viewerId) return new Set();
-  const { data, error } = await db
+  let q = db
     .from("hidden_gem_saves")
-    .select("gem_id")
+    .select("gem_id, hidden_gems!inner(id)")
     .eq("user_id", viewerId)
+    .eq("hidden_gems.status", "active")
+    .eq("hidden_gems.sensitivity_level", "reveal_after_save");
+  if (box) q = q.or(`and(${inRadiusBox(box, "latitude", "longitude")})`, { referencedTable: "hidden_gems" });
+  const { data, error } = await q
     .order("saved_at", { ascending: false })
     .limit(MAX_REVEALED_SAVES);
   if (error) {
@@ -122,7 +108,8 @@ export async function discoverGems(
   // then counts only rows matched on what the viewer may see.
   const proximityBounded =
     opts.userLat != null && opts.userLng != null && opts.radiusKm != null;
-  const savedGemIds = opts.userLat != null && opts.userLng != null ? await savedGemIdsOf(db, opts.viewerId) : undefined;
+  const box = proximityBounded ? radiusBox(opts.userLat!, opts.userLng!, opts.radiusKm!) : null;
+  const savedGemIds = opts.userLat != null && opts.userLng != null ? await savedGemIdsOf(db, opts.viewerId, box) : undefined;
 
   // `crowd_level` drives the §16.2 overcrowding demotion in
   // lib/hiddenGemState.rankGem and the gem-state derivation in
@@ -152,10 +139,9 @@ export async function discoverGems(
   const notBlocked = notBlockedGemFilter(opts.blockedIds);
   if (notBlocked) q = q.or(notBlocked);
 
-  if (proximityBounded) {
-    const b = radiusBoundingBox(opts.userLat!, opts.userLng!, opts.radiusKm!);
-    const exact = inBox(b, "latitude", "longitude");
-    const approx = inBox(b, "approx_latitude", "approx_longitude");
+  if (box) {
+    const exact = inRadiusBox(box, "latitude", "longitude");
+    const approx = inRadiusBox(box, "approx_latitude", "approx_longitude");
     // The arms of gemPointFor, in the same order.
     const arms = [
       `and(sensitivity_level.eq.public,${exact})`,
@@ -176,7 +162,7 @@ export async function discoverGems(
 
   if (opts.city)     q = q.ilike("city", opts.city);
   if (opts.countryCode) q = q.or(`country.ilike.${countryPatterns(opts.countryCode).join(",country.ilike.")}`);
-  if (opts.neighborhood) q = q.ilike("neighborhood", opts.neighborhood);
+  if (opts.neighborhood) q = inNeighborhood(q, opts.neighborhood, opts.viewerId);
   if (opts.category) q = q.eq("category", opts.category);
   if (opts.layoverSafe) {
     q = q.eq("layover_safe", true);
@@ -193,10 +179,12 @@ export async function discoverGems(
   );
   const vibeTags = opts.vibeTags ?? [];
 
-  // Score + optional proximity filter
+  // Score + optional proximity filter. One clock for all of them: gems that are
+  // the same in every respect must not differ by the millisecond between two scores.
+  const nowMs = Date.now();
   let ranked: RankedGem[] = gems.map((gem) => {
     const point = gemPointFor(gem, opts.viewerId, savedGemIds);
-    const { score, distanceKm } = scoreGemForRanking(gem, { vibeTags, userLat: opts.userLat, userLng: opts.userLng, point });
+    const { score, distanceKm } = scoreGemForRanking(gem, { vibeTags, userLat: opts.userLat, userLng: opts.userLng, point, nowMs });
     return { gem, score, distanceKm };
   });
 

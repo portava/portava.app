@@ -159,7 +159,7 @@ const EVENTS = PLACES.map((p) => ({
 }));
 
 const HIDDEN_GEMS = [{
-  id: "gem-1", canonical_place_id: "place-4", sensitivity_level: "public",
+  id: "gem-1", canonical_place_id: "place-4", sensitivity_level: "public", visibility: "public",
   verification_level: "community", status: "active", crowd_level: "quiet",
   save_count: 0, visit_count: 0, updated_at: at(-60),
   latitude: 16.20, longitude: 108.35, approx_latitude: 16.2, approx_longitude: 108.35, image_url: null,

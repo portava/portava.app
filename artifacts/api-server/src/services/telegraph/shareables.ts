@@ -542,16 +542,16 @@ const loadPlace: Loader = async (client, id) => withPlaceLiveIntelligence(client
 };
 
 /** Places — a Hidden Gem. Only an APPROVED, unmerged gem is shareable. */
-const loadHiddenGem: Loader = async (client, id) => {
+const loadHiddenGem: Loader = async (client, id, viewerId) => {
   const { data, error } = await client
     .from("hidden_gems")
-    .select("id, name, city, neighborhood, category, status, sensitivity_level, visibility, merged_into, canonical_place_id, updated_at")
+    .select("id, name, city, neighborhood, category, status, sensitivity_level, visibility, submitted_by, merged_into, canonical_place_id, updated_at")
     .eq("id", id)
     .maybeSingle();
   if (error) return { state: UNAVAILABLE("unknown"), projection: null };
   if (!data) return { state: UNAVAILABLE("not_found"), projection: null };
-  const r = data as Row;
-  if (r.merged_into) return { state: UNAVAILABLE("deleted"), projection: null };
+  const r = data as Row; const block = await readBlockBetween(client, viewerId, r.submitted_by);
+  if (block !== "clear") return refusedByBlock(block); if (r.merged_into) return { state: UNAVAILABLE("deleted"), projection: null };
   // `hidden_gem_status` is pending|active|hidden|merged
   // (baseline/20260819_baseline_structure.sql:237). Only `active` is a gem
   // anyone may be handed; `hidden` is a moderation state and `pending` is not

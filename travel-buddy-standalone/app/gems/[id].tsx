@@ -21,7 +21,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getCurrentGps } from '../../src/services/location';
 import { useGemDetail, useGemCheckin, useGemReport } from '../../src/hooks/useHiddenGems';
-import { verificationBadge, sensitivityLabel, shareGemToTelegraph, gemVisitOutcomeSentence, type GemState, type GemConfidence } from '../../src/services/hiddenGems';
+import { verificationBadge, sensitivityLabel, shareGemToTelegraph, gemVisitOutcomeSentence, type GemState, type GemConfidence, type HiddenGem } from '../../src/services/hiddenGems';
 import { GemStateBadge } from '../../src/components/gems/GemStateBadge';
 import { GemContributeSection } from '../../src/components/gems/GemContributeSection';
 import { TripWishlistPicker, type AddToTripPayload } from '../../src/components/discovery/TripWishlistPicker'; import { GemTripPlanPicker } from '../../src/components/gems/GemTripPlanPicker';
@@ -52,7 +52,7 @@ function PrivacySection({ gem }: { gem: any }) {
   const color  = isHidden ? '#FF6B6B' : '#FF8F00';
   const label  = sensitivityLabel(gem.sensitivityLevel);
   const detail = isHidden
-    ? 'Exact location is protected. Save or join the trip to reveal it.'
+    ? 'Exact location is not shown.'
     : isApprox
     ? 'Showing approximate neighbourhood location only.'
     : null;
@@ -83,7 +83,7 @@ function CheckinModal({
   onClose: () => void;
   onSuccess: () => void;
 }) {
-  const { checkin, loading, result } = useGemCheckin();
+  const { checkin, loading, result, error } = useGemCheckin();
 
   const handleCheckin = useCallback(async () => {
     const gps = await getCurrentGps();
@@ -112,7 +112,7 @@ function CheckinModal({
             <Text style={styles.modalDesc}>
               Stand within 200 m of this gem and tap to verify your visit. GPS verification
               earns community trust points and can upgrade the gem's verification level.
-            </Text>
+            </Text>{error ? <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={[styles.modalDesc, { color: '#FF8F00' }]}>{error}</Text> : null}
             <TouchableOpacity
               style={[styles.primaryBtn, loading && styles.btnDisabled]}
               accessibilityRole="button" accessibilityLabel="Check In"
@@ -248,12 +248,12 @@ export default function GemDetailScreen() {
   return <GemDetailForViewer key={`${scope}:${id}`} />;
 }
 function GemDetailForViewer() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, tripId: tripParam } = useLocalSearchParams<{ id: string; tripId?: string }>(); const tripId = typeof tripParam === 'string' && tripParam ? tripParam : undefined; // the trip this gem was opened from: it can reveal the exact place
   const router  = useRouter();
   const { isAuthed } = useSession();
   const navBarScrollHandler = useNavBarScrollHandler();
 
-  const { gem, savedByMe, guideProfile, loading, error, refresh } = useGemDetail(id!);
+  const { gem, savedByMe, guideProfile, loading, error, refresh, refreshQuietly } = useGemDetail(id!, tripId);
 
   const [showCheckin,     setShowCheckin]     = useState(false);
   const [showReport,      setShowReport]      = useState(false);
@@ -378,7 +378,7 @@ function GemDetailForViewer() {
       </SafeAreaView>
     );
   }
-
+  const whyNoCheckin = checkinObstacle(gem);
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
       <ScrollView onScroll={navBarScrollHandler} scrollEventThrottle={16}>
@@ -387,7 +387,7 @@ function GemDetailForViewer() {
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go Back" onPress={() => returnToPreviousScreen('/(tabs)/discovery')} style={styles.backBtn}>
             <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
           </TouchableOpacity>
-          <SaveButton entityType="gem" entityId={id!} initialSaved={savedByMe} recordRankOutcome={false} size={22} />
+          <SaveButton entityType="gem" entityId={id!} initialSaved={savedByMe} recordRankOutcome={false} size={22} onSavedChange={() => { if (gem.sensitivityLevel === 'reveal_after_save') void refreshQuietly(); }} />
         </View>
 
         {/* Cover photo — always shown; falls through to category fallback asset */}
@@ -600,6 +600,7 @@ function GemDetailForViewer() {
         ) : null}
 
         {/* Action bar */}
+        {whyNoCheckin ? <Text style={styles.checkinNote}>{whyNoCheckin}</Text> : null}
         <View style={styles.actionBar}>
           {gem?.id ? (
             <View style={styles.actionBtn}>
@@ -612,7 +613,8 @@ function GemDetailForViewer() {
               />
             </View>
           ) : null}
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Check In" style={styles.actionBtn} onPress={() => setShowCheckin(true)}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Check In" style={[styles.actionBtn, whyNoCheckin ? styles.btnDisabled : null]} onPress={() => setShowCheckin(true)}
+            disabled={whyNoCheckin !== null} accessibilityState={{ disabled: whyNoCheckin !== null }} accessibilityHint={whyNoCheckin ?? undefined}>
             <Ionicons name="location" size={20} color="#4C8BF5" />
             <Text style={styles.actionBtnText}>Check In</Text>
           </TouchableOpacity>
@@ -640,6 +642,7 @@ function GemDetailForViewer() {
       <CheckinModal
         visible={showCheckin}
         gemId={gem.id}
+        tripId={tripId}
         onClose={() => setShowCheckin(false)}
         onSuccess={refresh}
       />
@@ -885,5 +888,22 @@ const styles = StyleSheet.create({
     marginTop: 12,
     marginBottom: 16,
   },
-
+  checkinNote: { color: '#8A9BB5', fontSize: 12, lineHeight: 18, marginHorizontal: 20, marginTop: 8 },
 });
+
+/**
+ * Why this visitor cannot check in here, or null when they can. The server
+ * compares the position with the exact place, so it refuses a check-in by
+ * somebody who may not see that place.
+ */
+function checkinObstacle(gem: Pick<HiddenGem, 'coordsPrecision' | 'sensitivityLevel'>): string | null {
+  if (gem.coordsPrecision === 'exact') return null;
+  switch (gem.sensitivityLevel) {
+    case 'reveal_after_save':
+      return 'Save this gem to see its exact place. Then you can check in.';
+    case 'reveal_after_acceptance':
+      return 'Only members of a trip with this gem can see its exact place and check in.';
+    default:
+      return 'The exact place of this gem is not shown, so a visit cannot be checked.';
+  }
+}

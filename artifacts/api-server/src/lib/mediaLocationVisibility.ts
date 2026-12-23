@@ -510,31 +510,31 @@ export const RESTRICTIVE_GEM_SENSITIVITIES: readonly string[] = [
 /** Gem statuses that still count as live enough to protect a location. */
 const LIVE_GEM_STATUSES: readonly string[] = ["active", "pending", "hidden"];
 
-/** ~300 m — a protected/reveal gem within this of the disclosed point matches. */
-const EXACT_MATCH_RADIUS_M = 300;
-/** ~1500 m — an approximate gem's centroid within this of the point matches. */
-const APPROX_MATCH_RADIUS_M = 1500;
+/*
+ * "Near a gem" is decided by a FIXED GRID, never by a distance (chat 08, CX3).
+ *
+ * A traveler writes the coordinates of their own memory or post, and a second
+ * account sees whether they come back coarsened. So every item is a question
+ * the author may ask as often as they like. With a circle round the stored
+ * point, about 200 yes/no answers gave a protected gem's point to the metre.
+ *
+ * Now an item is near when it lies in the gem's cell or one of the eight round
+ * it. The answer depends on the gem's CELL (about 2.2 km) and on nothing finer,
+ * so the cell is all that any number of questions can give. A cell is wider
+ * than the old circles (300 m, and 1500 m round an approximate gem's centre),
+ * so whatever they protected is still protected: across a cell edge, at the
+ * 180th meridian and at the poles. The price is that more items near such a
+ * gem are coarsened. The grid itself is `inGemCells`, at the foot of this file.
+ *
+ * The other half is `loadRestrictiveGems`: it finds gems by linked place and by
+ * city TEXT, so an item with another city's name is not compared at all.
+ */
 
-function haversineMeters(
-  lat1: number,
-  lng1: number,
-  lat2: number,
-  lng2: number,
-): number {
-  const R = 6371000;
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
-}
 
 /**
  * PURE. Compute the strictest gem ceiling that applies to a media item, cross-
- * referencing BOTH the gem↔place linkage (canonical_place_id) AND coordinate
- * proximity (so a post that sits on a protected gem's coordinates is caught even
+ * referencing BOTH the gem↔place linkage (canonical_place_id) AND the gem's grid
+ * cells (so a post that sits on a protected gem's coordinates is caught even
  * when it never resolved to the gem's canonical place).
  *
  * Returns the coarsest (strictest) ceiling among all matching gems, or null when
@@ -564,16 +564,16 @@ export function gemCeilingForItem(
       continue;
     }
 
-    // 2) Coordinate proximity → applies when the point we would disclose sits
-    //    on top of the gem. Uses the gem's exact coords for protected/reveal
-    //    and its approx centroid for approximate.
+    // 2) Same grid cell, or one of the eight round it → applies. Uses the gem's
+    //    exact point for protected/reveal and its approx centroid for
+    //    approximate; a gem that has only the other one is compared by that
+    //    (the app stores no centroid for an approximate gem).
     if (lat == null || lng == null) continue;
-    const isApprox = g.sensitivity_level === "approximate";
-    const gLat = isApprox ? g.approx_latitude : g.latitude;
-    const gLng = isApprox ? g.approx_longitude : g.longitude;
-    if (gLat == null || gLng == null) continue;
-    const radius = isApprox ? APPROX_MATCH_RADIUS_M : EXACT_MATCH_RADIUS_M;
-    if (haversineMeters(lat, lng, gLat, gLng) <= radius) {
+    const exact = { lat: g.latitude, lng: g.longitude };
+    const centroid = { lat: g.approx_latitude, lng: g.approx_longitude };
+    const at = (g.sensitivity_level === "approximate" ? [centroid, exact] : [exact, centroid])
+      .find((p) => p.lat != null && p.lng != null);
+    if (at && inGemCells(at.lat!, at.lng!, lat, lng)) {
       tighten(ceiling);
     }
   }
@@ -687,4 +687,41 @@ export function locationDisclosureExpired(expiresAt: string | null | undefined, 
   const t = Date.parse(expiresAt);
   if (!Number.isFinite(t)) return true;
   return t <= nowMs;
+}
+
+// ── The grid that decides "near a gem" (chat 08, CX3) ───────────────────────
+// Appended at the tail for the same reason; `gemCeilingForItem` calls it.
+
+/** Cell height, and cell width as a distance: ~2.2 km, the module's neighbourhood precision. */
+const GEM_CELL_DEG = AREA_GRID_DEG;
+const GEM_CELL_ROWS = Math.round(180 / GEM_CELL_DEG);
+
+function gemCellRow(lat: number): number {
+  return Math.min(GEM_CELL_ROWS - 1, Math.max(0, Math.floor((lat + 90) / GEM_CELL_DEG)));
+}
+
+/**
+ * How many cells go round the globe for a gem in this row. Meridians meet at
+ * the poles, so a fixed 0.02 degrees would be narrower than 300 m beyond 82
+ * degrees north or south. The count therefore shrinks with latitude, taken at
+ * the most polar edge of the three rows that are compared; at a pole it is one.
+ */
+function gemCellColumns(row: number): number {
+  const mostPolar = Math.min(90, Math.max(Math.abs((row - 1) * GEM_CELL_DEG - 90), Math.abs((row + 2) * GEM_CELL_DEG - 90)));
+  return Math.max(1, Math.floor((360 / GEM_CELL_DEG) * Math.cos((mostPolar * Math.PI) / 180)));
+}
+
+/** -180 and 180 are one meridian, and any turn past them is the same place. */
+function gemCellColumn(lng: number, columns: number): number {
+  const turn = (lng + 180) / 360;
+  return Math.min(columns - 1, Math.floor((turn - Math.floor(turn)) * columns));
+}
+
+/** Is the item in the gem's cell or one of its eight neighbours? Everything about the gem comes from its cell. */
+function inGemCells(gemLat: number, gemLng: number, lat: number, lng: number): boolean {
+  const row = gemCellRow(gemLat);
+  if (Math.abs(gemCellRow(lat) - row) > 1) return false;
+  const columns = gemCellColumns(row); // of the GEM's row, for both, so that the columns line up
+  const apart = Math.abs(gemCellColumn(lng, columns) - gemCellColumn(gemLng, columns));
+  return Math.min(apart, columns - apart) <= 1; // the first and the last column are neighbours
 }

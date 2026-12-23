@@ -91,7 +91,7 @@ import {
   buildTripSignalLiveCandidates,
   MAX_LIVE_FOR_YOU,
   type LiveForYouCandidate,
-} from "../services/wall/LiveForYouService.js";
+} from "../services/wall/LiveForYouService.js"; import { mayDiscloseGemIdentity } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; // one line: this file is cited by line
 import {
   parseIntent,
   getStoredIntent,
@@ -714,22 +714,22 @@ export async function loadCandidates(
   }
 
   // Permitted-gem lookup for discovery explanations (spec §13/§20): a place is a
-  // "permitted Hidden Gem" only when its disclosure policy is public/approximate.
-  // Protected / reveal-after-* gems are NEVER surfaced as a discovery reason.
+  // "permitted Hidden Gem" only when the gem is public in sensitivity and visibility.
+  // The reason stands beside the exact place, so every other gem is NEVER a reason.
   const permittedGemPlaceIds = new Set<string>();
   if (opts.discoveryEnabled && placeIds.length > 0) {
     try {
       const rows = rowsOrThrow(
         await sc
           .from("hidden_gems")
-          .select("canonical_place_id, sensitivity_level, status")
+          .select("canonical_place_id, sensitivity_level, visibility, status")
           .in("canonical_place_id", placeIds.slice(0, 500))
-          .eq("status", "active").eq("visibility", "public"), // "Only me" / "My circle" is no reason to show a place to others
+          .eq("status", "active").eq("visibility", "public").eq("sensitivity_level", "public"), // "Only me" / "My circle" is no reason to show a place to others
       );
       for (const g of rows) {
         const pid = g.canonical_place_id ? String(g.canonical_place_id) : null;
-        const sens = String(g.sensitivity_level ?? "public");
-        if (pid && (sens === "public" || sens === "approximate")) permittedGemPlaceIds.add(pid);
+        // Asked again on the row, where a missing value counts as not public.
+        if (pid && mayDiscloseGemIdentity(g, null)) permittedGemPlaceIds.add(pid);
       }
     } catch (err) {
       logger.warn({ err }, "wall: hidden gem batch read failed");
@@ -894,7 +894,7 @@ async function buildLiveStrip(
  *                       own accepted trips, anchored on a saved stop)
  *   • event_state     — buildEventStateLiveCandidates (loadNearbyEvents, the
  *                       privacy-complete events reader the Map gateway uses)
- *   • hidden_gem      — buildGemLiveCandidates (public/approximate, fresh state)
+ *   • hidden_gem      — buildGemLiveCandidates (public gems only, fresh state)
  *   • social_presence — buildSocialPresenceLiveCandidates (k-anonymity floor)
  *   • buddy           — buildBuddyLiveCandidates (behind the RAB flag, city-area)
  * Each producer is fail-soft; a resolved candidate wins the per-subject slot over

@@ -48,10 +48,10 @@ function sendRefusal(res: any, reason: ViewRequestRefusal | "db_error"): void {
       return sendError(res, "rate_limited", "Too many view requests — please try again later");
     case "duplicate":
       return sendError(res, "conflict", "A view request for this place is already open");
-    case "protected_location":
-      return sendError(res, "forbidden", "This location is protected and cannot be requested");
-    case "safety_undetermined":
-      return sendError(res, "forbidden", "Could not verify this location is safe to request");
+    case "protected_location": // not WHY: that would name the place of a hidden gem. 404 and not 403, because installed apps show their own text for a 403 here, "This place is kept quiet"
+      return sendError(res, "not_found", "A view can't be requested for this place");
+    case "safety_undetermined": // the check did not run: that says nothing about the place, and asking again may work
+      return sendError(res, "degraded_unavailable", "Could not check this request just now. Please try again.");
     default:
       return sendError(res, "db_error", "Could not create the view request");
   }
@@ -121,7 +121,7 @@ router.put("/v1/media/view-requests/opt-in", asyncHandler(async (req, res) => {
 }));
 
 // ── GET /v1/media/places/:placeId/visual-coverage ────────────────────────────
-const coverageQuerySchema = z.object({
+const NEVER_OBSERVED_PLACE = "00000000-0000-0000-0000-000000000000"; const coverageQuerySchema = z.object({ // the nil UUID: no place and no observation has it
   claimFamily: z.string().min(1).max(60).default("crowd.level"),
   city: z.string().max(120).optional(),
 });
@@ -133,22 +133,22 @@ router.get("/v1/media/places/:placeId/visual-coverage", asyncHandler(async (req,
   const q = coverageQuerySchema.safeParse(req.query ?? {});
   if (!q.success) return sendError(res, "invalid_payload", q.error.issues[0]?.message ?? "invalid query");
 
-  // Safety: do not confirm the freshness/activity of a protected/sensitive place.
-  // Fail-closed: an undetermined gem cross-check is refused.
-  try {
+  // A protected place is answered as one nobody has observed: same status, body and
+  // work, so asking place by place does not find the gems. Unchecked is refused, to retry.
+  let isProtected: boolean; try {
     const gems = await loadRestrictiveGems(auth.client, {
       placeIds: [placeId.data],
       cities: q.data.city ? [q.data.city] : [],
     });
-    if (gemCeilingForItem(gems, { placeId: placeId.data }) !== null) {
-      return sendError(res, "forbidden", "This location is protected");
-    }
+    // The place id alone decides. The answer is not the refusal it used to be:
+    // that one, "This location is protected", said which places hold a gem.
+    isProtected = gemCeilingForItem(gems, { placeId: placeId.data }) !== null;
   } catch {
-    return sendError(res, "forbidden", "Could not verify this location is safe to read");
+    return sendError(res, "degraded_unavailable", "Could not check this place just now. Please try again.");
   }
 
   const coverage = await readVisualCoverage(auth.client, {
-    subjectId: placeId.data,
+    subjectId: isProtected ? NEVER_OBSERVED_PLACE : placeId.data,
     claimFamily: q.data.claimFamily,
   });
   res.json({ coverage });

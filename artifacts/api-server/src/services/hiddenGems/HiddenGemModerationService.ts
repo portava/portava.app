@@ -6,7 +6,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { recordTrustEvent, TRUST_EVENT_TYPES } from "../trust/TrustEventService.js";
-import { recomputeGuideAccuracy } from "./LocalGuideService.js";
+import { recomputeGuideAccuracy } from "./LocalGuideService.js"; import { storeApproximatePoint } from "./gemApproximatePoint.js"; import { recordAdminLevel } from "./gemAdminLevel.js";
 import {
   scoreGemDuplicate,
   DUPLICATE_THRESHOLD,
@@ -176,12 +176,12 @@ export async function resolveGemReport(
 export async function markSensitive(
   db: SupabaseClient,
   gemId: string,
-  sensitivityLevel: string,
+  sensitivityLevel: string, adminId: string,
 ): Promise<boolean> {  // true = updated; false = no gem has this id; throws on a refused write (tm-followups A2)
-  const { data: updated, error } = await db
+  const { data: known, error: readErr } = await db.from("hidden_gems").select("id, submitted_by").eq("id", gemId).maybeSingle(); if (readErr) throw readErr; if (!known) return false; await recordAdminLevel(db, known, adminId, sensitivityLevel); const { data: updated, error } = await db
     .from("hidden_gems")
     .update({ sensitivity_level: sensitivityLevel, updated_at: new Date().toISOString() })
-    .eq("id", gemId).select("id").maybeSingle(); if (error) throw error; return Boolean(updated);
+    .eq("id", gemId).select("id, sensitivity_level, latitude, longitude, approx_latitude, approx_longitude").maybeSingle(); if (error) throw error; await storeApproximatePoint(db, updated); return Boolean(updated);
 }
 
 /** Hide a gem (admin action). */

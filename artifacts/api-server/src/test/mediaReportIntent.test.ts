@@ -162,7 +162,7 @@ async function post(client: any, id: string, body: any): Promise<{ status: numbe
 }
 
 const POST_ROW = { id: POST_ID, status: "active", author_id: CREATOR };
-const GEM_ROW  = { id: GEM_ID, status: "active" };
+const GEM_ROW  = { id: GEM_ID, status: "active", visibility: "public", submitted_by: CREATOR };
 
 // ─────────────────────────────────────────────────────────────────────────────
 // A. The classifier

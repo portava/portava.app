@@ -17,8 +17,8 @@
  *                       a disclosure-safe signal (they publicly posted about being
  *                       there). Exact person location is NEVER inferred (spec §23).
  *   hidden_gem       → hidden_gems + lib/hiddenGemState derivation, behind the
- *                       gem's disclosure policy (protected / reveal-after-acceptance
- *                       gems are suppressed unless the viewer is authorized, §20).
+ *                       gem's disclosure policy (only a gem that is public in
+ *                       sensitivity and visibility is named under a post, §20).
  *   buddy            → rent_buddy_profiles availability at CITY granularity only —
  *                       never a precise Buddy coordinate (spec §19). Behind BOTH
  *                       wall_rab_integration_enabled AND the RAB master
@@ -50,7 +50,7 @@ import {
   promotionLabelFor,
 } from "../../lib/wallProjection.js";
 import { readLiveClaimEnvelopes, type LiveClaimEnvelope } from "../../lib/liveClaimRead.js";
-import { deriveGemProjection } from "../hiddenGems/HiddenGemContributionService.js";
+import { deriveGemProjection } from "../hiddenGems/HiddenGemContributionService.js"; import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; // one line: this file is cited by line
 import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { isRentBuddyMasterEnabled } from "./wallRabGate.js";
 import { logger } from "../../lib/logger.js";
@@ -559,13 +559,13 @@ async function readSocialPresenceCandidate(
   }
 }
 
-/** Gem sensitivity levels whose CONTEXT must not be disclosed to an
- *  unauthorized viewer (spec §20/§23). Public/approximate gems may show a coarse
- *  thread; protected / reveal-after-acceptance gems may not. */
-const PROTECTED_GEM_SENSITIVITY: ReadonlySet<string> = new Set([
-  "protected",
-  "reveal_after_acceptance",
-]);
+// Which gems may have a thread (spec §20/§23): only those public in sensitivity
+// AND visibility. The thread stands under a post and its action opens the post's
+// exact place, so "a Hidden Gem" there says that THIS place is the gem. For an
+// approximate or reveal-after-* gem that is more than its own page tells, and the
+// gem list of the town supplies the name. The rule is mayDiscloseGemIdentity for
+// a stranger, the one the media screens use; it is asked in the query and again
+// on the row, where a missing value counts as not public.
 
 const GEM_STATE_PHRASE: Record<string, string> = {
   recently_confirmed: "Hidden Gem · recently confirmed",
@@ -579,9 +579,9 @@ const GEM_STATE_PHRASE: Record<string, string> = {
 /**
  * hidden_gem — the object's place is a Hidden Gem. Derives the semantic state +
  * confidence from the canonical hiddenGemState layer, and applies the gem's
- * DISCLOSURE POLICY: a protected / reveal-after-acceptance gem produces a
- * candidate whose gate flag `sensitiveDisclosure` is set, so the §9 gate
- * suppresses it for an unauthorized viewer. Gem exposure is never optimized for
+ * DISCLOSURE POLICY: the query takes public gems only, and a row that is not
+ * public all the same produces a candidate whose gate flag `sensitiveDisclosure`
+ * is set, so the §9 gate suppresses it. Gem exposure is never optimized for
  * virality (spec §20): utility is capped and popularity is not a confidence
  * input (enforced inside hiddenGemState).
  */
@@ -602,12 +602,12 @@ async function readHiddenGemCandidate(
       // this branch has never produced a candidate in production. The columns
       // below are each verified present in the live schema.
       .select(
-        "id, sensitivity_level, verification_level, status, crowd_level, " +
+        "id, sensitivity_level, visibility, verification_level, status, crowd_level, " +
           "save_count, visit_count, updated_at, canonical_place_id, " +
           "latitude, longitude, approx_latitude, approx_longitude, image_url",
       )
       .eq("canonical_place_id", place.placeId)
-      .eq("status", "active").eq("visibility", "public")
+      .eq("status", "active").eq("visibility", "public").eq("sensitivity_level", "public")
       .limit(1)
       .maybeSingle();
     if (error || !data) return null;
@@ -633,8 +633,8 @@ async function readHiddenGemCandidate(
     const state = projection.gemState;
     const confidence = projection.gemConfidence.score;
 
-    const sensitivity = String(row.sensitivity_level ?? "public");
-    const sensitiveDisclosure = PROTECTED_GEM_SENSITIVITY.has(sensitivity);
+    // Named to a stranger, whoever is reading: the thread is about the place.
+    const sensitiveDisclosure = !mayDiscloseGemIdentity(row, null);
 
     const label = GEM_STATE_PHRASE[state] ?? "Hidden Gem";
     const action: WallAction = {
@@ -1140,7 +1140,6 @@ export const _internal = {
   readMemoryCandidate,
   readCompassCandidate,
   buildCompassClusterCandidate,
-  PROTECTED_GEM_SENSITIVITY,
 };
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.

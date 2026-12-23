@@ -64,8 +64,8 @@ export async function recordGpsCheckin(
     return { ok: false, visitId: null, distanceM: null, withinRange: false, trustLevel: "unknown", isSuspicious: false, verificationUpgraded: false, error: "gem_not_active" };
   }
 
-  const shown = await resolveGemCoords(gem as unknown as GemCoordContext, db, userId, (gem as any).submitted_by ?? null, tripId); const mayMeasure = shown.coordsPrecision === "exact"; // approximate or hidden: no distance and no visit, the same answer as for a gem without a point
-  const at = !mayMeasure ? null : shown.lat != null && shown.lng != null ? { lat: shown.lat, lng: shown.lng } : gemPointFor(gem as any, userId); const gemLat = at?.lat ?? null, gemLng = at?.lng ?? null;
+  const shown = await resolveGemCoords(gem as unknown as GemCoordContext, db, userId, (gem as any).submitted_by ?? null, tripId); const mayMeasure = shown.coordsPrecision === "exact"; // approximate or hidden: refused below before anything is measured, checked or written, the same answer at every position. Not "too_far": that would be a statement about where the caller stands.
+  const at = !mayMeasure ? null : shown.lat != null && shown.lng != null ? { lat: shown.lat, lng: shown.lng } : gemPointFor(gem as any, userId); if (!at) return { ok: false, visitId: null, distanceM: null, withinRange: false, trustLevel: "unknown", isSuspicious: false, verificationUpgraded: false, error: mayMeasure ? "place_unknown" : "place_not_exact" }; const gemLat = at.lat, gemLng = at.lng;
 
   let distanceM: number | null = null;
   let withinRange = false;

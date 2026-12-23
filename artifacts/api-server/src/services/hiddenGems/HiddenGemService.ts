@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { tripKernelClient, executeTripCommand } from "../../domain/trips/commands/tripKernel.js";
 import { recordTrustEvent } from "../trust/TrustEventService.js";
 import { logger as rootLogger } from "../../lib/logger.js";
-import { recordEntityMedia } from "../../lib/mediaAssets.js"; import { gemVisibleTo, notBlockedGemFilter, onlyVisibleGems } from "./HiddenGemPrivacyGuard.js";
+import { recordEntityMedia } from "../../lib/mediaAssets.js"; import { gemVisibleTo, inNeighborhood, mayOpenGem, notBlockedGemFilter, onlyVisibleGems, openGemFilter } from "./HiddenGemPrivacyGuard.js"; import { checkOwnersLevel, gemLevelChanged, refusedByLevelGuard } from "./gemAdminLevel.js"; import { approximatePointToStore, storeApproximatePoint } from "./gemApproximatePoint.js";
 
 const logger = rootLogger.child({ service: "HiddenGemService" });
 
@@ -73,7 +73,7 @@ export interface GemListOptions { /** Who is asking; absent or null sees public 
 
 /** Submit a new gem (enters pending queue). */
 export async function submitGem(db: SupabaseClient, input: CreateGemInput) {
-  const { data, error } = await db
+  const derived = approximatePointToStore({ sensitivity_level: input.sensitivityLevel ?? "public", latitude: input.latitude, longitude: input.longitude, approx_latitude: input.approxLatitude, approx_longitude: input.approxLongitude }); const { data, error } = await db
     .from("hidden_gems")
     .insert({ ...(input.id ? { id: input.id } : {}),
       name: input.name,
@@ -84,8 +84,8 @@ export async function submitGem(db: SupabaseClient, input: CreateGemInput) {
       description: input.description ?? null,
       latitude: input.latitude ?? null,
       longitude: input.longitude ?? null,
-      approx_latitude: input.approxLatitude ?? null,
-      approx_longitude: input.approxLongitude ?? null,
+      approx_latitude: derived?.approx_latitude ?? input.approxLatitude ?? null,
+      approx_longitude: derived?.approx_longitude ?? input.approxLongitude ?? null,
       vibe_tags: input.vibeTags ?? [],
       price_range: input.priceRange ?? null,
       safety_notes: input.safetyNotes ?? null,
@@ -233,7 +233,7 @@ export async function listGems(db: SupabaseClient, opts: GemListOptions = {}) {
     .limit(opts.limit ?? 40);
   q = onlyVisibleGems(q, opts.viewerId); const notBlocked = notBlockedGemFilter(opts.blockedIds); if (notBlocked) q = q.or(notBlocked);
   if (opts.city) q = q.ilike("city", opts.city);
-  if (opts.neighborhood) q = q.ilike("neighborhood", opts.neighborhood);
+  if (opts.neighborhood) q = inNeighborhood(q, opts.neighborhood, opts.viewerId);
   if (opts.category) q = q.eq("category", opts.category);
   if (opts.layoverSafe) {
     q = q.eq("layover_safe", true);
@@ -302,7 +302,9 @@ export type GemPatch = Parameters<typeof buildPatch>[0];
 
 /**
  * Update a gem as the owner.
- * All fields may be changed. Restricted to submitted_by = userId.
+ * All fields may be changed. Restricted to submitted_by = userId. The level may
+ * not show more than an administrator allowed: then nothing is written and a
+ * GemLevelError is thrown.
  */
 export async function updateGem(
   db: SupabaseClient,
@@ -310,16 +312,17 @@ export async function updateGem(
   userId: string,
   patch: GemPatch,
 ) {
-  const { data, error } = await db
+  const levelNow = patch.sensitivityLevel === undefined ? null : await checkOwnersLevel(db, gemId, userId, patch.sensitivityLevel);
+  let write = db
     .from("hidden_gems")
     .update(buildPatch(patch))
     .eq("id", gemId)
-    .eq("submitted_by", userId)
-    .select(GEM_SELECT_COLS)
-    .single();
+    .eq("submitted_by", userId);
+  if (levelNow !== null) write = write.eq("sensitivity_level", levelNow as never);
+  const { data, error } = await write.select(GEM_SELECT_COLS).single();
 
-  if (error) throw error;
-  return data;
+  if (error) throw refusedByLevelGuard(error) ?? (levelNow !== null && error.code === "PGRST116" ? gemLevelChanged() : error);
+  return storeApproximatePoint(db, data as any); // e.g. a public gem that has just become approximate
 }
 
 /**
@@ -376,7 +379,7 @@ export async function updateGemAsGuide(
     .single();
 
   if (error) throw error;
-  return data;
+  return storeApproximatePoint(db, data as any);
 }
 
 export interface SaveGemResult {
@@ -493,7 +496,11 @@ export async function hasSavedGem(
   return !!data;
 }
 
-/** List gems saved by a user. A saved id grants no read access: a gem that is not public is left out unless it is their own. */
+/**
+ * List gems saved by a user. A saved id grants no read access: the detail door's
+ * rule applies, so a gem that is not public, or that moderation has taken out, is
+ * left out unless it is their own. In the query too, or those would use up the limit.
+ */
 export async function listSavedGems(
   db: SupabaseClient,
   userId: string,
@@ -501,13 +508,14 @@ export async function listSavedGems(
 ): Promise<any[]> {
   const { data, error } = await db
     .from("hidden_gem_saves")
-    .select(`gem_id, saved_at, hidden_gems(${GEM_SELECT_COLS})`)
+    .select(`gem_id, saved_at, hidden_gems!inner(${GEM_SELECT_COLS})`)
     .eq("user_id", userId)
+    .or(openGemFilter(userId), { referencedTable: "hidden_gems" })
     .order("saved_at", { ascending: false })
     .limit(limit);
 
   if (error) throw error;
-  return (data ?? []).filter((r: any) => gemVisibleTo(r.hidden_gems, userId)).map((r: any) => ({
+  return (data ?? []).filter((r: any) => mayOpenGem(r.hidden_gems, userId)).map((r: any) => ({
     savedAt: r.saved_at,
     ...(r.hidden_gems ?? {}),
   }));

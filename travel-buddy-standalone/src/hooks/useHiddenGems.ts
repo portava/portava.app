@@ -87,6 +87,17 @@ export function useGemDetail(gemId: string, tripId?: string) {
 
   useEffect(() => { load(); }, [load]);
 
+  /** Read the gem again behind the screen, for example after a save that reveals its place. A failed read keeps what is shown. */
+  const refreshQuietly = useCallback(async () => {
+    if (!gemId) return;
+    try {
+      const data = await getGem(gemId, tripId);
+      setGem(data.gem);
+      setSavedByMe(data.savedByMe);
+      setGuideProfile(data.guideProfile);
+    } catch { /* The gem on the screen is still the last one the server gave. */ }
+  }, [gemId, tripId]);
+
   const toggleSave = useCallback(async () => {
     if (!gem) return;
     try {
@@ -102,7 +113,7 @@ export function useGemDetail(gemId: string, tripId?: string) {
     } catch { /* ignore */ }
   }, [gem, savedByMe]);
 
-  return { gem, savedByMe, guideProfile, loading, error, refresh: load, toggleSave };
+  return { gem, savedByMe, guideProfile, loading, error, refresh: load, refreshQuietly, toggleSave };
 }
 
 // ── useSavedGems ───────────────────────────────────────────────────────────────
@@ -122,9 +133,17 @@ export function useLayoverGems(availableMinutes: number, city?: string) {
 
 // ── useGemCheckin ──────────────────────────────────────────────────────────────
 
+/** The server's own words when it refused the check-in; not those of an outage or of the network layer. */
+function refusedCheckinMessage(e: unknown): string {
+  const { status, code, message } = (e ?? {}) as { status?: number; code?: string; message?: string };
+  const refused = (status !== undefined && status >= 400 && status < 500) || code === 'degraded_unavailable';
+  return refused && message ? message : 'We could not check you in right now. Please try again.';
+}
+
 export function useGemCheckin() {
   const [loading, setLoading]   = useState(false);
   const [result, setResult]     = useState<Awaited<ReturnType<typeof verifyGemVisit>> | null>(null);
+  const [error, setError]       = useState<string | null>(null);
 
   const checkin = useCallback(async (
     gemId: string,
@@ -133,16 +152,20 @@ export function useGemCheckin() {
     tripId?: string,
   ) => {
     setLoading(true);
+    setError(null);
     try {
       const r = await verifyGemVisit(gemId, lat, lng, tripId);
       setResult(r);
       return r;
+    } catch (e) {
+      setError(refusedCheckinMessage(e));
+      return null;
     } finally {
       setLoading(false);
     }
   }, []);
 
-  return { checkin, loading, result };
+  return { checkin, loading, result, error };
 }
 
 // ── useGemReport ───────────────────────────────────────────────────────────────

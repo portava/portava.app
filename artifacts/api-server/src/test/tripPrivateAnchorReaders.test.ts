@@ -76,7 +76,7 @@ const PORTO = "ffffffff-0000-4000-8000-00000000000f";
 const GEM = "99999999-0000-4000-8000-000000000099";
 const ANA_ROUTE = "dddddddd-0000-4000-8000-0000000000a0"; // Ana's route plan (§86)
 const TRIP_THREAD = "7e7e7e7e-0000-4000-8000-00000000007e"; // the trip's Telegraph thread (R1)
-const GEM_AUTHOR = "55555555-0000-4000-8000-000000000005"; // submitted the gem; not on the trip
+const GEM_AUTHOR = "55555555-0000-4000-8000-000000000005"; // submitted the gem; on the trip only where a case says so (CB102)
 
 const HOTEL_LAT = 38.70417;
 const DINNER_LAT = 38.71;
@@ -432,11 +432,41 @@ describe("§81 daily-brief cache: a brief built while a grant held is not served
 
 describe("§81 path gem-coords (a gem linked by a private plan item unlocks nothing for others)", () => {
   const gem = { id: GEM, visibility: "public", sensitivity_level: "reveal_after_acceptance", latitude: 10.7769, longitude: 106.7009, approx_latitude: 10.78, approx_longitude: 106.7 } as any;
-  const precise = async (viewer: string, scenario: Scenario) => {
-    const c = makeFakeClient(seed(viewer, scenario), scenario === "unread" ? UNREAD_GRANTS : {});
-    return (await resolveGemCoords(gem, c as never, viewer, GEM_AUTHOR, TRIP)).coordsPrecision === "exact";
+  const ACCEPTED = { role: "member", status: "accepted" };
+  /** `author`: the seat of the person who submitted the gem, or null when they have none on this trip. */
+  const precise = async (viewer: string, scenario: Scenario, author: Record<string, unknown> | null = ACCEPTED, link: Record<string, unknown> = {}, submitter: string | null = GEM_AUTHOR) => {
+    const rows = seed(viewer, scenario, link);
+    if (author) rows.trip_members.push({ trip_id: TRIP, user_id: GEM_AUTHOR, ...author });
+    const c = makeFakeClient(rows, scenario === "unread" ? UNREAD_GRANTS : {});
+    return (await resolveGemCoords(gem, c as never, viewer, submitter, TRIP)).coordsPrecision === "exact";
   };
-  it("gem-coords 0. CONTROL: the link's creator gets the exact point", async () => { assert.equal(await precise(ANA, "on"), true); });
+  // CB102: this control once gave the link's creator the point of a gem whose author was not on the trip. Anybody can
+  // put a gem they only read about in a trip of their own, so the author has to be on it, or have attached the gem.
+  it("gem-coords 0. CONTROL: the link's creator gets the exact point when the gem's author is on the trip", async () => { assert.equal(await precise(ANA, "on"), true); });
+  it("gem-coords 0a. nobody does when its author is not on the trip: not the link's creator, not a grantee, not the organizer", async () => {
+    for (const v of [ANA, BEN, ORGANIZER]) assert.equal(await precise(v, "on", null), false, v);
+  });
+  it("gem-coords 0b. an author who is only invited, declined, was removed or has left is not on the trip", async () => {
+    for (const seat of [{ role: "invited", status: "invited" }, { role: "member", status: "invited" }, { role: "member", status: "declined" }, { role: "member", status: "removed" }, { role: "member", status: "left" }]) {
+      assert.equal(await precise(ANA, "on", seat), false, JSON.stringify(seat));
+    }
+  });
+  it("gem-coords 0c. a gem its author attached themself is revealed to who may see that plan, also after the author left", async () => {
+    const attached = { creator_id: GEM_AUTHOR, location_is_private: false };
+    assert.equal(await precise(CLEO, "on", ACCEPTED, attached), true);
+    assert.equal(await precise(CLEO, "on", { role: "member", status: "left" }, attached), true);
+    assert.equal(await precise(CLEO, "on", ACCEPTED, { creator_id: GEM_AUTHOR }), false, "their private plan stays theirs");
+  });
+  it("gem-coords 0d. a plan taken out is no link: not a public one, not one's own", async () => {
+    const removed = { removed_at: "2026-10-05T00:00:00Z" };
+    assert.equal(await precise(ANA, "on", ACCEPTED, removed), false);
+    assert.equal(await precise(CLEO, "on", ACCEPTED, { ...removed, location_is_private: false }), false);
+    assert.equal(await precise(CLEO, "on", ACCEPTED, { location_is_private: false }), true, "CONTROL: the live public one is");
+  });
+  it("gem-coords 0e. a gem without an author is revealed by no trip", async () => {
+    assert.equal(await precise(ANA, "on", ACCEPTED, {}, null), false);
+    assert.equal(await precise(ANA, "on", ACCEPTED, { creator_id: null, location_is_private: false }, null), false);
+  });
   it("gem-coords 1. a crew member with no grant does not", async () => { assert.equal(await precise(CLEO, "on"), false); });
   it("gem-coords 2. the organizer does not", async () => { assert.equal(await precise(ORGANIZER, "on"), false); });
   it("gem-coords 3. a granted member, sharing on, does", async () => { assert.equal(await precise(BEN, "on"), true); });

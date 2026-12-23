@@ -18,6 +18,7 @@ import { sendError } from "../../lib/http.js";
 import { readIdempotencyKey } from "../../lib/idempotencyKey.js";
 import { derivedUuid } from "../memory/memoryIdentity.js";
 import { applyGemPrivacy } from "./HiddenGemPrivacyGuard.js";
+import { approximatePointToStore } from "./gemApproximatePoint.js";
 import { getGem, type CreateGemInput } from "./HiddenGemService.js";
 
 type Submission = Omit<CreateGemInput, "submittedBy" | "id">;
@@ -73,14 +74,21 @@ export async function replayGemSubmission(
  * Did this key create the gem now being sent? The fields no edit route can
  * change are always compared. The rest are compared only while the row is as it
  * was inserted: after an edit they differ for an honest retry too. The linked
- * place is left out because a place merge can move it.
+ * place is left out because a place merge can move it. The approximate point is
+ * the one sent, or the one the server derived in its place, at submission or when
+ * the gem became approximate later.
  */
 function sameContents(gem: any, input: Submission): boolean {
+  const derived = approximatePointToStore({
+    sensitivity_level: "approximate", latitude: input.latitude, longitude: input.longitude,
+    approx_latitude: input.approxLatitude, approx_longitude: input.approxLongitude,
+  });
+  const isDerived = derived !== null && gem.approx_latitude === derived.approx_latitude && gem.approx_longitude === derived.approx_longitude;
   const fixed: Array<[unknown, unknown]> = [
     [gem.category, input.category], [gem.city, input.city],
     [gem.country, input.country], [gem.neighborhood, input.neighborhood],
     [gem.latitude, input.latitude], [gem.longitude, input.longitude],
-    [gem.approx_latitude, input.approxLatitude], [gem.approx_longitude, input.approxLongitude],
+    ...(isDerived ? [] : [[gem.approx_latitude, input.approxLatitude], [gem.approx_longitude, input.approxLongitude]] as Array<[unknown, unknown]>),
     [gem.image_url, input.imageUrl],
     // The creation API takes a boolean, migration 2057 stores it as text.
     [gem.source_confirmation, input.sourceConfirmation == null ? null : String(input.sourceConfirmation)],

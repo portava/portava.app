@@ -64,6 +64,7 @@ function projectionWithPlace(placeId = "place-1", city = "Bangkok"): WallProject
 const LIVE_HIDDEN_GEM_COLUMNS = [
   "id",
   "sensitivity_level",
+  "visibility",
   "verification_level",
   "status",
   "crowd_level",
@@ -240,6 +241,7 @@ describe("readHiddenGemCandidate — disclosure policy (spec §20)", () => {
           {
             id: "g1",
             sensitivity_level: "public",
+            visibility: "public",
             verification_level: "community",
             status: "active",
             crowd_level: "low",
@@ -266,6 +268,7 @@ describe("readHiddenGemCandidate — disclosure policy (spec §20)", () => {
           {
             id: "g2",
             sensitivity_level: "protected",
+            visibility: "public",
             verification_level: "guide",
             status: "active",
             crowd_level: "low",
@@ -297,6 +300,7 @@ describe("readHiddenGemCandidate — disclosure policy (spec §20)", () => {
     const row = {
       id: "g3",
       sensitivity_level: "public",
+      visibility: "public",
       verification_level: "community",
       status: "active",
       crowd_level: "low",

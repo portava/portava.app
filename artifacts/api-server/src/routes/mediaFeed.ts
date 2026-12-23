@@ -86,7 +86,7 @@ import {
 import { recordMediaEvent } from "../lib/mediaAnalytics.js";
 import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
 import { writeMediaViewReceipt } from "../lib/mediaViewReceipt.js";
-import { gemIdentityFilter, gemVisibleTo, mayDiscloseGemIdentity, resolveGemCoords, type GemCoordContext } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { FailedSources, readWhole, readWholeColumn, afterKey, countRowsPerId, exactCount, known } from "../lib/feedReads.js"; import { loadGemPageReads } from "../lib/mediaFeedReads.js"; import { recountPostCounter, recountGemSaves } from "../lib/postCounters.js"; // census-media §47
+import { gemIdentityFilter, gemVisibleTo, mayDiscloseGemIdentity, mayOpenGem, resolveGemCoords, type GemCoordContext } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { inRadiusBox, radiusBox } from "../services/hiddenGems/radiusBox.js"; import { FailedSources, readWhole, readWholeColumn, afterKey, countRowsPerId, exactCount, known } from "../lib/feedReads.js"; import { loadGemPageReads } from "../lib/mediaFeedReads.js"; import { recountPostCounter, recountGemSaves } from "../lib/postCounters.js"; // census-media §47
 
 const router = Router();
 
@@ -1057,17 +1057,17 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
     // Bounding-box pre-filter; keeps the result set local without disclosing
     // the viewer's exact coordinates.  Ordering remains (created_at DESC, id DESC)
     // across all modes for cursor consistency.
-    const dLat = NEAR_ME_RADIUS_KM / 111.32;
-    const dLng = NEAR_ME_RADIUS_KM / (111.32 * Math.max(0.2, Math.cos((userLat * Math.PI) / 180)));
-    const box = {
-      minLat: Number((userLat - dLat).toFixed(5)),
-      maxLat: Number((userLat + dLat).toFixed(5)),
-      minLng: Number((userLng - dLng).toFixed(5)),
-      maxLng: Number((userLng + dLng).toFixed(5)),
-    };
+    //
+    // The box is the one the nearby gems use (services/hiddenGems/radiusBox.ts):
+    // across the date line it asks for both sides, and near a pole for every
+    // longitude. A plain "between two longitudes" lost the gems on the other side
+    // of 180 degrees. No distance is measured afterwards here: the box is the
+    // whole answer, as it always was.
+    //
+    const box = radiusBox(userLat, userLng, NEAR_ME_RADIUS_KM);
     q = q.or(
-      `and(latitude.gte.${box.minLat},latitude.lte.${box.maxLat},longitude.gte.${box.minLng},longitude.lte.${box.maxLng}),` +
-      `and(approx_latitude.gte.${box.minLat},approx_latitude.lte.${box.maxLat},approx_longitude.gte.${box.minLng},approx_longitude.lte.${box.maxLng})`,
+      `and(${inRadiusBox(box, "latitude", "longitude")}),` +
+      `and(${inRadiusBox(box, "approx_latitude", "approx_longitude")})`,
     );
   } else if (resolvedCity) {
     q = q.ilike("city", resolvedCity);
@@ -1289,10 +1289,10 @@ router.post("/media/:id/report", asyncHandler(async (req, res) => {
   // Preferences on a typed item cannot fall through to a different source.
   // Legacy callers keep Gem-first resolution. Moderation has its own dispatch.
   const source = intent === "preference" ? parsed.data.sourceType : undefined;
-  const { data: gemRow, error: gemError } = source === "post"
+  const { data: storedGem, error: gemError } = source === "post"
     ? { data: null, error: null }
-    : await sc.from("hidden_gems").select("id, status").eq("id", id).maybeSingle();
-  if (intent === "preference" && gemError) {
+    : await sc.from("hidden_gems").select("id, status, visibility, submitted_by").eq("id", id).maybeSingle();
+  const gemRow = mayOpenGem(storedGem as any, user.id) ? storedGem : null; if (intent === "preference" && gemError) { // a gem this caller may not see is absent, as at GET /hidden-gems/:id. Blocks are not asked: who was blocked may still report
     sendError(res, "degraded_unavailable", "Could not check this item. Please try again.");
     return;
   }
@@ -1332,7 +1332,7 @@ router.post("/media/:id/report", asyncHandler(async (req, res) => {
     sendError(res, "degraded_unavailable", "Could not check this post. Please try again.");
     return;
   }
-  if (!postRow) { sendError(res, "not_found", "Media item not found"); return; }
+  if (!postRow) { if (gemError || postError) sendError(res, "degraded_unavailable", "Could not check this item. Please try again."); else sendError(res, "not_found", "Media item not found"); return; }
 
   if (intent === "gem_place_mismatch") {
     sendError(res, "invalid_payload", `Unsupported reason: ${reason}`);
