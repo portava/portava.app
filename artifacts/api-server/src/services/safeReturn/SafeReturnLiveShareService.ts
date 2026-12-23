@@ -567,7 +567,11 @@ async function storedShare(db: SupabaseClient, id: string, sessionId: string, us
     if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
     const { data, error } = await db.from("safe_return_live_shares").select("*")
       .eq("id", id).eq("session_id", sessionId).eq("user_id", userId).eq("status", "active").maybeSingle();
-    if (data && !error) return data as Record<string, any>;
+    if (error) {
+      logger.warn({ code: error.code, waitMs: wait }, "storedShare: could not confirm live share after lost reply");
+      continue;
+    }
+    if (data) return data as Record<string, any>;
   }
   return null;
 }

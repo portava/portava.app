@@ -18,7 +18,10 @@ export async function cancellationPreview(db: SupabaseClient, booking: string, t
   try {
     const { data, error } = await db.rpc('rab_material_change_cancel_preview', { p_booking: booking, p_traveler: traveler });
     if (!error && valid(data)) return data;
-  } catch { /* Preserve access to the rest of the booking. */ }
+  } catch {
+    // A transport failure leaves the rest of the booking readable.
+    return { basis: 'unavailable' } as const;
+  }
   return { basis: 'unavailable' } as const;
 }
 

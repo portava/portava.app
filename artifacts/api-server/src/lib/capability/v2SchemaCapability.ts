@@ -310,7 +310,7 @@ const dependencies: Record<string, readonly string[]> = {
   media_neighborhood_only_mode_enabled: entityMentions,
   media_perspective_vantage_enabled: entityMentions,
   memory_public_feed_projection_enabled: ["memory_public_feed_scoped()"],
-  push_notifications_enabled: ["notification_insert_unless_duplicate()", "push_retry_queue.claim_nonce"],
+  push_notifications_enabled: ["notification_insert_unless_duplicate()", "push_retry_queue.claim_nonce", "auth_sessions_ended()", "notification_devices.auth_session_at", "notification_devices.auth_session_id"],
   stories_enabled: ["publish_story()"],
   safe_return_enabled: [...buddyQuoteColumns, "start_reviewed_safe_return()", "safe_return_pending_alerts", "safe_return_pending_alerts.attempt", "safe_return_pending_alerts.audience", "safe_return_pending_alerts.missed_at", "safe_return_pending_alerts.retry_at", "safe_return_pending_alerts.session_id"], safe_return_trusted_circle_alerts_enabled: ["safe_return_pending_alerts", "safe_return_pending_alerts.attempt", "safe_return_pending_alerts.audience", "safe_return_pending_alerts.missed_at", "safe_return_pending_alerts.retry_at", "safe_return_pending_alerts.session_id"],
   airport_mode_enabled: [
