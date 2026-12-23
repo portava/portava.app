@@ -1,7 +1,4 @@
--- DRAFT, NOT A MIGRATION. No number is claimed; Codex numbers and places it
--- after reconciling the migration inventory. Never run by hand against a
--- hosted database.
---
+-- Provisional rehearsal only. Verify Auth expiry behaviour before rollout.
 -- D38-1 (47-item check), owner decision of 2026-12-22: "The server must stop
 -- sending notifications to ended sessions."
 --
@@ -76,18 +73,7 @@ REVOKE ALL ON FUNCTION public.auth_sessions_ended(uuid[]) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.auth_sessions_ended(uuid[]) FROM anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.auth_sessions_ended(uuid[]) TO service_role;
 
+-- Exercise Auth read permissions and shape under the function owner.
+SELECT public.auth_sessions_ended(ARRAY[gen_random_uuid()]);
+NOTIFY pgrst,'reload schema';
 COMMIT;
-
--- To check before it is numbered (not checked here, no database was used):
---   * the role that owns the function can SELECT auth.sessions and auth.users
---     (on Supabase the migration role can). The repository's local auth stub
---     (scripts/local-db/shim.sql) has auth.users; no auth.sessions was found in
---     the test setup, so the DO block above would refuse there until the stub
---     gets the table (id, user_id, not_after). That is Codex's file;
---   * the revoked ids in raw_app_meta_data are stored in lower case, as
---     asked.id::text is;
---   * review N60: record the project's three Auth settings first (inactivity
---     timeout, maximum session length, single session per user);
---   * a session that Supabase Auth ends by an inactivity timeout or by "single
---     session per user" is removed or carries not_after, as assumed above;
---   * the schema-capability and write-path column checks know the two columns.

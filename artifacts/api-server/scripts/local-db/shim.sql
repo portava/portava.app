@@ -73,3 +73,10 @@ $$;
 CREATE FUNCTION realtime.send(jsonb,text,text,boolean DEFAULT true) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN RAISE EXCEPTION 'local-db has no Realtime transport; run this delivery proof against Supabase'; END
 $$;
+
+-- Synthetic Auth rows for 4414 only. This does not emulate session expiry.
+CREATE TABLE IF NOT EXISTS auth.sessions (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  not_after timestamptz
+);

@@ -25,8 +25,7 @@
  * session (older registrations) are kept as well.
  *
  * NOT INSTALLED CHANGES NOTHING. The two columns and the function come with a
- * migration that is not in this repository yet (draft:
- * src/test/db/fixtures/pushEndedSessionsProposal.sql).
+ * provisional 4414 in rehearsal. Target verification is pending.
  * Without them every call here answers "nothing ended".
  *
  * A CHECK THAT FAILS FOR ANOTHER REASON also answers "nothing ended", and logs

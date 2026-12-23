@@ -179,4 +179,5 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4410_story_publication_receipts.sql", "483aca39c615cfc6bba2f7aaaafa0e78ff75d3c9c53d7593fafee1ff2cdcae3e", ["cancel_story_publication()", "publish_story()", "story_publication_receipts"]],
   ["4412_rab_attach_booking_addons.sql", "46bc67c1b2e2ba0f63eecdef353da91042dbaba6d23bc028e801973ddba253ff", ["rab_attach_booking_addons()"]],
   ["4413_safe_return_missed_alerts.sql", "5851b9c5a5a9f63eedd4fbfb7803130d3916c807bae5d380044f86e2d9a3b949", ["safe_return_pending_alerts"]],
+  ["4414_push_ended_sessions.sql", "f1bebd0e21718da0b1705cf0496b87834c3fdcd1113ceb4d7b2e6a93ab4ced9d", ["auth_sessions_ended()", "notification_devices.auth_session_at", "notification_devices.auth_session_id"]],
 ];

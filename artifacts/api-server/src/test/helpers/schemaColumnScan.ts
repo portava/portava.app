@@ -895,16 +895,6 @@ export function provenance(): Provenance {
   const leave = "src/test/db/fixtures/tripLeaveProposal.sql";
   if (!declarationsIn(fs.readFileSync(path.join(API_ROOT, leave), "utf8")).functions.has("trip_apply_departure")) throw new Error("Missing leave-trip declaration");
   note(out.functions, "trip_apply_departure", leave);
-  // D38-1 is exercised in a transaction on a disposable database only.
-  // Keep these reads on the unapplied ledger until the target actually has them.
-  const sessions = "src/test/db/fixtures/pushEndedSessionsProposal.sql";
-  const proposal = declarationsIn(fs.readFileSync(path.join(API_ROOT, sessions), "utf8"));
-  if (!proposal.functions.has("auth_sessions_ended")) throw new Error("Missing ended-session function");
-  note(out.functions, "auth_sessions_ended", sessions);
-  for (const col of ["auth_session_id", "auth_session_at"]) {
-    if (!proposal.columns.get("notification_devices")?.has(col)) throw new Error("Missing registration column " + col);
-    note(out.columns, "notification_devices." + col, sessions);
-  }
   provCache = out;
   return out;
 }

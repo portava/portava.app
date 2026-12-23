@@ -189,6 +189,7 @@ describe("v2 migration checks on the service client", () => {
       'rpc/rab_standing_chargeback','rab_finance_decisions?select=id','rpc/rab_write_off_debt','rpc/rab_write_off_fare_loss','rent_buddy_booking_payments?select=loss_adjustment_minor','rent_buddy_payment_refunds?select=not_repeated_by']],
     ['4394', ['rpc/rab_reconcile_payout', 'rent_buddy_monthly_payouts?select=id,carried_payment_ids']],
     ['4412', ['rpc/rab_attach_booking_addons']],
+    ['4414', ['rpc/auth_sessions_ended','notification_devices?select=auth_session_at,auth_session_id']],
     ['4413', ['safe_return_pending_alerts?select=session_id,missed_at,audience,attempt','safe_return_pending_alerts?session_id=eq.x']],
     ['4364', ['rpc/event_claim_offer_withdrawal_pushes']],
     ['4367', ['rpc/compass_commit_memory']],

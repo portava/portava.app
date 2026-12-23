@@ -5,8 +5,7 @@
  * wrong filter finds the wrong rows here too. The shared send function (lib/pushWithRetry.ts) and a queued retry's
  * address check are asked here; the router in notificationDispatchRefusal.test.ts.
  *
- * No database has run this. The two columns and the function come with a draft that has no migration number yet
- * (docs/qualification/rc-notification-cutover/d38-1-ended-session-draft.sql).
+ * The database suite separately exercises provisional 4414 against synthetic Auth rows.
  */
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";

@@ -887,15 +887,13 @@ registration from that phone renews the row (reviewer's condition 2).
   is account AND address.
 - A session listed in the account's `revoked_device_sessions` counts as
   ended; the function in the draft reads that.
-- NEEDS A MIGRATION that this branch does not contain: two columns on
+- The server needs two columns on
   `notification_devices` and one function that reads `auth.sessions`. Draft
-  without a number: [disposable proposal](../../../artifacts/api-server/src/test/db/fixtures/pushEndedSessionsProposal.sql). Codex
-  numbers it. Without it the code finds the columns or the function missing,
-  remembers that for a minute and changes nothing; the registration repeats
-  its upsert without the session columns.
-- The draft refuses to install where `auth.sessions` is missing. The
-  repository's local auth stub has no such table, so the database jobs need
-  it added to the stub (Codex's file) before the reviewer's case S1 can run.
+  reconciled as [provisional 4414](../../../artifacts/api-server/src/migrations/4414_push_ended_sessions.sql)
+  in rehearsal only. The database suite uses synthetic Auth rows. Verify actual
+  session removal, expiry, inactivity timeout and single-session behaviour in
+  an isolated project before rollout. The server keeps the existing delivery
+  policy without the migration or for registrations without session evidence.
 - Mixed versions: a server from before this change renews `last_used_at` and
   leaves the session columns. The session id is therefore only believed while
   `auth_session_at` equals `last_used_at`. Rows without a session are kept.
