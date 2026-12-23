@@ -967,6 +967,15 @@ What was done, by point:
 | N59 | closed | The keyed removal route has its own limit of 20 a minute per caller address, counted in each server process. The app keeps the removal pending on "too many requests" |
 | N60 | open | Whether sessions ended by an inactivity limit, a maximum length or "one session per user" are visible to the draft function is not known. Record the project's three Auth settings before the draft is numbered |
 
+A second reading added four points, all closed:
+
+| Point | What changed |
+|---|---|
+| N61 | A sign-out on the account-access or password-recovery path removes the registration first. If the sign-out itself then fails, the person stays signed in: the screen now asks for the registration again and the mounted hook makes it. Tested on the screen and in the hook, with the removal succeeding and failing |
+| N62 | The record of a help alert deferred for ended sign-ins now carries "; queued for retry", so a dispatch that dies before its queue row does not leave a record that counts as final. There is no single test that kills a dispatch in between and then follows the worker; the record, the kept claim and the worker's wait are each tested |
+| N63 | A sign-out that does not say who is leaving reads the account from the session's token (bounded to half a second) |
+| N64 | The sign-out counter is read before the token is fetched |
+
 Two more things changed with these:
 
 - The removal key is now derived from the server's session secret

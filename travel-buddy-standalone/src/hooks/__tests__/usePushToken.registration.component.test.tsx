@@ -13,7 +13,7 @@
 import { AppState, type AppStateStatus } from 'react-native';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react-native';
 import { usePushToken } from '../usePushToken.ts';
-import { REGISTRATION_KEY, _resetRegisteredDevice, _setTestRegistrationStore, _setTestTokenProvider, unregisterPushDeviceOnSignOut, finishPendingPushRemoval } from '../../services/pushTokenService.ts';
+import { REGISTRATION_KEY, _resetRegisteredDevice, _setTestRegistrationStore, _setTestTokenProvider, unregisterPushDeviceOnSignOut, finishPendingPushRemoval, requestPushRegistration } from '../../services/pushTokenService.ts';
 import { getSecure, setSecure, deleteSecure } from '../../lib/secureStore.ts';
 
 // NOTE: intentionally exhaustive — the native rule for names is the point of this stand-in.
@@ -112,3 +112,24 @@ it('a removal that failed at sign-out is finished by the mounted hook with the k
   await waitFor(() => expect(keptNow()).toBeNull());
   expect(await finishPendingPushRemoval()).toBe('none');
 });
+
+// Review N61: a sign-out removed the registration (or failed to and left it pending) and then did not sign out.
+for (const removal of ['the DELETE succeeded', 'the DELETE failed'] as const) {
+  it(`N61, the reproduction: a sign-out fails after its removal step (${removal}); the mounted hook registers again and nothing is left to remove`, async () => {
+    await renderHook(() => usePushToken());
+    await waitFor(() => expect(keptNow()?.current?.deviceId).toBe('row-1'));
+    // No userId is passed, as on the account-access and password-recovery paths (review N63): the account is read from the token.
+    expect(await unregisterPushDeviceOnSignOut({ unregister: async () => removal === 'the DELETE succeeded' })).toBe(removal === 'the DELETE succeeded' ? 'removed' : 'failed');
+    expect(keptNow()?.current ?? null).toBeNull();
+    expect(registrations.length).toBe(1);
+    // The auth server refused: the session stays, and the screen says so.
+    await act(async () => { requestPushRegistration(); });
+    await waitFor(() => expect(registrations.length).toBe(2));
+    await waitFor(() => expect(keptNow()).toEqual({ current: { deviceId: 'row-1', removalKey: 'key-2', owner: A }, pending: [] }));
+    // Coming back to the front removes nothing: the row registered again is not pending.
+    await toFront();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(removalsByKey).toEqual([]);
+  });
+}
+

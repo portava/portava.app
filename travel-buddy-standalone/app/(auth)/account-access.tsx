@@ -5,7 +5,7 @@ import { SettingsScreen, SettingsSection, SettingsRow } from '../../src/componen
 import { accountAppealContact } from '../../src/lib/accountAppealContact';
 import { supabase } from '../../src/lib/supabase';
 import { useSession } from '../../src/context/SessionContext';
-import { unregisterPushDeviceOnSignOut } from '../../src/services/pushTokenService';
+import { unregisterPushDeviceOnSignOut, requestPushRegistration } from '../../src/services/pushTokenService';
 
 /** Public route: a GoTrue-locked account must not need a working login to find help. */
 export default function AccountAccessScreen() {
@@ -28,7 +28,7 @@ export default function AccountAccessScreen() {
       const result = await supabase.auth.signOut({ scope: 'local' });
       if (result.error) throw result.error;
       router.replace('/(auth)/sign-in');
-    } catch { setError('Could not sign out. Please try again.'); }
+    } catch { requestPushRegistration(); setError('Could not sign out. Please try again.'); } // review N61: still signed in, so the registration removed above is made again
     finally { setBusy(false); }
   }
   return <SettingsScreen title="Account access & appeals">

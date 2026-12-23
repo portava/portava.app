@@ -15,7 +15,7 @@ import { useEffect } from 'react';
 import Constants from 'expo-constants';
 import { AppState, Platform } from 'react-native';
 import { useSession } from '../context/SessionContext.tsx';
-import { savePushToken, saveDeviceTimezone, finishPendingPushRemoval } from '../services/pushTokenService.ts';
+import { savePushToken, saveDeviceTimezone, finishPendingPushRemoval, onPushRegistrationRequested } from '../services/pushTokenService.ts';
 import {
   getPermissionsAsync,
   requestPermissionsAsync,
@@ -96,7 +96,10 @@ export function usePushToken(): void {
       void register(false);
     });
 
-    return () => { cancelled = true; if (timer) clearTimeout(timer); sub.remove(); };
+    // Review N61: a sign-out that removed the registration and then failed leaves the person signed in without one.
+    const stopListening = onPushRegistrationRequested(() => { registered = false; tries = 0; if (timer) clearTimeout(timer); void register(false); });
+
+    return () => { cancelled = true; if (timer) clearTimeout(timer); sub.remove(); stopListening(); };
     // sessionRevision: a session replaced while isAuthed stays true (another account, a new sign-in) registers again (review N46).
   }, [isAuthed, sessionRevision]);
 }

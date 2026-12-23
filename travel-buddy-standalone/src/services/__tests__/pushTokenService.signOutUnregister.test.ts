@@ -383,5 +383,33 @@ describe('D38-1 review: two accounts on one phone, a late answer, and the name t
     as(A); await register('row-A', 'key-A');
     assert.deepEqual(JSON.parse(kept!), { current: { deviceId: 'row-A', removalKey: 'key-A', owner: A }, pending: [] });
   });
+
+  it("N63: a sign-out that does not say who leaves reads it from the token, and still does not ask for another account's registration", async () => {
+    as(A); await register('row-A', 'key-A');
+    _resetRegisteredDevice(); // restart
+    as(B);
+    const asked: string[] = [];
+    assert.equal(await unregisterPushDeviceOnSignOut({ unregister: async (id) => { asked.push(id); return true; } }), 'none');
+    assert.deepEqual(asked, []);
+    as(A); await register('row-A2', 'key-A2');
+    assert.equal(await unregisterPushDeviceOnSignOut({ unregister: async (id) => { asked.push(id); return true; } }), 'removed');
+    assert.deepEqual(asked, ['row-A2']);
+  });
+
+  it('N64: a sign-out while the token is still being fetched makes the answer a late one', async () => {
+    let release!: (v: string) => void;
+    _setTestTokenProvider(() => new Promise<string>((resolve) => { release = resolve; }));
+    const registering = savePushToken('ExponentPushToken[x]', { baseUrl: 'http://api', fetchImpl: fakeFetch(201, { ok: true, deviceId: 'row-slow', removalKey: 'key-slow' }) });
+    await new Promise((r) => setTimeout(r, 5));
+    // The sign-out happens here; it cannot read the account (the provider is the pending one), which changes nothing.
+    const signOut = unregisterPushDeviceOnSignOut({ userId: A, unregister: async () => true });
+    release(jwt(A));
+    assert.equal(await signOut, 'none');
+    assert.equal(await registering, false);
+    assert.equal(getRegisteredDeviceId(), null);
+    const r = removals();
+    assert.equal(await finishPendingPushRemoval({ baseUrl: 'http://api', fetchImpl: r.fetchImpl }), 'removed');
+    assert.deepEqual(r.calls.map((c) => c.url), ['http://api/api/devices/row-slow/unregister']);
+  });
 });
 

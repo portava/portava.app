@@ -512,7 +512,7 @@ export class NotificationRouter {
         // the kill-switch and registry tests); the retry worker writes the final one.
         const attemptId = await this.logAttemptReturnId(
           notification.id, userId, 'push', deferred === SWITCH_UNREADABLE || deferred === CATEGORY_FLAG_UNREADABLE ? 'suppressed' : deferred ? 'failed' : 'pending',
-          deferred === SWITCH_UNREADABLE || deferred === CATEGORY_FLAG_UNREADABLE || deferred === PREFERENCES_UNREADABLE ? `${deferred}; queued for retry` : deferred ?? 'transient failure — retry requested', // the registry reason is pinned exactly
+          deferred === SWITCH_UNREADABLE || deferred === CATEGORY_FLAG_UNREADABLE || deferred === PREFERENCES_UNREADABLE || deferred === ADDRESS_SESSION_ENDED /* review N62: an interim record, not an outcome */ ? `${deferred}; queued for retry` : deferred ?? 'transient failure — retry requested', // the registry reason is pinned exactly
           { tokenCount: tokens.length },
         );
 

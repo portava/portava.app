@@ -5,6 +5,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { pushAttemptIsInterim } from "../lib/pushRetryQueue.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
 import { REFUSED_AUDIENCE, _setTestRetryAudience } from "../lib/pushRetryQueue.js";
@@ -445,7 +446,9 @@ describe("D38-1 through route(): a phone whose sign-in has ended is not sent to 
   it("N47, the reproduction: a help alert whose only phones have ended sessions is queued with its own reason, not recorded as lost", async () => {
     const out = await send([S_PHONE, S_TABLET]);
     assert.deepEqual([out.error, out.sentTo], ["", []], out.log.join(" | "));
-    assert.deepEqual(out.attempts.map((a) => [a.status, a.error_message]), [["failed", "push_address_session_ended"]]);
+    // Review N62: the record carries the interim text, so a dispatch that dies before the queue row leaves no "outcome" behind.
+    assert.deepEqual(out.attempts.map((a) => [a.status, a.error_message]), [["failed", "push_address_session_ended; queued for retry"]]);
+    assert.equal(pushAttemptIsInterim(out.attempts[0]!.status, out.attempts[0]!.error_message), true);
     assert.deepEqual(out.queued.map((q) => q.last_error), ["push_address_session_ended"]);
   });
 

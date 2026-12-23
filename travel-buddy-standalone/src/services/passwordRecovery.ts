@@ -4,7 +4,7 @@ import { recoveryLinkAction, routeOf, RECOVERY_ROUTE } from '../lib/recoveryLink
 import { messagingSessionIdentity as identity } from './messagingOwnerRequest.ts';
 import { matchesCurrentSession, sessionBoundAuth } from './apiToken.ts';
 import { changePassword } from './auth.ts';
-import { unregisterPushDeviceOnSignOut } from './pushTokenService.ts';
+import { unregisterPushDeviceOnSignOut, requestPushRegistration } from './pushTokenService.ts';
 
 type Identity = NonNullable<ReturnType<typeof identity>>;
 type Recovery = Identity & { readonly expiresAt: number };
@@ -124,6 +124,7 @@ export async function endRecovery(grant: Recovery) {
     await unregisterPushDeviceOnSignOut({ timeoutMs: 2500 }).catch(() => 'failed');
     if (snapshot.grant !== grant) return;
     const { error } = await supabase.auth.signOut();
+    if (error) requestPushRegistration(); // review N61: the session stays, so the registration removed above is made again
     if (snapshot.grant === grant) publish(error ? 'retrySignOut' : 'done', error ? grant : null);
   } catch {
     if (snapshot.grant === grant) publish('retrySignOut', grant);

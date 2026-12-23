@@ -125,6 +125,7 @@ export async function savePushToken(
 ): Promise<boolean> {
   const base = opts?.baseUrl ?? apiBase();
   if (!base) return false;
+  const signIn = _signOuts; // N53, N64: read before the token is fetched; the answer belongs to the sign-in that asked
 
   // Resolve auth token — use the injected test provider or the real Supabase session.
   let token: string | null;
@@ -137,7 +138,7 @@ export async function savePushToken(
   }
 
   if (!token) return false;
-  const signIn = _signOuts, owner = accountOf(token); // N53: the answer belongs to the sign-in that asked
+  const owner = accountOf(token);
 
   const doFetch = opts?.fetchImpl ?? fetch;
   const registration = await doFetch(`${base}/api/me/devices`, {
@@ -241,6 +242,23 @@ function accountOf(token: string): string | null {
   } catch { return null; }
 }
 
+/** The account of the session as it is now, from its access token; null when there is none or it cannot be read. */
+async function outgoingAccount(): Promise<string | null> {
+  try {
+    const token = _testTokenProvider ? await _testTokenProvider() : await (await import('./apiToken.ts')).freshToken();
+    return token ? accountOf(token) : null;
+  } catch { return null; }
+}
+
+// Review N61. A sign-out can fail after the registration was removed (the auth server refuses or cannot be reached,
+// and the session stays). The person is then still signed in with no registration, and the hook believes it is
+// registered. The caller says so here, and the mounted hook registers again.
+const _registrationRequests = new Set<() => void>();
+/** The mounted hook listens here. Returns the function that stops listening. */
+export function onPushRegistrationRequested(listener: () => void): () => void { _registrationRequests.add(listener); return () => { _registrationRequests.delete(listener); }; }
+/** Call after a sign-out that removed the registration and then did not sign out: this phone must be registered again. */
+export function requestPushRegistration(): void { for (const listener of [..._registrationRequests]) { try { listener(); } catch { /* a listener's fault is its own */ } } }
+
 let _registeredDeviceId: string | null = null;
 /** Whose registration the id in memory is, when the access token said. */
 let _registeredOwner: string | null = null;
@@ -303,7 +321,10 @@ export async function unregisterPushDeviceOnSignOut(opts?: {
   _signOuts += 1;
   const budget = opts?.timeoutMs ?? 4000;
   const deadline = Date.now() + budget;
-  if (_registeredDeviceId && _registeredOwner && opts?.userId && _registeredOwner !== opts.userId) {
+  // Review N63: a caller that does not say who is leaving (the account-access and password-recovery sign-outs) is
+  // answered from the session's own token, within a short bound; unknown stays unknown and changes nothing.
+  const outgoing = opts?.userId ?? await Promise.race([outgoingAccount(), new Promise<null>((resolve) => setTimeout(() => resolve(null), Math.min(budget, 500)))]);
+  if (_registeredDeviceId && _registeredOwner && outgoing && _registeredOwner !== outgoing) {
     // The id in memory is from an earlier account whose removal failed (it is pending with its own key). This
     // account's session cannot remove it: the server would answer "ok" and remove nothing (review N52).
     _registeredDeviceId = null; _registeredOwner = null;
@@ -311,7 +332,7 @@ export async function unregisterPushDeviceOnSignOut(opts?: {
   const fromMemory = _registeredDeviceId;
   // D38-1: after a restart whose registration failed, the id is only on the phone. The read shares the bound.
   const kept = fromMemory ? null : (await Promise.race([readStored(), new Promise<null>((resolve) => setTimeout(() => resolve(null), Math.min(budget, 500)))]))?.current ?? null;
-  if (kept && kept.owner && opts?.userId && kept.owner !== opts.userId) {
+  if (kept && kept.owner && outgoing && kept.owner !== outgoing) {
     // Somebody else's registration, left by a sign-out that never removed it. This session cannot remove it (the
     // server would answer "ok" and remove nothing): it waits for its own key.
     await change((s) => { if (s.current?.deviceId === kept.deviceId) { addPending(s, s.current); s.current = null; } });

@@ -62,6 +62,8 @@ describe("a dispatch that sent nothing", () => {
     for (const rows of [
       { push_retry_queue: [mine()], notification_delivery_attempts: [attempt("pending")] },
       { push_retry_queue: [mine()], notification_delivery_attempts: [attempt("failed", "HTTP 503; queued for retry")] },
+      // Review N62: a help alert deferred because every address had an ended sign-in (D38-1), whose dispatch died before its queue row.
+      { push_retry_queue: [mine()], notification_delivery_attempts: [attempt("failed", "push_address_session_ended; queued for retry")] },
       { push_retry_queue: [mine(), other("queued", false, { user_id: "somebody-else" })], notification_delivery_attempts: [] },
       { push_retry_queue: [mine(), other("queued", false, { notification_id: "another-notice" })], notification_delivery_attempts: [] },
       { push_retry_queue: [mine(), other("failed", false, { last_error: "push provider refused the request (HTTP 403)" })], notification_delivery_attempts: [] },
