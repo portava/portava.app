@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { bookingOwnerWorld } from "./bookingOwnerWorld.ts";
+import { migration, rollback } from "./proposalFixtures.ts";
 import { HAVE_DB, asUser, setFlag, command, currentDatabaseUrl, deleteUser, exec, jsonLiteral, kernel, scalar, seedUser } from "./localDb.ts";
 
 describe("Reviewed trip invitations under the trip lock", {skip: !HAVE_DB && "LOCAL_DB_URL required"}, () => {
@@ -446,3 +448,58 @@ describe("Reviewed trip invitations under the trip lock", {skip: !HAVE_DB && "LO
 // 4399 closed these to clients; the row policies and older files proved above are still there.
 import { clientRightsAsBefore4399 } from "./clientRights.js";
 clientRightsAsBefore4399("messages", "trip_members");
+
+// Exercise the actual scripts in reverse dependency order. This clone has
+// no other writers. A regular invitation may wait, a return may not.
+it("4326–4329 retain an ordinary invitation, a consumed return key and the original response across reapply", {skip: !HAVE_DB}, async () => {
+  const w = await bookingOwnerWorld("invite_reapply");
+  try {
+    const host = seedUser("history_host"), guest = seedUser("history_guest"), waiting = seedUser("history_wait");
+    const trip = randomUUID(), used = randomUUID();
+    const issue = (type: string, actor: string, payload: object) => command({trip_id:trip, actor_user_id:actor, type, payload});
+    const member = (id: string) => JSON.parse(scalar(`SELECT json_build_object('host','${host}','status',status,'created_at',created_at)
+      FROM public.trip_members WHERE trip_id='${trip}' AND user_id='${id}'`)!);
+    const depart = () => JSON.parse(scalar(`UPDATE public.trip_members SET role='member',status='left',permissions_version=7
+      WHERE trip_id='${trip}' AND user_id='${guest}' RETURNING json_build_object('role',role,'created_at',created_at,'permissions_version',permissions_version)`)!);
+    const open = (key: string, prior: object) => scalar(`SET ROLE service_role; SELECT public.trip_open_return_invite(
+      '${trip}','${host}','${guest}','${key}',${jsonLiteral(prior)})`);
+    assert.equal(kernel(issue("CREATE_TRIP",host,{title:"History",destination_city:"Porto",visibility:"private"})).ok,true);
+    for (const user_id of [guest,waiting]) assert.equal(kernel(issue("INVITE_PARTICIPANT",host,{user_id})).ok,true);
+    const pending = member(waiting);
+    assert.equal(kernel(issue("ACCEPT_INVITE",guest,{invitation:member(guest)})).ok,true);
+    assert.equal(open(used,depart()),"t");
+    const cmd = issue("ACCEPT_INVITE",guest,{invitation:{...member(guest),reviewed:true,revision:"a".repeat(64)}});
+    const reply = () => JSON.parse(scalar(`SET ROLE service_role; SELECT public.trip_invitation_response_once(${jsonLiteral(cmd)},true)`)!);
+    const first = reply();
+    assert.equal(first.ok,true);
+    assert.ok(first.event_id);
+    const saved = () => w.root.one(`SELECT jsonb_build_object(
+      'history',(SELECT jsonb_agg(r) FROM public.trip_return_invitations r WHERE trip_id=$1),
+      'scope',(SELECT jsonb_agg(s) FROM public.trip_invitation_response_scope s WHERE trip_id=$1),
+      'receipts',(SELECT jsonb_agg(c ORDER BY c.idempotency_key) FROM public.trip_command_receipts c WHERE trip_id=$1),
+      'members',(SELECT jsonb_agg(m ORDER BY m.user_id) FROM public.trip_members m WHERE trip_id=$1))`, [trip]);
+    const before = await saved();
+    assert.equal(before.history.length,1);
+    assert.equal(before.scope.length,1);
+    const unchanged = async () => {
+      assert.deepEqual(await saved(),before);
+      for (const table of ["trip_return_invitations","trip_invitation_response_scope"]) {
+        assert.equal(await w.root.one(`SELECT relrowsecurity AND NOT has_table_privilege('anon',oid,'SELECT')
+          AND NOT has_table_privilege('authenticated',oid,'SELECT') AND has_table_privilege('service_role',oid,'SELECT')
+          FROM pg_class WHERE oid=to_regclass($1)`, ["public."+table]),true);
+      }
+    };
+    for (const n of [4329,4328,4327,4326]) { await w.script(rollback(n)); await unchanged(); }
+    assert.equal(await w.root.one("SELECT to_regprocedure('public.trip_legacy_invitation_response(uuid,uuid,uuid,text,jsonb)') IS NULL"),true);
+    for (const n of [4326,4327,4328,4329]) { await w.script(migration(n)); await unchanged(); }
+    const replay = reply();
+    assert.deepEqual([replay.ok,replay.duplicate,replay.event_id,replay.version],[true,true,first.event_id,first.version]);
+    await unchanged();
+    const accepted = JSON.parse(scalar(`SET ROLE service_role; SELECT public.trip_legacy_invitation_response(
+      '${trip}','${waiting}','${waiting}','accept',${jsonLiteral(pending)})`)!);
+    assert.equal(accepted.ok,true);
+    const again = depart();
+    assert.equal(open(used,again),"f");
+    assert.equal(open(randomUUID(),again),"t");
+  } finally { await w.close(); }
+});
