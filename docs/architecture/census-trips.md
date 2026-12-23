@@ -10544,7 +10544,7 @@ notice instead of "restore this by hand", and the retry path. The pending queue 
 until the member row exists. Proof:
 `artifacts/api-server/src/test/appealTripMembershipRestore.test.ts:511#it("crew full: the appeal is upheld with the restore PENDING (crew_full, retryable), nothing written, nobody displaced"`.
 
-**Operator retry path.** `artifacts/api-server/src/routes/appeals.ts:574#router.post("/appeals/:id/restoration/retry"`
+**Operator retry path.** `artifacts/api-server/src/routes/appeals.ts:575#router.post("/appeals/:id/restoration/retry"`
 is admin-only and accepts only an upheld `trip_membership` appeal; an appeal still `under_review` is told to approve it
 (PATCH), which runs the restore. It re-runs resolveAppeal's whole path with the retrying admin as the kernel actor: the
 admin check, the ledger, the plan, the flag, and the same appeal key. A refused command leaves no receipt, so the key

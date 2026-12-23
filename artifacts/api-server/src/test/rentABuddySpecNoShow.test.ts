@@ -386,7 +386,7 @@ const RD_ADMIN_ID      = "rd-admin-user-1";
 const RD_TRAVELER_ID   = "rd-traveler-user-1";
 const RD_BUDDY_PROF_ID = "rd-buddy-prof-1";
 const RD_BUDDY_USER_ID = "rd-buddy-user-1";
-const RD_BOOKING_ID    = "rd-booking-uuid-2";
+const RD_BOOKING_ID    = "5b0f3c1a-0000-4000-8000-000000000002";
 const RD_DISPUTE_ID    = "rd-dispute-uuid-1";
 
 interface RdState {

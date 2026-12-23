@@ -26,7 +26,7 @@ import { nameVisibilitySet } from "../lib/publicIdentity.js"; import { fetchBloc
 import { invalidateDiscoveryCacheForOsmId } from "../lib/discoveryPersistentCache.js";
 import { evictOsmPlaceFromL1Cache } from "./discovery.js";
 
-import { isAdmin, requireAdmin } from "../lib/requireAdmin.js";
+import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { refusedOwnGeneralReview } from "../lib/adminOwnCases.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
 
 const router = Router();
@@ -688,6 +688,9 @@ router.delete("/reviews/:id", asyncHandler(async (req, res) => {
     return;
   }
 
+  // Owner, 2026-12-22: no decision of an administrator about a booking of their own. Withdrawing one's own review is none.
+  if (!isAuthor && await refusedOwnGeneralReview(req, res, sc, auth.user.id, id)) return;
+
   const newState = callerIsAdmin ? "removed" : "hidden";
 
   const { error } = await sc
@@ -1007,6 +1010,7 @@ router.post("/reviews/:id/reported-removal", asyncHandler(async (req, res) => {
   }
   const service = getServiceClient();
   if (!service) { reportedRemovalError(res); return; }
+  if (await refusedOwnGeneralReview(req, res, service, admin.userId, reviewId.data)) return;
   try {
     const { data, error } = await service.rpc("remove_reported_review", {
       p_admin_id: admin.userId, p_review_id: reviewId.data, p_report_id: input.data.report_id,

@@ -23,7 +23,7 @@ const ADMIN_TOKEN   = "aft-admin-token";
 const ADMIN_ID      = "aft-admin-user-1";
 const TRAVELER_ID   = "aft-traveler-user-1";
 const BUDDY_PROF_ID = "aft-buddy-profile-1";
-const BOOKING_ID    = "aft-booking-uuid-1";
+const BOOKING_ID    = "5b0f3c1a-0000-4000-8000-000000000001";
 const DISPUTE_ID    = "aft-dispute-uuid-1";
 
 const TOKEN_MAP: Record<string, string> = {

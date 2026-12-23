@@ -2883,7 +2883,7 @@ What was wrong was what those lists did with blocks and with failure.
   in either direction, anonymous reviews included (the server knows the author even when the
   reader does not): `artifacts/api-server/src/routes/reviews.ts:391#const rows = await dropBlockedReviewers(sc, viewerId,`,
   `artifacts/api-server/src/routes/reviews.ts:313#const rows = await dropBlockedReviewers(sc, auth.user.id,`,
-  helper `artifacts/api-server/src/routes/reviews.ts:1042#async function dropBlockedReviewers(`.
+  helper `artifacts/api-server/src/routes/reviews.ts:1046#async function dropBlockedReviewers(`.
   An unreadable block list is a 503, never the unfiltered list. An unauthenticated place reader
   has no block relation and is served as before.
 - Host reviews refuse a host in a block relation with the viewer outright
@@ -4064,7 +4064,7 @@ read or written; migration 3932 is written and applied nowhere. Lead rulings are
 5. **A restricted person sees what is restricted, until when, and appeals THAT restriction** (OD-TRUST-4,
    OD-TRUST-5, D-24; migration 3933 adds `appeal_target_type` 'trust_restriction', written and applied
    nowhere). `GET /api/appeals/me/restrictions`
-   (`artifacts/api-server/src/routes/appeals.ts:529#router.get("/appeals/me/restrictions"`) lists the
+   (`artifacts/api-server/src/routes/appeals.ts:530#router.get("/appeals/me/restrictions"`) lists the
    caller's ACTIVE restrictions. Each carries its D-24 sentence, its end date (or "until it is reviewed")
    and the appeal path. The moderator's free text is never sent. An unreadable table answers 503, never an
    empty list. `POST /api/appeals` accepts the new target only for the caller's own active restriction.
@@ -4686,8 +4686,8 @@ existing D-38b/D-39 capture decisions are not closed. TV-4a, all counts and
 The admin queue first reads current linked review/report context, then requires
 explicit reason and confirmation. The existing API routes admit fresh admin
 authority and validate one normalized operation identity
-(`artifacts/api-server/src/routes/reviews.ts:970#router.get("/reviews/:id/reported-removal-context"`,
-`artifacts/api-server/src/routes/reviews.ts:995#router.post("/reviews/:id/reported-removal"`).
+(`artifacts/api-server/src/routes/reviews.ts:973#router.get("/reviews/:id/reported-removal-context"`,
+`artifacts/api-server/src/routes/reviews.ts:998#router.post("/reviews/:id/reported-removal"`).
 The new service-only SQL command locks the relevant rows, checks the confirmed
 context, removes the review and writes its audit/receipt atomically
 (`artifacts/api-server/src/migrations/3994_reported_review_audited_removal.sql:84#CREATE FUNCTION public.remove_reported_review(`).
@@ -4762,7 +4762,7 @@ of `public.profiles` finds the reviewers of the rows being served, and the route
 (`artifacts/api-server/src/routes/reviews.ts:314#const reviewers = await readReviewerProfiles(sc, rows);`,
 `artifacts/api-server/src/routes/reviews.ts:392#const reviewers = await readReviewerProfiles(sc, rows);`,
 `artifacts/api-server/src/routes/reviews.ts:529#const reviewers = await readReviewerProfiles(sc, page.map((p) => p.r));`,
-helper `artifacts/api-server/src/routes/reviews.ts:1096#async function readReviewerProfiles(`). `profiles.id` is the
+helper `artifacts/api-server/src/routes/reviews.ts:1100#async function readReviewerProfiles(`). `profiles.id` is the
 auth user id (`profiles_id_fkey` → `auth.users`), so `reviewer_id` is the profile key. The reviewer object keeps
 exactly the embed's fields: id, handle, displayName (under the universal display-name rule), avatarUrl,
 verificationLevel, and identityBadge when its flag is on. The host list cuts its page from the raw rows first, so its
@@ -4771,7 +4771,7 @@ covers the whole merged list.
 
 **Two decisions (routine, recorded here).**
 - *Standing.* A review whose reviewer is not `active` (deactivated, pending_deletion or deleted) is withheld from the
-  list, anonymous reviews included (`artifacts/api-server/src/routes/reviews.ts:1108#if ((p.account_status ?? "active") !== "active") continue;`).
+  list, anonymous reviews included (`artifacts/api-server/src/routes/reviews.ts:1112#if ((p.account_status ?? "active") !== "active") continue;`).
   A reviewer with no profile row is standing-unknown and withheld too. This is the allowlist the other lists of people
   already apply: engagement likes, follows search and suggestions, and the discovery community byline. The aggregate
   stays over every published review, as §27.2 decided for blocks. Bans and suspensions (`user_account_states`) are
@@ -4813,7 +4813,7 @@ restoration queue never embedded and were not affected. No Trust row rests on th
 (`artifacts/api-server/src/routes/appeals.ts:205#.select("id, appellant_id, target_type, target_id, reason, evidence_url, state, moderator_id, resolution_note, created_at, updated_at")`). Then ONE
 batched `.in("id", ids)` read of `public.profiles` finds that page's appellants
 (`artifacts/api-server/src/routes/appeals.ts:216#const appellants = await readAppellantProfiles(sc, (data as any[]) ?? []);`,
-helper `artifacts/api-server/src/routes/appeals.ts:695#async function readAppellantProfiles(`). The appellant object is
+helper `artifacts/api-server/src/routes/appeals.ts:696#async function readAppellantProfiles(`). The appellant object is
 unchanged: handle, displayName, avatarUrl.
 
 **Two decisions (routine, recorded here).**
@@ -4968,7 +4968,7 @@ These are the four words the admin client already speaks
 `open` is what production stores by default and what every intake writes. `in_review` is what hide-content wrote and
 what the admin client lists and acts on. `'pending'` was a stray synonym of `open`: no definition of the live table
 names it, and the admin client never lists it. So reviews now file `'open'`
-(`artifacts/api-server/src/routes/reviews.ts:924#status:       "open", // the intake word`), and adminMedia's flag
+(`artifacts/api-server/src/routes/reviews.ts:927#status:       "open", // the intake word`), and adminMedia's flag
 writes `'in_review'` (`artifacts/api-server/src/routes/adminMedia.ts:880#in_review"; // was "reviewed"`). An
 unresolved report is open or in_review
 (`artifacts/api-server/src/lib/moderationCounts.ts:87#export const UNRESOLVED_REPORT_STATUSES`). No alias is read for

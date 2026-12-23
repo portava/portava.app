@@ -21,7 +21,7 @@ const ADMIN_TOKEN    = "ard-admin-token";
 const ADMIN_ID       = "ard-admin-user-1";
 const TRAVELER_ID    = "ard-traveler-user-1";
 const BUDDY_PROF_ID  = "ard-buddy-profile-1";
-const BOOKING_ID     = "ard-booking-uuid-1";
+const BOOKING_ID     = "5b0f3c1a-0000-4000-8000-000000000001";
 const DISPUTE_ID     = "ard-dispute-uuid-1";
 
 const TOKEN_MAP: Record<string, string> = {
@@ -513,7 +513,7 @@ describe("POST /api/rent-a-buddy/admin/bookings/:id/resolve-dispute — non-disp
   it("returns 404 when the booking does not exist", async () => {
     const r = await req(
       "POST",
-      `/api/rent-a-buddy/admin/bookings/non-existent-booking-id/resolve-dispute`,
+      `/api/rent-a-buddy/admin/bookings/5b0f3c1a-0000-4000-8000-000000000009/resolve-dispute`,
       RESOLVE_BODY,
     );
     assert.equal(r.status, 404, `expected 404 for missing booking, got ${r.status}: ${JSON.stringify(r.body)}`);

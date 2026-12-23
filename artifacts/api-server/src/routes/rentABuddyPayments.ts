@@ -35,7 +35,7 @@ import { randomUUID } from "node:crypto";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireIdempotencyKey, requireUser, sendError } from "../lib/http.js";
 import { createHash } from "node:crypto";
-import { requireAdmin } from "../lib/requireAdmin.js"; import { ownBookingsOr500, ownMoneyOr500, refuseOwnDecision, type OwnMoney } from "../lib/adminOwnCases.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { carriedPayments, ownBookingsOr500, ownMoneyOr500, refusedAsBookingId, refuseOwnDecision, type OwnMoney } from "../lib/adminOwnCases.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { checkBookingParties } from "../lib/rentBuddyIdentityEligibility.js";
 import { readCurrentIdentityVerification } from "../services/identityVerification/currentVerification.js";
@@ -163,13 +163,16 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     return held.value !== null && own.has(held.value.payment.bookingId.toLowerCase()) && refuseOwnDecision(res);
   };
   /** A payout to them, or one that pays for a booking they are on. */
-  const isOwnPayout = (own: OwnMoney, p: { recipientPartyId: string; bookingPaymentIds: readonly string[] }) => own.self.has(p.recipientPartyId.toLowerCase()) || p.bookingPaymentIds.some((id) => own.payments.has(id.toLowerCase()));
+  const isOwnPayout = async (sc: any, own: OwnMoney, p: { id: string; recipientPartyId: string; bookingPaymentIds: readonly string[] }): Promise<boolean> =>
+    own.self.has(p.recipientPartyId.toLowerCase()) || (p.bookingPaymentIds.length ? p.bookingPaymentIds : await carriedPayments(sc, p.id)).some((id) => own.payments.has(id.toLowerCase()));
   const ownPayout = async (req: Request, res: Response, admin: { sc: any; userId: string }, payoutId: string): Promise<boolean> => {
     const own = await ownMoneyOr500(req, res, admin.sc, admin.userId);
     if (!own) return true;
     const held = await makeDeps(admin.sc).store.getPayout(payoutId);
-    if (!held.ok) { sendError(res, "degraded_unavailable", "The payout could not be read. Nothing was changed."); return true; }
-    return held.value !== null && isOwnPayout(own, held.value) && refuseOwnDecision(res);
+    const unread = (): true => { sendError(res, "degraded_unavailable", "The payout could not be read. Nothing was changed."); return true; };
+    if (!held.ok) return unread();
+    try { return held.value !== null && await isOwnPayout(admin.sc, own, held.value) && refuseOwnDecision(res); }
+    catch (err) { req.log?.error?.({ err, payoutId }, "the payments that a payout was planned with could not be read: the decision is refused"); return unread(); }
   };
 
   router.get("/rent-a-buddy/bookings/:bookingId/payment/quote", asyncHandler(async (req, res) => {
@@ -221,7 +224,7 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     let actorIsAdmin = false;
     if (trigger === "service_unavailable" || trigger === "safety_issue_upheld" || trigger === "support_decision") {
       const admin = await requireAdmin(req, res);
-      if (!admin) return;
+      if (!admin || refusedAsBookingId(res, req.params.bookingId)) return;
       // Owner, 2026-12-22: the same for every booking of their own, whatever is on it, and before anything about it is read.
       const own = await ownBookingsOr500(req, res, admin.sc, admin.userId);
       if (!own) return;
@@ -258,7 +261,7 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
   // What support is shown before it refunds. It only reads, also at the provider.
   router.get("/admin/rent-a-buddy/bookings/:bookingId/payments", asyncHandler(async (req, res) => {
     const admin = await requireAdmin(req, res);
-    if (!admin) return;
+    if (!admin || refusedAsBookingId(res, req.params.bookingId)) return;
     const own = await ownBookingsOr500(req, res, admin.sc, admin.userId);
     if (!own) return;
     const list = await listRefundChoices(makeDeps(admin.sc), String(req.params.bookingId));
@@ -284,8 +287,8 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     const deps = makeDeps(admin.sc), kept = new Map<string, string>();
     for (const id of ids as string[]) {
       const held = await deps.store.getPayout(id);
-      if (!held.ok) kept.set(id, "unreadable");
-      else if (held.value && isOwnPayout(own, held.value)) kept.set(id, "own_booking");
+      const theirs = held.ok ? held.value !== null && await isOwnPayout(admin.sc, own, held.value).catch(() => null) : null;
+      if (theirs !== false) kept.set(id, theirs ? "own_booking" : "unreadable");
     }
     const rest = (ids as string[]).filter((id) => !kept.has(id));
     const sent = rest.length ? await executePlannedPayouts(deps, rest, own.bookings) : { httpStatus: 200, body: { results: [] } };

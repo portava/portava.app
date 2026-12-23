@@ -9,7 +9,7 @@
  *   buddy_listing   the Buddy (the id is the listing's or the user's)
  *   post            its author
  *   comment         who wrote it, not the author of the post
- *   review          who wrote it, not the person reviewed
+ *   review          who wrote it, not the person reviewed; of a Rent-a-Buddy booking, everybody on that booking
  *   hidden_gem      who submitted it
  *   media           its owner, and who uploaded it for them; post_media: its owner
  *   message         who sent it, and everybody who is or was in that chat
@@ -58,7 +58,7 @@ const TIES: Record<string, Tie[]> = {
   ],
 };
 /** Kinds with more people than the one owner that moderation_reports stores with the report. */
-const SEVERAL_PEOPLE = new Set(["thread", "message", "trip", "event", "media"]);
+const SEVERAL_PEOPLE = new Set(["thread", "message", "trip", "event", "media", "review"]);
 /** True when the stored owner already answers whether the report is about somebody. */
 export const ownerSaysAll = (type: string) => !SEVERAL_PEOPLE.has(type);
 
@@ -125,9 +125,9 @@ async function messagesWith(sc: any, userId: string, reported: Reported[], mine:
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /**
  * Of these reports of one kind, those this person is reported in (`mine`), and
- * those nobody can say it of (`unknown`). A failed read throws.
+ * those nobody can say it of (`unknown`). `bookings`: the ones they are on. A failed read throws.
  */
-export async function reportsAbout(sc: any, userId: string, listings: string[], type: string, reported: Reported[]): Promise<{ mine: Set<string>; unknown: Set<string> }> {
+export async function reportsAbout(sc: any, userId: string, listings: string[], type: string, reported: Reported[], bookings: string[] = []): Promise<{ mine: Set<string>; unknown: Set<string> }> {
   const mine = new Set<string>(), unknown = new Set<string>();
   const add = (things: Set<string> | string[]) => { const has = new Set(things); for (const r of reported) if (has.has(r.thing)) mine.add(r.report); };
   const ids = unique(reported.map((r) => r.thing)).filter((id) => UUID.test(id));
@@ -137,5 +137,9 @@ export async function reportsAbout(sc: any, userId: string, listings: string[], 
   else if (type === "message") await messagesWith(sc, userId, reported.filter((r) => UUID.test(r.thing)), mine, unknown);
   else if (Object.hasOwn(TIES, type)) add(await tied(sc, userId, ids, TIES[type]!));
   else if (type !== "place") for (const r of reported) unknown.add(r.report);
+  if (type === "review" && bookings.length) {
+    const own = new Set(bookings), rows = await inChunks("the bookings of the reported reviews", ids, (chunk) => sc.from("reviews").select("id, entity_type, entity_id").in("id", chunk));
+    add(rows.filter((r) => r.entity_type === "rent_buddy_booking" && own.has(r.entity_id)).map((r) => r.id as string));
+  }
   return { mine, unknown };
 }

@@ -81,7 +81,7 @@ const BUDDY_USER     = "parity-buddy-user-1";
 
 const ADMIN_TOKEN    = "parity-admin-token";
 const ADMIN_ID       = "parity-admin-user-1";
-const BOOKING_ID     = "parity-booking-uuid-1";
+const BOOKING_ID     = "5b0f3c1a-0000-4000-8000-000000000001";
 const DISPUTE_ID     = "parity-dispute-uuid-1";
 
 const OPEN_FLAGS = (): Record<string, boolean> => ({

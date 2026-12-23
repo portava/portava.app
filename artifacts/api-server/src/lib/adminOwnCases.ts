@@ -15,7 +15,7 @@
  * left out, so the caller answers an error and never the unfiltered list.
  */
 import { activeAdministrators } from "./activeAdministrators.js";
-import { everyRow, inChunks, unique, chunksOf, UnreadableError } from "./boundedReads.js";
+import { rowsOf, everyRow, inChunks, unique, chunksOf, UnreadableError } from "./boundedReads.js";
 import { OFF_APP_CASE, OFF_APP_WARNING } from "./rentBuddyOffAppCases.js";
 import { sendError } from "./http.js";
 import { ownerSaysAll, reportsAbout, type Reported } from "./reportedPeople.js";
@@ -169,8 +169,21 @@ function undecided(req: any, res: any, adminId: string, table: string, err: unkn
   return true;
 }
 
-/** For a decision about one booking: true after it answered, because the administrator is on it or that is unknown. */
+/** The one way to write an id that is compared here. PostgreSQL also reads it without hyphens or in braces, and would find a booking that this file did not recognise. */
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** For a booking id from an address: true after it answered that this is none. Asked before the id is compared with anything. */
+export function refusedAsBookingId(res: any, bookingId: unknown): boolean {
+  if (UUID.test(String(bookingId))) return false;
+  sendError(res, "invalid_payload", "Invalid booking id");
+  return true;
+}
+
+/** For a decision about one booking, by the id in its address: true after it answered, because the administrator is on it or that is unknown. */
 export async function refusedOwnDecision(req: any, res: any, sc: any, adminId: string, bookingId: unknown): Promise<boolean> {
+  return refusedAsBookingId(res, bookingId) || refusedAsOwn(req, res, sc, adminId, bookingId);
+}
+/** `bookingId` as the database wrote it. */
+async function refusedAsOwn(req: any, res: any, sc: any, adminId: string, bookingId: unknown): Promise<boolean> {
   try {
     const own = (await bookingsOf(sc, adminId)).bookings.some((b) => String(b.id).toLowerCase() === String(bookingId).toLowerCase());
     return own && refuseOwnDecision(res);
@@ -181,7 +194,14 @@ export async function refusedOwnDecision(req: any, res: any, sc: any, adminId: s
 export async function refusedOwnRow(req: any, res: any, sc: any, adminId: string, table: "rent_buddy_reviews" | "rent_buddy_payouts", id: unknown): Promise<boolean> {
   const { data, error } = await (table === "rent_buddy_reviews" ? sc.from("rent_buddy_reviews").select("id, booking_id") : sc.from("rent_buddy_payouts").select("id, booking_id")).eq("id", id).maybeSingle();
   if (error) return undecided(req, res, adminId, table, error);
-  return data?.booking_id ? refusedOwnDecision(req, res, sc, adminId, data.booking_id) : false;
+  return data?.booking_id ? refusedAsOwn(req, res, sc, adminId, data.booking_id) : false;
+}
+
+/** The same for a review of the general kind (`reviews`). Only one about a Rent-a-Buddy booking can be about a booking of theirs. */
+export async function refusedOwnGeneralReview(req: any, res: any, sc: any, adminId: string, reviewId: string): Promise<boolean> {
+  const { data, error } = await sc.from("reviews").select("id, entity_type, entity_id").eq("id", reviewId).maybeSingle();
+  if (error) return undecided(req, res, adminId, "reviews", error);
+  return data?.entity_type === "rent_buddy_booking" && refusedAsOwn(req, res, sc, adminId, data.entity_id);
 }
 
 /** What of the money is this administrator's: the payments of their bookings, whom those pay, and their own account, which can owe something without a booking. */
@@ -196,6 +216,21 @@ export async function ownMoneyOr500(req: any, res: any, sc: any, adminId: string
     return { bookings: ids(bookings.map((b) => b.id)), payments: ids(rows.map((p) => p.id)), paid: ids(rows.map((p) => p.recipient_party_id)),
       self: ids(accounts.filter((a) => a.profile_id === adminId).map((a) => a.id)) };
   } catch (err) { undecided(req, res, adminId, "rent_buddy_booking_payments", err); return null; }
+}
+
+/**
+ * The payments that a payout was planned with before its plan was taken back (4394). They are not in its list any more, and
+ * settling it can put them there again. The service client requires the 4394 receipt.
+ * Missing history cannot establish that an administrator is independent.
+ */
+export async function carriedPayments(sc: any, payoutId: string): Promise<string[]> {
+  const what = "the payments that the payout was planned with";
+  const rows = await rowsOf(what, sc.from("rent_buddy_monthly_payouts").select("id, carried_payment_ids").eq("id", payoutId));
+  const ids = rows[0]?.carried_payment_ids;
+  if (rows.length !== 1 || !Array.isArray(ids) || !ids.every(id => typeof id === "string" && UUID.test(id))) {
+    throw new UnreadableError(what, "missing or invalid payout history");
+  }
+  return ids;
 }
 
 /**
@@ -266,7 +301,7 @@ export async function reportsKeptFrom(sc: any, adminId: string, table: ReportTab
   }
   await Promise.all([...perType].map(async ([kind, reported]) => {
     try {
-      const about = await reportsAbout(sc, adminId, profiles, kind, reported);
+      const about = await reportsAbout(sc, adminId, profiles, kind, reported, bookings.map((b) => b.id as string));
       for (const r of about.mine) kept.add(r);
       for (const r of about.unknown) unknown.ids.add(r);
     } catch (err) {

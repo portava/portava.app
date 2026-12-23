@@ -135,8 +135,8 @@ beforeEach(() => {
     newId: () => `id-${++n}`,
     now: () => new Date("2026-08-10T12:00:00.000Z"),
   };
-  store.bookings.set("booking-1", {
-    bookingId: "booking-1", status: "confirmed", paymentStatus: "not_required", travelerId: "traveler-1",
+  store.bookings.set("5b0f3c1a-0000-4000-8000-000000000001", {
+    bookingId: "5b0f3c1a-0000-4000-8000-000000000001", status: "confirmed", paymentStatus: "not_required", travelerId: "traveler-1",
     buddyProfileId: "bp-1", buddyUserId: "buddy-user-1", serviceCountry: "US", serviceMinor: 4000, currency: "USD",
     startsAt: "2026-08-20T01:00:00.000Z", startBasis: "earliest_possible", completedAt: null, disputeWindowExpiresAt: null, isTestBooking: false, paymentMode: "full_in_app",
   });
@@ -154,27 +154,27 @@ describe("the slice over HTTP, end to end against the fake provider", () => {
     const acct = await call("GET", "/api/rent-a-buddy/me/payouts/account", "t-buddy");
     assert.equal(acct.body.payoutsEnabled, true);
 
-    const q = await call("GET", "/api/rent-a-buddy/bookings/booking-1/payment/quote", "t-traveler");
+    const q = await call("GET", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/quote", "t-traveler");
     assert.equal(q.status, 200, JSON.stringify(q.body));
     assert.equal(q.body.quote.commission.rate, "10%");
     assert.equal(q.body.quote.total.amountMinor, 4400);
 
-    const co = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/checkout", "t-traveler", { expectedTotalMinor: 4400 });
+    const co = await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/checkout", "t-traveler", { expectedTotalMinor: 4400 });
     assert.equal(co.status, 201, JSON.stringify(co.body));
     assert.equal(co.body.nextAction, "confirm_payment");
-    const cf = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/confirm", "t-traveler", { paymentMethodRef: "fake_pm_card" });
+    const cf = await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/confirm", "t-traveler", { paymentMethodRef: "fake_pm_card" });
     assert.equal(cf.status, 200, JSON.stringify(cf.body));
-    assert.equal(store.bookings.get("booking-1")?.paymentStatus, "pending");
+    assert.equal(store.bookings.get("5b0f3c1a-0000-4000-8000-000000000001")?.paymentStatus, "pending");
 
     const statuses = await deliverAllOverHttp();
     assert.ok(statuses.every((s) => s === 200), JSON.stringify(statuses));
-    assert.equal(store.bookings.get("booking-1")?.paymentStatus, "captured");
+    assert.equal(store.bookings.get("5b0f3c1a-0000-4000-8000-000000000001")?.paymentStatus, "captured");
     assert.equal(ledger.balance("user_payable", partyIdFor("buddy-user-1"), "USD"), -3600);
 
-    const rf = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-traveler", { trigger: "cancelled_before_service" });
+    const rf = await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/refund", "t-traveler", { trigger: "cancelled_before_service" });
     assert.equal(rf.status, 202, JSON.stringify(rf.body));
     await deliverAllOverHttp();
-    assert.equal(store.bookings.get("booking-1")?.paymentStatus, "refunded");
+    assert.equal(store.bookings.get("5b0f3c1a-0000-4000-8000-000000000001")?.paymentStatus, "refunded");
   });
 
   it("the RAW body reaches verification: a re-serialised body fails the signature (400), the original passes", async () => {
@@ -190,16 +190,16 @@ describe("the slice over HTTP, end to end against the fake provider", () => {
 
 describe("HTTP refusals", () => {
   it("no token -> 401; master flag off -> 403 feature_disabled; nothing created", async () => {
-    assert.equal((await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/checkout", null, {})).status, 401);
+    assert.equal((await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/checkout", null, {})).status, 401);
     flags = { rent_buddy_enabled: false };
-    const r = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/checkout", "t-traveler", {});
+    const r = await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/checkout", "t-traveler", {});
     assert.equal(r.status, 403);
     assert.equal(r.body.error, "feature_disabled");
     assert.equal(store.payments.size, 0);
   });
 
   it("a traveller cannot claim a safety refund or plan payouts (admin only)", async () => {
-    const r = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-traveler", { trigger: "safety_issue_upheld" });
+    const r = await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/refund", "t-traveler", { trigger: "safety_issue_upheld" });
     assert.equal(r.status, 403);
     const p = await call("POST", "/api/admin/rent-a-buddy/payouts/plan", "t-traveler", { period: "2026-07" });
     assert.equal(p.status, 403);
@@ -215,8 +215,8 @@ describe("HTTP refusals", () => {
   });
 
   it("malformed amounts and unknown triggers are 400; an unknown webhook endpoint is 404", async () => {
-    assert.equal((await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/checkout", "t-traveler", { tipMinor: -5 })).status, 400);
-    assert.equal((await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-traveler", { trigger: "because" })).status, 400);
+    assert.equal((await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/checkout", "t-traveler", { tipMinor: -5 })).status, 400);
+    assert.equal((await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/refund", "t-traveler", { trigger: "because" })).status, 400);
     const res = await fetch(`${base}/api/payments/webhooks/other`, { method: "POST", body: "{}" });
     assert.equal(res.status, 404);
   });
@@ -314,7 +314,7 @@ describe("the PRODUCTION binding refuses: no provider is configured and no ledge
       assert.equal(prod.provider.id, "none");
       assert.equal(prod.paymentsOperational().operational, false);
       const { startBookingCheckout } = await import("../services/payments/bookingPayments/checkout.js");
-      const r = await startBookingCheckout(prod, { bookingId: "booking-1", actorUserId: "traveler-1" });
+      const r = await startBookingCheckout(prod, { bookingId: "5b0f3c1a-0000-4000-8000-000000000001", actorUserId: "traveler-1" });
       assert.equal(r.httpStatus, 503);
       assert.equal(r.body["error"], "payments_unavailable");
     } finally {
@@ -344,16 +344,16 @@ describe("money routes require an Idempotency-Key bound to the caller's payment 
     const ob = await call("POST", "/api/rent-a-buddy/me/payouts/onboarding", "t-buddy", { country: "US", settlementCurrency: "USD" });
     fake.control.setRecipientOnboarding(ob.body.recipientRef, "verified");
     await deliverAllOverHttp();
-    await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/checkout", "t-traveler", {});
-    await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/confirm", "t-traveler", { paymentMethodRef: "fake_pm_card" });
+    await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/checkout", "t-traveler", {});
+    await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/confirm", "t-traveler", { paymentMethodRef: "fake_pm_card" });
     await deliverAllOverHttp();
   }
 
   it("no header -> 400 idempotency_key_required on checkout, confirm and refund; nothing is created", async () => {
     for (const [path, body] of [
-      ["/api/rent-a-buddy/bookings/booking-1/payment/checkout", {}],
-      ["/api/rent-a-buddy/bookings/booking-1/payment/confirm", { paymentMethodRef: "fake_pm_card" }],
-      ["/api/rent-a-buddy/bookings/booking-1/payment/refund", { trigger: "cancelled_before_service" }],
+      ["/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/checkout", {}],
+      ["/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/confirm", { paymentMethodRef: "fake_pm_card" }],
+      ["/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/refund", { trigger: "cancelled_before_service" }],
     ] as const) {
       const r = await call("POST", path, "t-traveler", body, null);
       assert.equal(r.status, 400, `${path}: ${JSON.stringify(r.body)}`);
@@ -367,23 +367,23 @@ describe("money routes require an Idempotency-Key bound to the caller's payment 
     deps = { ...deps, newId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}` };
     await paid();
     const paymentId = [...store.payments.keys()][0]!;
-    const a = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-admin", { trigger: "support_decision", amountMinor: 500, paymentId, seenRemainingMinor: 4400 }, "support-click-1");
-    const b = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-admin", { trigger: "support_decision", amountMinor: 500, paymentId, seenRemainingMinor: 4400 }, "support-click-1");
+    const a = await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/refund", "t-admin", { trigger: "support_decision", amountMinor: 500, paymentId, seenRemainingMinor: 4400 }, "support-click-1");
+    const b = await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/refund", "t-admin", { trigger: "support_decision", amountMinor: 500, paymentId, seenRemainingMinor: 4400 }, "support-click-1");
     assert.equal(a.status, 202, JSON.stringify(a.body));
     assert.equal(b.status, 202, JSON.stringify(b.body));
     assert.equal(store.refunds.size, 1, "the same key is the same refund");
-    const c = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-admin", { trigger: "support_decision", amountMinor: 500, paymentId, seenRemainingMinor: 3900 }, "support-click-2");
+    const c = await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/refund", "t-admin", { trigger: "support_decision", amountMinor: 500, paymentId, seenRemainingMinor: 3900 }, "support-click-2");
     assert.equal(c.status, 202, JSON.stringify(c.body));
     assert.equal(store.refunds.size, 2);
   });
 
   it("PAY-P5 O5: the Buddy's refund retried with the SAME key after the provider settled it is that refund (200), not 'No payment was taken'", async () => {
     await paid();
-    const a = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-buddy", { trigger: "provider_cancelled" }, "release-click-1");
+    const a = await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/refund", "t-buddy", { trigger: "provider_cancelled" }, "release-click-1");
     assert.equal(a.status, 202, JSON.stringify(a.body));
     await deliverAllOverHttp();
-    assert.equal(store.bookings.get("booking-1")?.paymentStatus, "refunded", "premise: settled");
-    const b = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-buddy", { trigger: "provider_cancelled" }, "release-click-1");
+    assert.equal(store.bookings.get("5b0f3c1a-0000-4000-8000-000000000001")?.paymentStatus, "refunded", "premise: settled");
+    const b = await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/refund", "t-buddy", { trigger: "provider_cancelled" }, "release-click-1");
     assert.equal(b.status, 200, JSON.stringify(b.body));
     assert.equal(b.body.refundId, a.body.refundId);
     assert.equal(b.body.replayed, true);
@@ -401,7 +401,7 @@ describe("F2: a caller who is not a party to the booking creates nothing and lea
   ];
   for (const [name, method, tail, body] of routes) {
     it(`${name}: a stranger on a REAL booking gets the same 404 as on an unknown id, and no party, account or payment is created`, async () => {
-      const real = await call(method, `/api/rent-a-buddy/bookings/booking-1/${tail}`, "t-stranger", body);
+      const real = await call(method, `/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/${tail}`, "t-stranger", body);
       const unknown = await call(method, `/api/rent-a-buddy/bookings/booking-does-not-exist/${tail}`, "t-stranger", body);
       assert.equal(real.status, 404, JSON.stringify(real.body));
       assert.deepEqual([real.status, real.body], [unknown.status, unknown.body], "no 403/404 oracle");
@@ -411,7 +411,7 @@ describe("F2: a caller who is not a party to the booking creates nothing and lea
     });
   }
   it("control: the traveller on the same booking is not refused as a stranger", async () => {
-    const r = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/checkout", "t-traveler", { tipMinor: 0 });
+    const r = await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/checkout", "t-traveler", { tipMinor: 0 });
     assert.notEqual(r.status, 404, JSON.stringify(r.body));
     assert.equal(store.parties.has("traveler-1"), true, "the traveller's own party is bound to their key");
   });
@@ -419,13 +419,13 @@ describe("F2: a caller who is not a party to the booking creates nothing and lea
 
 // ── A double payment: support is shown the payments and says which one (owner, 2026-12-22) ──
 describe("support chooses the payment that is refunded", () => {
-  const REFUND = "/api/rent-a-buddy/bookings/booking-1/payment/refund", LIST = "/api/admin/rent-a-buddy/bookings/booking-1/payments";
+  const REFUND = "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/refund", LIST = "/api/admin/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payments";
   const NOBODYS = "00000000-0000-4000-8000-00000000ffff";
   let FIRST = "", SECOND = "";
 
   async function pay(): Promise<void> {
-    await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/checkout", "t-traveler", {});
-    await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/confirm", "t-traveler", { paymentMethodRef: "fake_pm_card" });
+    await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/checkout", "t-traveler", {});
+    await call("POST", "/api/rent-a-buddy/bookings/5b0f3c1a-0000-4000-8000-000000000001/payment/confirm", "t-traveler", { paymentMethodRef: "fake_pm_card" });
     await deliverAllOverHttp();
   }
   /** The first payment is read as ended while the second is made, as when it was reported so and then went through after all. */
@@ -441,7 +441,7 @@ describe("support chooses the payment that is refunded", () => {
     }) };
     await pay();
     FIRST = [...store.payments.keys()][0]!;
-    if (times === 2) { hidden = FIRST; store.bookings.set("booking-1", { ...store.bookings.get("booking-1")!, paymentStatus: "not_required" }); await pay(); hidden = null; SECOND = [...store.payments.keys()][1]!; }
+    if (times === 2) { hidden = FIRST; store.bookings.set("5b0f3c1a-0000-4000-8000-000000000001", { ...store.bookings.get("5b0f3c1a-0000-4000-8000-000000000001")!, paymentStatus: "not_required" }); await pay(); hidden = null; SECOND = [...store.payments.keys()][1]!; }
     assert.deepEqual([...store.payments.values()].map((p) => [p.attemptNo, p.state, p.amountCapturedMinor]), [1, 2].slice(0, times).map((no) => [no, "succeeded", 4400]), "premise");
   }
   const refund = (body: { paymentId?: string; [k: string]: unknown }, key?: string) => call("POST", REFUND, "t-admin", { trigger: "support_decision", amountMinor: 4400, ...(body.paymentId && { seenRemainingMinor: 4400 }), ...body }, key);
@@ -457,7 +457,7 @@ describe("support chooses the payment that is refunded", () => {
       [FIRST, "string", { kind: "card", brand: null }, "USD", 4400, 0, 4400, false], [SECOND, "string", { kind: "card", brand: null }, "USD", 4400, 1100, 3300, false],
     ]);
     for (const [who, status] of [["t-traveler", 403], ["t-buddy", 403], [null, 401]] as const) assert.equal((await call("GET", LIST, who)).status, status, String(who));
-    assert.equal((await call("GET", LIST.replace("booking-1", "booking-9"), "t-admin")).status, 404);
+    assert.equal((await call("GET", LIST.replace("5b0f3c1a-0000-4000-8000-000000000001", "5b0f3c1a-0000-4000-8000-000000000009"), "t-admin")).status, 404);
   });
 
   it("the provider does not answer: the list says that it does not know the method and the time, and still shows the rest", async () => {
@@ -605,19 +605,19 @@ describe("support chooses the payment that is refunded", () => {
 
   it("a review that names no payment: with two that can be refunded none is taken, and a refund it already asked for is answered", async () => {
     await paid(2);
-    const review = () => requestBookingRefund(deps, { bookingId: "booking-1", actorUserId: "admin-1", actorIsAdmin: true, trigger: "support_decision", amountMinor: 500, requestKey: "segment/booking-1", reviewed: true });
+    const review = () => requestBookingRefund(deps, { bookingId: "5b0f3c1a-0000-4000-8000-000000000001", actorUserId: "admin-1", actorIsAdmin: true, trigger: "support_decision", amountMinor: 500, requestKey: "segment/5b0f3c1a-0000-4000-8000-000000000001", reviewed: true });
     const r = await review();
     assert.deepEqual([r.httpStatus, r.body["error"], store.refunds.size], [409, "payment_choice_required", 0]);
     assert.equal((await refund({ paymentId: SECOND, amountMinor: 500 }, "support-500")).status, 202);
     const [row] = [...store.refunds.values()];
-    store.refunds.set(row!.id, { ...row!, idempotencyKey: `rab-refund:${SECOND}:support_decision:req:segment/booking-1` });
+    store.refunds.set(row!.id, { ...row!, idempotencyKey: `rab-refund:${SECOND}:support_decision:req:segment/5b0f3c1a-0000-4000-8000-000000000001` });
     const again = await review();
     assert.deepEqual([again.httpStatus < 300, again.body["refundId"], store.refunds.size], [true, row!.id, 1], JSON.stringify(again.body));
   });
 
   it("an administrator does not refund a booking of their own, as its traveller, group lead or Buddy; another one does, and an unreadable list refunds nothing", async () => {
     await paid(1);
-    const row = { id: "booking-1", traveler_id: "traveler-1", group_lead_id: null, buddy_id: "bp-1" };
+    const row = { id: "5b0f3c1a-0000-4000-8000-000000000001", traveler_id: "traveler-1", group_lead_id: null, buddy_id: "bp-1" };
     const mine = { traveller: { rent_buddy_bookings: [{ ...row, traveler_id: "admin-1" }] }, lead: { rent_buddy_bookings: [{ ...row, group_lead_id: "admin-1" }] },
       buddy: { rent_buddy_bookings: [row], rent_buddy_profiles: [{ id: "bp-1", user_id: "admin-1" }] } };
     for (const [as, rows] of Object.entries(mine)) for (const body of [{ paymentId: FIRST, amountMinor: 500 }, { trigger: "service_unavailable", amountMinor: undefined }, { trigger: "safety_issue_upheld", amountMinor: undefined }]) {
@@ -638,7 +638,7 @@ describe("support chooses the payment that is refunded", () => {
   it("a refund that another administrator asked for is not asked for again by one whose booking it is", async () => {
     await paid(1);
     const ask = (who: string) => call("POST", REFUND, who, { trigger: "support_decision", amountMinor: 500, paymentId: FIRST, seenRemainingMinor: 4400 }, "asked-by-another");
-    onBookings = { rent_buddy_bookings: [{ id: "booking-1", traveler_id: "admin-1", group_lead_id: null, buddy_id: "bp-1" }] };
+    onBookings = { rent_buddy_bookings: [{ id: "5b0f3c1a-0000-4000-8000-000000000001", traveler_id: "admin-1", group_lead_id: null, buddy_id: "bp-1" }] };
     const first = await ask("t-second"), before = structuredClone([...store.refunds.values()]);
     const own = await ask("t-admin");
     assert.deepEqual([first.status, own.status, own.body.error, [...store.refunds.values()]], [202, 403, "own_booking", before]);
@@ -649,7 +649,7 @@ describe("support chooses the payment that is refunded", () => {
     it(`the ${who} of a booking who is also an administrator still cancels it as everyone may`, async () => {
       await paid(1);
       ROLES[person] = "admin";
-      onBookings = { rent_buddy_bookings: [{ id: "booking-1", traveler_id: "traveler-1", group_lead_id: null, buddy_id: "bp-1" }], rent_buddy_profiles: [{ id: "bp-1", user_id: "buddy-user-1" }] };
+      onBookings = { rent_buddy_bookings: [{ id: "5b0f3c1a-0000-4000-8000-000000000001", traveler_id: "traveler-1", group_lead_id: null, buddy_id: "bp-1" }], rent_buddy_profiles: [{ id: "bp-1", user_id: "buddy-user-1" }] };
       try {
         const token = person === "traveler-1" ? "t-traveler" : "t-buddy";
         assert.equal((await call("POST", REFUND, token, { trigger: "support_decision", amountMinor: 500, paymentId: FIRST, seenRemainingMinor: 4400 })).body.error, "own_booking");
@@ -660,10 +660,10 @@ describe("support chooses the payment that is refunded", () => {
   }
 
   it("a failed refund is not repeated by an administrator whose booking it is", async () => {
-    const booking = { bookingId: "Booking-1", provider: "fake" } as any, asked: string[] = [];
+    const booking = { bookingId: "5B0F3C1A-0000-4000-8000-000000000001", provider: "fake" } as any, asked: string[] = [];
     const stub = { ...deps, store: new Proxy({}, { get: (_t, name) => async () => { asked.push(String(name)); return { ok: false, reason: "stub" }; } }) } as any;
     const load = async () => ({ ok: true, value: { refund: { id: "r", provider: "fake", state: "failed", idempotencyKey: "k" }, payment: booking } }) as any;
-    const own = await repeatFailedRefund(stub, { load }, "r", new Set(["booking-1"]));
+    const own = await repeatFailedRefund(stub, { load }, "r", new Set(["5b0f3c1a-0000-4000-8000-000000000001"]));
     assert.deepEqual([own.httpStatus, own.body["error"], asked], [403, "own_booking", []]);
     assert.notEqual((await repeatFailedRefund(stub, { load }, "r", new Set())).body["error"], "own_booking");
   });

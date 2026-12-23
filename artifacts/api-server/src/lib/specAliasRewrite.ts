@@ -4,8 +4,12 @@ import type { RequestHandler } from "express";
 // /api/rent-a-buddy/* handlers serve both URL families.
 // Exported so route tests can mount the exact same rewrite and exercise the
 // URLs the mobile client actually calls (e.g. /api/buddy-bookings/*).
+// The payment routes (routes/rentABuddyPayments.ts) are registered under /api/admin/rent-a-buddy itself. Rewritten, most
+// of them answered 404, and holding or releasing a monthly payout reached the older payouts of the same name instead.
+const PAYMENT_ADMIN = /^\/api\/admin\/rent-a-buddy\/(?:(?:payouts|payout-accounts|refunds|payments|debts)\/|bookings\/[^/?]+\/payments(?:[/?]|$))/;
 export const specAliasRewrite: RequestHandler = (req, _res, next) => {
   const u = req.url;
+  if (PAYMENT_ADMIN.test(u)) return next();
   if (/^\/api\/buddy-bookings(\/|$)/.test(u)) {
     req.url = u.replace(/^\/api\/buddy-bookings/, "/api/rent-a-buddy/bookings");
   } else if (/^\/api\/me\/buddy-profile(\/|$)/.test(u)) {
