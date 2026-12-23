@@ -157,7 +157,7 @@ function makeClient(opts: {
       },
       update: () => ({ eq: () => Promise.resolve({ data: null, error: null }) }),
       then: (res: any, rej?: any) =>
-        Promise.resolve({ data: [...filtered], error: null }).then(res, rej),
+        Promise.resolve({ data: [...filtered], count: filtered.length, error: null }).then(res, rej),
     };
     return b;
   }
@@ -396,3 +396,36 @@ describe("searchTypeToItemKind — map result types", () => {
     assert.equal(DiscoveryServePoint.MAP_SEARCH,  12);
   });
 });
+
+// Invoke the mounted route without a socket so a second response after res.json
+// is observable even if a real client would already have received the first.
+for (const visible of [true, false]) {
+  it(`nearby Discovery logs only the returned rows after linked places disappear (visible sibling: ${visible})`, async () => {
+    const {default: router} = await import("../routes/hiddenGems.js");
+    const handler = router.stack.find(l => l.route?.path === "/hidden-gems/nearby")?.route?.stack[0]?.handle;
+    assert.ok(handler);
+    const missing = gemRow(1, {canonical_place_id:"90000000-0000-4000-8000-000000000003"});
+    const kept = gemRow(2);
+    const f = makeClient({gems: visible ? [missing, kept] : [missing], flags: ALL_ON});
+    invalidateServeLogFlagCache();
+    _setTestClient(f.client, true);
+    const replies: any[] = [];
+    const req = {method:"GET", headers:{authorization:"Bearer alice-token"}, query:{lat:LAT,lng:LNG,radiusKm:25},
+      log:{info(){},warn(){},error(){},debug(){}}};
+    const res = {status(){return this;}, json(body: unknown){replies.push(body);return this;}};
+    try {
+      await handler(req as unknown as express.Request, res as unknown as express.Response, () => assert.fail("unexpected fallthrough"));
+      assert.equal(replies.length,1);
+      assert.equal(replies[0].ok,true);
+      const returned = replies[0].gems;
+      assert.deepEqual(returned.map((g:any) => g.id),visible ? [kept.id] : []);
+      if (visible) await waitForRows(f,1);
+      else await quiesce();
+      assert.deepEqual(f.serveRows().map(row => [row.item_id,row.recommendation_id,row.features.servePoint]),
+        returned.map((g:any) => [g.id,g.recommendationId,DiscoveryServePoint.HIDDEN_GEMS]));
+    } finally {
+      _setTestClient(null as any, false);
+      invalidateServeLogFlagCache();
+    }
+  });
+}

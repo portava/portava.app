@@ -734,7 +734,7 @@ router.get("/hidden-gems/nearby", async (req, res) => {
     });
 
     const projections = await batchDeriveGemProjections(sc, ranked.map((r) => r.gem));
-    const gems = await Promise.all(
+    const projected = await Promise.all(
       ranked.map(async ({ gem, distanceKm }) => {
         const safe = await applyGemPrivacy(gem, sc, user.id);
         if (!safe) return null;
@@ -746,8 +746,8 @@ router.get("/hidden-gems/nearby", async (req, res) => {
         };
       }),
     );
-
-    res.json({ ok: true, gems: stampServedRecommendations(gems.filter(gem => gem !== null), exposureForResponse(res, user.id)) });  // §48 DV-40 — every served gem carries its exposure id
+    const gems = projected.filter(gem => gem !== null); // Response and impression positions must match.
+    res.json({ ok: true, gems: stampServedRecommendations(gems, exposureForResponse(res, user.id)) });  // §48 DV-40 — every served gem carries its exposure id
 
     // Serve point 11 — same reasoning as GET /hidden-gems above; the `route`
     // field is what separates the two in the corpus. findNearbyGems ranks by
