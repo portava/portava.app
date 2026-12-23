@@ -87,6 +87,10 @@ describe('areaAgeCopy', () => {
     assert.equal(aged(180, 'LAST_KNOWN'), 'Last seen here 3 hr ago · not a live location');
     assert.equal(aged(3 * 1440, 'LAST_KNOWN'), 'Last seen here 3 days ago · not a live location');
   });
+  it('a local clock behind the observation cannot erase a stale classification', () => {
+    assert.equal(aged(-120, 'LAST_KNOWN'), 'Last known area · not a live location');
+    assert.equal(aged(30, 'OFFLINE'), 'Last known area · not a live location');
+  });
   it('a card left open ages: the label follows the clock, not the class the server answered with', () => {
     assert.equal(aged(61, 'LIVE'), 'Last seen here 1 hr ago · not a live location');
   });

@@ -70,6 +70,11 @@ export function areaAgeCopy(share: RecipientShareData, now: number): string | nu
   const seen = typeof share.areaObservedAt === 'string' ? Date.parse(share.areaObservedAt) : NaN;
   if (!Number.isFinite(seen)) return share.areaFreshness === 'LIVE' ? null : 'Not a live location · their phone did not confirm this city';
   const minutes = Math.floor((now - seen) / 60_000);
+  // Unlimited and legacy shares may lack a server countdown. Never discard
+  // the server's stale classification when the local age contradicts it.
+  if (minutes < 60 && (share.areaFreshness === 'LAST_KNOWN' || share.areaFreshness === 'OFFLINE')) {
+    return 'Last known area · not a live location';
+  }
   if (minutes < 15) return null;
   const ago = minutes < 60 ? `${minutes} min` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} hr` : `${Math.floor(minutes / 1440)} days`;
   return minutes < 60 ? `Seen here ${ago} ago` : `Last seen here ${ago} ago · not a live location`;

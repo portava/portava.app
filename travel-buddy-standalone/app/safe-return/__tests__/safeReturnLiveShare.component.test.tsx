@@ -376,6 +376,23 @@ describe('when the time runs out while the contact is watching', () => {
 });
 
 describe('the time left is the server\'s, whatever the phone\'s clock says', () => {
+  test('clock skew cannot hide a stale area or age a fresh one', async () => {
+    jest.useFakeTimers();
+    const hour = 3_600_000;
+    const location = (serverNow: number, age: number) => active({
+      areaStatus: 'known', areaFreshness: age ? 'LAST_KNOWN' : 'LIVE',
+      areaObservedAt: new Date(serverNow - age).toISOString(),
+      expiresAt: new Date(serverNow + hour).toISOString(), secondsRemaining: 3600,
+    });
+    fetchMock.mockReturnValueOnce(location(Date.now() + 6 * hour, 3 * hour))
+      .mockReturnValueOnce(location(Date.now() - 6 * hour, 0));
+    const view = await render(<SafeReturnLiveShareScreen />);
+    await view.findByText('Private area');
+    expect(view.getByText('Last seen here 3 hr ago · not a live location')).toBeTruthy();
+    await fireEvent.press(view.getByLabelText('Refresh'));
+    await waitFor(() => expect(view.queryByTestId('live-share-area-age')).toBeNull());
+  });
+
   test('a phone clock that runs ahead does not end an active share', async () => {
     fetchMock.mockReturnValueOnce(timed(480, 10 * 60_000));
     const view = await render(<SafeReturnLiveShareScreen />);

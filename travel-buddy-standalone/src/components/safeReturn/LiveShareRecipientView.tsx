@@ -174,7 +174,12 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
   }
 
   const share = outcome.share;
-  const age = areaAgeCopy(share, Date.now());
+  // The countdown advances from the server's remaining seconds. Use the same
+  // clock for the observation so a slow phone cannot make an old city look live.
+  const observationNow = share.expiresAt && typeof share.secondsRemaining === 'number' && secs !== null
+    ? Date.parse(share.expiresAt) - secs * 1000
+    : Date.now();
+  const age = areaAgeCopy(share, observationNow);
   return (
     <ScrollView contentContainerStyle={styles.root} testID="live-share-view">
       <View style={styles.card}>
