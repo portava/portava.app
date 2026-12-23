@@ -759,7 +759,7 @@ function TripDetailScreen() {
             scope={{surface:'trip_planning',tripId:trip.id,city:trip.destinationCity}} zone={realTrip.timezone}
             onPublished={()=>refreshEventMenu(n=>n+1)}/>}
           {live && userId && !isPendingInvite && <WholeTrailReviews key={trip.id + userId + eventOwnerEpoch} tripId={trip.id} zone={realTrip.timezone}/>}
-          <TripPlanSection
+          <TripPlanSection key={JSON.stringify([trip.id, userId])}
             safeReturn={safeReturn}
             loadPlans={cardReads?.plan}
             tripId={trip.id}

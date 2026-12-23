@@ -271,6 +271,8 @@ export function TripPlanSection({
 }) {
   const [items, setItems] = useState<TripPlanItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [readFailed, setReadFailed] = useState(false);
+  const loadId = useRef(0);
   const [canEdit, setCanEdit] = useState(false);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
@@ -300,26 +302,38 @@ export function TripPlanSection({
   }, [tripId]);
 
   const map = useTripPlanMap(tripId, currentUserId, items,
-    viewMode === 'map' && !accessDenied && !loading && !isPendingInvite, fetchTripPlanMap);
+    viewMode === 'map' && !accessDenied && !readFailed && !loading && !isPendingInvite, fetchTripPlanMap);
+
+  const handleReadFailure = useCallback((error: unknown) => {
+    const denied = /\b(401|403|forbidden|unauthorized)\b/i.test(String(error));
+    setItems([]);
+    setCanEdit(false);
+    setDetailItem(null);
+    setAccessDenied(denied && !isOwner);
+    setReadFailed(!denied || isOwner);
+  }, [isOwner]);
 
   const load = useCallback(async () => {
+    const request = ++loadId.current;
     setLoading(true);
-    setAccessDenied(false);
     try {
       const result = await loadPlans(tripId);
+      if (request !== loadId.current) return;
+      setAccessDenied(false);
+      setReadFailed(false);
       setItems(result.items);
       setCanEdit(result.canEdit);
-    } catch (e: any) {
-      const msg = (e.message ?? '').toLowerCase();
-      if (msg.includes('403') || msg.includes('401') || msg.includes('forbidden') || msg.includes('unauthorized')) {
-        setAccessDenied(true);
-      }
+    } catch (error) {
+      if (request === loadId.current) handleReadFailure(error);
     } finally {
-      setLoading(false);
+      if (request === loadId.current) setLoading(false);
     }
-  }, [tripId, loadPlans]);
+  }, [tripId, loadPlans, handleReadFailure]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => {
+    void load();
+    return () => { ++loadId.current; };
+  }, [load]));
 
   // ── Background auto-sync ──────────────────────────────────────────────────────
   // Keep a ref of the latest items so the poll callback merges against current
@@ -349,7 +363,10 @@ export function TripPlanSection({
   }, [showUpdatedToast]);
 
   usePlanSync(tripId, {
-    enabled: !accessDenied,
+    enabled: !accessDenied && !loading && !readFailed,
+    onError: error => {
+      if (/\b(401|403|forbidden|unauthorized)\b/i.test(String(error))) handleReadFailure(error);
+    },
     intervalMs: 10_000,
     onResult: applyServerResult,
   });
@@ -575,7 +592,10 @@ export function TripPlanSection({
           gate for them, even if the server response briefly looked denied. */}
       {!loading && accessDenied && !isOwner && (isPendingInvite ? <PendingInviteView /> : <PlanLockedView />)}
 
-      {!loading && !accessDenied && items.length === 0 && (
+      {!loading && readFailed && (
+        <Text accessibilityRole="alert" style={ps.emptyBody}>Could not load the trip plan. Use Refresh trip plan to try again.</Text>
+      )}
+      {!loading && !accessDenied && !readFailed && items.length === 0 && (
         <View style={ps.empty}>
           <Text style={ps.emptyTitle}>No plans yet.</Text>
           <Text style={ps.emptyBody}>
