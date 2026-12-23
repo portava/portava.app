@@ -217,6 +217,8 @@ export function bookingFailureCode(body: unknown, status: number): string {
 }
 
 const BOOKING_FAILURE_COPY: Record<string, string> = {
+  rescue_review_required: 'Nothing was cancelled. The reported delay needs to be resolved before you can cancel.',
+  cancel_refused: 'Nothing was cancelled. Check the updated booking before trying again.',
   booking_start_blocked: 'Check the payment status and resolve any pending booking changes before starting.',
   booking_no_show_blocked: 'Resolve the pending booking change before reporting a no-show.',
   booking_no_show_report_saved: 'Your report was saved. The grace period could not start while a booking change is pending.',

@@ -516,9 +516,7 @@ function BookingForViewer() {
       Alert.alert('Review cancellation again', 'The refund terms changed. Nothing was cancelled. Check the updated terms before deciding.');
       await load();
     } else if (res.error === 'rescue_review_required' || res.error === 'cancel_refused') {
-      Alert.alert('Booking still active', res.error === 'rescue_review_required'
-        ? 'Nothing was cancelled. The reported delay needs to be resolved before you can cancel.'
-        : 'Nothing was cancelled. Check the updated booking before trying again.');
+      Alert.alert('Booking still active', bookingErrorCopy(res.error));
       await load();
     } else if (res.error === 'cancel_unconfirmed') {
       Alert.alert('Cancellation not confirmed', 'The request may have gone through. Check the booking before trying again.');
