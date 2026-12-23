@@ -3379,7 +3379,34 @@
     },
     {
       "file": "src/services/airport/LayoverSafeReturnService.ts",
-      "line": 682,
+      "line": 700,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "layover_sessions",
+      "name": "layover_sessions"
+    },
+    {
+      "file": "src/services/airport/LayoverSafeReturnService.ts",
+      "line": 700,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_sessions",
+      "name": "status"
+    },
+    {
+      "file": "src/services/airport/LayoverSafeReturnService.ts",
+      "line": 700,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_sessions",
+      "name": "departure_time"
+    },
+    {
+      "file": "src/services/airport/LayoverSafeReturnService.ts",
+      "line": 720,
       "via": null,
       "kind": "table",
       "method": "from",
@@ -3388,7 +3415,7 @@
     },
     {
       "file": "src/services/airport/LayoverSafeReturnService.ts",
-      "line": 682,
+      "line": 720,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -3397,7 +3424,7 @@
     },
     {
       "file": "src/services/airport/LayoverSafeReturnService.ts",
-      "line": 696,
+      "line": 734,
       "via": null,
       "kind": "table",
       "method": "from",
@@ -3406,7 +3433,7 @@
     },
     {
       "file": "src/services/airport/LayoverSafeReturnService.ts",
-      "line": 696,
+      "line": 734,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -3415,7 +3442,7 @@
     },
     {
       "file": "src/services/airport/LayoverSafeReturnService.ts",
-      "line": 696,
+      "line": 734,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -14701,7 +14728,25 @@
     },
     {
       "file": "src/services/airport/LayoverSafeReturnService.ts",
-      "line": 682,
+      "line": 700,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "user_id"
+    },
+    {
+      "file": "src/services/airport/LayoverSafeReturnService.ts",
+      "line": 700,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_sessions",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverSafeReturnService.ts",
+      "line": 720,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -14710,7 +14755,7 @@
     },
     {
       "file": "src/services/airport/LayoverSafeReturnService.ts",
-      "line": 682,
+      "line": 720,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -14719,7 +14764,7 @@
     },
     {
       "file": "src/services/airport/LayoverSafeReturnService.ts",
-      "line": 696,
+      "line": 734,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -14728,7 +14773,7 @@
     },
     {
       "file": "src/services/airport/LayoverSafeReturnService.ts",
-      "line": 696,
+      "line": 734,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -20760,7 +20805,16 @@
     },
     {
       "file": "src/services/airport/LayoverSafeReturnService.ts",
-      "line": 682,
+      "line": 700,
+      "via": null,
+      "table": "layover_sessions",
+      "variants": [
+        "status,departure_time"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverSafeReturnService.ts",
+      "line": 720,
       "via": null,
       "table": "layover_safe_return_links",
       "variants": [
@@ -20769,7 +20823,7 @@
     },
     {
       "file": "src/services/airport/LayoverSafeReturnService.ts",
-      "line": 696,
+      "line": 734,
       "via": null,
       "table": "layover_safe_return_links",
       "variants": [
