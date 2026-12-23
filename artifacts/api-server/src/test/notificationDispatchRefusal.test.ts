@@ -9,7 +9,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
 import { REFUSED_AUDIENCE, _setTestRetryAudience } from "../lib/pushRetryQueue.js";
 import { LEFT_CONVERSATION, THREAD_SAFETY_SOURCE } from "../lib/pushRetrySafety.js";
-import { _setTestFetch } from "../lib/push.js";
+import { _setTestFetch, sendPushNotification, NO_PROVIDER_STAND_IN } from "../lib/push.js";
 import type { NotificationRow } from "../services/notifications/NotificationService.js";
 
 const USER = "00000000-0000-4000-8000-000000000001", SENDER = "00000000-0000-4000-8000-000000000002", NOTICE = "00000000-0000-4000-8000-0000000000aa";
@@ -151,7 +151,7 @@ describe("the producer's answer when no notification was stored", () => {
         const result = await new Promise<{ status: number; body: unknown }>((resolve, reject) => {
           let status = 200;
           const req = { method: "POST", url: path, headers: { "x-internal-secret": synthetic },
-            body: { userId: USER, senderId: SENDER, eventType: ghost ? "telegraph.location" : "safe_return.missed",
+            body: { userId: USER, senderId: SENDER, eventType: ghost ? "location.nearby_traveler" : "safe_return.missed",
               category: ghost ? "location" : "safe_return", priority: ghost ? "important" : "urgent", title: ghost ? "Location" : "Missed check-in", body: "Open the app" } };
           const res = { status(n: number) { status = n; return this; }, json(body: unknown) { resolve({ status, body }); } };
           router(req as never, res as never, error => reject(error ?? Error("unmatched notification route")));
@@ -174,7 +174,7 @@ describe("a worker's refusal while it carries out a started handoff (N23), throu
   // N34 (owner, 2026-12-22): a sender is hidden by the invisible-mode rule, here "location off". It applies to location
   // notices; a Safe Return notice is held only by an unreadable read (the last test of this block).
   const hidden = { rowsOf: { location_preferences: [{ location_mode: "off" }] } };
-  const located = { category: "location", eventType: "telegraph.location", priority: "important", sourceType: null } as Partial<NotificationRow>;
+  const located = { category: "location", eventType: "location.nearby_traveler", priority: "important", sourceType: null } as Partial<NotificationRow>;
 
   it("the refusal cannot be stored: thrown, and the claim stays for the next look", async () => {
     const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
@@ -193,7 +193,7 @@ describe("a worker's refusal while it carries out a started handoff (N23), throu
   it("N34: a Safe Return notice about a hidden sender is not refused, and the unstorable value 'ghost' hides nobody", async () => {
     const { NotificationPrivacyGuard } = await import("../services/notifications/NotificationPrivacyGuard.js");
     const ask = (rows: Row[], category: string) => new NotificationPrivacyGuard(fake({ rowsOf: { location_preferences: rows } }).db)
-      .sanitise("t", "b", { recipientId: USER, senderId: SENDER, category, eventType: category === "location" ? "telegraph.location" : "safe_return.missed" });
+      .sanitise("t", "b", { recipientId: USER, senderId: SENDER, category, eventType: category === "location" ? "location.nearby_traveler" : "safe_return.missed" });
     assert.equal((await ask([{ location_mode: "off" }], "safe_return")).blocked, false);
     assert.equal((await ask([{ location_mode: "ghost" }], "location")).blocked, false);
     for (const row of [{ location_mode: "off" }, { location_mode: "city", sharing_paused: true }, { location_mode: "city", discovery_visibility: "nobody" }]) {
@@ -208,7 +208,7 @@ describe("follow-ups to the review of ec99d466e", () => {
   it("N32: a refusal that was stored with its reply lost counts as stored: the worker's claim ends, and it is written once", async () => {
     const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
     const f = fake({ rowsOf: { location_preferences: [{ location_mode: "off" }] }, record: "stored-reply-lost" });
-    await new NotificationRouter(f.db).resumePush(notice({ category: "location", eventType: "telegraph.location", priority: "important", sourceType: null }), CLAIM, { senderId: SENDER });
+    await new NotificationRouter(f.db).resumePush(notice({ category: "location", eventType: "location.nearby_traveler", priority: "important", sourceType: null }), CLAIM, { senderId: SENDER });
     assert.deepEqual([f.claim.gone, f.attempts.length], [true, 1], f.log.join(" | "));
   });
 
@@ -432,5 +432,53 @@ describe("corrections after the review of bbb94fcaa (N38, N39, N43)", () => {
     const unread = fake({ fail: ["blocks"], rowsOf: { profiles: active } });
     await assert.rejects(new NotificationRouter(unread.db).resumePush(n, CLAIM, { senderId: SENDER }), /audience could not be read/);
     assert.deepEqual([unread.attempts.length, unread.claim.gone ?? false], [0, false], unread.log.join(" | "));
+  });
+});
+
+describe("N50: only a presence notice about a hidden sender is held; a share the sender started is not", () => {
+  const hiddenBy: Row[] = [{ location_mode: "off" }, { location_mode: "precise", sharing_paused: true }, { location_mode: "precise", discovery_visibility: "nobody" }];
+  const ask = async (prefs: Row, eventType: string, fail = false) => {
+    const { NotificationPrivacyGuard } = await import("../services/notifications/NotificationPrivacyGuard.js");
+    const f = fake({ rowsOf: { location_preferences: [prefs] }, ...(fail ? { fail: ["location_preferences"] } : {}) });
+    return (await new NotificationPrivacyGuard(f.db).sanitise("t", "b", { recipientId: USER, senderId: SENDER, category: "location", eventType })).blocked;
+  };
+
+  it("the reproduction: a Safe Return live share to a chosen contact goes out with each of the three settings", async () => {
+    for (const prefs of hiddenBy) assert.equal(await ask(prefs, "location.live_share_started"), false, JSON.stringify(prefs));
+  });
+
+  it("a nearby-traveller notice is held with each of the three settings, and goes out for a visible sender", async () => {
+    for (const prefs of hiddenBy) assert.equal(await ask(prefs, "location.nearby_traveler"), true, JSON.stringify(prefs));
+    assert.equal(await ask({ location_mode: "precise", sharing_paused: false, discovery_visibility: "everyone" }, "location.nearby_traveler"), false);
+  });
+
+  it("a location sent in a chat is not held (as before N34; the owner's question N51 is open)", async () => {
+    assert.equal(await ask(hiddenBy[0]!, "telegraph.location"), false);
+  });
+
+  it("an unreadable setting holds every location notice that names a sender, as it did before", async () => {
+    for (const eventType of ["location.nearby_traveler", "location.live_share_started"]) assert.equal(await ask({}, eventType, true), true, eventType);
+  });
+});
+
+// Review N68 (2026-12-23): a test that set no stand-in, or whose helper took it away (routed() above does), must not
+// reach the real provider. A probe did before this guard was added.
+describe("N68: a push in a test run without a provider stand-in asks nobody", () => {
+  it("the send throws and names the missing stand-in; the real fetch is not called", async () => {
+    _setTestFetch(null);
+    const real = globalThis.fetch; let asked = 0;
+    globalThis.fetch = (async () => { asked++; throw new Error("the real network was asked"); }) as typeof fetch;
+    try {
+      await assert.rejects(sendPushNotification(["ExponentPushToken[no-stand-in]"], { title: "t", body: "b" }), { message: NO_PROVIDER_STAND_IN });
+      assert.equal(asked, 0, "the real fetch must not be called under test");
+      // An address the provider would never be asked for is still answered without anyone being asked.
+      assert.equal((await sendPushNotification(["not-an-address"], { title: "t", body: "b" })).sent, 0);
+    } finally { globalThis.fetch = real; }
+  });
+  it("a stand-in handed in for one call is still used", async () => {
+    let asked = 0;
+    const standIn = (async (_u: unknown, init: { body: string }) => { asked++; return { ok: true, status: 200, headers: new Headers(), json: async () => ({ data: (JSON.parse(init.body) as unknown[]).map(() => ({ status: "ok", id: "t" })) }) }; }) as unknown as typeof fetch;
+    const one = await sendPushNotification(["ExponentPushToken[with-stand-in]"], { title: "t", body: "b" }, { fetchImpl: standIn });
+    assert.deepEqual([one.sent, asked], [1, 1]);
   });
 });

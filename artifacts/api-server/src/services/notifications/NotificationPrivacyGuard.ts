@@ -32,6 +32,8 @@ export function stripGPSCoordinates(text: string): string {
 
 // ── Context checked categories that need privacy rules ────────────────────────
 const LOCATION_CATEGORIES = new Set(['location', 'safe_return']);
+/** Notices that tell a person where another person is, made by the system and not sent by that person. */
+const PRESENCE_EVENT_TYPES = new Set(['location.nearby_traveler']);
 const TRUST_CATEGORIES = new Set(['trust']);
 
 // ── Privacy context input ─────────────────────────────────────────────────────
@@ -89,7 +91,7 @@ export class NotificationPrivacyGuard {
 
     // 4. Ghost Mode: suppress location/status notifications about ghost users
     if (ctx.senderId && LOCATION_CATEGORIES.has(ctx.category)) {
-      const ghost = await this.ghostModeOf(ctx.senderId, ctx.category);
+      const ghost = await this.ghostModeOf(ctx.senderId, ctx.category, ctx.eventType);
       if (ghost !== 'visible') {
         logger.info('PrivacyGuard: blocked — sender is hidden');
         return { title: safeTitle, body: safeBody, blocked: true, blockReason: 'ghost_mode', privacyLevel: 'ghost_hidden', ...(ghost === 'unreadable' ? { unreadable: true as const } : {}) };
@@ -132,7 +134,7 @@ export class NotificationPrivacyGuard {
    *
    * A suppressed notification is recoverable; a leaked location is not.
    */
-  private async ghostModeOf(userId: string, category: string): Promise<'ghost' | 'visible' | 'unreadable'> {
+  private async ghostModeOf(userId: string, category: string, eventType: string): Promise<'hidden' | 'visible' | 'unreadable'> {
     try {
       const { data, error } = await this.db
         .from('location_preferences')
@@ -149,7 +151,12 @@ export class NotificationPrivacyGuard {
       // unreadable read holds them): whether a hidden sender's safety alert is held back is not decided, and a safety
       // exemption is not removed without a decision.
       if (category === 'safe_return') return 'visible';
-      return resolveInvisibleMode({ prefs: data as InvisibleModeInputs['prefs'], prefsError: null }).invisible ? 'ghost' : 'visible';
+      // Review N50: the rule is for notices that tell somebody where the sender is without the sender having sent
+      // them (presence). A share the sender started themselves (a Safe Return live share, a location sent in a chat)
+      // is the sender's own act towards a chosen person: it is not held back, as it was not before N34. Whether a
+      // location sent in a chat by a hidden sender should be held is with the owner (N51).
+      if (!PRESENCE_EVENT_TYPES.has(eventType)) return 'visible';
+      return resolveInvisibleMode({ prefs: data as InvisibleModeInputs['prefs'], prefsError: null }).invisible ? 'hidden' : 'visible';
     } catch (err) {
       logger.error('PrivacyGuard: ghost-mode read threw; treating as GHOST and suppressing');
       return 'unreadable';

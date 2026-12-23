@@ -355,7 +355,7 @@ describe("dedupe and the privacy guard, through the real NotificationService", (
     assert.equal(again.refusal, "duplicate");
   });
 
-  it("Ghost Mode does not swallow a person's own help request — but does withhold their LOCATION share, as before", async () => {
+  it("A deliberately sent help request or location reaches the chosen recipient even when automatic presence is hidden", async () => {
     const withMode = (mode: "off" | "city") => fake({ ...twoMembers(), message_thread_members: [member(ALICE), member(BOB, { notification_level: "all", muted_until: null })], location_preferences: [{ user_id: ALICE, location_mode: mode }] });
     const sc1 = withMode("off");
     const ns1 = new NotificationService(sc1);
@@ -365,7 +365,7 @@ describe("dedupe and the privacy guard, through the real NotificationService", (
       const sc2 = withMode(mode);
       const ns2 = new NotificationService(sc2);
       await notifyNewMessage(sc2, { threadId: THREAD, senderId: ALICE, messageId: MSG, msgType: "location", subtype: "area", nowMs: Date.now() }, { deps: { create: (i) => ns2.create(i), route: async () => undefined } });
-      assert.equal(sc2.db.notifications.length, mode === "off" ? 0 : 1, mode);
+      assert.equal(sc2.db.notifications.length, 1, mode);
     }
   });
 });
