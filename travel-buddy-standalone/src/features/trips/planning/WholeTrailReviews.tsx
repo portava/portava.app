@@ -259,28 +259,42 @@ export function WholeTrailReviews({ tripId, zone }: { tripId: string; zone?: str
 const routinesSchema=z.object({version:id,rules:z.array(z.object({rule:id,revision:z.string(),label:z.string(),
   local_time:z.string(),timezone:z.string(),attending:z.boolean().nullable()}))});
 function PersonalRoutines({url,version,save}:{url:string;version:string;save:(endpoint:string,body:object)=>Promise<void>}) {
-  const [open,setOpen]=useState(false);
-  const [rules,setRules]=useState<z.infer<typeof routinesSchema>['rules']|null>(null);
-  const [error,setError]=useState(false);
-  useEffect(()=>{
-    if(!open)return;
-    const owner=captureMessagingOwnerRequest();
-    if(!owner)return;
-    void (async()=>{
-      const response=await fetchOwnedApi(url,{owner});
-      if(!response.ok)throw new Error();
-      const data=routinesSchema.parse(await response.json());
-      if(data.version!==version)throw new Error();
-      if(owner.isCurrent())setRules(data.rules);
-    })().catch(()=>{if(owner.isCurrent())setError(true);});
-    return ()=>owner.invalidate();
-  },[open,url,version]);
-  return <View><Button title="Review my recurring commitments" run={()=>setOpen(!open)}/>
-    {open && error && <Text>Recurring commitments could not be read.</Text>}
-    {open && rules?.length===0 && <Text>No trip routines in this period.</Text>}
-    {open && rules?.map(r=><View key={r.rule}><Text>{r.label} · {r.local_time} · {r.timezone}</Text>
-      {[true,false].map(attending=><ReviewButton key={String(attending)} selected={r.attending===attending}
-      label={attending?'I attend':'I do not attend'} onPress={()=>void save('/routines',{version,rule:r.rule,revision:r.revision,attending})}/>)}</View>)}</View>;
+  const [open, setOpen] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [rules, setRules] = useState<z.infer<typeof routinesSchema>['rules'] | 'failed' | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const owner = captureMessagingOwnerRequest();
+    if (!owner) { setRules('failed'); return; }
+    void (async () => {
+      const response = await fetchOwnedApi(url, {owner});
+      if (!response.ok) throw new Error();
+      const data = routinesSchema.parse(await response.json());
+      if (data.version !== version) throw new Error();
+      if (owner.isCurrent()) setRules(data.rules);
+    })().catch(() => { if (owner.isCurrent()) setRules('failed'); });
+    return () => owner.invalidate();
+  }, [open, url, version, attempt]);
+
+  return <View>
+    <Button title="Review my recurring commitments" run={() => { setRules(null); setOpen(!open); }}/>
+    {open && (rules === null ? (
+      <Text accessibilityLiveRegion="polite">Checking recurring commitments…</Text>
+    ) : rules === 'failed' ? (
+      <View>
+        <Text accessibilityRole="alert">Recurring commitments could not be read.</Text>
+        <Button title="Retry recurring commitments" run={() => { setRules(null); setAttempt(value => value + 1); }}/>
+      </View>
+    ) : rules.length === 0 ? (
+      <Text accessibilityLiveRegion="polite">No trip routines in this period.</Text>
+    ) : rules.map(r => <View key={r.rule}>
+      <Text>{r.label} · {r.local_time} · {r.timezone}</Text>
+      {[true, false].map(attending => <ReviewButton key={String(attending)} selected={r.attending === attending}
+        label={attending ? 'I attend' : 'I do not attend'}
+        onPress={() => void save('/routines', {version, rule:r.rule, revision:r.revision, attending})}/>)}
+    </View>))}
+  </View>;
 }
 
 function personalRoutes(review:Review) {

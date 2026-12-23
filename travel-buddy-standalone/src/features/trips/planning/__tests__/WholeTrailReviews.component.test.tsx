@@ -679,3 +679,50 @@ it('retires an expired private connection while the review stays open and preser
     expect(write()).toHaveLength(0);
   } finally {jest.useRealTimers();}
 });
+
+describe('recurring commitments read recovery', () => {
+  const toggle = 'Review my recurring commitments';
+  const rule = {rule:uid(50), label:'Breakfast', local_time:'08:30', timezone:'UTC', revision:'e'.repeat(64), attending:true};
+  const loaded = ok({version, rules:[rule]});
+  const failed = 'Recurring commitments could not be read.';
+
+  it('hides stale choices during a fresh read and after a version mismatch', async () => {
+    let finish!: (value: ReturnType<typeof ok>) => void;
+    call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(head)).mockResolvedValueOnce(loaded)
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await open(); await tap(toggle);
+    await screen.findByText(/Breakfast/);
+    await tap(toggle); await tap(toggle);
+    expect(screen.queryByText(/Breakfast/)).toBeNull();
+    expect(screen.getByText('Checking recurring commitments…')).toBeTruthy();
+    await act(async () => finish(ok({version:uid(55), rules:[rule]})));
+    expect(await screen.findByText(failed)).toBeTruthy();
+    expect(screen.queryByText('I attend')).toBeNull();
+    expect(write()).toHaveLength(0);
+  });
+
+  it('announces a failed read and lets the traveler retry only that read', async () => {
+    call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(head)).mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(ok({version,rules:[]}));
+    await open(); await tap(toggle);
+    expect((await screen.findByText(failed)).props.accessibilityRole).toBe('alert');
+    await tap('Retry recurring commitments');
+    expect(await screen.findByText('No trip routines in this period.')).toBeTruthy();
+    expect(screen.queryByText(failed)).toBeNull();
+    expect(call.mock.calls.map(([path]) => path).filter(path => String(path).endsWith('/routines'))).toHaveLength(2);
+    expect(write()).toHaveLength(0);
+  });
+
+  it('clears errors on reopening and ignores late answers from a closed panel', async () => {
+    let finish!: (value: ReturnType<typeof ok>) => void;
+    call.mockResolvedValueOnce(list).mockResolvedValueOnce(ok(head)).mockRejectedValueOnce(new Error('offline'))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce(ok({version,rules:[]}));
+    await open(); await tap(toggle); await screen.findByText(failed);
+    await tap(toggle); await tap(toggle); await tap(toggle); await tap(toggle);
+    await screen.findByText('No trip routines in this period.');
+    await act(async () => finish(loaded));
+    expect(screen.queryByText(/Breakfast/)).toBeNull();
+    expect(screen.queryByText(failed)).toBeNull();
+  });
+});
