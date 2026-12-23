@@ -779,6 +779,7 @@ export async function buildGraphFromSources(
 
   // 3. Events → event —in_city→ city, event —has_vibe→ vibe, time-slice obs
   try {
+    const hosting: SupportRow[] = [];
     const { data } = await db
       .from("events")
       .select("id, city, category, starts_at, location_lat, location_lng, circle_id")
@@ -792,12 +793,9 @@ export async function buildGraphFromSources(
       batch.node("event", String(r.id), city, { category });
       batch.node("city", city, city);
       batch.edge({ src_type: "event", src_key: String(r.id), dst_type: "city", dst_key: city, edge_type: "in_city", at });
-      // An event hosted by a circle (events.circle_id) — the circle node itself
-      // is built in §6 from public.circles; here only the edge is recorded.
-      if (r.circle_id) {
-        batch.node("circle", String(r.circle_id));
-        batch.edge({ src_type: "event", src_key: String(r.id), dst_type: "circle", dst_key: String(r.circle_id), edge_type: "hosted_by", at });
-      }
+      // Resolve current owner ids and older circle row ids together.
+      // An event alone cannot establish that its circle still exists.
+      if (r.circle_id) hosting.push(r);
       batch.node("vibe", category.toLowerCase());
       batch.edge({ src_type: "event", src_key: String(r.id), dst_type: "vibe", dst_key: category.toLowerCase(), edge_type: "has_vibe", at });
       if (at) {
@@ -811,6 +809,8 @@ export async function buildGraphFromSources(
         eventEdge(batch, city, new Date(at), { lat: r.location_lat, lng: r.location_lng }, category.toLowerCase(), at);
       }
     }
+    // Batch after event facts so a circle lookup failure leaves city and vibe intact.
+    await linkEventCircles(db, batch, hosting);
   } catch { /* fail-soft */ }
 
   // 4. Outcome chain → person —outcome:{stage}→ item (behavior + outcomes)
@@ -2475,7 +2475,6 @@ async function replayBuild(rows: Partial<Record<GraphSourceTable, SupportRow[]>>
   const read = new Set<string>();
   const finished = new Set<string>();
   const sources = new Set<string>(GRAPH_SOURCE_TABLES);
-
   const from = (table: string) => {
     let data: SupportRow[] = [...(rows[table as GraphSourceTable] ?? [])];
     let written: SupportRow[] | null = null;
@@ -2502,6 +2501,7 @@ async function replayBuild(rows: Partial<Record<GraphSourceTable, SupportRow[]>>
     const q: Record<string | symbol, unknown> = {
       select: () => q,
       eq: (k: string, v: unknown) => { data = data.filter((r) => r[k] === v); return q; },
+      in: (k: string, ids: unknown[]) => { data = data.filter((r) => ids.includes(r[k])); return q; },
       neq: (k: string, v: unknown) => { data = data.filter((r) => r[k] !== v); return q; },
       limit: () => q, order: () => q, range: (a: number, b: number) => { data = data.slice(a, b + 1); return q; },   // §133 (DV-51): the build pages the behaviour view; served rows are already in obs_key order
       upsert: (p: SupportRow | SupportRow[]) => { written = Array.isArray(p) ? p : [p]; return q; },
@@ -2681,15 +2681,18 @@ export async function reconcileEdgeSupport(db: SupabaseClient, opts: { decay?: G
     const ids = [...new Set([...links.map((e) => e.src_key), ...nodeKeysOf("event")])];
     for (const chunk of chunked(ids, SUPPORT_ANCHOR_CHUNK)) {
       const mine = within(chunk);
-      const support = await replayIf({ events: await readAllPages(() => supportReads.events(db).in("id", chunk), SUPPORT_ANCHOR_PAGES) });
-      judge(links.filter((e) => mine(e.src_key)), support);
+      const events = await readAllPages(() => supportReads.events(db).in("id", chunk), SUPPORT_ANCHOR_PAGES);
+      const relevant = links.filter(e => mine(e.src_key));
+      const support = await replayIf({ events });
+      judge(relevant.filter(e => !e.key.endsWith("|hosted_by")), support);
+      const hosted = relevant.filter(e => e.key.endsWith("|hosted_by"));
+      if (hosted.length) judge(hosted, await replayIf({ events, circles: await eventCircleRows(db, events.rows) }));
       judgeNodes("event", chunk, support);
     }
   }
 
   // ── Circle-anchored: circle_owner, circle_city, circle nodes ───────────────
-  // A circle NODE is also registered by an event that names the circle
-  // (hosted_by), so a node's support is its circle row OR such an event.
+  // A stored event reference does not keep a deleted circle alive.
   {
     const owners = edgesOf("circle_owner"), located = edgesOf("circle_city");
     const ids = [...new Set([...owners.map((e) => e.dst_key), ...located.map((e) => e.src_key), ...nodeKeysOf("circle")])];
@@ -2698,10 +2701,7 @@ export async function reconcileEdgeSupport(db: SupabaseClient, opts: { decay?: G
       const circles = await readAllPages(() => supportReads.circles(db).in("id", chunk), SUPPORT_ANCHOR_PAGES);
       judge(owners.filter((e) => mine(e.dst_key)), await replayIf({ circles }));
       judge(located.filter((e) => mine(e.src_key)), await replayIf({ circles }));
-      if (chunk.some((k) => nodeIds.has(`circle|${k}`))) {
-        const hosting = await readAllPages(() => supportReads.events(db).in("circle_id", chunk), SUPPORT_ANCHOR_PAGES);
-        judgeNodes("circle", chunk, await replayIf({ circles, events: hosting }));
-      }
+      if (chunk.some((k) => nodeIds.has(`circle|${k}`))) judgeNodes("circle", chunk, await replayIf({ circles }));
     }
   }
 
@@ -3079,4 +3079,43 @@ export const RANKER_TELEMETRY_BEHAVIOR_EDGE = `behavior:${RANKER_TELEMETRY_OUTCO
 /** True for an outcome no viewer produced: the ranker's (or an attention writer's) telemetry sentinel. */
 export function isRankerTelemetryOutcome(outcome: unknown): boolean {
   return outcome === RANKER_TELEMETRY_OUTCOME;
+}
+
+/** Events now carry the owner id. Older events may carry a row id. A partial
+ * read of either namespace cannot establish that a match is unique. */
+async function eventCircleRows(db: SupabaseClient, events: SupportRow[]): Promise<PagedRead> {
+  const keys = [...new Set(events.flatMap(e => e.circle_id ? [String(e.circle_id)] : []))];
+  const rows = new Map<string, SupportRow>();
+  for (const ids of chunked(keys, SUPPORT_ANCHOR_CHUNK)) {
+    for (const column of ["id", "owner_id"]) {
+      const page = await readAllPages(() => circleSourceRows(db).in(column, ids), SUPPORT_ANCHOR_PAGES);
+      if (!page.complete) return page;
+      for (const row of page.rows) {
+        if (!row.id || !row.owner_id) continue;
+        const previous = rows.get(String(row.id));
+        if (previous && previous.owner_id !== row.owner_id) return { rows: [], complete: false, failed: true };
+        rows.set(String(row.id), row);
+      }
+    }
+  }
+  return { rows: [...rows.values()], complete: true, failed: false };
+}
+
+async function linkEventCircles(db: SupabaseClient, batch: GraphBatch, events: SupportRow[]) {
+  const matches = await eventCircleRows(db, events);
+  if (!matches.complete) return;
+  const unique = new Map<string, string | null>();
+  for (const row of matches.rows) {
+    const id = String(row.id);
+    for (const key of [id, String(row.owner_id)]) {
+      unique.set(key, unique.has(key) && unique.get(key) !== id ? null : id);
+    }
+  }
+  for (const event of events) {
+    const circle = unique.get(String(event.circle_id));
+    if (!circle) continue;
+    batch.node("circle", circle);
+    batch.edge({ src_type: "event", src_key: String(event.id), dst_type: "circle", dst_key: circle,
+      edge_type: "hosted_by", at: event.starts_at ? String(event.starts_at) : null });
+  }
 }

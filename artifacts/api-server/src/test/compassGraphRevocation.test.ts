@@ -318,6 +318,37 @@ describe("DV-51 — a revoked or deleted source's edges do not survive a rebuild
     await assertEqualsScratch(store);
   });
 
+  it("resolves an event owner to a circle row, never to a synthetic person-shaped circle", async () => {
+    const store = sources();
+    store.events![0]!.circle_id = C;
+    await engine.rebuildIntelligenceGraph(makeDb(store).db);
+    const hosts = () => store.compass_graph_edges!.filter(e => e.edge_type === "hosted_by").map(e => e.dst_key);
+    assert.deepEqual(hosts(), ["ci-1"]);
+    assert.ok(!nodeSet(store, ["circle"]).includes("circle|" + C));
+    await engine.rebuildIntelligenceGraph(makeDb(store, { failSelect: new Set(["circles"]) }).db);
+    assert.deepEqual(hosts(), ["ci-1"], "a failed lookup is not evidence of withdrawal");
+    store.circles!.push({ ...store.circles![0]!, id: "ci-3" });
+    await engine.rebuildIntelligenceGraph(makeDb(store).db);
+    assert.deepEqual(hosts(), [], "an owner with multiple circles is ambiguous");
+    await assertEqualsScratch(store);
+    store.events![0]!.circle_id = "ci-1";
+    await engine.rebuildIntelligenceGraph(makeDb(store).db);
+    assert.deepEqual(hosts(), ["ci-1"], "an unambiguous legacy row id still works");
+    store.circles = store.circles!.filter(r => r.id !== "ci-1");
+    await engine.rebuildIntelligenceGraph(makeDb(store).db);
+    assert.deepEqual(hosts(), []);
+    assert.ok(!nodeSet(store, ["circle"]).includes("circle|ci-1"));
+    await assertEqualsScratch(store);
+  });
+
+  it("does not choose one side of a collision between a legacy circle id and another owner", async () => {
+    const store = sources();
+    store.circles![1]!.owner_id = "ci-1";
+    await engine.rebuildIntelligenceGraph(makeDb(store).db);
+    assert.ok(!hasEdge(store, e => e.edge_type === "hosted_by"));
+    assert.ok(hasEdge(store, e => e.edge_type === "in_city" && e.src_key === "ev-1"));
+  });
+
   it("G — a deleted circle: owns_circle, its in_city and its node are retired", async () => {
     const { store } = await revokeAndRebuild((s) => { s.circles = s.circles!.filter((r) => r.id !== "ci-2"); });
     assert.ok(!hasEdge(store, (e) => e.src_key === "ci-2" || e.dst_key === "ci-2"), "the deleted circle's edges survived");

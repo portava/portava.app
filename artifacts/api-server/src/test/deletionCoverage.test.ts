@@ -338,6 +338,13 @@ describe("the fifteen 3980-3995 Media derivative tables are registered once, as 
 describe("deletion coverage — ids without a key, in the migrations as well", () => {
   const columnsAfter = (...migrations: string[]) => unkeyedPersonColumns(replayTables(migrations)).map(({ table, column, type }) => `${table}.${column} ${type}`);
 
+  it("tracks the circle owner on events even though the column does not name a person", () => {
+    const links = GENERAL_NAMES.filter(r => r.table === "events" && r.columns.includes("circle_id"));
+    assert.equal(links.length, 1);
+    assert.equal(links[0]!.ruling, "remove name");
+    assert.match(links[0]!.holds, /owner/);
+  });
+
   it("is clean today, over every migration the dump lacks", () => {
     const { columns, problems } = personIdProblems(BASELINE_PATH); assert.deepEqual(problems, []);
     assert.ok(GENERAL_NAMES.length > 0 && GENERAL_NAMES.every(({ ruling, holds, columns: names }) => RULINGS.includes(ruling) && holds && names.length > 0));

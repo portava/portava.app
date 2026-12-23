@@ -193,6 +193,7 @@ keep | trail_retired_replacements | organizer | a replacement that was given up
 
 /** Their names say nothing, so a new one like them is not noticed. */
 const GENERAL = `
+remove name | events | circle_id | circle owner for the audience of an event, possibly hosted by someone else. Preserve restricted visibility and distinguish older circle row ids before clearing any reference
 clear | compass_graph_nodes | node_key | that this account is a point in the graph of Compass
 clear | compass_graph_edges | src_key dst_key | cities and trips of this account; the next daily rebuild drops what has no source any more
 clear | input_selection_history | entity_id | whom somebody picked in a search, with the name that was shown then
