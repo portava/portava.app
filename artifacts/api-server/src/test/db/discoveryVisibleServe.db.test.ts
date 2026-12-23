@@ -350,6 +350,32 @@ it('a private Compass bookmark survives refused credit, and only the exact visib
     assert.equal((await credit(visible)).reason,'duplicate');
     assert.deepEqual(await scored(),[{item_id:item,recommendation_id:visible,stage:'saved'}]);
     assert.deepEqual(await bookmarks(),saved);
+    const prior=process.env.COMPASS_ATOMIC_OUTCOMES;
+    try {
+      process.env.COMPASS_ATOMIC_OUTCOMES='1';
+      const revoke=(id:string)=>post('compass/recommendations/'+id+'/revoke',{reason:'user_withdrawn'});
+      // No command installed yet. The legacy outcome must survive a failed withdrawal.
+      assert.equal((await revoke(visible)).reason,'error');
+      assert.equal((await scored()).length,1);
+      await db.exec(readFileSync(new URL('./fixtures/compassOutcomeProposal.sql',import.meta.url),'utf8'));
+      assert.deepEqual(await revoke(visible),{revoked:true,recommendationId:visible,outcomesRemoved:1,weightsReversed:{}});
+      assert.equal((await credit(visible)).reason,'revoked');
+      assert.deepEqual(await scored(),[]);
+      await db.exec(`UPDATE public.compass_served_recommendations SET ranking_factors='{"compassMatch":90}'
+        WHERE recommendation_id='${unseen}';
+        SELECT public.compass_note_visible('${viewer.id}','${item}','${unseen}')`);
+      assert.deepEqual(await credit(unseen),{recorded:true,recommendationId:unseen,predictedMatch:90,
+        realizedScore:35,fitDelta:-55,weightAdjusted:true});
+      assert.equal((await credit(unseen)).reason,'duplicate');
+      assert.deepEqual(await revoke(unseen),{revoked:true,recommendationId:unseen,outcomesRemoved:1,weightsReversed:{place:1}});
+      assert.equal((await revoke(unseen)).reason,'already_revoked');
+      assert.deepEqual(await scored(),[]);
+      assert.deepEqual(await bookmarks(),saved);
+      await db.exec('DROP FUNCTION public.compass_outcome_transition(uuid,text,text,text,text,text)');
+    } finally {
+      if(prior===undefined) delete process.env.COMPASS_ATOMIC_OUTCOMES;
+      else process.env.COMPASS_ATOMIC_OUTCOMES=prior;
+    }
     assert.deepEqual(db.bridge.unmodelled,[]);
   } finally {
     _setTestClient(null,false);
@@ -390,7 +416,7 @@ it('Compass outcome proposal serializes withdrawal and save in both orders, incl
       await first.all('BEGIN');
       const started=await run(first,withdrawFirst);
       if(withdrawFirst) assert.equal(started.state,'withdrawn');
-      else assert.deepEqual(started,{state:'recorded',step:-0.5,realized:35,delta:-55});
+      else assert.deepEqual(started,{state:'recorded',step:-0.5,predicted:90,realized:35,delta:-55});
       const pending=run(second,!withdrawFirst&&order!=='duplicate');
       try {
         await Promise.race([world.waitingOnLock(second.pid),pending.then(()=>assert.fail('second operation ran ahead'))]);

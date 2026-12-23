@@ -32,6 +32,7 @@
  * signal route that triggered it.
  */
 
+import { useAtomicOutcomes, recordAtomicOutcome, withdrawAtomicOutcome } from "./CompassOutcomeTransition.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { probeSchemaReadiness } from "../lib/capability/schemaCapability.js";
 import { COMPASS_CONVERSATION_PHASE1 } from "../services/compass/CompassConversationService.js";
@@ -195,7 +196,7 @@ export async function revokeServedRecommendation(
     if (!(await lineageSchemaReady(db))) return { revoked: false, reason: "schema_not_applied" };
     const { data: rec, error: recErr } = await db
       .from("compass_served_recommendations")
-      .select("recommendation_id, item_type, revoked_at")
+      .select("recommendation_id, item_id, item_type, revoked_at")
       .eq("user_id", userId)
       .eq("recommendation_id", recommendationId)
       .maybeSingle();
@@ -203,6 +204,7 @@ export async function revokeServedRecommendation(
     if (!rec) return { revoked: false, reason: "no_recommendation" };
     if ((rec as any).revoked_at) return { revoked: false, reason: "already_revoked" };
 
+    if (useAtomicOutcomes()) return await withdrawAtomicOutcome(db, userId, rec, reason);
     const { data: outcomes, error: outErr } = await db
       .from("compass_outcome_events")
       .select("id, stage, item_type, weight_nudge")
@@ -359,6 +361,10 @@ export async function recordOutcome(
     if (req.stage === "saved" && rec.item_type === "place" &&
         (!lineage || !req.recommendationId || !await visiblePlaceSave(db, userId, rec))) {
       return { recorded: false, reason: "no_recommendation" };
+    }
+    if (useAtomicOutcomes()) {
+      if (!lineage) return { recorded: false, reason: "error" };
+      return await recordAtomicOutcome(db, userId, rec, req);
     }
     // Dedupe: one row per user + recommendation + stage
     const { data: existing } = await db

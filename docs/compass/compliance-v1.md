@@ -473,7 +473,7 @@ recording that is the point of §6's rule about reasons that decay.
   rejecting it stands.
 - **V2-23 (`CPV2-11`) — MISSING, and not closable inside this lane.** The deletion half is an hour's
   work in `CompassOutcomeEngine`. The other half is not: no row records that a ranking-weight nudge
-  was applied (`artifacts/api-server/src/compass/CompassOutcomeEngine.ts:295#async function applyRankingNudge(`
+  was applied (`artifacts/api-server/src/compass/CompassOutcomeEngine.ts:297#async function applyRankingNudge(`
   read-modify-writes a whole JSON column and keeps no ledger), so a withdrawal has nothing to walk
   back. Closing it needs a foreign key and a nudge ledger — two migrations. Building the deletion
   half alone would turn an honest MISSING into a PARTIAL that looks closer than it is.

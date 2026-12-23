@@ -1,5 +1,5 @@
 -- Disposable rehearsal only. Both operations must use this entry point together.
--- No runtime caller, numbered migration, or change to private collections.
+-- Default-off adapter only. No numbered migration or change to private collections.
 CREATE OR REPLACE FUNCTION public.compass_outcome_transition(
   p_user uuid, p_rec text, p_item text, p_stage text, p_reason text, p_source text
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
@@ -75,7 +75,7 @@ BEGIN
       END IF;
     END IF;
   END IF;
-  RETURN jsonb_build_object('state','recorded','step',step,'realized',realized,'delta',delta);
+  RETURN jsonb_build_object('state','recorded','step',step,'predicted',prediction,'realized',realized,'delta',delta);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.compass_outcome_transition(uuid,text,text,text,text,text) FROM PUBLIC,anon,authenticated;

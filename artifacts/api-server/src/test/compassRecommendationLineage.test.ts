@@ -144,6 +144,51 @@ describe("lineage — recording carries provenance, revocation follows it", () =
     assert.equal(store.outcomes.length, 0);
   });
 
+  it("uses the same atomic command for both writers without a second local adjustment", async t => {
+    const prior = process.env.COMPASS_ATOMIC_OUTCOMES;
+    process.env.COMPASS_ATOMIC_OUTCOMES = "1";
+    t.after(() => {
+      if (prior === undefined) delete process.env.COMPASS_ATOMIC_OUTCOMES;
+      else process.env.COMPASS_ATOMIC_OUTCOMES = prior;
+    });
+    const db = makeDb(store);
+    const calls: unknown[] = [];
+    let reply: unknown = { state: "recorded", step: -0.5, realized: 35, delta: -55, predicted: 90 };
+    db.rpc = async (name: string, args: unknown) => {
+      calls.push([name, args]);
+      return { data: reply, error: null };
+    };
+    const save = () => recordOutcome(db, USER, { recommendationId: REC, stage: "saved", source: "client" });
+    const withdraw = () => revokeServedRecommendation(db, USER, REC, "user_withdrawn");
+    assert.deepEqual(await save(), { recorded: true, recommendationId: REC, predictedMatch: 90,
+      realizedScore: 35, fitDelta: -55, weightAdjusted: true });
+    reply = { state: "withdrawn", removed: 1, reversal: { nightlife: 0.5 } };
+    assert.deepEqual(await withdraw(), { revoked: true, recommendationId: REC, outcomesRemoved: 1, weightsReversed: { nightlife: 0.5 } });
+    const args = { p_user: USER, p_rec: REC, p_item: "place-1" };
+    assert.deepEqual(calls, [
+      ["compass_outcome_transition", { ...args, p_stage: "saved", p_reason: null, p_source: "client" }],
+      ["compass_outcome_transition", { ...args, p_stage: null, p_reason: "user_withdrawn", p_source: null }],
+    ]);
+    reply = { state: "duplicate" };
+    assert.equal((await save()).reason, "duplicate");
+    reply = { state: "revoked" };
+    assert.equal((await save()).reason, "revoked");
+    assert.deepEqual(await withdraw(), { revoked: false, reason: "already_revoked" });
+    for (reply of [null, { state: "recorded" }, { state: "withdrawn", removed: -1, reversal: {} }]) {
+      assert.deepEqual(await save(), { recorded: false, reason: "error" });
+      assert.deepEqual(await withdraw(), { revoked: false, reason: "error" });
+    }
+    db.rpc = async () => ({ data: null, error: { code: "PGRST202" } });
+    assert.deepEqual(await save(), { recorded: false, reason: "error" });
+    assert.deepEqual(await withdraw(), { revoked: false, reason: "error" });
+    db.rpc = async () => { throw new Error("reply lost"); };
+    assert.deepEqual(await save(), { recorded: false, reason: "error" });
+    assert.deepEqual(await withdraw(), { revoked: false, reason: "error" });
+    assert.equal(store.outcomes.length, 0);
+    assert.equal(store.served[0]!.revoked_at, null);
+    assert.equal(store.prefs[0]!.category_weights.nightlife, 0);
+  });
+
   for (const start of [-10, -9.5, 9.5, 10]) {
     it(`withdrawal restores the actual weight change at ${start}`, async () => {
       store.prefs[0]!.category_weights = { nightlife: start, music: 4 };

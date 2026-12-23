@@ -992,6 +992,10 @@ export function provenance(): Provenance {
     if (!noticeFunctions.has(fn)) throw new Error("Missing departure notice declaration " + fn);
     note(out.functions, fn, notices);
   }
+  const outcomeProposal = "src/test/db/fixtures/compassOutcomeProposal.sql";
+  const outcomeFunctions = declarationsIn(fs.readFileSync(path.join(API_ROOT, outcomeProposal), "utf8")).functions;
+  if (!outcomeFunctions.has("compass_outcome_transition")) throw new Error("Missing Compass outcome command");
+  note(out.functions, "compass_outcome_transition", outcomeProposal);
   const shareReceipt = "src/test/db/fixtures/safeReturnShareReceiptProposal.sql";
   const shareFunctions = declarationsIn(fs.readFileSync(path.join(API_ROOT, shareReceipt), "utf8")).functions;
   if (!shareFunctions.has("safe_return_start_live_share")) throw new Error("Missing Safe Return receipt command");
