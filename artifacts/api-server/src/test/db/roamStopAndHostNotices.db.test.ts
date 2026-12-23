@@ -3,16 +3,17 @@
  * UNNUMBERED DRAFT on top of Codex's rehearsal fixture: docs/qualification/rc-notification-cutover/roam-notices-draft.sql.
  * Audience (owner, 2026-12-23): the person who sent the request is told why; the other members are told that it stopped.
  *
- * Not covered here: the trigger on a PAIRED request (trail_mixed_recoveries.stopped_for). This world has no pair; the
- * three reasons are checked through the one writer that trigger calls. A member's own withdrawal that puts the group
- * on hold (4391) is not driven here either; the rule that keeps the hosts notice away then is the same as for a moved meeting.
+ * The last three cases were asked for by the review after hosted run 51223212671: a member's withdrawal that puts the
+ * group on hold (4391), a host change during such a hold, and the trigger on a PAIRED request
+ * (trail_mixed_recoveries.stopped_for). The pair has no world of its own: it is seeded the way
+ * trailRetiredReplacement.db.test.ts seeds one, in a transaction on LOCAL_DB_URL that is rolled back.
  */
 import { randomUUID } from "node:crypto";
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { HAVE_DB } from "./localDb.ts";
+import { exec, HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
 import { age } from "./bookingDecisionsWorld.ts";
@@ -181,5 +182,152 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
       await cohosts(changed).add(changed.outsider);
       assert.deepEqual([await written(stopped), await written(changed)], [[], []]);
     } finally { await flag(true); }
+  });
+
+  /** A member takes their approval back the way the API does (4387 looks at the path of the request before a notification is written). */
+  async function withdraws(s: Stop, person: string) {
+    const api = await w.session();
+    await api.all("SELECT set_config('request.path','/rpc/roam_trip_action',false)");
+    assert.equal((await api.one<Json>("SELECT public.roam_trip_action($1,$2,$3,$4) v", [person, s.link, "revoke", "{}"])).myConsent, false);
+  }
+  const party = async (s: Stop) => (await w.root.all<Json>(`SELECT p.state, p.checkpoint, o.checkpoint current, p.deadline>clock_timestamp() open
+    FROM public.roam_parties p JOIN public.roam_occurrences o ON o.id=p.outing_id WHERE p.outing_id=$1 AND p.request_id=$2`, [s.outing, s.link]))[0]!;
+
+  it("a member's withdrawal puts the group on hold: the hold has its own notice (4391) that names nobody, and this draft adds none; an earlier hosts notice does not come back", async () => {
+    await flag(true);
+    assert.equal(await w.root.one("SELECT to_regprocedure('public.roam_my_withdrawals(uuid)') IS NOT NULL"), true, "this world has no withdrawal hold (4391)");
+    const s = await r.stop(), hosts = cohosts(s);
+    await admitted(s);
+    // The hosts change and the whole group confirms again, as in the case above: the hosts notice is stored and no longer shown.
+    await hosts.add(s.outsider);
+    const checkpoint = await hosts.checkpoint();
+    for (const who of s.people) assert.equal((await s.action(who, "consent", { checkpoint })).myConsent, true);
+    assert.equal((await s.command(s.booker, { action: "accept_move", checkpoint, requestId: s.link })).outcome, "approved");
+    assert.deepEqual(await written(s), ["booker:hosts_changed", "guest:hosts_changed"]);
+    assert.deepEqual(await seenBy(s), { booker: [], guest: [], outsider: [] });
+
+    await w.root.all("UPDATE public.profiles SET name='Zelda Quill' WHERE id=$1", [s.guest]);
+    const handle = await w.root.one<string>("SELECT handle FROM public.profiles WHERE id=$1", [s.guest]);
+    await withdraws(s, s.guest);
+    // The hold: asked to confirm again, already on the outing's current checkpoint, with time left.
+    assert.deepEqual(await party(s), { state: "reconfirm", checkpoint, current: checkpoint, open: true });
+    // Who is told about the hold: the booker and the host, by 4391's own notification, and nothing in it says who withdrew.
+    const told = await w.root.all<Json>("SELECT user_id, title, body, metadata, action_url, source_id, actor_id FROM public.notifications WHERE metadata->>'requestId'=$1", [s.link]);
+    assert.deepEqual(told.map((n) => n.user_id).sort(), [s.booker, s.host].sort());
+    for (const n of told) for (const mark of [s.guest, handle, "Zelda", "Quill"]) assert.ok(!JSON.stringify(n).includes(mark), `${mark} in ${JSON.stringify(n)}`);
+    // This draft stores nothing for a hold, and the stored hosts notice stays away: the hosts did not change again.
+    assert.deepEqual(await written(s), ["booker:hosts_changed", "guest:hosts_changed"]);
+    assert.deepEqual(await seenBy(s), { booker: [], guest: [], outsider: [] });
+    // The hold ends by the clock, and nothing of this draft appears then either.
+    await age(w, "roam_parties", "outing_id=$1 AND request_id=$2", [s.outing, s.link], 20 * MINUTE);
+    assert.equal((await party(s)).open, false);
+    assert.deepEqual(await seenBy(s), { booker: [], guest: [], outsider: [] });
+  });
+
+  it("the hosts change during a withdrawal hold: every member is told to confirm again, the member who withdrew too and by the same words; the notice goes when the hold ends", async () => {
+    await flag(true);
+    const s = await r.stop(), hosts = cohosts(s);
+    await admitted(s);
+    await withdraws(s, s.guest);
+    assert.equal((await party(s)).state, "reconfirm");
+    assert.deepEqual(await written(s), []);
+    await hosts.add(s.outsider);
+    assert.deepEqual(await written(s), ["booker:hosts_changed", "guest:hosts_changed"]);
+    // One and the same row for each member: sent by the host, about the outing. Nothing in it tells the two apart or names who withdrew.
+    const rows = await w.root.all<Json>("SELECT sender, source, source_kind, request_id, revision FROM public.roam_activity_deliveries WHERE outing=$1 AND topic='hosts_changed' ORDER BY recipient", [s.outing]);
+    assert.equal(rows.length, 2);
+    for (const d of rows) assert.deepEqual(d, { sender: s.host, source: s.outing, source_kind: "roam_occurrences", request_id: s.link, revision: await hosts.checkpoint() });
+    const held = await party(s);
+    assert.deepEqual([held.state, held.open], ["reconfirm", true], JSON.stringify(held));
+    assert.deepEqual(await seenBy(s), { booker: ["hosts_changed"], guest: ["hosts_changed"], outsider: [] });
+    await age(w, "roam_parties", "outing_id=$1 AND request_id=$2", [s.outing, s.link], 20 * MINUTE);
+    assert.deepEqual(await seenBy(s), { booker: [], guest: [], outsider: [] });
+  });
+
+  it("a paired request that stops: the sender is told the stored reason, the other member that it stopped, each once, and nothing is stored for the other pair", () => {
+    const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}.sql`, import.meta.url), "utf8");
+    const draft = readFileSync(new URL("../../../../../docs/qualification/rc-notification-cutover/roam-notices-draft.sql", import.meta.url), "utf8");
+    const trip = randomUUID(), booker = randomUUID(), guest = randomUUID(), stranger = randomUUID(), principal = randomUUID(), item = randomUUID();
+    const pair = () => ({ id: randomUUID(), rab: randomUUID(), roam: randomUUID(), booking: randomUUID(), buddy: randomUUID(), outing: randomUUID(), link: randomUUID() });
+    const first = pair(), next = pair();
+    // The rows of trailRetiredReplacement.db.test.ts, with a second member in the group of the pair that stops.
+    const seed = (p: ReturnType<typeof pair>) => {
+      const original = p === first;
+      return `
+      INSERT INTO trail_mixed_recoveries(id,trip,request,version,generation,stop,organizer,principal,rab,roam,previous,status)
+        VALUES ('${p.id}','${trip}',gen_random_uuid(),gen_random_uuid(),1,'${item}','${booker}','${principal}','${p.rab}','${p.roam}',NULL,'${original ? "completed" : "pending"}');
+      INSERT INTO rent_buddy_bookings(id,buddy_id,traveler_id,booking_date,duration_h,city,category,trip_id,rab_starts_at,
+        rab_request_id,rab_generation,rab_quote_version,group_size,status,payment_status,reviewed_total_minor,rab_quote_retired,rab_meeting_label)
+        VALUES ('${p.booking}','${p.buddy}','${booker}','2030-05-02',1,'Fixture City','walk','${trip}','2030-05-02 10:00+00',
+          '${p.booking}',0,1,1,'${original ? "cancelled_by_buddy" : "requested"}','not_required',4,false,'Museum entrance');
+      INSERT INTO rab_owner_operations(id,issuer,payer,booking_id,effect,review,quote,generation,buddy,amount_minor,reservation,approval,valid_until,state,receipt)
+        VALUES ('${p.rab}','${principal}','${booker}','${p.booking}','${p.rab}',repeat('a',64),1,0,'${p.buddy}',4,
+          '${p.rab}','approval','2030-05-03 00:00+00','${original ? "confirmed" : "held"}',${original ? `'{"original":true}'` : "NULL"});
+      INSERT INTO roam_occurrences(id,moment_id,host_id,cohosts,creation_terms,hold_seconds,reconfirm_seconds,meeting,
+        capacity,starts_at,ends_at,request_until,decision_until,meet_until,allow_late,waitlist_enabled)
+        VALUES ('${p.outing}',gen_random_uuid(),gen_random_uuid(),'{}','{}',60,60,'Museum entrance',3,
+          '2030-05-02 10:00+00','2030-05-02 11:00+00','2030-05-02 08:00+00','2030-05-02 09:00+00','2030-05-02 10:15+00',false,true);
+      INSERT INTO roam_trip_links(id,stop_id,stop_version,outing_id,checkpoint,booker,people,retired_by_request)
+        VALUES ('${p.link}','${item}',0,'${p.outing}',1,'${booker}',ARRAY['${booker}','${guest}']::uuid[],NULL);
+      INSERT INTO roam_core_jobs(operation,link,principal,review) VALUES ('${p.roam}','${p.link}','${principal}',repeat('b',64));`;
+    };
+    const told = (p: ReturnType<typeof pair>) => `(SELECT COALESCE(jsonb_agg(jsonb_build_object(
+        'to',CASE d.recipient WHEN '${booker}' THEN 'booker' WHEN '${guest}' THEN 'guest' ELSE 'other' END,'topic',d.topic,
+        'from',CASE d.sender WHEN '${booker}' THEN 'booker' ELSE 'other' END,'job',d.source='${p.roam}','request',d.request_id='${p.link}',
+        'shown',public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,d.recipient),
+        'toStranger',public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,'${stranger}')) ORDER BY d.topic),'[]')
+      FROM public.roam_activity_deliveries d WHERE d.outing='${p.outing}')`;
+    /** The pair stops for `why`; the claim runs twice, as a second worker's would. */
+    const stopped = (age: string, change = "", revoke = "") => JSON.parse(exec(`BEGIN;
+      ${fixture("bookingBuddyReleaseRehearsal")}
+      ${fixture("bookingRoamExpiryRehearsal")}
+      ${fixture("bookingPairedExpiryRehearsal")}
+      ${draft}
+      INSERT INTO public.feature_flags(flag,enabled) VALUES ('roam_activity_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true;
+      SET LOCAL session_replication_role=replica;
+      INSERT INTO trip_plan_items(id,trip_id,title) VALUES ('${item}','${trip}','Museum');
+      ${seed(first)}
+      ${seed(next)}
+      INSERT INTO profiles(id,handle,name) VALUES ('${principal}','pair_${principal.slice(0, 8)}','Coordinator'),
+        ('${booker}','actor_${booker.slice(0, 8)}','Booker'),('${guest}','guest_${guest.slice(0, 8)}','Guest');
+      INSERT INTO trips(id,owner_id,title,destination_city) VALUES ('${trip}','${booker}','Pair','Fixture City');
+      INSERT INTO roam_trip_coordinators(trip,principal,expires_at) VALUES ('${trip}','${principal}','2030-01-01');
+      INSERT INTO rab_source_contracts(kind,subject,principal,market,services,authority_reference)
+        VALUES ('coordinator','${booker}','${principal}','Fixture City',ARRAY['walk'],'fixture');
+      INSERT INTO rab_source_contracts(kind,subject,principal,market,services,authority_reference)
+        VALUES ('central_payer','${booker}','${next.buddy}','Fixture City',ARRAY['walk'],'test payer');
+      INSERT INTO rab_payer_reservations(operation,booking_id,issuer,coordinator,payer,effect,review,reservation,approval,amount_minor,currency,valid_until)
+        SELECT id,booking_id,'${next.buddy}',issuer,payer,effect,review,reservation,approval,amount_minor,'USD',valid_until
+        FROM rab_owner_operations WHERE id='${next.rab}';
+      INSERT INTO roam_delegations(link,principal,review,generation) VALUES ('${next.link}','${principal}',repeat('b',64),gen_random_uuid());
+      ${change}
+      SET LOCAL session_replication_role=origin;
+      ALTER TABLE trail_mixed_recoveries DISABLE TRIGGER trail_pair_clock;
+      UPDATE trail_mixed_recoveries SET enqueued_at=clock_timestamp()-interval '${age}' WHERE id='${next.id}';
+      ALTER TABLE trail_mixed_recoveries ENABLE TRIGGER trail_pair_clock;
+      ${revoke}
+      SET LOCAL ROLE service_role;
+      SELECT trail_mixed_claim('${principal}',gen_random_uuid());
+      SELECT trail_mixed_claim('${principal}',gen_random_uuid());
+      RESET ROLE;
+      SELECT jsonb_build_object('reason',(SELECT stopped_for FROM trail_mixed_recoveries WHERE id='${next.id}'),'stopped',${told(next)},'other',${told(first)});
+      ROLLBACK;`).at(-1)!) as Json;
+    const row = (to: string, topic: string) => ({ to, topic, from: "booker", job: true, request: true, shown: true, toStranger: false });
+    const cases: [string, string, string, string, string][] = [
+      ["expired", "request_expired", "16 minutes", "", ""],
+      ["revoked", "request_revoked", "1 minute", "", `UPDATE roam_trip_coordinators SET expires_at=now() WHERE trip='${trip}';
+        UPDATE roam_trip_coordinators SET expires_at='2030-01-01' WHERE trip='${trip}';`],
+      ["reconciliation", "request_review", "16 minutes", `UPDATE trail_mixed_recoveries SET roam_dispatch_claim=gen_random_uuid() WHERE id='${next.id}';`, ""],
+    ];
+    for (const [reason, topic, age_, change, revoke] of cases) {
+      const got = stopped(age_, change, revoke);
+      assert.equal(got.reason, reason);
+      // "group_request_stopped" sorts before every "request_…" topic.
+      assert.deepEqual(got.stopped, [row("guest", "group_request_stopped"), row("booker", topic)], `${reason}: ${JSON.stringify(got.stopped)}`);
+      assert.deepEqual(got.other, [], `${reason}: the completed pair of the same trip was told something`);
+    }
+    // A pair inside its 15 minutes with nothing wrong is not stopped, and nobody is told anything.
+    const waiting = stopped("1 minute");
+    assert.deepEqual([waiting.reason, waiting.stopped, waiting.other], [null, [], []]);
   });
 });
