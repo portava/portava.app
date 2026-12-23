@@ -1046,6 +1046,15 @@ describe("D32-1 — signing out takes effect on the next request", () => {
     assert.deepEqual(await afterSignOut(key, api.base, true), { status: 503, asked: 1 }, "no answer is not a sign-out");
   });
 
+  // CX24. Unlike feel-unsafe, ending the session changes booking status to
+  // completed or awaiting confirmation. Keep a current identity check here.
+  // The app retries only a confirmed sign_in_unchecked response, once.
+  it("requires a current sign-in before completing a Buddy booking early", async () => {
+    const key = "POST /rent-a-buddy/bookings/:bookingId/safety/end-early";
+    assert.ok(strict.includes(key));
+    assert.deepEqual(await afterSignOut(key, api.base, true), { status: 503, asked: 1 });
+  });
+
   it("CONTROL: an ordinary route still answers from memory within its 30 seconds", async () => {
     for (const key of ["GET /me/blocks", "GET /media/captions/:assetId", "GET /media/caption-translations/:assetId"]) {
       const got = await afterSignOut(key);
