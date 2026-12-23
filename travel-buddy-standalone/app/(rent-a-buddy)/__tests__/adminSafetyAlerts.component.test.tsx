@@ -104,7 +104,7 @@ describe('safety alerts', () => {
   });
 
   it('S1 one press that left an emergency phrase and an alert is shown as one matter, and nothing else is', async () => {
-    const at = (s: number) => new Date(Date.now() - 5 * 60_000 + s * 1000).toISOString(), SAME = /Within a minute the same person also sent/;
+    const start = Date.now() - 5 * 60_000, at = (s: number) => new Date(start + s * 1000).toISOString(), SAME = /Within a minute the same person also sent/;
     const phrase = (over = {}) => alert('p', { event_type: 'emergency_phrase_triggered', created_at: at(0), booking_id: null, booking: null, metadata: { phrase: 'x', about: { session: 'unreadable', unverified_booking_id: 'bk-12345678', chosen: true } }, ...over });
     for (const [events, shown] of [
       [[phrase(), alert('a', { created_at: at(12) })], 2], [[phrase({ booking_id: 'bk-12345678' }), alert('a', { created_at: at(60) })], 2], [[phrase(), alert('a', { created_at: at(61) })], 0],
