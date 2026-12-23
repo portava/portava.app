@@ -226,6 +226,22 @@ describe('observed owner lifetimes', () => {
     expect(screen.queryByText('optimistic-private-a')).toBeNull();
   });
 
+  test('concurrent pickers share one read until it settles, even if the first closes', async () => {
+    const body = deferred<unknown>();
+    respond = () => ({ ...response(), json: () => body.promise } as Response);
+    const first = await renderHook(() => useRecentPlaces());
+    await waitFor(() => expect(calls).toHaveLength(1));
+    const second = await renderHook(() => useRecentPlaces());
+    await first.unmount();
+    await act(async () => { body.resolve({ places: [place('shared')] }); });
+    await waitFor(() => expect(second.result.current.recents[0]?.id).toBe('shared'));
+    expect(calls).toHaveLength(1);
+    respond = () => response([place('fresh')]);
+    await act(async () => { await second.result.current.reload(); });
+    expect(calls).toHaveLength(2);
+    expect(second.result.current.recents[0]?.id).toBe('fresh');
+  });
+
   test.each(['account', 'privacy', 'unmount'] as const)('boundary: late A response.json cannot repopulate cache after %s', async boundary => {
     const body = deferred<unknown>();
     let bodyStarted = false;

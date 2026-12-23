@@ -8470,7 +8470,7 @@ Section 49's Event-location inventory remains **26 records: 14 mounted,
 The shared cache retains its original owner/session/discovery-scope lease, and
 the synchronous reader refuses an expired lease before a replacement account's
 first render (`travel-buddy-standalone/src/hooks/useRecentPlaces.ts:43#function readCache(): Place[] {`,
-`travel-buddy-standalone/src/hooks/useRecentPlaces.ts:89#const recents = useSyncExternalStore(subscribeCache, readCache, readCache);`).
+`travel-buddy-standalone/src/hooks/useRecentPlaces.ts:142#const recents = useSyncExternalStore(subscribeCache, readCache, readCache);`).
 Account, session and privacy changes revoke old reads and cached history. Known
 anonymous history requires an observed initial null session or signout, not a
 null token, default scope or failed token lookup
@@ -8479,8 +8479,8 @@ An unknown-owner save is not replayed under a later account.
 
 Read and save operations capture authority before token waits, using a disposable
 token-attempt lease separate from the retained cache lease
-(`travel-buddy-standalone/src/hooks/useRecentPlaces.ts:96#const load = useCallback(async () => {`,
-`travel-buddy-standalone/src/hooks/useRecentPlaces.ts:163#const saveRecent = useCallback(async (place: Place, usedFor?: string) => {`).
+(`travel-buddy-standalone/src/hooks/useRecentPlaces.ts:149#const load = useCallback(async (automatic = false) => {`,
+`travel-buddy-standalone/src/hooks/useRecentPlaces.ts:202#const saveRecent = useCallback(async (place: Place, usedFor?: string) => {`).
 A transient token failure can therefore preserve the current owner's optimistic
 offline history without permitting a POST. Stale token/header/body completions
 cannot refill a replacement scope; read generation and cache revision prevent an
