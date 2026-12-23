@@ -36,3 +36,15 @@ env -i PATH="/opt/homebrew/opt/postgresql@17/bin:$(dirname "$(command -v node)")
 The disposable replay uses a separate fixture with an empty ledger. Never use the fixture on a deployment target.
 
 No target, live provider or phone was exercised. Keep the deployment, device, ranking and RAB decisions separate.
+
+## How to drain writers for 4367
+
+The API starts compression in the background on both answer paths of `POST /api/compass/ask`. An empty HTTP queue cannot prove that these writes have finished. A model call may still be waiting outside a database transaction.
+
+1. The rollout owner records the target, time, active releases, replica and job identities, and the operator who can restore service. Pause new Compass asks, teaching, edits, forgetting and resets at ingress across all versions. Suspend any independent memory writers and automatic restarts of old releases. Keep reads available only if they cannot start a write.
+2. Let accepted requests finish. Wait for pending compression and write calls on each replica to finish. If no per-task count exists, retire the drained old processes and verify that no old instance or job can start again. Include the old processes with zero open HTTP requests. Record any interrupted work for reconciliation.
+3. With traffic still paused, have the database operator verify that no outstanding writer transaction, queued call or lock request remains for the memory and conversation tables. Check API and database logs for outstanding or ambiguous writes by request identifier. Reconcile uncertain commits against stored rows and progress before retrying. Do not copy transcripts or preferences into the evidence. If any old writer, pending call or uncertain outcome remains, hold the change.
+4. Record the last completed write time, zero remaining old processes and outstanding writes, and the operator sign-off. Only then follow the approved install or rollback procedure above. The rollback session setting records the operator's confirmation and does not stop writers itself.
+5. Check the catalog, receipt and grants again. Start only the compatible version. Verify a synthetic teach, exact-revision edit and compression retry on an isolated copy before reopening traffic. A failed or truncated request leaves the batch due. A completed empty result advances the counter. Never advance it by hand to clear a backlog.
+
+This procedure does not certify a drain on any target.

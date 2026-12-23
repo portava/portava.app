@@ -506,7 +506,12 @@ export async function compressConversationIfDue(
             { role: "user", content: wrapUgc("\n" + transcript + "\n") },
           ],
         });
-        const raw = (completion.choices[0]?.message?.content ?? "[]").trim();
+        const choice = completion.choices[0];
+        // A completed refusal is final. An interrupted response is not a
+        // decision that the window contains no preferences.
+        const refused = choice?.finish_reason === "content_filter" || choice?.message?.refusal;
+        const raw = refused ? "[]" : choice?.message?.content?.trim();
+        if (!raw || choice?.finish_reason === "length") return 0;
         let parsed: unknown; try { parsed = JSON.parse(raw); } catch { /* unusable answer: record cadence, add nothing */ }
         if (Array.isArray(parsed)) insights = parsed.slice(0, 3);
       } catch { unsaved++; /* no answer: these messages stay due */ }

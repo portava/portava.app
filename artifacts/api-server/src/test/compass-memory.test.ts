@@ -817,6 +817,34 @@ describe("F. Compression cadence", () => {
       ["Prefers vegan food", "Travels on a tight budget"]);
   });
 
+  for (const [scenario, choices] of [
+    ["no choices", []],
+    ["null content", [{ message: { content: null } }]],
+    ["blank content", [{ message: { content: "  " } }]],
+    ["truncated answer", [{ finish_reason: "length", message: { content: "[]" } }]],
+  ] as const) {
+    it(`keeps the window due after ${scenario} and advances after a completed empty answer`, async () => {
+      const { client, convId, counter } = conversation(8, 0);
+      _setTestOpenAI({ chat: { completions: { create: async () => ({ choices }) } } } as any);
+      assert.equal(await compressConversationIfDue(client, ALICE, convId), 0);
+      assert.equal(counter(), 0);
+      _setTestOpenAI(makeOpenAIMock([]));
+      assert.equal(await compressConversationIfDue(client, ALICE, convId), 0);
+      assert.equal(counter(), 8);
+    });
+  }
+
+  it("does not repeat a filtered window or persist its partial content", async () => {
+    const { client, convId, counter } = conversation(8, 0);
+    const message = { content: JSON.stringify([{ content: "Partial" }]) };
+    _setTestOpenAI({ chat: { completions: { create: async () => ({
+      choices: [{ finish_reason: "content_filter", message }],
+    }) } } } as any);
+    assert.equal(await compressConversationIfDue(client, ALICE, convId), 0);
+    assert.equal(counter(), 8);
+    assert.equal(client._db.compass_memories.length, 0);
+  });
+
   it("an unavailable model keeps the messages due; an unusable answer does not repeat forever", async () => {
     const down = conversation(8, 0);
     _setTestOpenAI(openAIError);
