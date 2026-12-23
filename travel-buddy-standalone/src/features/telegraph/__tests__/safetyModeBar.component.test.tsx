@@ -9,6 +9,7 @@
  * failed REFRESH does not take a raised bar down.
  */
 import React from 'react';
+import { AccessibilityInfo, Alert, Platform } from 'react-native';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 // NOTE: intentional stub — expo-router's navigator is not mounted under jest;
@@ -251,5 +252,63 @@ describe('a status belongs to one conversation', () => {
     await fireEvent.press(button());
     await waitFor(() => expect(button()).toBeEnabled());
     expect(screen.getByRole('alert')).toHaveTextContent('We could not confirm your status. Check the conversation before sending it again.');
+  });
+});
+
+// NOTE: intentional stub — model the initiating login outliving a screen but not a sign-out.
+let mockSameLogin = true;
+jest.mock('../../../services/observedOwnerSnapshot.ts', () => ({
+  captureObservedOwnerSnapshot: () => ({ isCurrent: () => mockSameLogin }),
+}));
+
+describe('help results outlive a conversation only for the same login', () => {
+  afterEach(() => { mockSameLogin = true; jest.restoreAllMocks(); });
+
+  for (const change of ['unmount', 'switch', 'normal', 'logout'] as const) {
+    it.each(['not_sent', 'unconfirmed', 'throw', 'success'])('%s after ' + change, async (outcome) => {
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+      let finish!: () => void;
+      mockedSend.mockImplementationOnce(() => new Promise((resolve, reject) => {
+        finish = () => {
+          if (outcome === 'throw') return reject(new Error('lost reply'));
+          if (outcome === 'success') return resolve({ ok: true, data: { id: 's1', msgType: 'safety', subtype: null } });
+          resolve({ ok: false, error: outcome, message: 'Private server detail' });
+        };
+      }));
+      mockedFetch.mockResolvedValueOnce({ ok: true, data: resp() });
+      const view = await render(<SafetyModeBar threadId="first" />);
+      await fireEvent.press(await screen.findByTestId('telegraph-safety-affordance-CURRENT_STATUS-help'));
+      if (change === 'normal') {
+        mockedFetch.mockResolvedValueOnce({ ok: true, data: resp({ mode: 'NORMAL' }) });
+        await view.rerender(<SafetyModeBar threadId="first" refreshKey="next" />);
+        await waitFor(() => expect(screen.queryByTestId('telegraph-safety-mode-bar')).toBeNull());
+      } else if (change === 'switch') {
+        await view.rerender(<SafetyModeBar threadId="second" initialResponse={resp()} />);
+      } else if (change === 'logout') mockSameLogin = false;
+      else await view.unmount();
+      mockedFetch.mockResolvedValue({ ok: true, data: resp({ mode: 'NORMAL' }) });
+      await act(async () => { finish(); });
+      expect(mockedSend).toHaveBeenCalledTimes(1);
+      expect(announce).not.toHaveBeenCalled();
+      if (change !== 'unmount') expect(screen.queryByTestId('telegraph-safety-status-error')).toBeNull();
+      if (outcome === 'success' || change === 'logout') expect(alert).not.toHaveBeenCalled();
+      else {
+        expect(alert).toHaveBeenCalledTimes(1);
+        const text = alert.mock.calls[0]!.join(' ');
+        expect(text).toMatch(/earlier conversation/i);
+        expect(text).toMatch(outcome === 'not_sent' ? /was not sent/i : /could not confirm/i);
+        expect(text).not.toContain('Private server detail');
+      }
+    });
+  }
+
+  it('announces a visible failure once on iOS', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    mockedSend.mockRejectedValueOnce(new Error('transport lost'));
+    await render(<SafetyModeBar threadId="first" initialResponse={resp()} />);
+    await fireEvent.press(screen.getByTestId('telegraph-safety-affordance-CURRENT_STATUS-help'));
+    expect(announce).toHaveBeenCalledTimes(Platform.OS === 'ios' ? 1 : 0);
+    if (Platform.OS === 'ios') expect(screen.getByRole('alert')).toHaveTextContent(announce.mock.calls[0]![0]);
   });
 });

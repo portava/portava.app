@@ -22,10 +22,11 @@
  * ordinary safety controls (header call, the safety sheet) are untouched.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { captureObservedOwnerSnapshot } from '../../../services/observedOwnerSnapshot.ts';
 import { sendTypedMessage } from '../kinds/kindsApi.ts';
 import { EmergencyHelpSheet } from '../../../components/safeReturn/EmergencyHelpSheet.tsx';
 import { SafeReturnSetupSheet } from '../../../components/safeReturn/SafeReturnSetupSheet.tsx';
@@ -115,6 +116,8 @@ function ConversationSafetyBar({
     onModeChangeRef.current?.({ raised, deprioritizeEntertainment: deprioritize });
   }, [raised, deprioritize]);
 
+  const visible = useRef(raised);
+  React.useLayoutEffect(() => { visible.current = raised; }, [raised]);
   const posting = useRef(false);
   const postStatus = useCallback(
     async (kind: 'check_in' | 'need_help') => {
@@ -122,19 +125,35 @@ function ConversationSafetyBar({
       posting.current = true;
       setStatusBusy(true);
       setStatusError(null);
+      const login = captureObservedOwnerSnapshot({ loginOnly: true });
       try {
-        const r = await sendTypedMessage(threadId, 'SAFETY', {
-          kind,
-          label: kind === 'check_in' ? "I'm OK" : 'I need help',
-        });
-        if (!active.current) return;
-        if (!r.ok) {
-          setStatusError(r.message ?? 'Your status was not sent.');
+        let result: Awaited<ReturnType<typeof sendTypedMessage>>;
+        try {
+          result = await sendTypedMessage(threadId, 'SAFETY', {
+            kind,
+            label: kind === 'check_in' ? "I'm OK" : 'I need help',
+          });
+        } catch {
+          result = { ok: false, error: 'unconfirmed', message: 'We could not confirm your status. Check the conversation before sending it again.' };
+        }
+        if (login && !login.isCurrent()) return;
+        if (result.ok) {
+          if (active.current && initialResponse === null) void load();
           return;
         }
-        if (initialResponse === null) void load();
-      } catch {
-        if (active.current) setStatusError('We could not confirm your status. Check the conversation before sending it again.');
+        // A late failure must reach the sender without exposing the previous
+        // thread's details in another conversation or offering an automatic retry.
+        if (!active.current || !visible.current) {
+          if (kind === 'need_help' && login) {
+            Alert.alert('Request for help', result.error === 'not_sent'
+              ? 'Your request for help was not sent. Return to the earlier conversation to try again.'
+              : 'We could not confirm your request for help. Check the earlier conversation before sending it again.');
+          }
+          return;
+        }
+        const message = result.message ?? 'Your status was not sent.';
+        setStatusError(message);
+        if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
       } finally {
         posting.current = false;
         if (active.current) setStatusBusy(false);

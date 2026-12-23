@@ -2012,7 +2012,7 @@
         "docs/architecture/telegraph-phase0-inventory.md": "91cf0f2a63da7d6231f408e6b03ac7b5fa381f92",
         "travel-buddy-standalone/app/messages/[id].tsx": "8ca906ea814d28a9070760fa610463f8f699cd11",
         "travel-buddy-standalone/src/components/TelegraphSuggestionTray.tsx": "dbca2d26f12e94918f71e8253ff5ffd461f67c6d",
-        "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "2c0a5f6443e0c79281a533556cdbc25281ea968b",
+        "travel-buddy-standalone/src/features/telegraph/__tests__/safetyModeBar.component.test.tsx": "69ee7fb3edbee74196d7a3f5c6ce6317daf2fc51",
         "artifacts/api-server/src/routes/notifications.ts": "7649d352435cd5f390c84c07860a9829a1cb11df",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "4d8dff774d314b73fe121e46cae549f50fe4a0d1",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "23d819870823d8511f468ea061a72095d52b2427",
