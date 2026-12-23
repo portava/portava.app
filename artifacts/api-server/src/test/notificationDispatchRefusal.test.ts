@@ -5,6 +5,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { pushAttemptIsInterim } from "../lib/pushRetryQueue.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
 import { REFUSED_AUDIENCE, _setTestRetryAudience } from "../lib/pushRetryQueue.js";
@@ -25,7 +26,7 @@ function fake(opts: { fail?: string[]; record?: "fails" | "stored-reply-lost"; s
   const claim: Row & { gone?: boolean } = { id: CLAIM.id, claim_nonce: CLAIM.nonce, status: "processing", user_id: USER, notification_id: NOTICE, payload: { early: "true" } };
   const attempts: Row[] = [...(opts.attempts ?? [])];
   const from = (table: string) => {
-    let verb = "select"; let row: Row | null = null; let after = ""; const eqs: Array<[string, unknown]> = [];
+    let verb = "select"; let row: Row | null = null; let after = ""; let cols = ""; const eqs: Array<[string, unknown]> = [];
     const answer = () => {
       log.push(`${verb} ${table}`);
       if (opts.fail?.includes(table)) return { data: null, error: { message: "unreadable", code: "XX000" } };
@@ -36,11 +37,14 @@ function fake(opts: { fail?: string[]; record?: "fails" | "stored-reply-lost"; s
         return { data: attempts.filter((a) => String(a.id) > after && eqs.every(([c, v]) => a[c] === v)), error: null };
       }
       if (table === "push_retry_queue" && verb === "delete") { claim.gone = true; return { data: [], error: null }; }
-      return { data: opts.rowsOf?.[table] ?? [], error: null, count: 0 };
+      // Review N58: only the columns that were asked for come back, as from the database. A select that forgets a column the rule needs turns the tests red.
+      const only = (r: Row) => (cols && cols !== "*" ? Object.fromEntries(cols.split(",").map((c) => c.trim()).filter((c) => c in r).map((c) => [c, r[c]])) : r);
+      return { data: (opts.rowsOf?.[table] ?? []).map(only), error: null, count: 0 };
     };
     const chain: Record<string, unknown> = new Proxy({}, { get: (_t, key: string) => {
       if (key === "then") return (ok: (v: unknown) => unknown, no?: (e: unknown) => unknown) => Promise.resolve(answer()).then(ok, no);
       if (key === "maybeSingle" || key === "single") return () => { const a = answer(); return Promise.resolve({ ...a, data: Array.isArray(a.data) ? a.data[0] ?? null : a.data }); };
+      if (key === "select") return (c?: string) => { if (verb === "select" && typeof c === "string") cols = c; return chain; };
       if (key === "eq") return (c: string, v: unknown) => { eqs.push([c, v]); return chain; };
       if (key === "gt") return (_c: string, v: string) => { after = v; return chain; };
       if (key === "update" || key === "insert" || key === "upsert" || key === "delete") return (p?: Row) => { verb = key; row = p ?? null; return chain; };
@@ -435,6 +439,133 @@ describe("corrections after the review of bbb94fcaa (N38, N39, N43)", () => {
   });
 });
 
+describe("D38-1 through route(): a phone whose sign-in has ended is not sent to (owner decision of 2026-12-22)", () => {
+  const PHONE = "ExponentPushToken[signed-out-phone]"; const TABLET = "ExponentPushToken[tablet]";
+  const S_PHONE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"; const S_TABLET = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const at = "2026-12-22T10:00:00.000Z";
+  const send = async (ended: string[], fn: "there" | "missing" = "there", what: Partial<NotificationRow> = {}, registered = true) => {
+    const { _resetPushSessionGate } = await import("../lib/pushSessionGate.js");
+    _resetPushSessionGate();
+    const devices = (where: string): Row[] => !registered ? [] : where.includes("auth_session_id")
+      ? [{ id: "d1", user_id: USER, push_token: PHONE, last_used_at: at, auth_session_id: S_PHONE, auth_session_at: at },
+         { id: "d2", user_id: USER, push_token: TABLET, last_used_at: at, auth_session_id: S_TABLET, auth_session_at: at }]
+      : [{ push_token: PHONE }, { push_token: TABLET }];
+    // The profile's copy is the signed-out phone's address, as it is when that phone registered last.
+    const w = world({ claim: "gone", rows: { notification_devices: devices, profiles: { expo_push_token: registered ? PHONE : null }, feature_flags: flags(false), notifications: stored() } });
+    (w.db as unknown as { rpc: unknown }).rpc = async (name: string, args: { p_session_ids: string[] }) => name !== "auth_sessions_ended" ? { data: null, error: null }
+      : fn === "missing" ? { data: null, error: { code: "PGRST202", message: "Could not find the function public.auth_sessions_ended" } }
+      : { data: args.p_session_ids.filter((sid) => ended.includes(sid)), error: null };
+    const sentTo: string[] = [];
+    _setTestFetch((async (_url: unknown, init: { body: string }) => {
+      const messages = JSON.parse(init.body) as Array<{ to: string }>;
+      sentTo.push(...messages.map((m) => m.to));
+      return { ok: true, status: 200, json: async () => ({ data: messages.map(() => ({ status: "ok", id: "t-1" })) }) };
+    }) as unknown as typeof fetch);
+    _setTestRetryAudience(async () => true);
+    const error = await routed(w, notice(what));
+    _resetPushSessionGate();
+    return { error, sentTo: sentTo.sort(), log: w.log, attempts: w.attempts, queued: w.newClaims };
+  };
+
+  it("only the tablet receives the push, also not through the profile's copy, and no registration is removed", async () => {
+    const out = await send([S_PHONE]);
+    assert.deepEqual([out.error, out.sentTo], ["", [TABLET]], out.log.join(" | "));
+    assert.equal(out.log.some((l) => l.startsWith("delete notification_devices")), false, out.log.join(" | "));
+  });
+
+  it("the control: with both sessions alive both receive it, and without the function in the database nothing changes", async () => {
+    assert.deepEqual((await send([])).sentTo, [PHONE, TABLET].sort());
+    const old = await send([S_PHONE], "missing");
+    assert.deepEqual([old.sentTo, old.log.some((l) => l.startsWith("delete notification_devices"))], [[PHONE, TABLET].sort(), false]);
+  });
+
+  it("both sessions ended: nothing is sent", async () => {
+    const out = await send([S_PHONE, S_TABLET]);
+    assert.deepEqual(out.sentTo, [], out.log.join(" | "));
+  });
+
+  it("N47, the reproduction: a help alert whose only phones have ended sessions is queued with its own reason, not recorded as lost", async () => {
+    const out = await send([S_PHONE, S_TABLET]);
+    assert.deepEqual([out.error, out.sentTo], ["", []], out.log.join(" | "));
+    // Review N62: the record carries the interim text, so a dispatch that dies before the queue row leaves no "outcome" behind.
+    assert.deepEqual(out.attempts.map((a) => [a.status, a.error_message]), [["failed", "push_address_session_ended; queued for retry"]]);
+    assert.equal(pushAttemptIsInterim(out.attempts[0]!.status, out.attempts[0]!.error_message), true);
+    assert.deepEqual(out.queued.map((q) => q.last_error), ["push_address_session_ended"]);
+  });
+
+  it("N62, joined on one claim: the dispatch dies between its record and its queue row, the phone registers again, and the alert is sent once", async () => {
+    const { _resetPushSessionGate } = await import("../lib/pushSessionGate.js");
+    const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
+    _resetPushSessionGate();
+    let ended = [S_PHONE]; const fail: Array<"claim-insert"> = ["claim-insert"];
+    const devices = (where: string): Row[] => where.includes("auth_session_id") ? [{ id: "d1", user_id: USER, push_token: PHONE, last_used_at: at, auth_session_id: S_PHONE, auth_session_at: at }] : [{ push_token: PHONE }];
+    const w = world({ claim: "held", fail, rows: { notification_devices: devices, profiles: { expo_push_token: PHONE }, feature_flags: flags(false), notifications: stored() } });
+    (w.db as unknown as { rpc: unknown }).rpc = async (name: string, args: { p_session_ids: string[] }) => name !== "auth_sessions_ended" ? { data: null, error: null } : { data: args.p_session_ids.filter((sid) => ended.includes(sid)), error: null };
+    const sentTo: string[] = [];
+    // The provider stand-in is set before EACH step: routed() takes it away when it returns, and without one the real provider would be asked.
+    const counted = () => { _setTestFetch((async (_url: unknown, init: { body: string }) => {
+      const messages = JSON.parse(init.body) as Array<{ to: string }>; sentTo.push(...messages.map((m) => m.to));
+      return { ok: true, status: 200, json: async () => ({ data: messages.map(() => ({ status: "ok", id: "t-1" })) }) };
+    }) as unknown as typeof fetch); _setTestRetryAudience(async () => true); };
+    try {
+      // 1. The first dispatch: every address has an ended sign-in. It records the deferral, and its queue row is never stored.
+      counted();
+      const first = await routed(w, notice({}));
+      assert.equal(first, "Push retry enqueue unconfirmed");
+      assert.deepEqual([w.attempts.map((a) => [a.status, a.error_message]), w.seen.claimEnded, w.newClaims.length, sentTo],
+        [[["failed", "push_address_session_ended; queued for retry"]], false, 0, []], w.log.join(" | "));
+      // The worker's rule for that record: not an outcome, so the claim is carried out and does not give way to it.
+      assert.equal(pushAttemptIsInterim(w.attempts[0]!.status, w.attempts[0]!.error_message), true);
+      // 2. The phone signs in and registers again; the worker carries the same claim out (resumePush is what it calls).
+      ended = []; fail.length = 0; _resetPushSessionGate();
+      counted();
+      await new NotificationRouter(w.db).resumePush(notice({}), CLAIM, null);
+      assert.deepEqual([sentTo, w.attempts.at(-1)!.status, w.seen.claimEnded], [[PHONE], "sent", true], w.log.join(" | "));
+    } finally { _setTestFetch(null); _setTestRetryAudience(null); _resetPushSessionGate(); }
+  });
+
+  it("N47, the controls: an ordinary notice in the same state ends as 'no push tokens', and a person with no phone at all is still a lost alert", async () => {
+    const ordinary = await send([S_PHONE, S_TABLET], "there", { category: "trips", eventType: "trip.updated", priority: "normal", sourceType: null });
+    assert.deepEqual([ordinary.attempts.map((a) => [a.status, a.error_message]), ordinary.queued.length], [[["suppressed", "no push tokens"]], 0]);
+    const nobody = await send([], "there", {}, false);
+    assert.deepEqual([nobody.attempts.map((a) => [a.status, a.error_message]), nobody.queued.length], [[["suppressed", "no push tokens"]], 0]);
+  });
+});
+
+describe("N34: a sender is hidden by a block in either direction and by the privacy rule, and by nothing called ghost", () => {
+  const blocksDb = (rows: Array<{ blocker_id: string; blocked_id: string }>) => ({
+    from: (table: string) => {
+      const tests: Array<(r: Row) => boolean> = [];
+      const q: Record<string, unknown> = {
+        select: () => q, eq: (c: string, v: unknown) => { tests.push((r) => r[c] === v); return q; }, in: (c: string, v: unknown[]) => { tests.push((r) => v.includes(r[c])); return q; },
+        then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: table === "blocks" ? rows.filter((r) => tests.every((t) => t(r))) : [], error: null }).then(ok),
+      };
+      return q;
+    },
+  }) as unknown as SupabaseClient;
+
+  it("the audience check refuses when the recipient blocked the sender, when the sender blocked the recipient, and allows with no block", async () => {
+    const { noticeAudienceAllowed } = await import("../services/notifications/noticeAudience.js");
+    const ask = (rows: Array<{ blocker_id: string; blocked_id: string }>) =>
+      noticeAudienceAllowed(blocksDb(rows), { userId: USER, actorId: null, category: "location", sourceType: null, sourceId: null }, { senderId: SENDER }, { account: false });
+    assert.equal(await ask([{ blocker_id: USER, blocked_id: SENDER }]), false);
+    assert.equal(await ask([{ blocker_id: SENDER, blocked_id: USER }]), false);
+    assert.equal(await ask([{ blocker_id: SENDER, blocked_id: "someone-else" }]), true);
+    assert.equal(await ask([]), true);
+  });
+
+  it("the privacy rule is about the sender only: a recipient who is hidden still receives, and the guard's source names no ghost value", async () => {
+    const { NotificationPrivacyGuard } = await import("../services/notifications/NotificationPrivacyGuard.js");
+    // No senderId: the recipient's own location setting is never asked.
+    const f = fake({ rowsOf: { location_preferences: [{ location_mode: "off" }] } });
+    const out = await new NotificationPrivacyGuard(f.db).sanitise("t", "b", { recipientId: USER, category: "location", eventType: "location.arrived_destination" });
+    assert.deepEqual([out.blocked, f.log.includes("select location_preferences")], [false, false]);
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync(new URL("../services/notifications/NotificationPrivacyGuard.ts", import.meta.url), "utf8");
+    assert.equal(/===\s*['"]ghost['"]|['"]ghost['"]\s*[:?)]/.test(source), false, "no condition compares with, or answers, a ghost value");
+  });
+});
+
 describe("N50: only a presence notice about a hidden sender is held; a share the sender started is not", () => {
   const hiddenBy: Row[] = [{ location_mode: "off" }, { location_mode: "precise", sharing_paused: true }, { location_mode: "precise", discovery_visibility: "nobody" }];
   const ask = async (prefs: Row, eventType: string, fail = false) => {
@@ -452,7 +583,7 @@ describe("N50: only a presence notice about a hidden sender is held; a share the
     assert.equal(await ask({ location_mode: "precise", sharing_paused: false, discovery_visibility: "everyone" }, "location.nearby_traveler"), false);
   });
 
-  it("a location sent in a chat is not held (as before N34; the owner's question N51 is open)", async () => {
+  it("a location sent in a chat is not held (owner's decision N51, 2026-12-22)", async () => {
     assert.equal(await ask(hiddenBy[0]!, "telegraph.location"), false);
   });
 
@@ -462,7 +593,7 @@ describe("N50: only a presence notice about a hidden sender is held; a share the
 });
 
 // Review N68 (2026-12-23): a test that set no stand-in, or whose helper took it away (routed() above does), must not
-// reach the real provider. A probe did before this guard was added.
+// reach the real provider. One probe did; see the incident in the README.
 describe("N68: a push in a test run without a provider stand-in asks nobody", () => {
   it("the send throws and names the missing stand-in; the real fetch is not called", async () => {
     _setTestFetch(null);

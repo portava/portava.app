@@ -24,6 +24,7 @@ import { PushRetryQueue, MAX_PROVIDER_WAIT_MS, pushLifetimeMs, pushIsBacked, WAI
 import { _setTestFetch, _setTestPushTimeoutMs } from "../lib/push.js";
 import { providerWaitTooLong, _setTestRetryGate, _setTestPushStillWanted, SINGLE_ATTEMPT } from "../lib/pushRetryQueue.js";
 import { _setTestRetryAudience as _allowRetryAudience } from "../lib/pushRetryQueue.js";
+import { _resetPushSessionGate } from "../lib/pushSessionGate.js";
 
 // The fakes in this file do not model accounts, blocks or trips. The retry's audience check is
 // exercised with the real readers in notificationCutover.db.test.ts (S8) and by name below.
@@ -78,6 +79,8 @@ interface FakeClientOpts {
   noticeError?: { message: string };
   /** What the recipient's device rows hold now (a safety retry reads them). Omitted: the addresses queued for that person. */
   currentAddresses?: () => string[] | { message: string };
+  /** D38-1: addresses of the recipient whose registering sign-in has ended (lib/pushSessionGate.ts). Omitted: none. */
+  endedSessionAddresses?: () => string[];
   /** Answers for other tables a retry reads (message_thread_members, safe_return_sessions): the `data` of the reply. */
   tables?: Record<string, (query: { eq: Record<string, unknown>; gt: Record<string, unknown> }) => unknown>;
   /** How many of the next final writes (status sent or failed) are stored while their reply is lost. */
@@ -112,6 +115,7 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
     let hasSelect     = false;
     const eqFilters:  Record<string, unknown>   = {};
     const inFilters:  Record<string, unknown[]>  = {};
+    const notFilters = new Set<string>();
     const lteFilters: Record<string, unknown>   = {};
     const ltFilters:  Record<string, unknown>   = {};
     const gtFilters:  Record<string, unknown>   = {};
@@ -131,6 +135,7 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
       eq(col: string, val: unknown)   { eqFilters[col] = val; return b; },
       in(col: string, vals: unknown[]) { inFilters[col] = vals; return b; },
       neq()                           { return b; },
+      not(col: string)                { notFilters.add(col); return b; },
       order()                         { return b; },
       is()                            { return b; },
       gt(col: string, val: unknown)   { gtFilters[col] = val; return b; },
@@ -222,6 +227,11 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
       // The standard retry fixtures model a device that remains registered.
       // Revoked, reassigned and unreadable cases use the separate registry fixtures.
       // A safety retry asks for the recipient's addresses as they are now.
+      // D38-1: the ended-session check reads the registrations that name a session. Without `endedSessionAddresses` there are none, as before this check existed.
+      if (tableName === "notification_devices" && notFilters.has("auth_session_id")) {
+        const at = "2026-12-22T10:00:00.000Z";
+        return { data: (opts.endedSessionAddresses?.() ?? []).map((push_token, i) => ({ id: `ended-${i}`, user_id: (inFilters.user_id ?? [])[0], push_token, last_used_at: at, auth_session_id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, auth_session_at: at })), error: null };
+      }
       if (tableName === "notification_devices" && typeof eqFilters.user_id === "string") {
         const now = opts.currentAddresses?.()
           ?? queueRows.filter((r) => r.user_id === eqFilters.user_id).flatMap((r) => r.tokens as string[]);
@@ -265,6 +275,8 @@ function makeFakeClient(queueRows: Record<string, unknown>[] = [], opts: FakeCli
 
   return {
     from: builder as unknown as (t: string) => ReturnType<typeof builder>,
+    // Every session the ended-session check asks about has ended: the harness only hands it the ended registrations.
+    rpc: async (name: string, args: { p_session_ids?: string[] }) => (name === "auth_sessions_ended" ? { data: args.p_session_ids ?? [], error: null } : { data: null, error: null }),
     auth: { getUser: async () => ({ data: { user: null }, error: null }) },
     /** All rows passed to insert(), keyed by table name. */
     get insertedRows() { return insertedRows; },
@@ -5684,6 +5696,26 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     const waiting = life([], { marks: { eventAt: before(29) }, noticeId: NOTIF_ID, fake: { currentAddresses: () => [], notice: STANDS } });
     await waiting.run(300);
     assert.deepEqual([waiting.item.status, waiting.item.last_error, waiting.alarms.length], ["failed", "no current destination for this recipient", 1], "29 minutes old when queued: over inside five more");
+  });
+
+  it("D38-1, review N47: a help alert whose only phone has an ended sign-in waits, and is sent once when the phone registers again", async () => {
+    let ended = [PUSH_TOKEN];
+    const alert = life([], { noticeId: NOTIF_ID, fake: { notice: STANDS, endedSessionAddresses: () => ended }, beforeTick: (tick) => { if (tick === 6) ended = []; } });
+    _resetPushSessionGate();
+    await alert.run(300);
+    assert.deepEqual([alert.item.status, alert.sends.map((x) => x.tokens), alert.alarms.length], ["sent", [[PUSH_TOKEN]], 0]);
+    assert.ok(alert.sends[0]!.at >= 30, `sent only after the new registration (at ${alert.sends[0]!.at} s)`);
+  });
+
+  it("D38-1, review N47: without a new registration it ends with one alarm when the alert is no longer useful, and nothing was sent", async () => {
+    const alert = life([], { marks: { eventAt: before(29) }, noticeId: NOTIF_ID, fake: { notice: STANDS, endedSessionAddresses: () => [PUSH_TOKEN] } });
+    _resetPushSessionGate();
+    await alert.run(300);
+    assert.deepEqual([alert.item.status, alert.item.last_error, alert.sends.length, alert.alarms.length], ["failed", "no current destination for this recipient", 0, 1]);
+    // The control: the same alert with the sign-in alive is sent at once.
+    const alive = life([], { marks: { eventAt: before(29) }, noticeId: NOTIF_ID, fake: { notice: STANDS } });
+    await alive.run(300);
+    assert.deepEqual([alive.item.status, alive.sends.length, alive.alarms.length], ["sent", 1, 0]);
   });
 
   it("E: the pass that ends overdue safety rows while the switch is unreadable counts from the event too", async () => {

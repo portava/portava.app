@@ -32,7 +32,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { requireUser, sendError, safeSecretEquals } from "../lib/http.js";
 import { getGatedUser, isAccountGateRefusal, watchAccountRestriction } from "../lib/accountStateGate.js";
-import { bearerToken } from "../lib/deviceRevocation.js"; import { pushRemovalKey, removeRegistrationByKey, removalAttemptAllowed } from "../lib/pushDeviceRemoval.js";
+import { bearerToken } from "../lib/deviceRevocation.js"; import { registerWithSession } from "../lib/pushSessionGate.js"; import { pushRemovalKey, removeRegistrationByKey, removalAttemptAllowed } from "../lib/pushDeviceRemoval.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
 import { NotificationService, type NotificationCreateRefusal } from "../services/notifications/NotificationService.js";
@@ -331,17 +331,17 @@ router.post('/me/devices', async (req, res) => {
   const sc = getServiceClient() ?? client; const registeredAt = new Date().toISOString();
 
   // Bind the removal key to this registration, including its write time.
-  const { data, error } = await sc
+  const registration = (session: Record<string, unknown>) => sc
     .from('notification_devices')
     .upsert({
       user_id:      user.id,
       push_token:   parsed.data.pushToken,
       platform:     parsed.data.platform,
       label:        parsed.data.label ?? null,
-      last_used_at: registeredAt,
+      last_used_at: registeredAt, ...session,
     }, { onConflict: 'user_id,push_token' })
     .select('id')
-    .single();
+    .single(); const { data, error } = await registerWithSession(registration, bearerToken(req.headers.authorization), registeredAt);
 
   if (error) { sendError(res, 'db_error', error.message); return; }
 

@@ -14,7 +14,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { addressIsGone, isExpoPushAddress, pushEvidence, retryClassFor, sendPushNotification } from "../../lib/push.js";
-import { PushRetryQueue, takePushClaim, type StartedDispatch, acceptedAddresses, noticeEventAt, noticePushExpired, noticePushTtlSeconds, providerWaitTooLong, LOST_ALERT_RECORD, REFUSED_AUDIENCE, SINGLE_ATTEMPT, SINGLE_ATTEMPT_KIND, TOO_OLD, WAIT_TOO_LONG } from "../../lib/pushRetryQueue.js"; import { noticeAudienceAllowed } from "./noticeAudience.js";
+import { PushRetryQueue, takePushClaim, type StartedDispatch, acceptedAddresses, noticeEventAt, noticePushExpired, noticePushTtlSeconds, providerWaitTooLong, LOST_ALERT_RECORD, REFUSED_AUDIENCE, SINGLE_ATTEMPT, SINGLE_ATTEMPT_KIND, TOO_OLD, WAIT_TOO_LONG } from "../../lib/pushRetryQueue.js"; import { noticeAudienceAllowed } from "./noticeAudience.js"; import { endedSessionAddressesOf } from "../../lib/pushSessionGate.js";
 import { isFlagEnabled, readFlagState } from "../../lib/featureFlags.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
 import { NotificationPrivacyGuard } from "./NotificationPrivacyGuard.js";
@@ -337,7 +337,7 @@ export class NotificationRouter {
         .from('profiles')
         .select('expo_push_token')
         .eq('id', userId)
-        .maybeSingle();
+        .maybeSingle(); const endedSessions = deferred ? new Set<string>() : await endedSessionAddressesOf(this.db, userId); // D38-1: not to a phone whose sign-in has ended
 
       // Deduped: the legacy profiles.expo_push_token was populated from the same
       // Expo token that later landed in devices.push_token, so for most users
@@ -348,7 +348,7 @@ export class NotificationRouter {
           [
             ...((devices ?? []) as any[]).map((d: any) => d.push_token as string),
             (profile as any)?.expo_push_token ?? null,
-          ].filter(Boolean),
+          ].filter((t) => Boolean(t) && !endedSessions.has(t)),
         ),
       ];
 
@@ -400,7 +400,7 @@ export class NotificationRouter {
         );
       }
 
-      if (!deferred && !tokens.some(isExpoPushAddress)) { // none at all, or none the provider client would send to: that reached nobody, and is not "sent"
+      if (!deferred && safetyPush && endedSessions.size > 0 && !tokens.some(isExpoPushAddress)) deferred = ADDRESS_SESSION_ENDED; /* review N47 */ if (!deferred && !tokens.some(isExpoPushAddress)) { // none at all, or none the provider client would send to: that reached nobody, and is not "sent"
         // The alarm comes before the record here and below: a recorded loss ends every other claim of the notice, so it must prove that the alarm was raised.
         if (safetyPush) routerAlarm({ notificationId: notification.id, userId }, 'NotificationRouter: ALARM — a safety push has no address to go to; only the in-app notice exists');
         await this.logAttempt(notification.id, userId, 'push', 'suppressed', 'no push tokens', safetyPush ? LOST_ALERT_RECORD : {});
@@ -512,7 +512,7 @@ export class NotificationRouter {
         // the kill-switch and registry tests); the retry worker writes the final one.
         const attemptId = await this.logAttemptReturnId(
           notification.id, userId, 'push', deferred === SWITCH_UNREADABLE || deferred === CATEGORY_FLAG_UNREADABLE ? 'suppressed' : deferred ? 'failed' : 'pending',
-          deferred === SWITCH_UNREADABLE || deferred === CATEGORY_FLAG_UNREADABLE || deferred === PREFERENCES_UNREADABLE ? `${deferred}; queued for retry` : deferred ?? 'transient failure — retry requested', // the registry reason is pinned exactly
+          deferred === SWITCH_UNREADABLE || deferred === CATEGORY_FLAG_UNREADABLE || deferred === PREFERENCES_UNREADABLE || deferred === ADDRESS_SESSION_ENDED /* review N62: an interim record, not an outcome */ ? `${deferred}; queued for retry` : deferred ?? 'transient failure — retry requested', // the registry reason is pinned exactly
           { tokenCount: tokens.length },
         );
 
@@ -886,6 +886,13 @@ const SWITCH_UNREADABLE = "push switch unreadable";
 const PREFERENCES_UNREADABLE = "preferences_unreadable";
 /** A safety notice whose category kill switch (COMPASS_<CATEGORY>_SAFETY_BLOCK) could not be read at its first dispatch: queued, not dropped. */
 export const CATEGORY_FLAG_UNREADABLE = "category safety switch unreadable";
+/**
+ * Review N47. A safety push whose only addresses belong to phones whose sign-in has ended (D38-1) is not recorded as
+ * lost at once: a phone that signs in again registers within seconds. It is queued with this reason, and the retry
+ * worker waits for an address while the alert is still useful, then ends it as "no current destination", as it does
+ * for a safety retry that finds no address.
+ */
+const ADDRESS_SESSION_ENDED = "push_address_session_ended";
 /** Stands in for the two address reads of a push that is already deferred: the retry worker reads the addresses itself. */
 const NOT_READ: { data: any; error: any } = { data: null, error: null };
 

@@ -777,15 +777,10 @@ it can: repeated, never lost.
   a refusal: nothing is written on the claim, the handoff stays, and a later
   pass tries again. Nothing is sent while the setting is unknown. The first
   send in NotificationService still suppresses, as before.
-- N34, found while writing the database case for a worker's refusal, NOT
-  repaired and not decided: the privacy guard blocks a location or Safe
-  Return notice when the sender's `location_preferences.location_mode` is
-  `ghost`. The check constraint of that column (baseline, and migration
-  0131) allows `off`, `city_only`, `nearby`, `live_during_activity`,
-  `trusted_circle_live`, `precise` and `city`, not `ghost`. By the files in
-  this repository no row can hold the value, so the guard's Ghost Mode block
-  can only come from an unreadable read. Whether `off` (or another stored
-  value) is meant to hide the sender is a product decision.
+- N34, found while writing the database case for a worker's refusal:
+  the privacy guard looked for `location_preferences.location_mode =
+  'ghost'`, a value the column's check constraint does not allow. DECIDED by
+  the owner on 2026-12-22 and repaired, see "Owner decisions of 2026-12-22".
 - The start call cannot keep answering "no" for a handoff that stays: when it
   refuses because of an attempt, a dismissal or an expiry it deletes the
   handoff in the same call (migration 4362), so the next look finds none.
@@ -834,6 +829,183 @@ than before.
   or on waitlist and the recipient's offer still runs. An unreadable row
   keeps the retry queued. Limit: an offer that was withdrawn and made again
   lets the first offer's retry through (same text, a true offer).
+
+### Owner decisions of 2026-12-22 (N34, D38-1, two notices, check-only branch)
+
+The owner's words:
+
+- N34: "Use the existing supported privacy and blocking rules to hide a
+  sender. Do not introduce or rely on `ghost`."
+- D38-1: "The server must stop sending notifications to ended sessions. Also
+  implement client-side push deregistration on sign-out as a secondary
+  safeguard."
+- Timeout and co-host notices: "Yes, add both to your assignment, including
+  regression tests."
+- Check-only branch: "Keep it for verification and review. Remove it once
+  validation is complete and its findings are recorded."
+
+Branch `claude/rc-notification-owner-decisions-r8`, on top of `3f7146819`.
+No database has run any of it.
+
+**N34.** The guard's sender rule now uses the supported rule,
+`lib/invisibleMode.ts`: a sender is hidden when location is off, sharing is
+paused, or discovery is set to nobody. An unreadable read still blocks and
+says so (`unreadable`), as before. No row is the product default, which
+shares. Blocks between the people were already enforced by the audience
+check (`noticeAudience.ts`) on the first send, on a stored dispatch and on a
+retry; nothing was added there.
+
+- It applies to notices of category `location` that name a sender.
+- OPEN, not decided: Safe Return notices (`safe_return`) are left as they
+  were. Only an unreadable read holds them. Applying the rule to them would
+  hold back a missed check-in alert about a person who has location off,
+  which removes a safety exemption (decision E keeps those). Whether a hidden
+  sender's Safe Return alert should be held is the owner's.
+- The block reason stays `ghost_mode` and the level `ghost_hidden`: both are
+  stored and compared elsewhere; only the rule behind them changed.
+- Tests: `notificationDispatchRefusal.test.ts` (N34, and the N23 and N32
+  cases now use the stored value `off` on a location notice),
+  `notifications.test.ts`.
+- No condition in the server source compares with or answers a `ghost`
+  value any more (the only remaining uses of the word are the stored reason
+  names above, a log line a test pins, and the trip crew's own Ghost Mode
+  column `ghost_mode_enabled`, which is a different, stored setting).
+  Blocks are tested in both directions through the audience check.
+
+**D38-1, server.** `lib/pushSessionGate.ts`. A registration writes the Auth
+session that makes it, in the same upsert as the address. Before addresses
+are used, the database is asked which of those sessions have ended; their
+addresses are left out for that account. Nothing is removed: the next
+registration from that phone renews the row (reviewer's condition 2).
+
+- Where it is asked: the shared send function `sendPushWithRetry` (every
+  sender that reads only the profile's copy of an address passes it), the
+  router's first send, a queued retry directly before it sends
+  (`registeredDestinations`, so a retry queued before sign-out is covered and
+  a safety retry too), the stamp milestone push that calls the provider
+  itself (`StampAwardEngine.ts`), and the Need Help reach estimate. The match
+  is account AND address.
+- A session listed in the account's `revoked_device_sessions` counts as
+  ended; the function in the draft reads that.
+- NEEDS A MIGRATION that this branch does not contain: two columns on
+  `notification_devices` and one function that reads `auth.sessions`. Draft
+  without a number: [disposable proposal](../../../artifacts/api-server/src/test/db/fixtures/pushEndedSessionsProposal.sql). Codex
+  numbers it. Without it the code finds the columns or the function missing,
+  remembers that for a minute and changes nothing; the registration repeats
+  its upsert without the session columns.
+- The draft refuses to install where `auth.sessions` is missing. The
+  repository's local auth stub has no such table, so the database jobs need
+  it added to the stub (Codex's file) before the reviewer's case S1 can run.
+- Mixed versions: a server from before this change renews `last_used_at` and
+  leaves the session columns. The session id is therefore only believed while
+  `auth_session_at` equals `last_used_at`. Rows without a session are kept.
+  So during a cutover or after a rollback no live phone is dropped, and a
+  phone registered only by old servers is not protected.
+- Unknown is not ended (reviewer's condition 3): no session, no column, no
+  function or a failed read all send as today, and a failed read is logged.
+- When every address of a safety alert is left out, the existing paths for
+  "no destination" apply (the router's no-address record, the retry's end
+  without a destination). No new alarm was added.
+- Rollback: drop the function, then the columns; the code keeps working.
+  Account deletion already removes the rows by user. The data-export register
+  needs a line for the two columns (not written here).
+- Cost: one more read per address lookup, and one function call when a
+  registration names a session.
+- Tests: `pushSessionGate.test.ts` (14), three through `route()` in
+  `notificationDispatchRefusal.test.ts`. The database case S1 is not written:
+  it needs the migration in the chain and `auth.sessions` in the stub.
+
+**D38-1, app.** `travel-buddy-standalone/src/services/pushTokenService.ts`,
+`src/hooks/usePushToken.ts`. The registration (device id and removal key) is
+kept in the phone's secure store. Sign-out falls back to it when nothing is
+in memory (the fault's case 2). A removal that failed or timed out at
+sign-out is marked pending and finished while nobody is signed in, at start
+and when the app returns to the front, through `POST
+/api/devices/:id/unregister` with the removal key and no session (case 1).
+Nothing is sent with the outgoing account's credentials after sign-out.
+
+- The key is not stored on the server: an HMAC over the row's id, owner and
+  `last_used_at`, under a secret derived from the service role key
+  (`lib/pushDeviceRemoval.ts`). A registration renewed by a later sign-in has
+  a new key, so a leftover removal cannot remove it. It can remove that one
+  registration and nothing else.
+- The route is public and has no session. It is behind the public rate limit
+  of `app.ts` like every route.
+- A server that gives no key (older) leaves the app as before: one try at
+  sign-out, nothing later.
+- Reviewer's point: once the server leaves out a phone whose session ended,
+  a phone that signs in again and whose new registration does not get through
+  would stay silent, help alerts included. The hook therefore tries the
+  registration again (15 s, 1 min, then every 5 min, and on return to the
+  front) until the server confirms it. A build from before this change tries
+  once per sign-in or start, as before; with the server check installed that
+  build can stay silent until its next start. LIMIT, for the rollout: install
+  the migration only when the app version with the retry is the minimum.
+- Tests: `pushDeviceRemoval.test.ts` (10),
+  `pushTokenService.signOutUnregister.test.ts` (9 new). The hook's own effect
+  is not tested; no phone has run it.
+
+### Review of the owner-decision branch (N44 to N60, 2026-12-23)
+
+The independent review of the first four commits found ten points to close.
+What was done, by point:
+
+| Point | State | What changed |
+|---|---|---|
+| N44 | closed | The app kept its registration under a name with a colon, which the phone's secure store refuses, so nothing was kept. The name is now `portava.push_registration_v1`; a failed write is logged once, without the value |
+| N45 | OWNER | Ordinary sign-out ends every session of the account (`services/auth.ts`). With the server check, signing out on one phone silences the person's other phones. Not changed here: it changes behaviour and is with the owner |
+| N46 | closed | The app registers again when the session is replaced while the person stays signed in. The server no longer deletes anything. A mounted-hook test covers the failed registration and the retry |
+| N47 | closed | A safety push whose only addresses belong to ended sessions is queued with the reason `push_address_session_ended` and waits for an address, instead of being recorded as lost |
+| N48 | closed | The server check no longer clears or deletes anything, so there is no partial removal |
+| N49 | closed | The check is in the shared send function and before the stamp push |
+| N50 | closed | The N34 rule applies to presence notices only (`location.nearby_traveler`). A Safe Return live share reaches the chosen contact whatever the sharer's settings. An unreadable setting still holds every location notice that names a sender, as before |
+| N51 | decided | A location sent in a chat by a hidden sender, and a live share to chosen people, are sent. Owner, 2026-12-22: "Yes to both" (relayed by the reviewer). Only `location.nearby_traveler` is held; the presence list is final |
+| N52 | closed | The app keeps who a registration belongs to, and a list of removals still to finish. One account's session never asks for another account's registration; a pending removal is finished with its own key, also while somebody else is signed in |
+| N53 | closed | A registration answer that arrives during or after sign-out is removed with its key and is not kept as the current one |
+| N54 | closed, untested on the screens | The two other sign-outs (account access, password recovery) make the same removal step. Tested at the service; the two screens have no test of their own for it |
+| N55 | closed | A registration renewed while a keyed removal runs keeps its row and gets its copies back; the answer is "refused" |
+| N56 | no longer applies | The server check removes nothing, so two notices at once judge the same rows |
+| N57 | closed by the draft | The draft function counts a revoked device session as ended, so an unlinked phone revoked from another device is left out once the migration is installed |
+| N58 | closed | The test stand-in returns only the selected columns; a select without `sharing_paused` turns two tests red. The older stand-in in `notifications.test.ts` was left as it is (shared) |
+| N59 | closed | The keyed removal route has its own limit of 20 a minute per caller address, counted in each server process. The app keeps the removal pending on "too many requests" |
+| N60 | open | Whether sessions ended by an inactivity limit, a maximum length or "one session per user" are visible to the draft function is not known. Record the project's three Auth settings before the draft is numbered |
+
+A second reading added four points, all closed:
+
+| Point | What changed |
+|---|---|
+| N61 | A sign-out on the account-access or password-recovery path removes the registration first. If the sign-out itself then fails, the person stays signed in: the screen now asks for the registration again and the mounted hook makes it. Tested on the screen and in the hook, with the removal succeeding and failing |
+| N62 | The record of a help alert deferred for ended sign-ins now carries "; queued for retry", so a dispatch that dies before its queue row does not leave a record that counts as final. A joined test (since `0f7465084`) kills the dispatch between its record and its queue row and carries the same claim out after a new registration: sent once. The worker's own loop is not run in it; its rule is tested apart |
+| N63 | A sign-out that does not say who is leaving reads the account from the session's token (bounded to half a second) |
+| N64 | The sign-out counter is read before the token is fetched |
+| N66 | The password-recovery sign-out asks for the registration again whenever no sign-out follows its removal step: also when the sign-out throws, and when another account took the session during the removal |
+| N68 | Tests only. `sendPushNotification` throws in a test run that set no provider stand-in, instead of falling back to the real network |
+
+**Incident, 2026-12-23, excluded from evidence.** While the joined N62 test was being written, one probe run outside the sandbox made one real request to the push provider: a message to the made-up address `ExponentPushToken[signed-out-phone]`, with no user data and no credential. Cause: the helper `routed()` in `notificationDispatchRefusal.test.ts` takes the stand-in away when it returns, and the probe sent again without setting one. N68 closes that way out.
+
+Two more things changed with these:
+
+- The removal key is now derived from the server's session secret
+  (`SESSION_SECRET`, required at start), not from the database service key,
+  so the file names no database credential. Changing that secret makes
+  outstanding keys useless; the app gives such a removal up and the server
+  check still applies.
+- Because the check now sits in the shared send function, the three missing
+  database names are also reported by the flag prerequisite check
+  (`check:flag-schema-prerequisites`), under `push_notifications_enabled`.
+  That makes three checks red on this branch until the draft has a number:
+  the schema reference check, the production column scan and the flag
+  prerequisite check. All three name only `auth_sessions_ended`,
+  `notification_devices.auth_session_id` and `auth_session_at`.
+
+Rollout order asked for by the review: the app build with N44 to N46 as the
+minimum version, then the server, then the migration.
+
+Found on the way, outside this assignment: every name in `SECURE_KEYS`
+(`travel-buddy-standalone/src/lib/secureStore.ts`) still has a colon, the
+form the secure store refuses. `nativeSessionStore.ts` already treats such
+names as the old form. Whether anything still writes under them was not
+checked here.
 
 ### Where the alarm is logged
 
