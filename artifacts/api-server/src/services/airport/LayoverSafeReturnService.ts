@@ -666,14 +666,52 @@ export async function guardLayoverSafeReturnMutation(db: SupabaseClient, userId:
   if (!bound.ok || !bound.link) return bound.ok ? {ok:true} : bound;
   if (action==="extend") return {ok:false,status:403,reason:"layover_deadline_cannot_extend"};
   if (action==="confirm") {
-    const checkpoints=await readTravellerCheckpoints(db,bound.link.layover_session_id,Date.now());
-    if (!checkpoints.ok) return {ok:false,status:503,reason:"airport_presence_unavailable"};
-    return airportPresenceFrom(checkpoints.checkpoints)==="airside" ? {ok:true} : {ok:false,status:403,reason:"record_airport_arrival_on_layover"};
+    // An ended layover takes no arrival report any more, so the person's own "I'm safe" is the only way left to close its timer.
+    const live=await readLinkedLayoverLive(db,userId,bound.link.layover_session_id);
+    if (live===false) return {ok:true};
+    const arrival=await inTime<{ok:true} | ReturnProductRefusal>(airportArrivalReported(db,bound.link.layover_session_id),{ok:false,status:503,reason:"airport_presence_unavailable"});
+    // Not known whether the layover still runs: refused for now with a retryable answer. The timer stays open and still alerts;
+    // a reported arrival closes it all the same, and so does the next press once the layover can be read.
+    return arrival.ok || live ? arrival : {ok:false,status:503,reason:"layover_unavailable"};
   }
   const context=await prepareLayoverSafeReturn(db,userId,bound.link.layover_session_id);
   if (!context.ok) return context;
   const sync=await syncLayoverSafeReturnDeadline(db,context.session.id,context.record);
   return sync.ok ? {ok:true} : {ok:false,status:503,reason:sync.reason};
+}
+async function airportArrivalReported(db:SupabaseClient,layoverId:string): Promise<{ok:true} | ReturnProductRefusal> {
+  const checkpoints=await readTravellerCheckpoints(db,layoverId,Date.now());
+  if (!checkpoints.ok) return {ok:false,status:503,reason:"airport_presence_unavailable"};
+  return airportPresenceFrom(checkpoints.checkpoints)==="airside" ? {ok:true} : {ok:false,status:403,reason:"record_airport_arrival_on_layover"};
+}
+const LINKED_LAYOVER_LIMIT_MS=2_000;
+/** A read that throws or does not answer in time counts as one that failed. */
+async function inTime<T>(read:Promise<T>,failed:T):Promise<T> {
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try {return await Promise.race([read,new Promise<T>(resolve=>{timer=setTimeout(()=>resolve(failed),LINKED_LAYOVER_LIMIT_MS);})]);}
+  catch {return failed;} finally {clearTimeout(timer);}
+}
+/**
+ * Whether the layover of a timer still runs; undefined when that could not be read. A layover that is gone does not run.
+ * A departure in the past ends it too: the sweep that stores 'expired' (expireOldSessions) runs only when somebody opens a layover list.
+ */
+async function readLinkedLayoverLive(db:SupabaseClient,userId:string,layoverId:string): Promise<boolean|undefined> {
+  return inTime<boolean|undefined>((async()=>{
+    const {data,error}=await db.from("layover_sessions").select("status,departure_time").eq("id",layoverId).eq("user_id",userId).maybeSingle();
+    if (error) { logger.warn({ code: error.code, degraded: true }, "layover of a Safe Return timer unreadable"); return undefined; }
+    return !!data && (LAYOVER_LIVE_SESSION_STATUSES as readonly string[]).includes(data.status) && !(Date.parse(data.departure_time)<Date.now());
+  })(),undefined);
+}
+type TimerLayover={layover:{id:string;live:boolean}|null}|{layoverUnread:true};
+/** For the owner's own reading of their timer: which layover it belongs to. A failure is told as one and never thrown, so that it cannot hide the timer. */
+export async function readTimerLayover(db:SupabaseClient,userId:string,safeReturnId:string): Promise<TimerLayover> {
+  return inTime<TimerLayover>((async():Promise<TimerLayover>=>{
+    const bound=await readLayoverSafeReturnLink(db,userId,safeReturnId);
+    if (!bound.ok) return {layoverUnread:true};
+    if (!bound.link) return {layover:null};
+    const id=bound.link.layover_session_id, live=await readLinkedLayoverLive(db,userId,id);
+    return live===undefined ? {layoverUnread:true} : {layover:{id,live}};
+  })(),{layoverUnread:true});
 }
 /** Called only AFTER the traveller's AIRPORT_REENTRY checkpoint is persisted. No location or contact inference. */
 export async function closeLayoverSafeReturnAtAirport(db:SupabaseClient,userId:string,sessionId:string): Promise<{ok:true;closed:boolean} | {ok:false;reason:string}> {
@@ -682,8 +720,8 @@ export async function closeLayoverSafeReturnAtAirport(db:SupabaseClient,userId:s
     const {data,error}=await db.from("layover_safe_return_links").select("safe_return_session_id").eq("layover_session_id",sessionId).eq("user_id",userId).maybeSingle();
     if (error) { logger.warn({ code: error.code, degraded: true }, "layover Safe Return link unreadable at airport re-entry — close unavailable"); return {ok:false,reason:"safe_return_close_unavailable"}; }
     if (!data) return {ok:true,closed:false};
-    const guard=await guardLayoverSafeReturnMutation(db,userId,data.safe_return_session_id,"confirm");
-    if (!guard.ok) return {ok:false,reason:guard.reason};
+    const arrival=await airportArrivalReported(db,sessionId);
+    if (!arrival.ok) return {ok:false,reason:arrival.reason};
     const result=await confirmReturnProduct(db,data.safe_return_session_id,userId);
     if(result.outcome==="unavailable")return {ok:false,reason:"safe_return_close_unavailable"}; if(result.outcome==="ok")return {ok:true,closed:true}; const existing=await readReturnProduct(db,data.safe_return_session_id,userId);return existing.ok && existing.value && ["safe","cancelled"].includes(existing.value.status) ? {ok:true,closed:true} : {ok:false,reason:"safe_return_close_unavailable"};
   } catch { return {ok:false,reason:"safe_return_close_unavailable"}; }

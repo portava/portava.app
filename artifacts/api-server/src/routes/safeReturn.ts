@@ -573,7 +573,7 @@ router.get("/me/safe-return/sessions/active", async (req, res) => {
     );
     return;
   }
-  res.status(200).json({ session: active.value ? toPublicSession(active.value) : null });
+  res.status(200).json({ session: active.value ? { ...toPublicSession(active.value), ...await readTimerLayover(db, user.id, active.value.id) } : null });
 });
 
 // ── POST /api/me/safe-return/sessions/:id/extend ─────────────────────────────
@@ -598,7 +598,7 @@ router.post("/me/safe-return/sessions/:id/extend", async (req, res) => {
 
   const extendGuard = await guardLayoverSafeReturnMutation(db, user.id, req.params.id, "extend");
   if (!extendGuard.ok) {
-    res.status(extendGuard.status).json({ error: extendGuard.reason });
+    refuseForLayover(res, extendGuard);
     return;
   }
   const extended = await extendTimer(db, req.params.id, user.id, parsed.data.minutes, parsed.data.reviewedTimer);
@@ -635,7 +635,7 @@ router.post("/me/safe-return/sessions/:id/confirm", async (req, res) => {
   if (!parsed.success) { sendError(res, "invalid_payload"); return; }
   const confirmGuard = await guardLayoverSafeReturnMutation(db, user.id, req.params.id, "confirm");
   if (!confirmGuard.ok) {
-    res.status(confirmGuard.status).json({ error: confirmGuard.reason });
+    refuseForLayover(res, confirmGuard);
     return;
   }
   const confirmed = await confirmSafe(db, req.params.id, user.id, parsed.data.reviewedTimer);
@@ -1365,7 +1365,7 @@ async function noticeLiveShareRecipient(
 
 import { planScopeAdmitsViewer } from "../domain/trips/policies/privateAnchorAccess.js";
 import { planItemAccessFor, withholdPrivatePlanItems } from "../services/safeReturn/safeReturnPlanItemAccess.js";
-import { prepareLayoverSafeReturn, bindLayoverSafeReturn, guardLayoverSafeReturnMutation } from "../services/airport/LayoverSafeReturnService.js";
+import { prepareLayoverSafeReturn, bindLayoverSafeReturn, guardLayoverSafeReturnMutation, readTimerLayover } from "../services/airport/LayoverSafeReturnService.js";
 
 /**
  * The session and the contact were read before the share was inserted, so either
@@ -1423,4 +1423,15 @@ const keyedShareStart = z.object({
  */
 function replayedNotice(replayed: boolean, notice: { notified: boolean; reason?: string }): { notified: boolean | null; reason?: string } {
   return !replayed || notice.notified || notice.reason === "recipient_not_on_portava" ? notice : { notified: null, reason: "previous_delivery_unknown" };
+}
+
+/** A layover's timer has its own rules. `error` stays the code that older apps know; `reason` and `message` say why. */
+function refuseForLayover(res: any, refusal: { status: number; reason: string }): void {
+  const { status, reason } = refusal;
+  const message = reason === "layover_deadline_cannot_extend"
+    ? "This timer ends when you need to be back at the airport, so it cannot be extended."
+    : reason === "record_airport_arrival_on_layover"
+      ? "This timer belongs to your layover. Open the layover and report that you are back at the airport to close it."
+      : "We could not check the layover of this timer, so nothing was changed. Please try again.";
+  res.status(status).json({ error: reason, reason, message, ...(status === 503 ? { retryable: true } : {}) });
 }

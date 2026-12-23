@@ -20,6 +20,7 @@ import {
   type PlanItemContext,
 } from "../services/safeReturn/SafeReturnTriggerService.js";
 import { stripGPS, toPublicSession } from "../services/safeReturn/SafeReturnPrivacyGuard.js";
+import { closeLayoverSafeReturnAtAirport } from "../services/airport/LayoverSafeReturnService.js";
 import { notifyTripCrew } from "../services/safeReturn/SafeReturnNotificationService.js";
 
 // ── Test server ───────────────────────────────────────────────────────────────
@@ -89,6 +90,11 @@ interface FakeState {
   subgroupMembers?: Record<string, any>[];
   follows?: Record<string, any>[];
   locationState?: Record<string, any>[];
+  layoverLinks?: Record<string, any>[];
+  layovers?: Record<string, any>[];
+  checkpoints?: Record<string, any>[];
+  /** Reads of these tables answer with an error, never answer, or throw. */
+  readFaults?: Record<string, "error" | "hangs" | "throws">;
   beforeTimerUpdate?: () => void;
 }
 
@@ -113,6 +119,9 @@ function makeFakeClient(state: FakeState = {}) {
     if (table === "trip_subgroup_members") return state.subgroupMembers ?? [];
     if (table === "follows") return state.follows ?? [];
     if (table === "user_location_state") return state.locationState ?? [];
+    if (table === "layover_safe_return_links") return state.layoverLinks ?? [];
+    if (table === "layover_sessions") return state.layovers ?? [];
+    if (table === "layover_checkpoints") return state.checkpoints ?? [];
     return [];
   }
 
@@ -138,7 +147,7 @@ function makeFakeClient(state: FakeState = {}) {
       upsert(row: any) { pendingInsert = row; return b; },
       delete() { return b; },
       eq(col: string, val: any) { filters.push((r) => r[col] === val); return b; },
-      neq(col: string, val: any) { filters.push((r) => r[col] !== val); return b; }, or(expression: string) { const cutoff=expression.split("timer_end_at.lte.")[1]; assert.ok(cutoff,"fixture supports the due-or-manual timer predicate"); filters.push(r=>r.timer_end_at==null || Date.parse(r.timer_end_at)<=Date.parse(cutoff)); return b; },
+      neq(col: string, val: any) { filters.push((r) => r[col] !== val); return b; }, or(expression: string) { if (table === "blocks") return b; const cutoff=expression.split("timer_end_at.lte.")[1]; assert.ok(cutoff,"fixture supports the due-or-manual timer predicate"); filters.push(r=>r.timer_end_at==null || Date.parse(r.timer_end_at)<=Date.parse(cutoff)); return b; },
       in(col: string, vals: any[]) { filters.push((r) => vals.includes(r[col])); return b; },
       is(col: string, val: any) { filters.push((r) => val === null ? r[col] == null : r[col] === val); return b; },
       lt(col: string, val: any) { filters.push((r) => r[col] < val); return b; },
@@ -150,7 +159,16 @@ function makeFakeClient(state: FakeState = {}) {
       then(onF: any, onR: any) { return resolveList().then(onF, onR); },
     };
 
+    async function fault(): Promise<{ data: null; error: { message: string } } | null> {
+      const kind = pendingInsert || pendingUpdate ? undefined : state.readFaults?.[table];
+      if (kind === "throws") throw new Error(`${table} threw`);
+      if (kind === "hangs") return new Promise(() => {});
+      return kind === "error" ? { data: null, error: { message: `${table} unreadable` } } : null;
+    }
+
     async function resolve() {
+      const failed = await fault();
+      if (failed) return failed;
       if (pendingInsert) {
         const row = Array.isArray(pendingInsert)
           ? { id: `gen-${Math.random()}`, ...pendingInsert[0] }
@@ -170,6 +188,8 @@ function makeFakeClient(state: FakeState = {}) {
     }
 
     async function resolveList() {
+      const failed = await fault();
+      if (failed) return failed;
       if (pendingInsert) {
         const row = Array.isArray(pendingInsert)
           ? { id: `gen-${Math.random()}`, ...pendingInsert[0] }
@@ -1083,5 +1103,182 @@ describe("§17.4 Safe Return attached to a subgroup (2794, TR329)", () => {
     setClients(client);
     await req("POST", "/api/me/safe-return/sessions", { timerMinutes: 30, tripId: TRIP_UUID });
     assert.equal("subgroup_id" in (client.__inserted["safe_return_sessions"] ?? [])[0], false, "no subgroup named: the column is not written at all");
+  });
+});
+
+// ── A timer that belongs to a layover ─────────────────────────────────────────
+
+describe("a timer that belongs to a layover", () => {
+  const LAYOVER_ID = "layover-uuid-1";
+  const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+  const path = `/api/me/safe-return/sessions/${SESSION_ID}`;
+  const ACTIVE = "/api/me/safe-return/sessions/active";
+
+  function linked(extra: Partial<FakeState> = {}): FakeState {
+    return {
+      featureFlags: {
+        safe_return_enabled: true, layover_safe_return_product_enabled: true, layover_decision_persistence_enabled: true,
+      },
+      sessions: [{ id: SESSION_ID, user_id: USER_ID, status: "missed", escalation_level: 0, timer_end_at: at(-90), created_at: at(-300), updated_at: at(-90) }],
+      layoverLinks: [{ layover_session_id: LAYOVER_ID, safe_return_session_id: SESSION_ID, user_id: USER_ID }],
+      layovers: [{ id: LAYOVER_ID, user_id: USER_ID, status: "returning", departure_time: at(60) }],
+      checkpoints: [{ id: "c1", session_id: LAYOVER_ID, checkpoint_type: "LANDSIDE_EXIT", observed_at: at(-300), expires_at: at(400) }],
+      profiles: [{ id: USER_ID, expo_push_token: null, display_name: "Alice" }],
+      ...extra,
+    };
+  }
+  const layover = (change: Record<string, any>) => [{ id: LAYOVER_ID, user_id: USER_ID, status: "returning", departure_time: at(60), ...change }];
+
+  const ended: [string, Partial<FakeState>][] = [
+    ["expired", { layovers: layover({ status: "expired", departure_time: at(-30) }) }],
+    ["ended by hand before the departure", { layovers: layover({ status: "cancelled" }) }],
+    ["completed", { layovers: layover({ status: "completed" }) }],
+    ["departed, but not yet stored as expired", { layovers: layover({ departure_time: at(-30) }) }],
+    ["gone", { layovers: [] }],
+  ];
+  for (const [name, state] of ended) it(`I'm safe closes a missed timer whose layover is ${name}`, async () => {
+    setClients(makeFakeClient(linked(state)));
+    const reply = await req("POST", `${path}/confirm`);
+    assert.equal(reply.status, 200, JSON.stringify(reply.body));
+    assert.equal(reply.body.session.status, "safe");
+    assert.ok(reply.body.session.closedAt);
+  });
+
+  it("I'm safe closes the timer of an ended layover also when the airport reports cannot be read", async () => {
+    setClients(makeFakeClient(linked({ layovers: layover({ status: "expired" }), readFaults: { layover_checkpoints: "error" } })));
+    assert.equal((await req("POST", `${path}/confirm`)).status, 200);
+  });
+
+  it("while the layover runs, I'm safe waits for the reported arrival and says so", async () => {
+    const client = makeFakeClient(linked());
+    setClients(client);
+    const reply = await req("POST", `${path}/confirm`);
+    assert.equal(reply.status, 403);
+    assert.equal(reply.body.error, "record_airport_arrival_on_layover", "the code that older apps get");
+    assert.equal(reply.body.reason, "record_airport_arrival_on_layover");
+    assert.match(reply.body.message, /back at the airport/);
+    assert.equal(client.__updated.safe_return_sessions, undefined);
+
+    const back = { id: "c2", session_id: LAYOVER_ID, checkpoint_type: "AIRPORT_REENTRY", observed_at: at(-1), expires_at: at(400) };
+    setClients(makeFakeClient(linked({ checkpoints: [...linked().checkpoints!, back] })));
+    assert.equal((await req("POST", `${path}/confirm`)).status, 200);
+  });
+
+  it("a layover that cannot be read refuses I'm safe for now, and a reported arrival still closes the timer", async () => {
+    for (const kind of ["error", "throws", "hangs"] as const) {
+      const client = makeFakeClient(linked({ readFaults: { layover_sessions: kind } }));
+      setClients(client);
+      const reply = await req("POST", `${path}/confirm`);
+      assert.equal(reply.status, 503, kind);
+      assert.equal(reply.body.reason, "layover_unavailable");
+      assert.equal(reply.body.retryable, true);
+      assert.equal(client.__updated.safe_return_sessions, undefined, "the timer stays open and still alerts");
+    }
+    const back = { id: "c2", session_id: LAYOVER_ID, checkpoint_type: "AIRPORT_REENTRY", observed_at: at(-1), expires_at: at(400) };
+    setClients(makeFakeClient(linked({ checkpoints: [back], readFaults: { layover_sessions: "error" } })));
+    assert.equal((await req("POST", `${path}/confirm`)).status, 200);
+  });
+
+  it("I'm safe gets a retryable refusal, not silence, when the airport reports do not answer either", { timeout: 9_000 }, async () => {
+    for (const kind of ["hangs", "throws"] as const) {
+      for (const [faults, reason] of [
+        [{ layover_checkpoints: kind }, "airport_presence_unavailable"],
+        [{ layover_checkpoints: kind, layover_sessions: kind }, "layover_unavailable"],
+      ] as const) {
+        const client = makeFakeClient(linked({ readFaults: faults }));
+        setClients(client);
+        const reply = await req("POST", `${path}/confirm`);
+        assert.equal(reply.status, 503, `${reason} ${kind}`);
+        assert.equal(reply.body.reason, reason);
+        assert.equal(reply.body.retryable, true);
+        assert.equal(client.__updated.safe_return_sessions, undefined);
+      }
+    }
+  });
+
+  it("an extension stays refused, running layover or not, and the answer says why", async () => {
+    for (const status of ["returning", "expired"]) {
+      const client = makeFakeClient(linked({ layovers: layover({ status }) }));
+      setClients(client);
+      const reply = await req("POST", `${path}/extend`, { minutes: 15 });
+      assert.equal(reply.status, 403);
+      assert.equal(reply.body.error, "layover_deadline_cannot_extend", "the code that older apps get");
+      assert.equal(reply.body.reason, "layover_deadline_cannot_extend");
+      assert.match(reply.body.message, /cannot be extended/);
+      assert.equal(client.__updated.safe_return_sessions, undefined);
+    }
+  });
+
+  it("a report of the arrival closes the timer only when it is the latest report, also after the departure", async () => {
+    const departed = layover({ departure_time: at(-30) });
+    const back = (minutes: number) => ({ id: "c2", session_id: LAYOVER_ID, checkpoint_type: "AIRPORT_REENTRY", observed_at: at(minutes), expires_at: at(400) });
+    const older = makeFakeClient(linked({ layovers: departed, checkpoints: [...linked().checkpoints!, back(-400)] }));
+    assert.deepEqual(await closeLayoverSafeReturnAtAirport(older, USER_ID, LAYOVER_ID), { ok: false, reason: "record_airport_arrival_on_layover" });
+    assert.equal(older.__updated.safe_return_sessions, undefined);
+    const latest = makeFakeClient(linked({ layovers: departed, checkpoints: [...linked().checkpoints!, back(-1)] }));
+    assert.deepEqual(await closeLayoverSafeReturnAtAirport(latest, USER_ID, LAYOVER_ID), { ok: true, closed: true });
+  });
+
+  it("the end of the layover closes no timer: it still becomes missed", async () => {
+    const running = { ...linked().sessions![0], status: "active" };
+    setClients(makeFakeClient(linked({ sessions: [running], layovers: layover({ status: "expired" }) })));
+    const reply = await req("POST", `${path}/trigger-missed`);
+    assert.equal(reply.status, 200, JSON.stringify(reply.body));
+    assert.equal(reply.body.session.status, "missed");
+  });
+
+  it("the owner's own reading names the layover and whether it runs", async () => {
+    setClients(makeFakeClient(linked()));
+    assert.deepEqual((await req("GET", ACTIVE)).body.session.layover, { id: LAYOVER_ID, live: true });
+    for (const [name, state] of ended) {
+      setClients(makeFakeClient(linked(state)));
+      const { session } = (await req("GET", ACTIVE)).body;
+      assert.deepEqual(session.layover, { id: LAYOVER_ID, live: false }, name);
+      assert.ok(!("layoverUnread" in session));
+    }
+  });
+
+  it("a timer of no layover says null, also beside a running layover nobody has left the airport on", async () => {
+    setClients(makeFakeClient(linked({ layoverLinks: [], checkpoints: [], layovers: layover({ status: "active" }) })));
+    const { session } = (await req("GET", ACTIVE)).body;
+    assert.equal(session.layover, null);
+    assert.ok(!("layoverUnread" in session));
+    assert.equal((await req("POST", `${path}/extend`, { minutes: 15 })).status, 200);
+  });
+
+  it("a link or layover that cannot be read is told as unread and never hides the timer", async () => {
+    for (const table of ["layover_safe_return_links", "layover_sessions"]) {
+      for (const kind of ["error", "throws", "hangs"] as const) {
+        setClients(makeFakeClient(linked({ readFaults: { [table]: kind } })));
+        const reply = await req("GET", ACTIVE);
+        assert.equal(reply.status, 200, `${table} ${kind}`);
+        assert.equal(reply.body.session.id, SESSION_ID);
+        assert.equal(reply.body.session.status, "missed");
+        assert.equal(reply.body.session.layoverUnread, true, `${table} ${kind}`);
+        assert.ok(!("layover" in reply.body.session));
+      }
+    }
+  });
+
+  it("nobody but the owner reads the layover: not the shared shape, not another account, not a contact", async () => {
+    const shape = toPublicSession({ id: SESSION_ID, status: "active", layover: { id: LAYOVER_ID, live: true }, layoverUnread: true });
+    assert.ok(!("layover" in shape) && !("layoverUnread" in shape));
+
+    setClients(makeFakeClient(linked()));
+    assert.equal((await req("GET", ACTIVE, undefined, "other-tok")).body.session, null);
+
+    const now = new Date().toISOString();
+    const session = { ...linked().sessions![0], status: "active", live_share_enabled: true };
+    const recipient = { id: CONTACT_ID, session_id: SESSION_ID, contact_user_id: OTHER_USER_ID, contact_method: "in_app", can_receive_live_location: true };
+    setClients(makeFakeClient(linked({
+      featureFlags: { ...linked().featureFlags, safe_return_live_share_enabled: true },
+      sessions: [session],
+      contacts: [recipient],
+      liveShares: [{ id: SHARE_ID, session_id: SESSION_ID, user_id: USER_ID, recipient_user_id: OTHER_USER_ID, recipient_contact_id: CONTACT_ID,
+        status: "active", started_at: now, expires_at: at(60), stopped_at: null, session, contact: recipient }],
+    })));
+    const contact = await req("GET", `/api/safe-return/live-share/${SHARE_ID}`, undefined, "other-tok");
+    assert.equal(contact.status, 200, JSON.stringify(contact.body));
+    assert.ok(!JSON.stringify(contact.body).toLowerCase().includes("layover"));
   });
 });
