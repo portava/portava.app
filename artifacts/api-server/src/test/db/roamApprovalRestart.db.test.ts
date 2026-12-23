@@ -233,12 +233,31 @@ describe("PROPOSED: approvals start again at the rollout", { skip: !HAVE_DB }, (
     assert.equal(await w.root.one(MARK), false);
   });
 
+  // Restart invalidates the old review but leaves its job queued. The worker
+  // claims one job per call, oldest due first, even after a new handover.
+  async function dispatchBoth(s: Stop, fresh: string) {
+    const states = async () => {
+      const { jobs } = await s.durable();
+      return [s.operation, fresh].map(id => jobs.find(j => j.operation === id)?.state);
+    };
+    assert.deepEqual(await states(), ["queued", "queued"]);
+    assert.equal(await run(s), "needs_review");
+    assert.deepEqual(await states(), ["needs_review", "queued"]);
+    assert.equal(await s.request(), null);
+    assert.equal(await run(s), "submitted");
+    assert.deepEqual(await states(), ["needs_review", "submitted"]);
+    assert.equal((await s.request())?.outcome.outcome, "pending");
+    assert.equal(await run(s), "idle");
+  }
+
   it("rollback and reinstallation keep the approvals given since, and the ended ones stay ended", async () => {
     const s = await r.stop(), waiting = await r.stop();
     assert.deepEqual((await restart())?.slice(0, 3), [2, 4, 2]);
     const installed = await w.root.one(PANEL);
     for (const who of s.people) await consent(s, who);
-    assert.equal((await s.enqueue()).state, "queued");
+    const fresh = await s.enqueue();
+    assert.equal(fresh.state, "queued");
+    assert.notEqual(fresh.operation, s.operation);
     const all = async () => [await whole(s), await whole(waiting), await record(s.link), await record(waiting.link)];
     const before = await all();
     await w.root.all(UNDO);
@@ -249,7 +268,7 @@ describe("PROPOSED: approvals start again at the rollout", { skip: !HAVE_DB }, (
     assert.equal(await restart(), null, "it reports that it was done before");
     assert.deepEqual(await w.root.one(PANEL), installed);
     assert.deepEqual(await all(), before);
-    assert.equal(await run(s), "submitted");
+    await dispatchBoth(s, fresh.operation);
   });
 
   it("the trip names the review to each person until they confirm, and to nobody else", async () => {
@@ -262,8 +281,10 @@ describe("PROPOSED: approvals start again at the rollout", { skip: !HAVE_DB }, (
     await consent(s, s.guest);
     assert.deepEqual([await named(s.guest), await named(s.booker)], [[], [s.link]]);
     await consent(s, s.booker);
-    assert.equal((await s.enqueue()).state, "queued");
-    assert.equal(await run(s), "submitted");
+    const fresh = await s.enqueue();
+    assert.equal(fresh.state, "queued");
+    assert.notEqual(fresh.operation, s.operation);
+    await dispatchBoth(s, fresh.operation);
     assert.deepEqual(await named(s.booker), []);
     // Somebody who has left the trip is not asked to confirm a place, and neither is the rest of that group.
     await w.root.all("UPDATE public.trip_members SET status='left' WHERE trip_id=$1 AND user_id=$2", [other.trip, other.guest]);

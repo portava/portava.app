@@ -5200,7 +5200,7 @@
         "artifacts/api-server/src/test/db/safeReturnShareReplacement.db.test.ts": "1453520a2c8145e5570d619f4f47d8ad4a8c1740",
         "artifacts/api-server/src/test/db/fixtures/roamApprovalRestartProposal.sql": "3d4ea012f72a119d689fcec43125a14552eae54c",
         "artifacts/api-server/src/test/db/fixtures/roamApprovalRestartRollbackProposal.sql": "1c365a2d41e27172e167bd7841daa07a88dae3f5",
-        "artifacts/api-server/src/test/db/roamApprovalRestart.db.test.ts": "7465bb5938312ffe867a1e78c032305cbc1b7456",
+        "artifacts/api-server/src/test/db/roamApprovalRestart.db.test.ts": "88867031db1ae55be6dcfca3134f19d8c942a8b8",
         "travel-buddy-standalone/src/features/trips/planning/shareCardRead.ts": "a7f5f009000125737977d06f2a1c2615d0c21778",
         "travel-buddy-standalone/src/features/trips/planning/useTripSafeReturn.ts": "04ffe132f0b082306e0682a10124cac39f29d2ce",
         "artifacts/api-server/src/test/db/fixtures/tripLeaveOlderServerProposal.sql": "383eb948f3661d1e007151bdf3147792cfee6ad0",
