@@ -179,7 +179,7 @@ export function requiredCiTestFiles(scripts, workflow) {
 export function requiredLocalDatabaseTestFiles(scripts, workflow, runner, files) {
   if (scripts["test:db-local"] !== "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh") throw new Error("Required SQL command changed");
   requiredSQLJob(workflow);
-  if (createHash("sha256").update(runner).digest("hex") !== "b8a4ec4df8ef146da0ba408508eb6cba556e80e8e5c3380dfd8137ec44785434") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
+  if (createHash("sha256").update(runner).digest("hex") !== "afd2645c405e52cb5bf0d586b87d3fec1d62d186161b4e3f9e6789ac2465cf46") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
   requireEveryShard(workflow);
   if (!files.length || files.some(file => !/^src\/test\/db\/[A-Za-z0-9_.-]+\.db\.test\.ts$/.test(file))) throw new Error("Required SQL file inventory is invalid");
   return new Set(files);
@@ -298,6 +298,12 @@ export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunne
     "src/test/db/roamStopAndHostNotices.db.test.ts",
     "src/test/db/safeReturnShareReplacement.db.test.ts",
     "src/test/db/roamApprovalRestart.db.test.ts",
+    "src/test/db/tripInviteAccess.db.test.ts",
+    "src/test/db/tripInviteAccess.http.db.test.ts",
+    "src/test/db/visualAcceptance.db.test.ts",
+    "src/test/db/safeReturnAccess.db.test.ts",
+    "src/test/db/postcardCaptureUpload.db.test.ts",
+    "src/test/db/postcardCanonicalLifecycle.db.test.ts",
   ];
   const races = [
     "src/test/trailPartyFundingRace.test.ts",
