@@ -886,7 +886,18 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
 
   it("Ana declined, and nobody knows whether the service had begun: Finance says that nothing was given, and everything goes back", async () => {
     const b = await paid("declined_without_a_start"), change = await opened(b, 5000);
-    await w.db.query("BEGIN; SET LOCAL session_replication_role=replica; UPDATE public.rab_material_changes SET starts_at=NULL WHERE id='" + change + "'; COMMIT");
+    // Model a legacy change without a known start. The decision reads the
+    // latest step, while the original change retains its own snapshot.
+    await w.db.query("BEGIN; SET LOCAL session_replication_role=replica");
+    try {
+      await w.db.query("UPDATE public.rab_material_changes SET starts_at=NULL WHERE id=$1", [change]);
+      const steps = await w.db.query("UPDATE public.rab_material_change_steps SET effective_start=NULL WHERE change_id=$1 RETURNING step_no", [change]);
+      assert.equal(steps.rowCount, 1);
+      await w.db.query("COMMIT");
+    } catch (error) {
+      await w.db.query("ROLLBACK");
+      throw error;
+    }
     assert.equal((await answered(b, change, "decline"))["state"], "declined");
     assert.deepEqual(await w.all("SELECT outcome, delivery FROM public.rab_material_changes WHERE id=$1", [change]), [{ outcome: "declined", delivery: "unknown" }]);
     assert.deepEqual([await settle(b), asked(b)], ["held:delivery_unknown", 0]);

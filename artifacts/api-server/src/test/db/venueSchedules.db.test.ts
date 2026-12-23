@@ -28,12 +28,25 @@ describe("4335 reviewed venue hours", { skip: !HAVE_DB && "no LOCAL_DB_URL" }, (
   /** supabase-js's answer shape over psql, as service_role. */
   function service(fixtures: Record<string, any> = {}): any {
     return { from(table: string) {
-      let cols = "*"; let ids: string[] = []; let max = 1000;
-      const q: any = { select: (c: string) => { cols = c; return q; }, in: (_: string, v: string[]) => { ids = v; return q; }, eq: () => q,
+      let cols = "*"; let ids: string[] = []; let column = ""; let placeOnly = false;
+      const q: any = {
+        select: (c: string) => { cols = c; return q; },
+        in: (key: string, v: string[]) => {
+          assert.equal(key, table === "places" ? "id" : "place_id", table);
+          column = key; ids = v; return q;
+        },
+        eq: (key: string, value: string) => {
+          if (table === "discovery_menu_visits") {
+            assert.deepEqual([key, value], ["kind", "place"]);
+            placeOnly = true;
+          }
+          return q;
+        },
         maybeSingle: async () => ({ data: fixtures[table] ?? null, error: null }),
         limit: async (n: number) => {
-          max = n;
-          const r = psql(`\\set VERBOSITY verbose\nSET ROLE service_role;\nSELECT coalesce(json_agg(t.*),'[]')::text FROM (SELECT ${cols} FROM public.${table} WHERE place_id IN (${ids.map((x) => `'${x}'`).join(",")}) LIMIT ${max}) t;`);
+          assert.ok(column && ids.length);
+          if (table === "discovery_menu_visits") assert.ok(placeOnly);
+          const r = psql(`\\set VERBOSITY verbose\nSET ROLE service_role;\nSELECT coalesce(json_agg(t.*),'[]')::text FROM (SELECT ${cols} FROM public.${table} WHERE ${column} IN (${ids.map((x) => `'${x}'`).join(",")})${placeOnly ? " AND kind='place'" : ""} LIMIT ${n}) t;`);
           if (r.status !== 0) return { data: null, error: { code: /ERROR:\s+([0-9A-Z]{5}):/.exec(r.stderr)?.[1] ?? "unknown", message: r.stderr } };
           return { data: JSON.parse(r.stdout), error: null };
         } };
