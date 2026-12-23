@@ -198,12 +198,12 @@ The local renderer covers active, ended, forbidden and retry responses.
 Opening a real notification on a phone still needs verification.
 
 The sender uses `startLiveShare` and `stopLiveShare` in
-`travel-buddy-standalone/src/services/safeReturn.ts:237#startLiveShare` and
-`travel-buddy-standalone/src/services/safeReturn.ts:396#stopLiveShare`.
+`travel-buddy-standalone/src/services/safeReturn.ts:238#startLiveShare` and
+`travel-buddy-standalone/src/services/safeReturn.ts:400#stopLiveShare`.
 The full card and expanded banner share one session list in
 `travel-buddy-standalone/src/components/safeReturn/ActiveSafeReturnCard.tsx:299#SessionShares`.
 The list restores individual stop buttons via
-`travel-buddy-standalone/src/services/safeReturn.ts:487#getSenderShares`.
+`travel-buddy-standalone/src/services/safeReturn.ts:491#getSenderShares`.
 Reopening the screen and an unconfirmed start or stop trigger a read.
 Local renderer tests simulate fresh mounts. Native process restart still needs a device.
 The Buddy screen calls them in `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:296`

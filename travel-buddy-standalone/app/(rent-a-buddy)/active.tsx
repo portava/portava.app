@@ -290,7 +290,7 @@ export default function RentABuddyActive() {
     setShareRevision(value => value + 1);
     if (res.ok && res.share) {
       const notice = liveShareNoticeCopy(res, contact.contactName ?? 'Your contact');
-      if (notice) Alert.alert('Contact not notified', notice);
+      if (notice) Alert.alert(res.replayed ? 'Sharing confirmed' : 'Contact not notified', notice);
     } else if (res.error === 'recipient_changed') {
       Alert.alert('Contact changed', 'Review your trusted contacts before choosing again.');
     } else {

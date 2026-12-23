@@ -254,7 +254,7 @@ function ActiveCard({ session, onSessionEnded, onSessionUpdated, compact = false
         return;
       }
       const notice = liveShareNoticeCopy(result, contact.contactName ?? 'Your contact');
-      if (notice) Alert.alert('Contact not notified', notice);
+      if (notice) Alert.alert(result.replayed ? 'Sharing confirmed' : 'Contact not notified', notice);
       else Alert.alert('Sharing started', `Your approximate area is now visible to ${contact.contactName ?? 'your contact'} for 1 hour.`);
     }
 

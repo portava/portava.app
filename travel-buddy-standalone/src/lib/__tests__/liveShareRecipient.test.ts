@@ -63,6 +63,12 @@ describe('liveShareNoticeCopy — what the sharer is told', () => {
     assert.equal(liveShareNoticeCopy({ recipientNotified: true }, 'Ana'), null);
     assert.equal(liveShareNoticeCopy({}, 'Ana'), null);
   });
+  it('a replay does not claim delivery or a new hour of sharing', () => {
+    const copy = liveShareNoticeCopy({ recipientNotified: null }, 'Ana') ?? '';
+    assert.match(copy, /existing share is active/);
+    assert.match(copy, /couldn't confirm whether Ana was notified/);
+    assert.doesNotMatch(copy, /hour/);
+  });
   it('a contact not on Portava is named as such', () => {
     assert.match(liveShareNoticeCopy({ recipientNotified: false, recipientNoticeReason: 'recipient_not_on_portava' }, 'Ana') ?? '', /Ana isn't on Portava/);
   });

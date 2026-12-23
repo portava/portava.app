@@ -3,6 +3,7 @@
  * All network calls go through EXPO_PUBLIC_API_BASE_URL (the API server proxy).
  * Auth token comes from the shared refresh-first helper — same pattern as trips.ts.
  */
+import { submitReviewedShare } from './safeReturnShareReceipt.ts';
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { supabase } from '../lib/supabase.ts';
@@ -238,7 +239,10 @@ export async function startLiveShare(
   sessionId: string,
   opts: { recipientContactId: string; reviewedRecipientUserId?: string | null; durationMinutes?: number },
   context?: OwnedApiContext,
-): Promise<{ ok: boolean; share?: { id: string; expiresAt: string | null }; error?: string; recipientNotified?: boolean; recipientNoticeReason?: string }> {
+): Promise<{ ok: boolean; share?: { id: string; expiresAt: string | null }; error?: string; recipientNotified?: boolean | null; recipientNoticeReason?: string; replayed?: boolean }> {
+  if (process.env.EXPO_PUBLIC_SAFE_RETURN_SHARE_RECEIPTS === '1') {
+    return submitReviewedShare(sessionId, opts, context ?? {});
+  }
   if (context) {
     try {
       const result = await fetchOwnedApi(`/api/me/safe-return/sessions/${encodeURIComponent(sessionId)}/live-share/start`, {

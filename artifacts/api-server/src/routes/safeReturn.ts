@@ -892,11 +892,11 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
 
   const schema = z.object({
     recipientContactId: z.string().uuid(),
-    reviewedRecipientUserId: z.string().uuid().nullable().optional(), requestId: z.string().uuid().optional(),
+    reviewedRecipientUserId: z.string().uuid().nullable().optional(), requestId: z.never().optional(),
     durationMinutes:    z.number().int().min(5).max(240).optional().default(60),
   });
 
-  const parsed = schema.safeParse(req.body);
+  const parsed = req.body && typeof req.body === "object" && "reviewedShare" in req.body ? keyedShareStart.safeParse(req.body) : schema.safeParse(req.body);
   if (!parsed.success) {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "recipientContactId (uuid) is required");
     return;
@@ -1405,3 +1405,12 @@ async function confirmStartedShare(db: any, req: any, res: any, share: { id: str
 
 /** What the traveller hears when a start may have been stored. It must not read as "sharing failed": they check, and never start blindly again. */
 const UNCONFIRMED_START = "We could not confirm that sharing started. It may be on, but your contact has not been told. Your earlier share may have ended too. Check your live shares.";
+
+// A keyed phone sends only the nested form. Old servers require a top-level
+// contact ID, so a rolling downgrade cannot silently turn a retry into an insert.
+const keyedShareStart = z.object({
+  reviewedShare: z.object({
+    recipientContactId: z.string().uuid(), reviewedRecipientUserId: z.string().uuid().nullable(),
+    durationMinutes: z.number().int().min(5).max(240), requestId: z.string().uuid(),
+  }).strict(),
+}).strict().transform(value => value.reviewedShare);

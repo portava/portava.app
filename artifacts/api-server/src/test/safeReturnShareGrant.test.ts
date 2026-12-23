@@ -390,7 +390,7 @@ describe("starting a share", () => {
 
   const keyed = (body: Record<string, unknown> = {}) => app.request("POST",
     `/me/safe-return/sessions/${SESSION}/live-share/start`, SHARER,
-    { recipientContactId: CONTACT, reviewedRecipientUserId: RECIPIENT, requestId: OTHER_SHARE, durationMinutes: 35, ...body });
+    { reviewedShare: { recipientContactId: CONTACT, reviewedRecipientUserId: RECIPIENT, requestId: OTHER_SHARE, durationMinutes: 35, ...body } });
 
   it("a keyed request needs the reviewed recipient and a valid request id", async () => {
     assert.equal((await keyed({ reviewedRecipientUserId: undefined })).status, 400);

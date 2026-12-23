@@ -81,9 +81,10 @@ export function areaAgeCopy(share: RecipientShareData, now: number): string | nu
 }
 
 export function liveShareNoticeCopy(
-  res: { recipientNotified?: boolean; recipientNoticeReason?: string },
+  res: { recipientNotified?: boolean | null; recipientNoticeReason?: string },
   contactName: string,
 ): string | null {
+  if (res.recipientNotified === null) return `Your existing share is active. We couldn't confirm whether ${contactName} was notified. Check with them directly.`;
   if (res.recipientNotified !== false) return null;
   if (res.recipientNoticeReason === 'recipient_not_on_portava') {
     return `${contactName} isn't on Portava, so they weren't notified in the app. Let them know another way that you're sharing your location.`;
