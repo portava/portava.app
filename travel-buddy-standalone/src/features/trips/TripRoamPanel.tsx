@@ -57,6 +57,7 @@ export function TripRoamPanel({
     (CoordinatorProposal & { link: string }) | null
   >(null);
   const [draftChange, setDraftChange] = useState<string | null>(null);
+  const [again, setAgain] = useState<string[]>([]);
   const displayedChange = useRef<string | null>(null);
   function reviewChange(key: string | null) {
     displayedChange.current = key;
@@ -69,6 +70,7 @@ export function TripRoamPanel({
     setChoices([]);
     setMembers([]);
     setLinks([]);
+    setAgain([]);
     setSelected([viewer]);
     setMessage("");
     setProposal(null);
@@ -109,6 +111,7 @@ export function TripRoamPanel({
       setChoices(panel.choices);
       setMembers(crew.data.members);
       setLinks(reviews);
+      setAgain(Array.isArray(panel.approveAgain) ? panel.approveAgain : []);
       if (terms && reviewLink) {
         const link = reviews.find(row => row.id === reviewLink);
         const party = new Set(terms.attendees);
@@ -136,6 +139,7 @@ export function TripRoamPanel({
       setProposal(null);
       setChoices([]);
       setLinks([]);
+      setAgain([]);
       setMembers([]);
       setMessage(
         err instanceof Error ? err.message : "Refresh to check the trip.",
@@ -308,6 +312,13 @@ export function TripRoamPanel({
               their permission, changed. Approvals are given for one
               coordinator arrangement and don’t carry over. Confirm again if
               you still want to join.
+            </Text>
+          )}
+          {!l.approvalEndedAt && !l.myConsent && !l.receipt && l.currentState == null && again.includes(l.id) && (
+            <Text accessibilityRole="alert">
+              Earlier approvals no longer count. Everyone in this group
+              confirms again before places are requested. Confirm your place
+              if you still want to join.
             </Text>
           )}
           {canReview(l) && l.currentState !== "checked_in" &&

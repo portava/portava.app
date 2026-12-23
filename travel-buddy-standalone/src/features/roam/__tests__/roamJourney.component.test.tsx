@@ -1062,6 +1062,48 @@ describe("Withdrawing from an outing that is no longer shown", () => {
   });
 });
 
+describe("a review whose approvals started again (D13-2)", () => {
+  const review = {
+    id: "link", outing: "o", title: "Museum", meeting: "Arch", checkpoint: 1,
+    reviewedCheckpoint: null, memberCheckpoint: null, booker: "friend", attendees: ["friend", "me"], consentCount: 0,
+    myConsent: false, currentState: null, wholePartyApproved: false, meetUntil: "2040-05-01T03:00:00Z", receipt: null,
+  };
+  const note = /Earlier approvals no longer count\. Everyone in this group confirms again/;
+  async function open(changes: object = {}, panel: object = { approveAgain: ["link"] }) {
+    jest.mocked(tripOutingPanel).mockResolvedValue({ choices: [], links: ["link"], ...panel });
+    jest.mocked(getTripMembers).mockResolvedValue({ ok: true, data: { members: [] } });
+    jest.mocked(tripPartyAction).mockReset().mockResolvedValue({ ...review, ...changes } as any);
+    await render(<TripRoamPanel trip="trip" viewer="me" />);
+    await tap("Review Roam outings for this trip");
+  }
+
+  it("says why the approval is gone and offers to confirm, and says it no more afterwards", async () => {
+    await open();
+    expect(screen.getByRole("alert")).toHaveTextContent(note);
+    jest.mocked(tripOutingPanel).mockResolvedValue({ choices: [], links: ["link"], approveAgain: [] });
+    jest.mocked(tripPartyAction).mockResolvedValue({ ...review, myConsent: true, reviewedCheckpoint: 1, consentCount: 1 } as any);
+    await tap("Confirm my place at this meeting");
+    expect(tripPartyAction).toHaveBeenCalledWith("link", { action: "consent", checkpoint: 1 });
+    expect(screen.queryByText(note)).toBeNull();
+  });
+
+  it("says nothing on an older server, for another review, to somebody who confirmed, or once the request was sent", async () => {
+    for (const [changes, panel] of [[{}, {}], [{}, { approveAgain: ["other"] }], [{}, { approveAgain: null }], [{ myConsent: true, reviewedCheckpoint: 1 }],
+      [{ receipt: { outcome: "pending" }, currentState: "pending" }], [{ currentState: "pending" }]] as Array<[object, object?]>) {
+      await open(changes, panel);
+      expect(screen.getByText(/of 2 confirmed/)).toBeTruthy();
+      expect(screen.queryByText(note)).toBeNull();
+      await screen.unmount();
+    }
+  });
+
+  it("gives one reason only when the coordinator changed as well", async () => {
+    await open({ approvalEndedAt: "2040-05-01T00:00:00Z" });
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.queryByText(note)).toBeNull();
+  });
+});
+
 describe("a trip whose coordinator changed", () => {
   const cycle = "f1000000-0000-4000-a000-000000000001";
   const review = {
