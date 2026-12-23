@@ -245,6 +245,7 @@ DROP FUNCTION public.trail_fare_carrier_said(uuid,jsonb);
 DROP FUNCTION public.trail_fare_end_permission(uuid,uuid,uuid);
 DROP FUNCTION public.trail_fare_due_releases(integer,uuid);
 DROP FUNCTION public.trail_fare_open_payments(uuid);
+DROP FUNCTION public.trail_fare_payment_window(uuid);
 DROP FUNCTION public.trail_fare_operator_row(uuid);
 DROP FUNCTION public.trail_fare_refunds(uuid);
 DROP FUNCTION public.trail_fare_left(uuid);

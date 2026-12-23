@@ -215,7 +215,7 @@ describe("over HTTP", () => {
   const ENTRY = uid(90), record = `/admin/trail-payments/${PAYMENT}/returns`, correct = `/admin/trail-payments/returns/${ENTRY}/correct`, BY_HAND = { case: "CASE-1", entry: ENTRY, amount_minor: 600 }, CLOSE = { case: "CASE-1", seen: "c".repeat(64), by_hand_minor: 500 }, find = "/admin/trail-payments/find?word=CASE-1", replaced = `/admin/trail-payments/${PAYMENT}/replaced`, SAME = { case: "CASE-1", entry: ENTRY, credit: "credit-1", same_as: "credit-2" };
 
   it("only an administrator reads the open payments or asks to cancel one; for anybody else no function is called", async () => {
-    const all = { trail_fare_open_payments: () => ok([LISTED]), trail_fare_operator_cancel: () => ok({ error: "conflict" }) };
+    const all = { trail_fare_payment_window: () => ok({ payments: [LISTED], next: null }), trail_fare_operator_cancel: () => ok({ error: "conflict" }) };
     for (const [method, path, body] of [["GET", "/admin/trail-payments", undefined], ["POST", cancel, { case: "CASE-1" }], ["POST", close, CLOSE],
       ["GET", "/admin/trail-payments/returns", undefined], ["GET", find, undefined], ["POST", replaced, SAME], ["POST", record, BY_HAND], ["POST", correct, { case: "CASE-1" }]] as const) {
       const r = await call(all, BEN, method, path, body);
@@ -224,8 +224,11 @@ describe("over HTTP", () => {
     const r = await call(all, ADMIN, "GET", "/admin/trail-payments");
     assert.deepEqual(r.logged, [[ADMIN, "trip", "list", "view", "trail payments"]]);
     assert.deepEqual([r.status, r.body, r.cache], [200, { payments: [LISTED], next: null }, "private, no-store"]);
-    const page = await call({ trail_fare_open_payments: () => ok(Array.from({ length: 50 }, (_, n) => ({ ...LISTED, instruction: uid(100 + n) }))) }, ADMIN, "GET", `/admin/trail-payments?after=${PAYMENT}`);
-    assert.deepEqual([page.body.next, page.asked], [uid(149), [["trail_fare_open_payments", { after_id: PAYMENT }]]]);
+    const page = await call({ trail_fare_payment_window: () => ok({ payments: [], next: uid(149) }) }, ADMIN, "GET", `/admin/trail-payments?after=${PAYMENT}`);
+    assert.deepEqual([page.body, page.asked], [{ payments: [], next: uid(149) }, [["trail_fare_payment_window", { after_id: PAYMENT }]]]);
+    const full = Array.from({ length: 50 }, (_, n) => ({ ...LISTED, instruction: uid(100 + n) }));
+    const end = await call({ trail_fare_payment_window: () => ok({ payments: full, next: null }) }, ADMIN, "GET", "/admin/trail-payments");
+    assert.deepEqual(end.body, { payments: full, next: null });
   });
 
   it("closing a case names one too, and is on record whether or not it is refused", async () => {

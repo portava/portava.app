@@ -130,7 +130,7 @@ That is what step 3 finds.
    ```
 
    It prints `387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b` for 4385 and
-   `3f9710f8241b8b53d05ece0b0cf454b10adac978b1e08595bd830304fed151b4` for this proposed 4395. The preflight
+   `3349951fc108bf399b037b6f8708349eef83503a04a55da87329d106c66dbb7e` for this proposed 4395. The preflight
    does not read these rows. Without 4395's, go back to step 5. For 4385's, otherwise start nothing yet:
    - **Nothing is printed, and the preflight says `4385 is installed`.** It was installed without
      the applier, which now refuses it (`the withdrawal fence is already installed`). With
@@ -248,3 +248,15 @@ queue filled by hand. 4385 went first. The notification rollback then refused, c
 while a notice waited and while a started one was not settled, and went through afterwards. All
 three files could be installed again. No API process took part, so what is said about that process
 is from reading the code. This holds for the migrations up to 4387.
+
+### Rehearsal only, 23 December
+
+Deploy the matching 4395 before the server requests trail_fare_payment_window.
+Each call examines up to 50 instructions plus a lookahead key. The cursor is the last
+instruction examined, even on an empty page. Continue until the cursor is null.
+The legacy list function still collects up to 50 matches across windows.
+
+In the hosted T72-T74 case, check that all 50 open payments follow 1,000 settled
+fares, that each statement finishes within five seconds and compare reported JIT
+timings. This case tests listing only. Time the deletion checks separately before
+closing T74. No target installation or phone timings are implied.

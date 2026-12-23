@@ -87,10 +87,20 @@ export const sameAs = (row: OpenTrailPayment, one: TrailRefund) => one.same_as !
   : ownMoney(row).filter(other => other.credit !== one.credit && one.owes + other.owes > 0 && (other.amount !== one.amount || moving(other) || row.refunds.indexOf(other) < row.refunds.indexOf(one)));
 
 export async function listTrailPayments(after: string | null, session: Session): Promise<AdminApiResult<z.infer<typeof page>>> {
-  const result = await adminGet<unknown>('/api/admin/trail-payments' + (after ? '?after=' + encodeURIComponent(after) : ''), { session });
-  if (!result.ok) return result;
-  const read = page.safeParse(result.data);
-  return read.success ? { ok: true, data: read.data } : { ok: false, error: 'The list could not be verified.' };
+  // Closed payments count toward the database work limit. Keep looking
+  // through empty windows, but never continue on behalf of a stale viewer.
+  let cursor = after;
+  while (session.isCurrent() && session.owner.isCurrent()) {
+    const result = await adminGet<unknown>('/api/admin/trail-payments' + (cursor ? '?after=' + encodeURIComponent(cursor) : ''), { session });
+    if (!result.ok) return result;
+    const read = page.safeParse(result.data);
+    if (!read.success || (cursor && read.data.next && read.data.next.toLowerCase() <= cursor.toLowerCase())) {
+      return { ok: false, error: 'The list could not be verified.' };
+    }
+    if (read.data.payments.length || !read.data.next) return { ok: true, data: read.data };
+    cursor = read.data.next;
+  }
+  return { ok: false, error: 'The list is no longer current.' };
 }
 
 /** Any payment, also one that has left the list, by its number or by a case that is on record with it. */

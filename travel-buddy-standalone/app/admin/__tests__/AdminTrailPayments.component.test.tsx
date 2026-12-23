@@ -134,6 +134,24 @@ it('a refusal or a lost answer is not called done, and the list is read again', 
   }
 });
 
+it('continues past closed payments without claiming the list is empty', async () => {
+  list([], uid(1)); list([], uid(2)); list([paid]);
+  const view = await render(<AdminTrailPaymentsScreen />);
+  await screen.findByTestId('trail-payment-' + uid(5));
+  expect(screen.queryByTestId('trail-payments-empty')).toBeNull();
+  expect(request.mock.calls.map(([url]) => url)).toEqual([ROOT, `${ROOT}?after=${uid(1)}`, `${ROOT}?after=${uid(2)}`]);
+  await view.unmount();
+});
+
+it('stops on a repeated scan cursor without treating a partial list as complete', async () => {
+  list([], uid(1)); list([], uid(1));
+  const view = await render(<AdminTrailPaymentsScreen />);
+  await screen.findByTestId('trail-payments-error');
+  expect(screen.queryByTestId('trail-payments-empty')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(2);
+  await view.unmount();
+});
+
 it('reads further pages, and says so when the list failed or cannot be verified', async () => {
   list([started], uid(1)); const view = await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payments-more');
   list([paid]); await fireEvent.press(screen.getByTestId('trail-payments-more'));

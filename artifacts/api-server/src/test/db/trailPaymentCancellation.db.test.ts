@@ -2914,6 +2914,57 @@ describe("cancelling a Trail payment, and releasing its hold", { skip: !HAVE_DB 
     assert.deepEqual(seen, { anon: none, authenticated: none, service_role: [...Array(25).fill("allowed"), ...Array(41).fill("42501")] });
     assert.equal(await w.one("SELECT public.trail_fare_end_permission($1,$2,$3)", [w.id.ben, p.trip, p.booking.request]).then(() => p.pending()), true, "ending permissions leaves a started capture alone");
   });
+
+  it("T72-T74 reaches open payments after 1,000 settled fares with bounded work per page", async (t) => {
+    const key = (i: number) => "ffffffff-ffff-4fff-bfff-" + String(i).padStart(12, "0");
+    const db = await w.session();
+    try {
+      await db.query("BEGIN");
+      await db.query(`
+        CREATE TEMP TABLE window_seed ON COMMIT DROP AS
+          SELECT n, ('ffffffff-ffff-4fff-bfff-'||lpad(n::text,12,'0'))::uuid AS id,
+                 gen_random_uuid() AS trip,gen_random_uuid() AS payer,gen_random_uuid() AS quote
+          FROM generate_series(1,1050) n;
+        INSERT INTO public.trail_fare_bookings(issuer,booking,binding,quote_id,line_index,trip_id,invoice)
+          SELECT 'window',id::text,'[]',quote,0,trip,jsonb_build_object('shares',jsonb_build_object(payer::text,100)) FROM window_seed;
+        INSERT INTO public.trail_fare_instructions
+          (id,request_id,trip_id,version_id,quote_id,line_index,payer,issuer,booking,native_receipt,material,
+           valid_until,claimed_at,capture_claimed_at,case_closed_at,case_closed_for)
+          SELECT id,gen_random_uuid(),trip,gen_random_uuid(),quote,0,payer,'window',id::text,id::text,
+            '{"amount_minor":100,"currency":"EUR"}',0,now(),now(),
+            CASE WHEN n<=1000 THEN now() END,CASE WHEN n<=1000 THEN '{}'::jsonb END FROM window_seed;
+        INSERT INTO public.trail_fare_intent_links(instruction,processor,intent,charge_model)
+          SELECT id,'window',id::text,'platform' FROM window_seed;
+        INSERT INTO public.trail_fare_observations(instruction,provider_time,refunded,captured,state_rank,capturable,state)
+          SELECT id,now(),0,100,1,0,'succeeded' FROM window_seed WHERE n<=1000;
+        SET LOCAL statement_timeout='5s';
+        SET LOCAL ROLE service_role;
+      `);
+      const access = await db.query("SELECT has_function_privilege('authenticated','public.trail_fare_payment_window(uuid)','execute') AS member, has_function_privilege('anon','public.trail_fare_payment_window(uuid)','execute') AS guest");
+      assert.deepEqual(access.rows, [{ member: false, guest: false }]);
+      for (const jit of ["on", "off"]) {
+        await db.query("SET LOCAL jit = " + jit);
+        let cursor: string | null = key(0);
+        const times: number[] = [];
+        for (let i = 0; i < 21; i++) {
+          const start = Date.now();
+          const result = await db.query<{page:{payments:{instruction:string}[];next:string|null}}>(
+            "SELECT public.trail_fare_payment_window($1) AS page", [cursor]);
+          times.push(Date.now() - start);
+          const page: { payments: { instruction: string }[]; next: string | null } = result.rows[0]!.page;
+          assert.deepEqual(page.payments.map(row => row.instruction),
+            i < 20 ? [] : Array.from({ length: 50 }, (_, j) => key(1001 + j)));
+          cursor = page.next;
+          assert.equal(cursor, i < 20 ? key((i + 1) * 50) : null);
+        }
+        t.diagnostic(`jit=${jit} settled-page max=${Math.max(...times.slice(0,20))}ms, 50 listed=${times[20]}ms`);
+      }
+      const old = await db.query("SELECT x->>'instruction' AS id FROM public.trail_fare_open_payments($1) x", [key(999)]);
+      assert.deepEqual(old.rows.map(row => row.id), Array.from({length:50}, (_, i) => key(1001+i)));
+    } finally {
+      try { await db.query("ROLLBACK"); } finally { await db.end(); }
+    }
+  });
 });
 
 describe("installing and removing 4395", { skip: !HAVE_DB }, () => {

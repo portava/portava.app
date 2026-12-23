@@ -297,10 +297,12 @@ const openPayment=z.object({instruction:id,trip:id,request:id,payer:id,provider:
   return_owed:n,by_hand:n,payer_can_take:n,with_processor:n,case_by_hand:n,promise_void:n,left:n,returned_outside:n,bank_returned:n,refunded_directly:n,maybe_replaced:z.array(z.string()),
   refunds:z.array(z.object({credit:z.string(),amount:n,state:z.enum(['done','undone','asked','accepted','accepted_after_close','refused','ended','replaced','held','offered','short','by_hand','covered']),
     sent:n,owes:n,same_as:z.string().nullable(),asks:z.enum(['back','changed','new']).nullable()}))});
-/** For operators: payments without an outcome, and those that were taken and have to be settled, fifty at a time. */
+/** A window can contain no open cases and still have a continuation. */
 export async function openFarePayments(after:string|null) {
-  const payments=z.array(openPayment).parse(await rpc('trail_fare_open_payments',{after_id:after}));
-  return {payments,next:payments.length===50 ? payments.at(-1)!.instruction : null};
+  const page=z.object({payments:z.array(openPayment).max(50),next:id.nullable()})
+    .parse(await rpc('trail_fare_payment_window',{after_id:after}));
+  if (after && page.next && page.next.toLowerCase() <= after.toLowerCase()) throw new Error('Invalid Trail payment cursor');
+  return page;
 }
 /** For operators: any payment, also one that has left the list, by its identifier or a case reference that is on record with it. Exactly as written. */
 export async function findFarePayments(word:string) {

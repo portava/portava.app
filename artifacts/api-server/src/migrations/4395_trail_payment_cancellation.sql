@@ -264,7 +264,7 @@ $$;
 
 -- What the payer's bank took back: the lost disputes. Of each dispute, the state that stands. `undecided`: whether one still has none.
 CREATE FUNCTION public.trail_fare_bank(instruction_id uuid) RETURNS TABLE (returned bigint, undecided boolean)
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+ROWS 1 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
  SELECT coalesce(sum(d.amount_minor) FILTER (WHERE d.state = 'lost'),0)::bigint,coalesce(bool_or(d.state NOT IN ('won','lost')),false) FROM (
   SELECT DISTINCT ON (k.processor,k.dispute) k.state,k.amount_minor FROM public.trail_fare_disputes k WHERE k.instruction = $1
    ORDER BY k.processor,k.dispute,k.state_rank DESC,(k.state='lost') DESC,k.provider_time DESC) d;
@@ -322,7 +322,7 @@ $$;
 -- `over`: more went back for it than it is. `doubt`: another one came later, and nobody has said yet whether that is the same money.
 CREATE FUNCTION public.trail_fare_refunds(instruction_id uuid) RETURNS TABLE (credit text, minor bigint, state text, late boolean, since timestamptz, sent bigint,
  same_as text, stands_for text, owes bigint, over bigint, asks text, doubt boolean)
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+ROWS 8 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
  WITH RECURSIVE g AS MATERIALIZED (SELECT i.held_credits,i.case_closed_at FROM public.trail_fare_instructions i WHERE i.id = $1),
  e AS MATERIALIZED (SELECT * FROM public.trail_fare_outside_returns x WHERE x.instruction = $1 AND x.corrected_at IS NULL),
  c AS MATERIALIZED (SELECT q.credit,q.amount_minor AS minor,(g.held_credits->q.credit->>'at')::timestamptz AS stated,q.asked_at AS since,q.asked_at <= statement_timestamp()-interval '1 hour' AS late,
@@ -384,7 +384,7 @@ $$;
 --             never more than what these still have to get by hand. The rest is for something that nobody credited. `void`: what is not needed any more, or not certain, because the
 --             money went back in another way or the payer can take it
 CREATE FUNCTION public.trail_fare_money(instruction_id uuid) RETURNS TABLE (owed bigint, by_hand bigint, offered bigint, held bigint, way bigint, promised bigint, void bigint)
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+ROWS 1 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
  WITH r AS MATERIALIZED (SELECT * FROM public.trail_fare_refunds($1)),
  g AS MATERIALIZED (SELECT i.case_sends AS sends,i.case_closed_at FROM public.trail_fare_instructions i WHERE i.id = $1),
  a AS MATERIALIZED (SELECT x.stands_for,bool_or(g.sends->'for' ? x.credit) AS meant,sum(x.owes) AS owes,coalesce(bool_or(x.state = 'offered'),false) AS offered,max(x.asks) AS asks FROM r x CROSS JOIN g GROUP BY x.stands_for),
@@ -1071,13 +1071,47 @@ $$;
 -- For operators: payments with no outcome whose capture was started, whose permission ended, or that
 -- cannot be taken any more, and payments that were taken and wait for somebody to settle them, or for money to go back. While money still has to
 -- go back a payment stays on the list although its case was closed: whatever keeps an account from being deleted (4411) can be found here. None of them leaves the list because time passed.
-CREATE FUNCTION public.trail_fare_open_payments(after_id uuid) RETURNS SETOF jsonb
+-- Inspect at most fifty instructions, even across long stretches of closed
+-- cases. The extra key says whether another window exists. It is not evaluated.
+CREATE FUNCTION public.trail_fare_payment_window(after_id uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
- SELECT public.trail_fare_operator_row(x.id) FROM (SELECT g.id FROM public.trail_fare_instructions g
-  WHERE ($1 IS NULL OR g.id>$1) AND (public.trail_fare_paused(g.id) OR (g.claimed_at IS NOT NULL AND CASE WHEN public.trail_fare_settled(g.id)
+ WITH keys AS MATERIALIZED (
+   SELECT id FROM public.trail_fare_instructions
+   WHERE id >= coalesce($1,'00000000-0000-0000-0000-000000000000'::uuid)
+     AND ($1 IS NULL OR id > $1)
+   ORDER BY id LIMIT 51
+ ), batch AS MATERIALIZED (
+   SELECT id FROM keys ORDER BY id LIMIT 50
+ ), pending AS MATERIALIZED (
+   SELECT g.id FROM batch k CROSS JOIN LATERAL (
+     SELECT id,claimed_at,capture_claimed_at,withdrawn_at
+     FROM public.trail_fare_instructions WHERE id=k.id LIMIT 1
+   ) g WHERE (public.trail_fare_paused(g.id) OR (g.claimed_at IS NOT NULL AND CASE WHEN public.trail_fare_settled(g.id)
     THEN public.trail_fare_open_case(g.id) OR public.trail_fare_return_owed(g.id) > 0
     ELSE g.capture_claimed_at IS NOT NULL OR g.withdrawn_at IS NOT NULL OR public.trail_fare_over(g.id) END))
-  ORDER BY g.id LIMIT 50) x ORDER BY x.id;
+ )
+ SELECT jsonb_build_object(
+   'payments',coalesce((SELECT jsonb_agg(public.trail_fare_operator_row(id) ORDER BY id) FROM pending),'[]'::jsonb),
+   'next',CASE WHEN (SELECT count(*) FROM keys)>50 THEN (SELECT id FROM batch ORDER BY id DESC LIMIT 1) END);
+$$;
+
+-- Earlier callers only understand pages of matching rows. Preserve that
+-- contract and use the same eligibility decision as the bounded reader.
+CREATE FUNCTION public.trail_fare_open_payments(after_id uuid) RETURNS SETOF jsonb
+ROWS 50 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE position_id uuid := after_id; page jsonb; item jsonb; emitted integer := 0;
+BEGIN
+ LOOP
+   page := public.trail_fare_payment_window(position_id);
+   FOR item IN SELECT value FROM jsonb_array_elements(page->'payments') LOOP
+     RETURN NEXT item;
+     emitted := emitted + 1;
+     IF emitted=50 THEN RETURN; END IF;
+   END LOOP;
+   position_id := (page->>'next')::uuid;
+   EXIT WHEN position_id IS NULL;
+ END LOOP;
+END;
 $$;
 
 -- For operators: any payment, also one that has left the list, by its identifier or by a case reference that was written down with it. Exactly as written.
@@ -1400,7 +1434,7 @@ REVOKE ALL ON FUNCTION public.trail_fare_settled(uuid), public.trail_fare_end_pe
  public.trail_fare_others_withdrawing(uuid), public.trail_fare_open_case(uuid), public.trail_fare_withdrawal_paused(uuid,uuid,uuid),
  public.trail_fare_pause_withdrawal(uuid,uuid,uuid,uuid), public.trail_fare_operator_close(uuid,uuid,text,text,bigint), public.trail_fare_occurrence_ambiguous(text,uuid,jsonb),
  public.trail_fare_due_credits(integer), public.trail_fare_credit_refused(uuid,text,text), public.trail_fare_late_credit(uuid,text,jsonb,jsonb), public.trail_fare_carrier_said(uuid,jsonb), public.trail_fare_to_settle(uuid),
- public.trail_fare_due_releases(integer,uuid), public.trail_fare_open_payments(uuid),
+ public.trail_fare_due_releases(integer,uuid), public.trail_fare_open_payments(uuid), public.trail_fare_payment_window(uuid),
  public.trail_fare_returned_outside(uuid), public.trail_fare_report(uuid), public.trail_fare_bank(uuid), public.trail_fare_gone(uuid), public.trail_fare_direct(uuid), public.trail_fare_fall(uuid),
  public.trail_fare_sends(uuid,bigint,timestamptz), public.trail_fare_money(uuid), public.trail_fare_refunds(uuid), public.trail_fare_left(uuid), public.trail_fare_sent_for(uuid,text), public.trail_fare_operator_row(uuid),
  public.trail_fare_refund_underway(uuid), public.trail_fare_case_seen(uuid),
@@ -1414,7 +1448,7 @@ GRANT EXECUTE ON FUNCTION public.trail_fare_settled(uuid), public.trail_fare_end
  public.trail_fare_due_credits(integer), public.trail_fare_credit_refused(uuid,text,text), public.trail_fare_late_credit(uuid,text,jsonb,jsonb),
  public.trail_fare_withdrawal_paused(uuid,uuid,uuid), public.trail_fare_pause_withdrawal(uuid,uuid,uuid,uuid), public.trail_fare_operator_close(uuid,uuid,text,text,bigint), public.trail_fare_occurrence_ambiguous(text,uuid,jsonb),
  public.trail_fare_return_owed(uuid), public.trail_fare_operator_return(uuid,uuid,uuid,text,bigint,boolean,text), public.trail_fare_operator_replaced(uuid,uuid,uuid,text,text,text,boolean), public.trail_fare_operator_find(text), public.trail_fare_operator_correct(uuid,uuid,text), public.trail_fare_operator_returns(uuid),
- public.trail_fare_open_payments(uuid), public.trail_fare_operator_cancel(uuid,uuid,text), public.trail_fare_pending_payers(uuid), public.trail_fare_payer_told(uuid,uuid) TO service_role;
+ public.trail_fare_open_payments(uuid), public.trail_fare_payment_window(uuid), public.trail_fare_operator_cancel(uuid,uuid,text), public.trail_fare_pending_payers(uuid), public.trail_fare_payer_told(uuid,uuid) TO service_role;
 
 -- What was withdrawn before this file, and what each payment is for. Nobody else can use the table until this commits.
 -- An earlier installation may have left the second one behind. It is worked out again wherever the review still exists.
@@ -1455,6 +1489,7 @@ BEGIN
     ('public.trail_fare_end_permission(uuid,uuid,uuid)', true, true, NULL),
     ('public.trail_fare_due_releases(integer,uuid)', true, true, NULL),
     ('public.trail_fare_open_payments(uuid)', true, true, NULL),
+    ('public.trail_fare_payment_window(uuid)', true, true, NULL),
     ('public.trail_fare_operator_cancel(uuid,uuid,text)', true, true, NULL),
     ('public.trail_fare_pending_payers(uuid)', true, true, NULL),
     ('public.trail_fare_payer_told(uuid,uuid)', true, true, NULL),

@@ -5104,7 +5104,7 @@
         "artifacts/api-server/src/test/db/tripInviteCopy.ts": "124bb06bf2ba565f7aa1ba972387ec8aff86aae7",
         "artifacts/api-server/src/domain/trips/policies/TripAttentionPolicy.ts": "ec27e5de5253a2dd9ae97f125d31a8c3c01d4a4f",
         "artifacts/api-server/src/domain/trips/policies/trailPaymentNotice.ts": "d8a53734f4a4ff018b023e6b656192587dfc7f9c",
-        "artifacts/api-server/src/test/db/trailPaymentCancellation.db.test.ts": "302743fe81a1c2f9c7ea261c49561c68fc0ee8ed",
+        "artifacts/api-server/src/test/db/trailPaymentCancellation.db.test.ts": "cb57a710f8651299034983f3ad40d8dea46b4461",
         "travel-buddy-standalone/src/features/trips/shared/trailPaymentNotice.ts": "21b7781b98b63168f929bcf30e0ba55280a4569a",
         "artifacts/api-server/src/test/db/rentBuddyBookingChat.db.test.ts": "93ae5cf1fc3df12ef479b903b70bfb2786c21a9c",
         "artifacts/api-server/src/test/db/rabCancelledBookingStop.db.test.ts": "54b3db5f01cd778c07bfa60f67e4b2d330e35192",
