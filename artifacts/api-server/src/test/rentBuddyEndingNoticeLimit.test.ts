@@ -125,20 +125,35 @@ describe("cancellation queue health", () => {
       await assert.rejects(sendDueCancellations(missing(code)));
     }
   });
+  it("requires a real nonnegative count when the cancellation queue is enabled", async () => {
+    const { stuckCancellations } = await import("../services/payments/bookingPayments/reviewedCancellation.js");
+    process.env.RAB_REVIEWED_CANCELLATION = "true";
+    for (const reply of [{error:{code:"PGRST202"}}, {error:{code:"42883"}}, {data:-1}, {data:null}, {data:1.5}, {data:"3"}]) {
+      await assert.rejects(stuckCancellations({ rpc: async () => reply } as any, 3), /Could not count/);
+    }
+    assert.equal(await stuckCancellations({ rpc: async () => ({ data: 0 }) } as any, 3), 0);
+  });
   it("keeps the third failed cancellation visible through an idle tick", async () => {
     const { tickOnce, getEndingNoticeStatus } = await import("../lib/rentBuddyEndingNotices.js");
     const { _setTestServiceClient } = await import("../lib/supabase.js");
     process.env.RAB_REVIEWED_CANCELLATION = "true";
     const claims = [{id:"notice", booking_id:"booking", lease:"third", attempts:3}];
     _setTestServiceClient({
-      rpc: async (name: string) => ({data: name === "rab_material_change_claim_cancel" ? claims.splice(0) : []}),
+      rpc: async (name: string, params: unknown) => {
+        if (name === "rab_material_change_stuck_cancel") {
+          assert.deepEqual(params, {p_minimum: 3});
+          return {data: 1};
+        }
+        return {data: name === "rab_material_change_claim_cancel" ? claims.splice(0) : []};
+      },
       from(table: string) {
         const q = {
           select: () => q, limit: () => q, eq: () => q,
           maybeSingle: async () => ({data: null, error: {message: "booking unavailable"}}),
           gte: (key: string, min: number) => {
             assert.equal(key, "attempts"); assert.equal(min, 3);
-            return {count: table === "rab_material_change_cancel_notices" ? 1 : 0};
+            assert.equal(table, "rab_ending_notices");
+            return {count: 0};
           },
         };
         return q;
@@ -152,7 +167,7 @@ describe("cancellation queue health", () => {
       assert.equal(getEndingNoticeStatus().stuck, 1);
     } finally { _setTestServiceClient(null); }
   });
-  for (const code of ["PGRST205", "42P01", "42501", "no_count"]) {
+  for (const code of ["PGRST202", "42883", "42501", "no_count"]) {
     it("preserves the ending queue count while the optional queue returns " + code, async () => {
       const { tickOnce, getEndingNoticeStatus } = await import("../lib/rentBuddyEndingNotices.js");
       const { _setTestServiceClient } = await import("../lib/supabase.js");
@@ -160,22 +175,16 @@ describe("cancellation queue health", () => {
       let reads = 0;
       const endingCount = code === "42501" ? 3 : 2;
       _setTestServiceClient({
-        rpc: async (name: string) => name === "rab_material_change_claim_cancel"
-          ? {error: {code: "PGRST202"}} : {data: []},
+        rpc: async (name: string) => {
+          if (name === "rab_material_change_stuck_cancel") {
+            reads++;
+            return code === "no_count" ? {data: null} : {error: {code}};
+          }
+          return name === "rab_material_change_claim_cancel" ? {error: {code: "PGRST202"}} : {data: []};
+        },
         from(table: string) {
-          let head = false;
-          let limit = 0;
-          const q = {
-            select: (_column: string, opts: {head?: boolean}) => { head = !!opts.head; return q; },
-            limit: (n: number) => { limit = n; return q; },
-            gte: () => {
-              if (table === "rab_ending_notices") return {count: endingCount};
-              reads++;
-              if (head || code === "no_count") return {error: null, count: null, status: 204};
-              assert.equal(limit, 1);
-              return {error: {code}, count: null};
-            },
-          };
+          assert.equal(table, "rab_ending_notices");
+          const q = { select: () => q, gte: () => ({count: endingCount}) };
           return q;
         },
       } as any);
@@ -183,7 +192,7 @@ describe("cancellation queue health", () => {
         for (let i = 0; i < 12 && !reads; i++) await tickOnce();
         assert.equal(reads, 1);
         assert.equal(getEndingNoticeStatus().stuck, endingCount);
-        assert.equal(getEndingNoticeStatus().consecutiveFailures, ["PGRST205", "42P01"].includes(code) ? 0 : 1);
+        assert.equal(getEndingNoticeStatus().consecutiveFailures, ["PGRST202", "42883"].includes(code) ? 0 : 1);
       } finally { _setTestServiceClient(null); }
     });
   }

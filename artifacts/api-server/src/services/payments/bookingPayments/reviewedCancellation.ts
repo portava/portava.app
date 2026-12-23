@@ -73,10 +73,11 @@ export async function finishCancellation(db: SupabaseClient, row: CancellationCl
 }
 
 export async function stuckCancellations(db: SupabaseClient, minimum: number): Promise<number> {
-  // A HEAD response can lose the missing-table error. GET one id with the exact total.
-  const { count, error } = await db.from('rab_material_change_cancel_notices')
-    .select('id', { count: 'exact' }).limit(1).gte('attempts', minimum);
-  if (!reviewedCancellationEnabled() && (error?.code === '42P01' || error?.code === 'PGRST205')) return 0;
-  if (error || count == null) throw new Error('Could not count outstanding cancellation notices', { cause: error });
-  return count;
+  // The draft owns the count as well as the claims. Never fetch individual
+  // booking or delivery rows just to report queue health.
+  const { data, error } = await db.rpc('rab_material_change_stuck_cancel', { p_minimum: minimum });
+  if (!reviewedCancellationEnabled() && (error?.code === 'PGRST202' || error?.code === '42883')) return 0;
+  if (error || typeof data !== 'number' || !Number.isSafeInteger(data) || data < 0)
+    throw new Error('Could not count outstanding cancellation notices', { cause: error });
+  return data;
 }

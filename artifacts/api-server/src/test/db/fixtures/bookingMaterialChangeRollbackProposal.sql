@@ -54,6 +54,7 @@ DROP FUNCTION public.rab_material_change_on_cancel();
 DROP FUNCTION public.rab_material_change_cancel_booking(uuid,uuid,uuid,integer,boolean,text,boolean);
 DROP FUNCTION public.rab_material_change_claim_cancel(uuid);
 DROP FUNCTION public.rab_material_change_finish_cancel(uuid,uuid);
+DROP FUNCTION public.rab_material_change_stuck_cancel(integer);
 DROP TABLE public.rab_material_change_cancel_notices;
 DROP FUNCTION public.rab_material_change_cancel_preview(uuid,uuid);
 DROP FUNCTION public.rab_material_change_cancellation_check(uuid,uuid,integer,boolean);

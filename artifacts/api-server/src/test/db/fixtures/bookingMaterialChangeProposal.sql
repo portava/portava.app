@@ -518,7 +518,13 @@ CREATE TABLE public.rab_material_change_cancel_notices (
 CREATE INDEX rab_cancel_due ON public.rab_material_change_cancel_notices(available_at,id);
 ALTER TABLE public.rab_material_change_cancel_notices ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.rab_material_change_cancel_notices FROM PUBLIC,anon,authenticated,service_role;
-GRANT SELECT ON public.rab_material_change_cancel_notices TO service_role;
+-- A health probe sees the aggregate only. Include leased or delayed notices.
+CREATE FUNCTION public.rab_material_change_stuck_cancel(p_minimum integer)
+RETURNS integer LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+ SELECT count(*)::integer FROM public.rab_material_change_cancel_notices WHERE attempts>=p_minimum
+$$;
+REVOKE ALL ON FUNCTION public.rab_material_change_stuck_cancel(integer) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.rab_material_change_stuck_cancel(integer) TO service_role;
 
 CREATE FUNCTION public.rab_material_change_claim_cancel(p_booking uuid)
 RETURNS TABLE(id uuid,booking_id uuid,lease uuid,attempts integer)

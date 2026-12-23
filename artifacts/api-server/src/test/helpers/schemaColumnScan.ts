@@ -998,7 +998,7 @@ export function provenance(): Provenance {
   if (!proposed.tables.has(queue) || !proposed.columns.get(queue)?.has("attempts")) throw new Error("Missing cancellation queue declaration");
   note(out.tables, queue, cancellation);
   for (const column of proposed.columns.get(queue)!) note(out.columns, queue + "." + column, cancellation);
-  for (const name of ["rab_material_change_cancel_preview", "rab_material_change_cancel_booking", "rab_material_change_claim_cancel", "rab_material_change_finish_cancel"]) {
+  for (const name of ["rab_material_change_cancel_preview", "rab_material_change_cancel_booking", "rab_material_change_claim_cancel", "rab_material_change_finish_cancel", "rab_material_change_stuck_cancel"]) {
     if (!proposed.functions.has(name)) throw new Error("Missing material cancellation declaration " + name);
     note(out.functions, name, cancellation);
   }

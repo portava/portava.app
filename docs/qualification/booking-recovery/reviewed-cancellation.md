@@ -31,4 +31,6 @@ check the refreshed booking before retrying.
 
 Turning off `RAB_REVIEWED_CANCELLATION` stops new reviewed cancellations. Keep a current worker running until `rab_material_change_cancel_notices` is empty, including leased and delayed rows. The worker continues to deliver committed notices while the switch is off. Check the ending-notice health count and investigate repeated failures by booking and attempt. Never roll back with outstanding notices.
 
+The worker reads the cancellation count through `rab_material_change_stuck_cancel(integer)` in the same proposal as the queue. Install the matching count function before switching workers. It includes leased and delayed notices at or above the retry threshold. A missing function is tolerated only while the switch is off. A refusal or invalid count leaves the ending count visible and reports a failed check.
+
 The draft requires the caller to request queueing explicitly. A six-argument call from an old server rolls back before it can acknowledge cancellation. Drain old callers before enabling the switch.

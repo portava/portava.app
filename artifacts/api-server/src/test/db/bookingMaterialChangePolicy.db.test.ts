@@ -1231,6 +1231,8 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
 
   it("records one cancellation event and recovers a lost notice lease without a second cancellation", async () => {
     const {a, traveller} = await c.paidForty();
+    const stuck = () => w.root.one<number>("SELECT public.rab_material_change_stuck_cancel(2)");
+    const priorStuck = await stuck();
     const claim = () => w.root.all<Json>("SELECT * FROM public.rab_material_change_claim_cancel($1)", [a.booking]);
     const finish = (row: Json) => w.root.one<boolean>("SELECT public.rab_material_change_finish_cancel($1,$2)", [row.id,row.lease]);
     assert.deepEqual(await r.call<string>(r.service, "SELECT public.rab_material_change_cancel_booking($1,$2,$3,$4,$5,$6) v",
@@ -1248,10 +1250,12 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     const [retry] = await claim();
     assert.ok(retry);
     assert.deepEqual([first.attempts, retry.attempts], [1, 2]);
+    assert.equal(await stuck(), priorStuck + 1, "a leased retry still counts");
     assert.equal(retry.id, first.id);
     assert.notEqual(retry.lease, first.lease);
     assert.equal(await finish(first), false);
     assert.equal(await finish(retry), true);
+    assert.equal(await stuck(), priorStuck, "acknowledging the lease removes it from the count");
     assert.deepEqual(await claim(), []);
   });
 
@@ -2143,9 +2147,9 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
       for (const what of relations) assert.equal(await w.root.one<boolean>("SELECT has_table_privilege($1,$2,'SELECT')", [role, what]), false, `${role} may read ${what}`);
     }
     assert.deepEqual((await usable("service_role")).map((f) => f.name),
-      ["rab_material_change_answer", "rab_material_change_cancel_booking", "rab_material_change_cancel_preview", "rab_material_change_cancellation_check", "rab_material_change_claim_cancel", "rab_material_change_expire_due", "rab_material_change_finish_cancel", "rab_material_change_kept_basis", "rab_material_change_open", "rab_material_change_price_in_force", "rab_material_change_start_block"]);
+      ["rab_material_change_answer", "rab_material_change_cancel_booking", "rab_material_change_cancel_preview", "rab_material_change_cancellation_check", "rab_material_change_claim_cancel", "rab_material_change_expire_due", "rab_material_change_finish_cancel", "rab_material_change_kept_basis", "rab_material_change_open", "rab_material_change_price_in_force", "rab_material_change_start_block", "rab_material_change_stuck_cancel"]);
     for (const what of relations) {
-      assert.equal(await w.root.one<boolean>("SELECT has_table_privilege('service_role',$1,'SELECT')", [what]), true, what);
+      assert.equal(await w.root.one<boolean>("SELECT has_table_privilege('service_role',$1,'SELECT')", [what]), what !== "public.rab_material_change_cancel_notices", what);
       assert.equal(await w.root.one<boolean>("SELECT has_table_privilege('service_role',$1,'INSERT,UPDATE,DELETE')", [what]), false, what);
     }
     assert.equal(await w.root.one<boolean>(`SELECT has_table_privilege('service_role','${CHANGES}','INSERT,UPDATE,DELETE')`), false);
