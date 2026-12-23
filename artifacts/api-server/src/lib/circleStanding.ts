@@ -105,8 +105,9 @@ async function pauseInvitations(sc: SupabaseClient, inv: Invitation, log: Log): 
   if (error) log.warn({ err: error, inviteId: inv.id }, "circle invite decline: the 48 h pause was not written");
 }
 
-/** Whether such a pause is in force now. One that cannot be read is neither "yes" nor "no": the caller sends nothing. */
-export async function circleInvitationsPaused(sc: SupabaseClient, ownerId: string, recipientId: string): Promise<boolean | { unreadable: unknown }> {
+/** Whether such a pause is in force now. One that cannot be read is neither "yes" nor "no": the caller sends nothing. The declined invitation says it as well, because the row of the pause is written after it and may be missing. */
+export async function circleInvitationsPaused(sc: SupabaseClient, ownerId: string, recipientId: string, invitation?: { status: string; responded_at?: string | null } | null): Promise<boolean | { unreadable: unknown }> {
+  if (invitation?.status === "declined" && Date.parse(invitation.responded_at ?? "") + PAUSE_AFTER_DECLINE_MS > Date.now()) return true;
   const { data, error } = await sc.from("user_interaction_cooldowns").select("expires_at")
     .eq("user_id", ownerId).eq("target_user_id", recipientId).eq("cooldown_type", PAUSE).maybeSingle();
   if (error) return { unreadable: error };

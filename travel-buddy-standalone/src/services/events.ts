@@ -297,20 +297,27 @@ export async function listEvents(
 
 // ── My events (hosting + attending) ──────────────────────────────────────────
 
+/** Those still to come or going on; with `past`, those that are over, the latest first. A server from before this parameter ignores it and sends both. */
 export async function listMyEvents(
   limit = 20,
   context?: OwnedApiContext,
+  past = false,
 ): Promise<ApiResult<{ events: EventListItem[] }>> {
-  const result = await apiCall<{ events: EventListItem[] }>(`/api/events/me?limit=${limit}`, {}, context);
+  const result = await apiCall<{ events: EventListItem[] }>(`/api/events/me?limit=${limit}${past ? '&past=true' : ''}`, {}, context);
   if (result.ok && !Array.isArray(result.data?.events)) return { ok: false, message: 'Unreadable events response' };
   return result;
 }
 
-/** Every event this person is going to, all pages. A page that fails is a failure: the list is never cut short in silence. */
-export async function listAllJoinedEvents(): Promise<ApiResult<{ events: EventListItem[] }>> {
-  const events: EventListItem[] = [];
+/**
+ * Every event this person is going to, all pages. A page that fails is a failure: the list is never cut short in silence.
+ * One that is not open to them any more, but where others still see them, comes as an id and a title that names nothing.
+ * Its page stays closed, so do not show these rows as events to open.
+ */
+export type JoinedEvent = Pick<EventListItem, 'id' | 'title'> & Partial<EventListItem>;
+export async function listAllJoinedEvents(): Promise<ApiResult<{ events: JoinedEvent[] }>> {
+  const events: JoinedEvent[] = [];
   for (let page = 1; ; page++) {
-    const result = await apiCall<{ events: EventListItem[] }>(`/api/events/joined?page=${page}&limit=50`);
+    const result = await apiCall<{ events: JoinedEvent[] }>(`/api/events/joined?page=${page}&limit=50`);
     if (!result.ok) return result;
     if (!Array.isArray(result.data?.events)) return { ok: false, message: 'Unreadable events response' };
     events.push(...result.data.events);

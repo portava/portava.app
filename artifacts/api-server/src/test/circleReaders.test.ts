@@ -7,6 +7,10 @@
  * with a meetup of the circle, whom an invitation reaches, who writes into the circle's chat through a meetup, into which
  * circle a host may put an event, and that ending a block puts nobody back.
  *
+ * The events here are for a circle or for a trip, as they will be once src/test/db/fixtures/eventAudienceProposal.sql is
+ * applied. The database of today has no such label and stores no such event: so every world of this file says
+ * eventAudiences "proposed". What is answered today is in eventLists.test.ts.
+ *
  * The last part holds the list of all readers.
  *
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
@@ -29,6 +33,7 @@ import { getWhosAround } from "../compass/CompassSocialEngine.js";
 import { executeCompassTool } from "../compass/CompassTools.js";
 import { withoutBlockedMembers } from "../lib/circleMembers.js";
 import { retrieveCircleContext } from "../lib/discoveryCandidates/retrievals.js";
+import { openPlace } from "../lib/eventListWindow.js";
 import { readEventViewAccess, savedEventIds } from "../lib/eventViewAccess.js";
 import { _clearTestClient, _setTestClient } from "../lib/http.js";
 import { circleMeetupsClosedTo, meetupEntry, openMeetups, readMeetupTripPeople } from "../lib/meetupTripAccess.js";
@@ -43,7 +48,7 @@ import { databaseReaders, databaseReadersUsed, migrations, namesOf, readers, rea
 
 const uuid = (n: number) => `${String(n).repeat(8)}-2222-4222-8222-222222222222`;
 const [EVENT, OWN_EVENT, DRAFT, MEET, BENS, ON_TRIP, TRIP, POST, OPTION] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(uuid) as [string, string, string, string, string, string, string, string, string];
-const PLACE = uuid(0), SOON = new Date(Date.now() + 86_400_000).toISOString(), LATER = new Date(Date.now() + 90_000_000).toISOString();
+process.env.SESSION_SECRET ??= "test-only-key-of-the-event-list-cursor"; const PLACE = uuid(0), SOON = new Date(Date.now() + 86_400_000).toISOString(), LATER = new Date(Date.now() + 90_000_000).toISOString();
 const DOWN = (op: { table: string }) => op.table === "blocks";
 
 let server: http.Server, base = "";
@@ -75,7 +80,7 @@ const invited = (meetup_id: string, user_id: string, status = "going") => ({ id:
 
 /** Ben has the membership row, everywhere it opens something. With `by` and `whom` a block came after it. */
 function leftover(by?: string, whom?: string, over: Parameters<typeof world>[0] = {}): World {
-  const w = world(over);
+  const w = world({ ...over, eventAudiences: "proposed" });
   Object.assign(w.tables.circle_memberships![0]!, { created_at: JOINED, status: "accepted" });
   w.tables.circle_memberships!.push({ user_id: ANA, other_id: BEN, created_at: JOINED, status: "accepted", owner: { id: ANA, handle: "ana" } });
   Object.assign(w.tables, {
@@ -346,6 +351,43 @@ describe("a meetup of the circle, across a block with its owner", () => {
       assert.deepEqual([w.tables.meetups!.find((m) => m.id === BENS)!.status, w.tables.messages ?? []], ["cancelled", []]);
     });
   }
+  describe("somebody the owner removed, without a block", () => {
+    /** Ben said he is going to Cam's meetup and to the one on a trip, and Ana removed him from her circle. */
+    const removed = (over = {}) => { const w = setup(undefined, undefined, over); w.tables.circle_memberships = w.tables.circle_memberships!.filter((r) => r.other_id !== BEN); return w; };
+    it("the page, the answer and the lists are closed; the own meetup and the one on a trip stay", async () => {
+      const w = removed();
+      assert.deepEqual([(await call(w, BEN, "GET", `/meetups/${MEET}`)).status, (await call(w, BEN, "POST", `/meetups/${MEET}/rsvp`, { status: "maybe" })).status, w.writes], [404, 404, []]);
+      assert.deepEqual(ids((await listed(w, "/me/meetups")).meetups), [BENS, ON_TRIP]);
+      for (const id of [ON_TRIP, BENS]) assert.equal((await call(w, BEN, "GET", `/meetups/${id}`)).status, 200);
+      assert.equal((await call(w, BEN, "DELETE", `/meetups/${BENS}`)).status, 200, "the creator calls it off");
+      for (const i of w.tables.meetup_invites!) i.status = "pending";
+      assert.deepEqual(ids((await listed(w, "/me/meetup-invites")).invites.map((i: Row) => i.meetup ?? i)), [ON_TRIP]);
+      const badge = async (on: World) => { for (const i of on.tables.meetup_invites!) i.status = "pending"; return (await listed(on, "/me/requests/count")).count; };
+      assert.deepEqual([await badge(setup()), await badge(w)], [3, 2], "Ana's invitation to her circle waits as well");
+    });
+    it("the friend of its creator gets no other way in, and the owner and the others open it as before", async () => {
+      const w = removed();
+      w.tables.user_friendships = [{ user_a: BEN, user_b: CAM }];
+      for (const visibility of ["circle", "friends", "invitees"]) {
+        const m = meetup(MEET, CAM, { visibility });
+        assert.equal(await meetupEntry(w.sc, m as any, BEN, await readMeetupTripPeople(w.sc, [null], [BEN])), "closed", visibility);
+      }
+      for (const who of [ANA, CAM]) assert.equal((await call(w, who, "GET", `/meetups/${MEET}`)).status, 200, who);
+    });
+    it("the others do not count them as going, and they do not share it", async () => {
+      const w = removed(), going = (m: Row) => m.rsvpCounts?.going ?? m.counts?.going, page = await listed(w, `/meetups/${MEET}`, CAM);
+      assert.deepEqual([going(page.meetup ?? page), going((await listed(w, "/me/meetups", CAM)).meetups.find((m: Row) => m.id === MEET))], [1, 1]);
+      assert.deepEqual((await resolveSharedMeetups(w.sc, CAM, [CAM, BEN])).candidates.find((c) => c.objectId === MEET)?.counterpartIds, []);
+    });
+    it("the members cannot be read: a 503 everywhere, never 'not found'", async () => {
+      const w = setup(undefined, undefined, { fail: (op: Row) => op.table === "circle_memberships" });
+      for (const path of [`/meetups/${MEET}`, "/me/meetups", "/me/meetup-invites"]) {
+        for (const i of w.tables.meetup_invites!) i.status = path.endsWith("invites") ? "pending" : "going";
+        assert.equal((await call(w, BEN, "GET", path)).status, 503, path);
+      }
+      assert.equal(await circleMeetupsClosedTo(w.sc, [[meetup(MEET, CAM), BEN]]), null);
+    });
+  });
   it("control: without a block the invitation opens it", async () => {
     const w = setup();
     assert.equal((await call(w, BEN, "GET", `/meetups/${MEET}`)).status, 200);
@@ -769,7 +811,7 @@ describe("a draft is published into the circle it has", () => {
     it("a full page still ends with its last event, and a list that was read to its end has no cursor", async () => {
       const { w, opened, reads } = crowded(4);
       const first = await call(w, DAN, "GET", "/events/circles?limit=3");
-      assert.deepEqual([first.body.events.map((e: Row) => e.id), first.body.cursor, reads], [opened.slice(0, 3), first.body.events[2].startsAt, [9]]);
+      assert.deepEqual([first.body.events.map((e: Row) => e.id), openPlace(first.body.cursor, false), reads], [opened.slice(0, 3), { place: { startsAt: first.body.events[2].startsAt, id: opened[2] } }, [9]]);
       const next = await call(w, DAN, "GET", `/events/circles?limit=3&cursor=${encodeURIComponent(first.body.cursor)}`);
       assert.deepEqual([next.body.events.map((e: Row) => e.id), next.body.cursor], [opened.slice(3), null]);
     });
@@ -1125,8 +1167,9 @@ describe("the list of the readers", () => {
     "lib/circleLocationsRead.ts": [1, 0, "the viewer's own circle; asks the viewer's blocks itself", "readCircleLocations"],
     "lib/circleStanding.ts": [3, 0, "writes a membership and ends it", "membershipOf", "enterCircle", "leaveCircle"],
     "lib/discoveryCandidates/retrievals.ts": [1, 1],
-    "lib/eventViewAccess.ts": [2, 2],
-    "lib/meetupTripAccess.ts": [1, 0, "asks the block with the owner itself, together with the one for an invitation (unlessBlockedByOwner)", "meetupEntry"],
+    "lib/circleMembers.ts": [2, 2],
+    "lib/eventViewAccess.ts": [3, 3],
+    "lib/meetupTripAccess.ts": [2, 1, "one list is read whole first and then given to the gate; the other asks the block with the owner itself", "peopleOfCircleMeetup", "inTheCircle"],
     "lib/messagingPermissions.ts": [2, 0, "between two people, after the block of the two", "canMessage", "circleWithConsent"],
     "lib/privacyResolver.ts": [1, 1],
     "routes/availability.ts": [3, 3],
@@ -1161,8 +1204,8 @@ describe("the list of the readers", () => {
   /** The database functions that read the table know no blocks. in_accepted_circle is older than the migrations. */
   const FUNCTIONS = ["caller_in_circle_of", "compass_commit_memory", "in_accepted_circle"];
   const CALLED = {
-    "compass/CompassMemoryService.ts": ["compass_commit_memory"], // after teachingMembership, which passes the gate
-    "domain/telegraph/policies/conversationMemoryBoundary.ts": ["compass_commit_memory"], // a list of names
+    "compass/CompassMemoryService.ts": ["compass_commit_memory in createMemory"], // after teachingMembership, which passes the gate
+    "domain/telegraph/policies/conversationMemoryBoundary.ts": ["compass_commit_memory in the file"], // a list of names
   };
   /** Who looks up a circle's chat by its owner. Only the sync, the seats and the messages of a meetup do. */
   const CHATS = { "lib/chatSync.ts": 2, "lib/circleSeat.ts": 1, "routes/meetups.ts": 3, "services/groupChatSync.ts": 2 };

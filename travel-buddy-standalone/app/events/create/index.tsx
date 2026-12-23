@@ -102,9 +102,9 @@ const VISIBILITIES: { key: EventVisibility; label: string; desc: string; icon: a
   { key: 'public',       label: 'Public',         desc: 'Anyone can discover & RSVP',                  icon: Eye },
   { key: 'friends_only', label: 'Friends only',    desc: 'Only your friends can see it',                icon: Users },
   { key: 'invite_only',  label: 'Invite only',     desc: 'Requires your approval to join',              icon: Lock },
-  { key: 'circle',       label: 'Circle members',  desc: 'Only members of a selected circle can see it', icon: Users },
-  { key: 'trip',         label: 'Trip crew',        desc: 'Only crew members of a selected trip',         icon: MapPin },
-];
+  // Not offered until the database can store them (artifacts/api-server/src/test/db/fixtures/eventAudienceProposal.sql); the server refuses both, and the pickers below wait for them:
+  // { key: 'circle', label: 'Circle members', desc: 'Only members of a selected circle can see it', icon: Users }, { key: 'trip', label: 'Trip crew', desc: 'Only crew members of a selected trip', icon: MapPin },
+]; /** An older draft can hold a choice that is not offered now. It is kept as it is, never made wider, until the host chooses again. */ const canChoose = (v: EventVisibility) => VISIBILITIES.some((o) => o.key === v); const CHOOSE_AGAIN = 'An event only for a circle or a trip is not possible yet. Please choose who can see this event.';
 
 const RSVP_OPTION_KEYS: { key: EventRsvpStatus; label: string; desc: string }[] = [
   { key: 'going',      label: 'Going',     desc: 'Attendee confirms attendance' },
@@ -336,7 +336,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     //   tell, so we treat step 5 as always visited once capacity is set.
     // Step 6 — privacy: visibility has a default ('public') so check if it
     //   was explicitly saved to the draft (non-null).
-    if (!d.visibility) { setStep('privacy'); return; }
+    if (!d.visibility || !canChoose(d.visibility)) { setStep('privacy'); return; }
     // Step 7 — tickets: priceType has a default ('free'); if missing, resume here.
     if (!d.priceType) { setStep('tickets'); return; }
     // Step 8 — invite: optional step; skip to preview if already reached tickets.
@@ -378,11 +378,11 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   // ── Load circles + trips when entering the Privacy step ─────────────────────
   useEffect(() => {
     if (step !== 'privacy') return;
-    if (circles.length === 0 && !circlesLoading) {
+    if (canChoose('circle') && circles.length === 0 && !circlesLoading) {
       setCirclesLoading(true);
       getMyCircles().then((c) => { setCircles(c); setCirclesLoading(false); });
     }
-    if (trips.length === 0 && !tripsLoading) {
+    if (canChoose('trip') && trips.length === 0 && !tripsLoading) {
       setTripsLoading(true);
       listMyTrips().then((t) => { setTrips(t); setTripsLoading(false); });
     }
@@ -443,7 +443,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   function handleSetVisibility(v: EventVisibility) {
     if (v !== 'circle') setCircleId(undefined);
     if (v !== 'trip')   setTripId(undefined);
-    setVisibility(v);
+    setVisibility(v); setError(null);
     // Public events always show header publicly; private ones default to hidden.
     if (v === 'public') setShowHeaderPublicly(true);
     else setShowHeaderPublicly(false);
@@ -571,7 +571,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
         { dateStr: endDateStr, timeStr: endTime },
       );
       if (err) { setError(err.message); return; }
-    }
+    } if (step === 'privacy' && !canChoose(visibility)) { setError(CHOOSE_AGAIN); return; }
     if (step === 'privacy' && visibility === 'circle' && !circleId) {
       setError('Select a circle to scope this event to');
       return;
@@ -645,7 +645,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       setError('Venue or location is required — pick a place on the Location step.');
       setStep('location');
       return;
-    }
+    } if (!canChoose(visibility)) { setError(CHOOSE_AGAIN); setStep('privacy'); return; }
 
     const state = draft.current;
     if (!currentDraft() || state.publishing || draftingRef.current || !state.ready) return;
@@ -1318,7 +1318,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
           {/* ── Step 6: Privacy ── */}
           {step === 'privacy' && (
             <>
-              <Text style={styles.label}>Who can see this event?</Text>
+              <Text style={styles.label}>Who can see this event?</Text>{!canChoose(visibility) && <View style={styles.infoBox}><Lock size={14} color={color.mute} /><Text style={styles.infoText}>{CHOOSE_AGAIN}</Text></View>}
               {VISIBILITIES.map((v) => {
                 const Icon = v.icon;
                 return (
@@ -1340,7 +1340,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               })}
 
               {/* Circle picker — shown when 'circle' visibility is selected */}
-              {visibility === 'circle' && (
+              {visibility === 'circle' && canChoose(visibility) && (
                 <>
                   <Text style={styles.label}>Which circle?</Text>
                   {circlesLoading ? (
@@ -1390,7 +1390,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               )}
 
               {/* Trip picker — shown when 'trip' visibility is selected */}
-              {visibility === 'trip' && (
+              {visibility === 'trip' && canChoose(visibility) && (
                 <>
                   <Text style={styles.label}>Which trip?</Text>
                   {tripsLoading ? (

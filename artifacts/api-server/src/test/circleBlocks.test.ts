@@ -466,6 +466,7 @@ describe("the pause after a declined circle invitation", () => {
       for (const [, by, whom] of DIRECTIONS) { const blocked = world(); blocked.block(by, whom); assert.deepEqual(await invite(blocked), r, "the words are the same across a block"); }
       assert.equal((await invite(w, DAN)).status, 201, "others can be invited");
       pause(w)[0]!.expires_at = new Date(Date.now() - 1000).toISOString();
+      w.invite().responded_at = new Date(Date.now() - 48 * 3_600_000 - 1000).toISOString(); // both say when it was declined
       const after = await invite(w);
       assert.deepEqual([after.status, after.body.status, w.invite().status], [200, "pending", "pending"]);
     });
@@ -478,6 +479,33 @@ describe("the pause after a declined circle invitation", () => {
       const down = world({ fail: (op) => op.table === "user_interaction_cooldowns" });
       assert.equal((await call(down, BEN, "POST", decline)).status, 200);
       assert.equal(down.invite().status, "declined");
+    });
+    it(`${decline.replace(INVITE, ":id")}: the 48 hours hold when their own row could not be written, and end when they are over`, async () => {
+      let failed = 0;
+      const w = world({ fail: (op) => op.table === "user_interaction_cooldowns" && op.kind !== "select" && failed++ === 0 });
+      assert.equal((await call(w, BEN, "POST", decline)).status, 200);
+      assert.deepEqual([failed, pause(w)], [1, []], "the case: the row is not there");
+      const r = await invite(w), inTime = world();
+      await call(inTime, BEN, "POST", decline);
+      assert.deepEqual([r, w.invite().status], [await invite(inTime), "declined"]);
+      w.invite().responded_at = new Date(Date.now() - 49 * 3_600_000).toISOString();
+      const later = await invite(w);
+      assert.deepEqual([later.status, later.body.status, w.invite().status], [200, "pending", "pending"]);
+    });
+    it(`${decline.replace(INVITE, ":id")}: invited again between any two statements of the decline, the invitation stays declined; and declined between any two of the invitation`, async () => {
+      let runs = 0;
+      for (const first of ["decline", "invite"]) for (let at = 0; at < 40; at += 1) {
+        const w = world();
+        if (first === "invite") Object.assign(w.invite(), { status: "cancelled" }); // reopened by the invitation, and declined at once
+        let ran = false;
+        const one = () => (first === "decline" ? call(w, BEN, "POST", decline) : invite(w));
+        const other = async () => { if (first === "decline") await invite(w); else if (w.invite().status === "cancelled") Object.assign(w.invite(), { status: "declined", responded_at: new Date().toISOString() }); else await call(w, BEN, "POST", decline); };
+        await w.during(one, async (n) => { if (n === at) { ran = true; await other(); w.as(first === "decline" ? BEN : ANA); } });
+        if (!ran) break;
+        runs += 1;
+        assert.equal(w.invite().status, "declined", `${first}, before statement ${at}`);
+      }
+      assert.ok(runs > 6, `${runs}`);
     });
   }
   it("a pause that cannot be read: a 503 that may be repeated, and no invitation, neither the old one nor a new one", async () => {

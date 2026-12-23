@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NotificationPreferenceService } from "../services/notifications/NotificationPreferenceService.js";
+import { whoMayHearOfEvent } from "./eventViewAccess.js";
 
 export const WITHDRAWAL_PUSH = "event_waitlist_offer_withdrawn";
 
@@ -8,11 +9,12 @@ export const WITHDRAWAL_PUSH = "event_waitlist_offer_withdrawn";
 export async function eligibleWithdrawals(db: SupabaseClient, eventId: string, holders: Map<string, string | undefined>) {
   const ids = [...holders.keys()];
   const service = new NotificationPreferenceService(db);
-  const [prefs, overrides, rows] = await Promise.all([
+  const [prefs, overrides, rows, mayHear] = await Promise.all([
     service.getPreferencesForUsers(ids, true),
     service.getCategoryPreferenceForUsers(ids, "plans", true),
     db.from("event_waitlist").select("user_id,created_at,offer_expires_at", { count: "exact" })
       .eq("event_id", eventId).in("user_id", ids),
+    whoMayHearOfEvent(db, eventId, ids), // not across a block with the host, nor out of its circle or trip; unreadable throws, as the rest
   ]);
   if (rows.error || !Array.isArray(rows.data) || rows.count !== rows.data.length) {
     throw new Error("Incomplete waitlist");
@@ -21,7 +23,7 @@ export async function eligibleWithdrawals(db: SupabaseClient, eventId: string, h
   for (const row of rows.data) {
     const id = row.user_id;
     const pref = prefs.get(id);
-    if (!pref || row.offer_expires_at !== null || !holders.has(id)) continue;
+    if (!pref || row.offer_expires_at !== null || !holders.has(id) || !mayHear.has(id)) continue;
     const joined = holders.get(id);
     if (joined && joined !== row.created_at) continue;
     if (service.filterChannels(["push"], pref, overrides.get(id), "normal", "plans").length) allowed.add(id);

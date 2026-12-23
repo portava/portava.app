@@ -37,7 +37,7 @@
  *
  * NEVER REJECTS: a thrown read or write is an outcome, like a returned error.
  */
-import { decideEventTransition, eventTransitionRefusalMessage, decideEventModerationReversal, EVENT_MODERATION_REVERSIBLE_STATES, EVENT_MODERATION_STATE_ACTIVITY, type EventState, type RecordedEventModeration } from "./eventLifecycle.js"; import { readEveryRow } from "./moderationCounts.js"; import { sendPushWithRetry } from "./pushWithRetry.js"; // the transition authority (wave 5, honesty 3)
+import { decideEventTransition, eventTransitionRefusalMessage, decideEventModerationReversal, EVENT_MODERATION_REVERSIBLE_STATES, EVENT_MODERATION_STATE_ACTIVITY, type EventState, type RecordedEventModeration } from "./eventLifecycle.js"; import { readEveryRow } from "./moderationCounts.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js"; import { sendPushWithRetry } from "./pushWithRetry.js"; // the transition authority (wave 5, honesty 3)
 /** The columns the moderate route may patch, and so the ones its claim is guarded on. */
 export const EVENT_MODERATION_COLUMNS = ["state", "visibility", "featured"] as const;
 type ModeratedColumn = (typeof EVENT_MODERATION_COLUMNS)[number];
@@ -303,7 +303,7 @@ function notifyAttendeesOfModeratedCancel(sc: any, req: any, ev: ModeratedEventR
         req?.log?.warn?.({ eventId: ev.id, err: rsvps.error }, "moderator cancel: attendee read failed — nobody was told");
         return;
       }
-      const ids = [...new Set(rsvps.data.map((r: any) => String(r.user_id)))];
+      const ids = [...await whoMayHearOfEvent(sc, ev.id, [...new Set(rsvps.data.map((r: any) => String(r.user_id)))])]; // nobody across a block with the host, nobody who left its circle or trip
       const recipients: Array<{ userId: string; tokens: string[] }> = [];
       for (let i = 0; i < ids.length; i += RECIPIENT_CHUNK) {
         const chunk = ids.slice(i, i + RECIPIENT_CHUNK);

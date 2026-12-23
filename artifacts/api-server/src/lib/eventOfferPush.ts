@@ -7,7 +7,7 @@
  * claim is the record, and the event screen shows the offer.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger } from "./logger.js";
+import { whoMayHearOfEvent } from "./eventViewAccess.js"; import { logger } from "./logger.js";
 import { everyPushAddressOf, offerEventStands, WAITLIST_OFFER_BODY } from "./pushRetrySafety.js";
 import { registeredTokenOwners } from "./pushRetryQueue.js";
 import { sendPushWithRetry } from "./pushWithRetry.js";
@@ -62,6 +62,7 @@ export async function pushWaitlistOffer(db: SupabaseClient, eventId: string, use
     catch (err) { log.warn({ err, eventId, userId }, "waitlist promotion: push address owners unreadable — the offer stands, its push was not sent"); return 0; }
     const tokens = found.filter((t) => owners.get(t) === userId);
     if (!tokens.length) return 0;
+    if (!(await whoMayHearOfEvent(db, eventId, [userId])).has(userId)) { log.warn({ eventId, userId }, "waitlist promotion: the holder may not hear of the event any more — no offer push"); return 0; } // unreadable throws: no push
     // D33-10: the last read before the send. Unreadable: no push; the in-app notice and the event screen tell them.
     const stands = await offerStillStands(db, eventId, userId, offerExpiresAt, Date.now());
     if (stands !== true) {

@@ -37,6 +37,29 @@ export async function blocksWithOwners(sc: Reader, asked: readonly Pair[]): Prom
   return { ok: true, between: (ownerId, personId) => found.has(keyOf({ ownerId, personId })) };
 }
 
+/** Counterparts per read of the memberships: their ids travel in the address, and an answer stays below the row cap. */
+const PER_READ = 150;
+
+/** Who of these persons is in which of these circles now: its owner, or a member with no block between the two. */
+export async function membersOfCircles(sc: Reader, asked: readonly Pair[]): Promise<{ ok: true; has: (ownerId: string, personId: string) => boolean } | Unreadable> {
+  const pairs = asked.filter((p) => same(p.ownerId) !== same(p.personId));
+  const found = new Set<string>();
+  const onePerson = new Set(pairs.map((p) => same(p.personId))).size === 1;
+  const sides = (p: Pair) => (onePerson ? [p.personId, p.ownerId] : [p.ownerId, p.personId]) as [string, string];
+  for (const id of new Set(pairs.map((p) => sides(p)[0]))) {
+    const others = [...new Set(pairs.filter((p) => sides(p)[0] === id).map((p) => sides(p)[1]))];
+    for (let i = 0; i < others.length; i += PER_READ) {
+      const some = others.slice(i, i + PER_READ);
+      const { data, error } = await (onePerson
+        ? withoutBlockedMembers<{ data: any; error: unknown }>(sc, {}, sc.from("circle_memberships").select("user_id, other_id").eq("other_id", id).in("user_id", some))
+        : withoutBlockedMembers<{ data: any; error: unknown }>(sc, {}, sc.from("circle_memberships").select("user_id, other_id").eq("user_id", id).in("other_id", some)));
+      if (error || !Array.isArray(data)) return unreadable(error ?? "no list of members");
+      for (const r of data) found.add(keyOf({ ownerId: String(r.user_id), personId: String(r.other_id) }));
+    }
+  }
+  return { ok: true, has: (ownerId, personId) => same(ownerId) === same(personId) || found.has(keyOf({ ownerId, personId })) };
+}
+
 /**
  * The answer of a read of circle_memberships, without the rows across a block with the circle's owner. `at` names the
  * owner or the member where the read asked for one; otherwise each row must carry its `user_id` or `other_id`.

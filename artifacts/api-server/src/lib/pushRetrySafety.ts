@@ -7,7 +7,7 @@
  * worker then puts the row back without sending and without using an attempt.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger } from "./logger.js"; import { withoutBlockedSeats } from "./circleSeat.js";
+import { logger } from "./logger.js"; import { withoutBlockedSeats } from "./circleSeat.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js";
 
 /** A read that failed before anything was sent. The row goes back without using up an attempt. */
 export class RetryCheckUnreadable extends Error {}
@@ -258,6 +258,12 @@ export const GATE_REFUSES_NOW = "the safety gate of the first dispatch refuses t
 export async function gateRefusesNow(
   db: SupabaseClient, userId: string, notice: RetryNotice, sent: { title?: unknown; body?: unknown; data?: unknown },
 ): Promise<string | null> {
+  if (/\.saved_event_starting$/.test(notice.event_type ?? "")) { // a reminder names its event: is that still open to them?
+    const id = /^event_start:([0-9a-f-]{36})$/i.exec(notice.source_id ?? "")?.[1]?.toLowerCase();
+    const open = id ? await (await import("../compass/CompassEventAccess.js")).remindedEventsOpen(db, userId, [id]) : new Set<string>();
+    if (!open) throw new RetryCheckUnreadable("push retry: whether the event of a reminder is still open could not be read");
+    if (!id || !open.has(id)) return GATE_SENDER_BLOCKED;
+  }
   const { evaluateNotification } = await import("../compass/CompassNotificationEngine.js");
   const { mapToCompassNotificationType } = await import("../services/notifications/NotificationRouter.js");
   const decision = await evaluateNotification(db, userId, {
@@ -278,7 +284,8 @@ export const EVENT_NO_LONGER_STANDS = "the event behind this push no longer stan
 /** `data.type` of the pushes routes/events.ts and lib/eventModerationClaim.ts send directly, with what the event must still be. */
 const EVENT_PUSH_NEEDS: Readonly<Record<string, "cancelled" | "not_cancelled">> = {
   event_cancelled: "cancelled", event_updated: "not_cancelled", review_prompt: "not_cancelled", event_waitlist_offer: "not_cancelled",
-};
+}; /** Those that go to the people of an event: before a retry, is this person still one whom the event may tell? */
+const TO_THE_EVENTS_PEOPLE: ReadonlySet<unknown> = new Set(["event_cancelled", "event_updated", "event_update", "event_postponed", "event_review_prompt", "review_prompt", "event_waitlist_offer", "event_invite", "event_request_decision"]);
 /**
  * A push about an event that was sent without a notice (routes/events.ts) names the event in
  * its data. Before a retry the event is read again: "updated", "how was it" and "a spot opened"
@@ -293,14 +300,21 @@ export function offerEventStands(event: { state?: unknown; starts_at?: unknown }
   return event.starts_at == null || (typeof event.starts_at === "string" && Date.parse(event.starts_at) > nowMs);
 }
 export const OFFER_NO_LONGER_STANDS = "the waitlist offer behind this push no longer stands";
-export async function eventNoLongerStands(db: SupabaseClient, data: { type?: unknown; eventId?: unknown } | undefined, userId?: string, nowMs: number = Date.now()): Promise<string | null> {
+export async function eventNoLongerStands(db: SupabaseClient, sent: { type?: unknown; eventId?: unknown; entityType?: unknown; entityId?: unknown } | undefined, userId?: string, nowMs: number = Date.now()): Promise<string | null> {
+  const data = sent?.type === "review_prompt" && !sent.eventId && sent.entityType === "event" ? { type: sent.type, eventId: sent.entityId } : sent; // that push names its event as an entity
   const needs = typeof data?.type === "string" && Object.hasOwn(EVENT_PUSH_NEEDS, data.type) ? EVENT_PUSH_NEEDS[data.type] : undefined;
-  if (!needs || typeof data?.eventId !== "string" || !data.eventId) return null;
+  const toItsPeople = TO_THE_EVENTS_PEOPLE.has(data?.type);
+  if (!needs && !toItsPeople || typeof data?.eventId !== "string" || !data.eventId) return null;
   const { data: row, error } = await db.from("events").select("state, starts_at").eq("id", data.eventId).maybeSingle();
   if (error) throw new RetryCheckUnreadable("push retry: the event could not be read");
   const state = (row as { state?: unknown } | null)?.state;
   if (!row) return EVENT_NO_LONGER_STANDS;
-  if ((state === "cancelled") !== (needs === "cancelled")) return EVENT_NO_LONGER_STANDS;
+  if (needs && (state === "cancelled") !== (needs === "cancelled")) return EVENT_NO_LONGER_STANDS;
+  if (toItsPeople && userId) {
+    let mayHear: Set<string>;
+    try { mayHear = await whoMayHearOfEvent(db, data.eventId, [userId]); } catch { throw new RetryCheckUnreadable("push retry: whether the event may still tell this person could not be read"); }
+    if (!mayHear.has(userId)) return GATE_SENDER_BLOCKED;
+  }
   // An offer can only be accepted while the event takes people (D33-8): postponed, finished or anything else ends it.
   if (data.type === "event_waitlist_offer" && !offerEventStands(row as { state?: unknown; starts_at?: unknown }, nowMs)) return EVENT_NO_LONGER_STANDS;
   // For a waitlist offer (47-item check, D33-3), the recipient's own offer is read too. Accepted,

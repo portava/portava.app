@@ -135,8 +135,8 @@ describe("T220 — the real adapter's isBlockedEither (the shared pair read)", (
     assert.equal(await withBlocks([{ blocker_id: A, blocked_id: B }, { blocker_id: B, blocked_id: A }]).isBlockedEither(A, B), true);
   });
 
-  it("an unreadable blocks table fails CLOSED (blocked), never 'not blocked'", async () => {
+  it("an unreadable blocks table is told as unreadable, which refuses the call (callRoutes.test.ts), never as 'not blocked'", async () => {
     const gw = withBlocks([], { errors: { blocks: { message: "blocks: connection reset" } } });
-    assert.equal(await gw.isBlockedEither(A, B), true);
+    assert.equal(await gw.isBlockedEither(A, B), "unreadable");
   });
 });

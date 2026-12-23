@@ -93,7 +93,6 @@ export type CallDenyReason =
   | 'not_a_participant'
   | 'callee_not_participant'
   | 'messaging_not_permitted'
-  | 'blocked'
   | 'callee_calls_disabled'
   | 'video_calls_disabled'
   | 'rab_context_ineligible'

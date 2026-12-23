@@ -101,7 +101,7 @@ export async function readTelegraphRelationship(
     }
   }
 
-  // PLAN — a meetup both are IN: its creator, or an invitee whose answer is "going" (meetup_invites_status_check: pending | going | maybe | declined | cancelled); a trip's meetup counts only while both are on that trip, a circle's only while neither is across a block with the circle's owner (its creator excepted).
+  // PLAN — a meetup both are IN: its creator, or an invitee whose answer is "going" (meetup_invites_status_check: pending | going | maybe | declined | cancelled); a trip's meetup counts only while both are on that trip, a circle's only while both are in that circle (its creator excepted).
   const participatingIn = async (userId: string): Promise<Set<string> | null> => {
     const [{ data: inv, error: iErr }, { data: own, error: oErr }] = await Promise.all([
       sc.from("meetup_invites").select("meetup_id").eq("user_id", userId).eq("status", "going").limit(SCAN_CAP),

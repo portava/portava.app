@@ -6,7 +6,8 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Alert } from 'react-native';
 import WhoCanSeeMeScreen from '../who-can-see-me.tsx';
 
 jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router: { push: jest.fn(), back: jest.fn() } }));
@@ -67,4 +68,22 @@ it.each([
   await render(<WhoCanSeeMeScreen />);
   expect(await screen.findByText('Failed to load. Check your connection.')).toBeTruthy();
   expect(screen.queryByText('No one can see you right now')).toBeNull();
+});
+
+/** What the server sends for an event that is closed to the person while the others there still see them: no more than this. */
+const CLOSED = { id: 'e9', title: 'An event that is not open to you' };
+
+it('an event that is not open any more is listed with who sees the person there, and can be turned off', async () => {
+  mockTrips.mockResolvedValue([]);
+  mockEventPage.mockReturnValue([CLOSED]);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  await render(<WhoCanSeeMeScreen />);
+  expect(await screen.findByText(CLOSED.title)).toBeTruthy();
+  expect(screen.getByText('Ana')).toBeTruthy();
+  expect(screen.getByText('1 co-traveler can currently see your status.')).toBeTruthy();
+  expect(screen.queryByText('No one can see you right now')).toBeNull();
+  expect(mockWatchers.mock.calls).toEqual([['event', 'e9']]);
+  await fireEvent.press(screen.getByLabelText(`Turn off sharing for ${CLOSED.title}`));
+  expect(alert).toHaveBeenLastCalledWith('Turn off for this event?', 'You will stop appearing to the others in this event. You cannot turn it back on while the event is not open to you.', expect.anything());
+  alert.mockRestore();
 });

@@ -173,7 +173,7 @@ describe('block force-end', () => {
       callerId: 'caller', calleeId: 'callee', threadId: 't1',
       contextType: 'telegraph_dm', callType: 'voice', nowMs: NOW,
     });
-    assert.deepEqual(start, { allowed: false, reason: 'blocked' });
+    assert.deepEqual(start, { allowed: false, reason: 'messaging_not_permitted' });
   });
 });
 

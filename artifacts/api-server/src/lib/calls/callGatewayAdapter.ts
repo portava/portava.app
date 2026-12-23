@@ -141,13 +141,13 @@ export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
         // lib/exclusionSet.ts readPairExclusion is the same `.or()` pair filter
         // with `.limit(1)` (a mutual block is two rows), and it reports an
         // unreadable block state as `ok: false` rather than as "no rows".
-        // isExcluded answers TRUE for an unreadable set, so the gateway still
-        // fails closed; true for a block either way, false only for a read
-        // that found none.
+        // That is told as "could not check": the call is refused all the same,
+        // and the person can try again. True for a block either way, false only
+        // for a read that found none.
         const pair = await readPairExclusion(sc, userA, userB);
-        return isExcluded(pair, userB);
+        return pair.ok ? isExcluded(pair, userB) : "unreadable";
       } catch {
-        return true; // fail closed
+        return "unreadable"; // refused as well
       }
     },
 

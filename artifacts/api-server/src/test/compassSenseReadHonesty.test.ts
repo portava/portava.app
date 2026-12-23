@@ -517,10 +517,11 @@ describe("B2. GET /compass/sense/nudges never answers [] over a failed read", ()
   beforeEach(() => { ANCHOR = Date.now(); });
 
   it("healthy twin: the shipped body, byte for byte", async () => {
-    const s = baseStore();
+    const s = baseStore(), EVENT = "e0000000-0000-4000-8000-000000000001";
+    s.events = [{ id: EVENT, host_id: USER_ID, state: "open", visibility: "public" }]; // the text is shown while the event is open to the person
     s.compass_sense_nudges = [{
       id: "n-1", user_id: USER_ID, nudge_type: "saved_event_starting", category: "events",
-      title: "Saved event starting soon", body: "Night market starts soon.", action_url: "/event/evt-1",
+      title: "Saved event starting soon", body: "Night market starts soon.", action_url: `/event/${EVENT}`,
       confidence: null, created_at: iso(-60_000),
     }];
     _setTestClient(makeFakeClient(s), true);
@@ -530,7 +531,7 @@ describe("B2. GET /compass/sense/nudges never answers [] over a failed read", ()
       r.text,
       JSON.stringify({ compassEnabled: true, nudges: [{
         id: "n-1", type: "saved_event_starting", category: "events", title: "Saved event starting soon",
-        body: "Night market starts soon.", actionUrl: "/event/evt-1", confidence: null, createdAt: iso(-60_000),
+        body: "Night market starts soon.", actionUrl: `/event/${EVENT}`, confidence: null, createdAt: iso(-60_000),
       }] }),
     );
   });

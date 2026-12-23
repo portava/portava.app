@@ -6137,13 +6137,16 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     const { OFFER_NO_LONGER_STANDS } = await import("../lib/pushRetrySafety.js");
     const HOUR = 3_600_000;
     // `offer`: the recipient's waitlist row. Default: an offer that still runs. null: no row. "none": a row without an offer.
+    const HOST = "ee000000-0002-0002-0002-000000000002";
+    let blocks: Record<string, string>[] | null = [], circle: string[] | null = null; // the host's blocks (null: unreadable); the members, when the event is for a circle
     const outcome = async (type: string, state: string | null, error = false, offer: number | null | "none" = HOUR, offerError = false) => {
       const asked: unknown[] = [];
       const offerAsked: unknown[] = [];
       const run = life([], { data: { type, eventId: EVENT }, marks: { body: "You have 24 hours to accept." }, fake: { tables: {
-        events: (q) => { asked.push(q.eq.id); return state ? { state } : null; },
+        events: (q) => { asked.push(q.eq.id); return state ? { state, id: EVENT, host_id: HOST, visibility: circle ? "circle" : "public", circle_id: circle ? HOST : null, trip_id: null } : null; },
+        blocks: () => blocks, circle_memberships: () => (circle ?? []).map((other_id) => ({ user_id: HOST, other_id })),
         event_waitlist: (q) => { offerAsked.push([q.eq.event_id, q.eq.user_id]); return offer === null ? null : { offer_expires_at: offer === "none" ? null : new Date(Date.parse(QUEUED_AT) + offer).toISOString() }; },
-      }, ...(error || offerError ? { tableErrors: { [error ? "events" : "event_waitlist"]: { message: "read timed out" } } } : {}) } });
+      }, ...(error || offerError || !blocks ? { tableErrors: { [error ? "events" : offerError ? "event_waitlist" : "blocks"]: { message: "read timed out" } } } : {}) } });
       (outcome as { offerAsked?: unknown[] }).offerAsked = offerAsked;
       withPreferences(run, { prefs: { push_enabled: true } });
       await run.run(30);
@@ -6169,6 +6172,23 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
     assert.deepEqual((await outcome("event_waitlist_offer", "open", false, HOUR, true)).slice(0, 3), ["queued", "could not check the notice, its audience or the device registry; nothing sent", 0], "unreadable: kept");
     await outcome("event_updated", "open");
     assert.deepEqual((outcome as { offerAsked?: unknown[] }).offerAsked, [], "the other event pushes do not ask for an offer");
+    // a guest who is across a block with the host now, or out of the event's circle, is not told by a late retry either.
+    const { GATE_SENDER_BLOCKED } = await import("../lib/pushRetrySafety.js");
+    for (const [type, state] of [["event_updated", "open"], ["event_update", "open"], ["event_cancelled", "cancelled"], ["event_postponed", "draft"], ["event_review_prompt", "completed"], ["event_waitlist_offer", "open"], ["event_invite", "open"], ["event_request_decision", "open"]] as const) {
+      assert.deepEqual(await outcome(type, state), ["sent", null, 1, 2, EVENT], `${type}, control`);
+      for (const [blocker_id, blocked_id] of [[HOST, USER_ID], [USER_ID, HOST]] as const) {
+        blocks = [{ blocker_id, blocked_id }];
+        assert.deepEqual(await outcome(type, state), ["failed", GATE_SENDER_BLOCKED, 0, 1, EVENT], type);
+      }
+      blocks = null;
+      assert.deepEqual((await outcome(type, state)).slice(0, 3), ["queued", "could not check the notice, its audience or the device registry; nothing sent", 0], `${type}, unreadable`);
+      blocks = [];
+      circle = [USER_ID];
+      assert.equal((await outcome(type, state))[0], "sent", `${type}, in the circle`);
+      circle = [];
+      assert.deepEqual(await outcome(type, state), ["failed", GATE_SENDER_BLOCKED, 0, 1, EVENT], `${type}, out of the circle`);
+      circle = null;
+    }
     // D33-8: an offer can be accepted only while the event takes people.
     for (const state of ["full", "waitlist"]) assert.deepEqual(await outcome("event_waitlist_offer", state), ["sent", null, 1, 2, EVENT], state);
     for (const state of ["postponed", "completed", "draft"]) assert.deepEqual(await outcome("event_waitlist_offer", state), ["failed", EVENT_NO_LONGER_STANDS, 0, 1, EVENT], state);

@@ -32,6 +32,8 @@ interface ContextGroup {
   contextType: 'trip' | 'event';
   contextId: string;
   label: string;
+  /** An event whose page is closed to this person, while others still see them there. */
+  closed?: boolean;
   watchers: CircleWatcher[];
   error?: string;
   turningOff?: boolean;
@@ -96,6 +98,7 @@ export default function WhoCanSeeMeScreen() {
           contextType: 'event' as const,
           contextId: event.id,
           label: event.title || 'Event',
+          closed: event.state === undefined, // the server names nothing but the id and a neutral title
         }));
 
       const allContexts = [...tripContexts, ...eventContexts];
@@ -150,7 +153,9 @@ export default function WhoCanSeeMeScreen() {
   async function handleTurnOff(group: ContextGroup) {
     Alert.alert(
       `Turn off for this ${group.contextType}?`,
-      `You will stop appearing in the ${group.label} circle. You can turn it back on from the ${group.contextType} detail screen.`,
+      group.closed
+        ? 'You will stop appearing to the others in this event. You cannot turn it back on while the event is not open to you.'
+        : `You will stop appearing in the ${group.label} circle. You can turn it back on from the ${group.contextType} detail screen.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {

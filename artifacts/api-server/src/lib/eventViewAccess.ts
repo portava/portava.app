@@ -1,6 +1,6 @@
-import type { SupabaseClient } from "@supabase/supabase-js"; import { withoutBlockedMembers } from "./circleMembers.js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { withoutBlockedMembers } from "./circleMembers.js"; import { isExcluded, readBlockExclusions } from "./exclusionSet.js";
 
-export type EventViewAccess = "allowed" | "denied" | "unavailable";
+const TRIP_ROLES: readonly string[] = ["owner", "co_host", "member", "viewer"]; export type EventViewAccess = "allowed" | "denied" | "unavailable";
 
 interface EventAccessSubject {
   id: string;
@@ -96,7 +96,7 @@ async function resolveEventViewAccess(client: SupabaseClient, event: EventAccess
       const member = page ? page.trips.get(event.trip_id) : await readAccessRow(client.from("trip_members").select("role, status")
         .eq("trip_id", event.trip_id).eq("user_id", viewerId).maybeSingle(), "role");
       if (member && (typeof member.status !== "string" || member.status === "")) return "unavailable";
-      return member?.status === "accepted" && ["owner", "co_host", "member", "viewer"].includes(String(member.role)) ? "allowed" : "denied";
+      return member?.status === "accepted" && TRIP_ROLES.includes(String(member.role)) ? "allowed" : "denied";
     }
     if (event.visibility === "friends_only") {
       const friendship = page ? page.friends.has(event.host_id) : await readAccessRow(client.from("user_friendships").select("user_a")
@@ -110,6 +110,37 @@ async function resolveEventViewAccess(client: SupabaseClient, event: EventAccess
   } catch {
     return "unavailable";
   }
+}
+
+/** Ids per read: they travel in the address of the request. */
+const AUDIENCE_CHUNK = 100;
+
+/**
+ * Who of these people may still be told about an event, on the phone or in the app: nobody across a block with its host, in
+ * either direction, and for an event of a circle or a trip only who is in it now. An answer that is stored does not
+ * end with a block, so whoever sends to the people of an event asks here first, and asks again before a late retry. That
+ * holds for every message, also for a cancellation. Throws when anything cannot be read: the caller then tells nobody.
+ */
+export async function whoMayHearOfEvent(client: SupabaseClient, eventId: string, userIds: readonly string[]): Promise<Set<string>> {
+  if (userIds.length === 0) return new Set();
+  const { data: event, error } = await client.from("events").select("id, host_id, visibility, circle_id, trip_id").eq("id", eventId).maybeSingle();
+  if (error || !event?.host_id) throw new EventAccessUnavailableError("events", error ?? "no event");
+  const blocked = await readBlockExclusions(client, event.host_id, { among: userIds.filter((id) => id !== event.host_id) });
+  if (!blocked.ok) throw new EventAccessUnavailableError("blocks", "the blocks of the host could not be read");
+  const heard = userIds.filter((id) => !isExcluded(blocked, id));
+  const ofCircle = event.visibility === "circle", groupId: string | null = ofCircle ? event.circle_id : event.trip_id;
+  if (!ofCircle && event.visibility !== "trip") return new Set(heard);
+  const inside = new Set<string>([event.host_id]);
+  if (ofCircle && groupId) inside.add(groupId); // a circle's id is its owner's
+  for (let i = 0; groupId && i < heard.length; i += AUDIENCE_CHUNK) {
+    const some = heard.slice(i, i + AUDIENCE_CHUNK);
+    const members = ofCircle
+      ? await withoutBlockedMembers<{ data: any; error: unknown }>(client, { ownerId: groupId }, client.from("circle_memberships").select("other_id").eq("user_id", groupId).in("other_id", some))
+      : await client.from("trip_members").select("user_id, role").eq("trip_id", groupId).eq("status", "accepted").in("user_id", some);
+    if (members.error || !Array.isArray(members.data)) throw ofCircle ? new EventAccessUnavailableError("circle_memberships", members.error) : new EventAccessUnavailableError("trip_members", members.error);
+    for (const m of members.data as any[]) if (ofCircle || TRIP_ROLES.includes(String(m.role))) inside.add(ofCircle ? m.other_id : m.user_id);
+  }
+  return new Set(heard.filter((id) => inside.has(id)));
 }
 
 /**

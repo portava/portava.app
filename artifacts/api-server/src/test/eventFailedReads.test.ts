@@ -426,7 +426,7 @@ describe("A. the feed, the city / nearby / search / circles / near-trip / follow
   it("RED before: GET /events/following — an unreadable view-access input is 503, not the event silently skipped", async () => {
     const s = world(); ev(s).visibility = "friends_only";
     install(s, { faults: [{ table: "user_friendships" }] });
-    assertRefused(await call("GET", "/events/following", "viewer"), /view access/);
+    assertRefused(await call("GET", "/events/following", "viewer"), /user_friendships/); // the list is judged in one batch now, and says which input it could not read
   });
 
   it("RED before: GET /events/me — an unread hosted list is 500 db_error, not \"no events\"", async () => {
@@ -930,7 +930,7 @@ describe("F. attendance, chat, memory, reviews, lifecycle", () => {
     install(s, {
       overrides: {
         events: (c) => {
-          if (selectOf(c) === "chat_thread_id, chat_enabled, state, title") return { data: { chat_thread_id: null, chat_enabled: true, state: "open", title: "Night market" }, error: null };
+          if (selectOf(c) === "chat_thread_id, chat_enabled, state, title, id, host_id, visibility, circle_id, trip_id") return { data: { ...ev(s), chat_thread_id: null }, error: null };
           if (selectOf(c) === "chat_thread_id" && !isWriteCalls(c)) return ++threadReads === 1 ? { data: { chat_thread_id: null }, error: null } : { data: null, error: FAIL };
           return null;
         },
@@ -1231,7 +1231,7 @@ describe("G. save, content, reports, block, reminders, cross-system", () => {
   });
 
   it("RED before: POST /events/:id/posts — an unread event is 503, not 404", async () => {
-    install(world(), { faults: [evRead("state, host_id, attendee_comments_enabled")] });
+    install(world(), { faults: [evRead("id, host_id, state, visibility, circle_id, trip_id, attendee_comments_enabled")] });
     assertRefused(await call("POST", `/events/${EV}/posts`, "att", { body: "hi" }), /events/);
   });
 
@@ -1246,7 +1246,7 @@ describe("G. save, content, reports, block, reminders, cross-system", () => {
   });
 
   it("RED before: GET /events/:id/comments — an unread event is 503, not 404", async () => {
-    install(world(), { faults: [evRead("visibility, host_id, state")] });
+    install(world(), { faults: [evRead("id, host_id, state, visibility, circle_id, trip_id")] });
     assertRefused(await call("GET", `/events/${EV}/comments`, "att"), /events/);
   });
 
@@ -1312,7 +1312,7 @@ describe("G. save, content, reports, block, reminders, cross-system", () => {
   });
 
   it("RED before: GET /events/:id/agenda-items — an unread event is 503, not 404", async () => {
-    install(world(), { faults: [evRead("host_id")] });
+    install(world(), { faults: [evRead("id, host_id, state, visibility, circle_id, trip_id")] });
     assertRefused(await call("GET", `/events/${EV}/agenda-items`, "att"), /events/);
   });
 

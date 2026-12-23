@@ -92,7 +92,7 @@ describe('permission engine — direct calls', () => {
     const r = await canUserStartCall(gw({ isBlockedEither: async () => true }), {
       callerId: 'caller', calleeId: 'callee', threadId: 't1', contextType: 'telegraph_dm', callType: 'voice', nowMs: NOW,
     });
-    assert.deepEqual(r, { allowed: false, reason: 'blocked' });
+    assert.deepEqual(r, { allowed: false, reason: 'messaging_not_permitted' });
   });
 
   it('messaging not permitted → denied', async () => {
@@ -145,7 +145,7 @@ describe('permission engine — direct calls', () => {
     const r = await canUserStartCall(gw({ isBlockedEither: async () => true }), {
       callerId: 'caller', calleeId: 'callee', threadId: 't1', contextType: 'rent_a_buddy', callType: 'voice', nowMs: NOW,
     });
-    assert.deepEqual(r, { allowed: false, reason: 'blocked' });
+    assert.deepEqual(r, { allowed: false, reason: 'messaging_not_permitted' });
   });
 
   it("callee 'rab_contacts' preference admits eligible RAB calls", async () => {
@@ -294,7 +294,7 @@ describe('permission engine — groups & join', () => {
     const blocked = await canUserJoinCall(gw({ isBlockedEither: async () => true }), {
       userId: 'caller', callId: 'c1', contextType: 'telegraph_dm', contextId: 't1', threadId: 't1', otherPartyId: 'callee', nowMs: NOW,
     });
-    assert.deepEqual(blocked, { allowed: false, reason: 'blocked' });
+    assert.deepEqual(blocked, { allowed: false, reason: 'messaging_not_permitted' });
   });
 });
 

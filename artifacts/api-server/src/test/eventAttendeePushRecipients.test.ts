@@ -227,3 +227,117 @@ describe("B. a failed attendee read is logged, not silent; the route answers as 
     assert.deepEqual(pushes, []);
   });
 });
+
+// ══════════════════════════════════════════════════════════════════════════════
+// C. Nobody across a block with the host, nobody who left the circle or the trip
+// ══════════════════════════════════════════════════════════════════════════════
+
+/** Going: 1 and 2, maybe: 3. The answers stay when a block comes after them. */
+const guests = (over: Record<string, unknown> = {}): Seed => { const s = world(2, 1); Object.assign(ev(s), over); return { ...s, blocks: [], circle_memberships: [], trip_members: [] }; };
+const DOORS = [CANCEL_POST, CANCEL_DELETE, POSTPONE, UPDATED, PINNED];
+const blocked = (blocker_id: string, blocked_id: string) => ({ id: "c0000000-0000-4000-8000-00000000d0a0", blocker_id, blocked_id, created_at: at(1) });
+
+describe("C. the host's event tells nobody across a block, and of a circle or a trip only who is in it", () => {
+  for (const door of DOORS) {
+    it(`RED before: ${door.name} — a block with the host in either direction leaves that guest out, and only them`, async () => {
+      for (const [by, whom] of [[HOST, person(1)], [person(1), HOST]] as const) {
+        pushes = [];
+        const s = guests();
+        s.blocks = [blocked(by, whom), { ...blocked(person(2), person(3)), id: "c0000000-0000-4000-8000-00000000d0a1" }];
+        installModerationDouble(s, { tokens: TOKENS });
+        const r = await door.call();
+        assert.equal(r.status, door.status, r.raw);
+        await until(() => told().length >= 2);
+        await sleep(50);
+        assert.deepEqual(told(), tokensOf([2, 3]), "a block between two guests changes nothing");
+      }
+    });
+    it(`RED before: ${door.name} — a guest who is out of the circle, or of the trip, is not told`, async () => {
+      const TRIP = "d0000000-0000-4000-8000-00000000d0a0", OWNER = "d1000000-0000-4000-8000-00000000d0a0";
+      for (const group of [{ visibility: "circle", circle_id: OWNER }, { visibility: "trip", trip_id: TRIP }]) {
+        pushes = [];
+        const s = guests(group);
+        s.circle_memberships = [person(2)].map((other_id) => ({ user_id: OWNER, other_id, status: "accepted", created_at: at(1) }));
+        s.trip_members = [[person(1), "left"], [person(2), "accepted"], [person(3), "invited"]].map(([user_id, status]) => ({ trip_id: TRIP, user_id, role: "member", status }));
+        installModerationDouble(s, { tokens: TOKENS });
+        assert.equal((await door.call()).status, door.status);
+        await until(() => told().length >= 1);
+        await sleep(50);
+        assert.deepEqual(told(), tokensOf([2]), group.visibility);
+      }
+    });
+    it(`RED before: ${door.name} — blocks that cannot be read: nobody is told, and it is logged`, async () => {
+      const s = guests();
+      installModerationDouble(s, { tokens: TOKENS, overrides: { blocks: () => ({ data: null, error: FAIL, count: null }) } });
+      assert.equal((await door.call()).status, door.status);
+      await until(() => logs.some((l) => door.label.test(l.msg)));
+      const hit = logs.find((l) => door.label.test(l.msg));
+      assert.deepEqual([hit?.level, hit?.obj?.eventId], ["warn", EVENT]);
+      assert.match(String(hit!.obj?.err?.message), /blocks unavailable/);
+      await sleep(50);
+      assert.deepEqual(pushes, []);
+    });
+  }
+  it("RED before: the question how it was, on the phone and in the app, leaves the same people out — both ways to end an event", async () => {
+    const ENDS = [() => call("PATCH", `/events/${EVENT}`, { state: "completed" }), () => call("POST", `/events/${EVENT}/complete`, {})];
+    for (const [n, end] of ENDS.entries()) {
+      pushes = [];
+      const s = guests({ state: "started" });
+      s.blocks = [blocked(HOST, person(1))];
+      s.event_attendee_states = [1, 2].map((i) => ({ event_id: EVENT, user_id: person(i), checked_in_at: at(9), confirmed_at: at(9), profiles: { expo_push_token: `ExponentPushToken[p${i}]` } }));
+      s.notifications = [];
+      installModerationDouble(s, { tokens: TOKENS, overrides: { events: async (_calls, run) => structuredClone(await run()) } }); // what a route read stays as it was read
+      const r = await end();
+      assert.equal(r.status, 200, r.raw);
+      const asked = () => (n === 0 ? s.notifications!.filter((x) => x.event_type === "event.review_prompt").map((x) => x.user_id) : told());
+      await until(() => asked().length >= 1);
+      await sleep(80);
+      assert.deepEqual(asked(), n === 0 ? [person(2)] : tokensOf([2])); // this double does not join the push token in the first, so there the notice in the app shows it
+    }
+  });
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// D. The push to one person: the answer to a request. An invitation: eventLists.test.ts
+// ══════════════════════════════════════════════════════════════════════════════
+
+describe("D. the answer to a request reaches nobody the event may not tell", () => {
+  const OWNER = "d1000000-0000-4000-8000-00000000d0a0";
+  const one = (over: Record<string, unknown> = {}) => {
+    const s = guests(over);
+    return { ...s, event_rsvps: [], event_join_requests: [{ id: "c0000000-0000-4000-8000-00000000d0b0", event_id: EVENT, user_id: person(1), status: "pending", message: null, created_at: at(3) }] } as Seed;
+  };
+  const DENY = () => call("PATCH", `/events/${EVENT}/requests/${person(1)}`, { action: "deny" });
+  const circle = { visibility: "circle", circle_id: OWNER };
+  const inside = [{ user_id: OWNER, other_id: person(1), status: "accepted", created_at: at(1) }];
+  it("RED before: somebody who is out of the circle is not told, and the host gets the same answer", async () => {
+    const s = one(circle); s.circle_memberships = inside;
+    installModerationDouble(s, { tokens: TOKENS });
+    const member = await DENY();
+    await until(() => told().length >= 1);
+    assert.deepEqual(told(), tokensOf([1]), "control: a member");
+    pushes = [];
+    installModerationDouble(one(circle), { tokens: TOKENS });
+    const out = await DENY();
+    assert.deepEqual([out.status, out.body, member.status, member.body], [200, { ok: true, action: "deny" }, 200, { ok: true, action: "deny" }]);
+    await sleep(80);
+    assert.deepEqual(pushes, []);
+  });
+  it("RED before: while the circle cannot be read nobody is told", async () => {
+    const s = one(circle); s.circle_memberships = inside;
+    installModerationDouble(s, { tokens: TOKENS, overrides: { circle_memberships: () => ({ data: null, error: FAIL, count: null }) } });
+    assert.equal((await DENY()).status, 200);
+    await sleep(80);
+    assert.deepEqual(pushes, []);
+  });
+  it("RED before: it is not sent across a block with the host, in either direction", async () => {
+    for (const [by, whom] of [[HOST, person(1)], [person(1), HOST]] as const) {
+      const s = one(); s.blocks = [blocked(by, whom)];
+      installModerationDouble(s, { tokens: TOKENS });
+      const r = await DENY();
+      assert.deepEqual([r.status, r.body], [200, { ok: true, action: "deny" }]);
+      await sleep(80);
+      assert.deepEqual(pushes, []);
+    }
+  });
+});

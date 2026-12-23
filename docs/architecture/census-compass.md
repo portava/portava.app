@@ -3546,7 +3546,7 @@ users.
    `lib/blockGuard` narrows ENTIRELY inside its `.or()`, so one seeded `blocks` row made EVERY pair
    read as blocked; every traveler came back `restricted` and the route correctly dropped them all.
    Five assertions were failing against code that is right in production.
-   `artifacts/api-server/src/test/helpers/postgrestOrFilter.ts:92#export function orPredicate` parses the real grammar and THROWS on a
+   `artifacts/api-server/src/test/helpers/postgrestOrFilter.ts:90#export function orPredicate` parses the real grammar and THROWS on a
    shape it cannot model, so the next gap fails loudly instead of silently matching everything.
    The alternative fix — keeping `restricted` cards so the fixture passed — was rejected: it renders
    a half-person for a blocked traveller, which is what CP-02 forbids.

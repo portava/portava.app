@@ -375,6 +375,43 @@ describe("withoutBlockedSeats", () => {
   });
 });
 
+describe("the conversations in the Compass fallback feed", () => {
+  const OWN = "11112222-1111-4111-8111-111111111111", seat = (thread_id: string, user_id: string, left_at: string | null = null) => ({ thread_id, user_id, left_at, joined_at: JOINED });
+  async function listed(w: World) {
+    const { buildFallbackFeed } = await import("../compass/CompassFallbackFeedBuilder.js");
+    const feed = await buildFallbackFeed(w.sc, BEN, null, "asked");
+    return [feed.safeItems.filter((i) => i.category === "telegraph").map((i) => i.id), feed.fallbackReason];
+  }
+  /** Ben has a chat with Dan, and newer rows of other people stand before everything of his. */
+  function feedWorld(over: Parameters<typeof world>[0] = {}) {
+    const w = chatWorld(over);
+    w.tables.message_threads!.push({ id: OWN, thread_type: "direct", circle_owner_id: null });
+    w.tables.message_thread_members!.push(seat(OWN, BEN), seat(OWN, DAN));
+    w.tables.message_thread_members!.unshift(...Array.from({ length: 60 }, (_, i) => seat(`ffff0000-1111-4111-8111-${String(i).padStart(12, "0")}`, CAM)));
+    w.tables.feature_flags = []; w.tables.user_mutes = []; w.tables.trips = []; w.tables.trip_members = [];
+    return w;
+  }
+  it("a place that was closed is no conversation, nor is a leftover one across a block with the circle's owner; one's own chat is", async () => {
+    assert.deepEqual(await listed(feedWorld()), [[CHAT, OWN], "asked"], "control: an open place");
+    const closed = feedWorld();
+    closed.tables.message_thread_members!.find((r) => r.thread_id === CHAT && r.user_id === BEN)!.left_at = JOINED;
+    assert.deepEqual(await listed(closed), [[OWN], "asked"]);
+    for (const [by, whom] of [[ANA, BEN], [BEN, ANA]] as const) {
+      const w = feedWorld();
+      w.block(by, whom);
+      assert.deepEqual(await listed(w), [[OWN], "asked"]);
+    }
+  });
+  it("a read that failed is said, not told as no conversation", async () => {
+    for (const nth of [1, 2]) {
+      let n = 0;
+      const w = feedWorld({ fail: (op) => op.table === "message_thread_members" && ++n === nth });
+      assert.deepEqual(await listed(w), [[], "asked+conversations_unavailable"], `${nth}`);
+    }
+    assert.deepEqual(await listed(feedWorld({ fail: (op) => op.table === "message_threads" })), [[], "asked+conversations_unavailable"]);
+  });
+});
+
 describe("the list of the doors", () => {
   /**
    * Every file that asks for rows of message_thread_members: how often, how many calls of withoutBlockedSeats it has, and
@@ -384,7 +421,7 @@ describe("the list of the doors", () => {
    * say here why it does not have to.
    */
   const LIST: Record<string, readonly [reads: number, gates: number, why?: string, ...open: string[]]> = {
-    "compass/CompassFallbackFeedBuilder.ts": [1, 0, "people met in conversations; leaves out threads with a blocked participant itself", "fetchTelegraphThreads"],
+    "compass/CompassFallbackFeedBuilder.ts": [2, 2, "the second is read page by page and then given to the gate", "fetchTelegraphThreads (2)"],
     "compass/TelegraphConversationTools.ts": [2, 1, "the roster, after the gate", "gateConversation (2)"],
     "domain/telegraph/policies/conversationCapabilityPolicy.ts": [2, 2],
     "domain/telegraph/policies/groupControlsPolicy.ts": [1, 0, "is somebody a host: groups only, asked after the member gate", "isConversationHost"],
@@ -454,19 +491,19 @@ describe("the list of the doors", () => {
   };
   /** Who calls a database function that asks the table itself. None of them knows blocks with a circle's owner. */
   const CALLED = {
-    "domain/telegraph/policies/conversationMemoryBoundary.ts": ["telegraph_memory_draft_execute"], // a list of names
-    "lib/mediaAccess.ts": ["telegraph_can_read_forward_media"], // then circleSeatRefusal
-    "lib/memoryCommandBus.ts": ["telegraph_memory_draft_execute"], // after readLiveMessageSource in routes/telegraphMemory.ts
+    "domain/telegraph/policies/conversationMemoryBoundary.ts": ["telegraph_memory_draft_execute in the file"], // a list of names
+    "lib/mediaAccess.ts": ["telegraph_can_read_forward_media in decide"], // then circleSeatRefusal
+    "lib/memoryCommandBus.ts": ["telegraph_memory_draft_execute in executeMemoryCommand"], // after readLiveMessageSource in routes/telegraphMemory.ts
     // The chat of a booking, which is between two people.
-    "lib/rentBuddyBookingChat.ts": ["rab_open_booking_chat"], "lib/rentBuddyRequestSweeper.ts": ["rab_expire_late_rescues"],
-    "routes/rentABuddy.ts": ["rab_close_late_rescue", "rab_elect_replacement", "rab_owner_action", "rab_plan_accept", "rab_plan_confirm", "rab_plan_confirm_selection", "rab_quote_action", "rab_reconcile_owner_operation", "rab_withdraw_unserved"],
-    "routes/rentABuddyMarketplace.ts": ["rab_assignment_unavailable"], "routes/rentBuddyProducts.ts": ["rab_intro_action"],
-    "routes/messaging.ts": ["telegraph_request_introduction"], // a conversation of two people
-    "routes/telegraphForward.ts": ["telegraph_set_content_capability"], // after canSeeMessage
-    "routes/telegraphMemory.ts": ["telegraph_outcome_context", "telegraph_record_outcome"], // after circleSeatRefusal
-    "services/telegraph/forwardAttachments.ts": ["telegraph_finish_media_forward", "telegraph_prepare_media_forward"], // after canSeeMessage and the send gate in routes/telegraphForward.ts
-    "services/telegraph/sequenceState.ts": ["telegraph_ack_message"], // after memberGate or circleSeatRefusal in routes/telegraphLifecycle.ts
-    "services/telegraph/unsend.ts": ["telegraph_unsend_message_before_seen"], // after memberGate there, and the gate in server/telegraph/commandRoute.ts
+    "lib/rentBuddyBookingChat.ts": ["rab_open_booking_chat in openBookingChat"], "lib/rentBuddyRequestSweeper.ts": ["rab_expire_late_rescues in tickOnce"],
+    "routes/rentABuddy.ts": ["rab_close_late_rescue in POST /rent-a-buddy/bookings/:bookingId/late-rescue", "rab_elect_replacement in POST /rent-a-buddy/bookings/:bookingId/late-rescue", "rab_owner_action in POST /rent-a-buddy/coordination/:bookingId", "rab_owner_action in POST /rent-a-buddy/coordination/:bookingId (2)", "rab_owner_action in POST /rent-a-buddy/coordination/:bookingId (3)", "rab_plan_accept in POST /rent-a-buddy/service-plans/:planId/decisions", "rab_plan_accept in POST /rent-a-buddy/service-plans/:planId/decisions (2)", "rab_plan_confirm in POST /rent-a-buddy/service-plans/:planId/decisions", "rab_plan_confirm in POST /rent-a-buddy/service-plans/:planId/decisions (2)", "rab_plan_confirm_selection in POST /rent-a-buddy/service-plans/:planId/decisions", "rab_plan_confirm_selection in POST /rent-a-buddy/service-plans/:planId/decisions (2)", "rab_quote_action in POST /rent-a-buddy/bookings/:bookingId/appointment-actions", "rab_reconcile_owner_operation in POST /rent-a-buddy/coordination/:bookingId", "rab_withdraw_unserved in POST /rent-a-buddy/bookings/:bookingId/late-rescue"],
+    "routes/rentABuddyMarketplace.ts": ["rab_assignment_unavailable in POST /rent-a-buddy/sources/bookings/:id/:event"], "routes/rentBuddyProducts.ts": ["rab_intro_action in POST /introductions"],
+    "routes/messaging.ts": ["telegraph_request_introduction in writeIntroduction"], // a conversation of two people
+    "routes/telegraphForward.ts": ["telegraph_set_content_capability in PUT /threads/:threadId/messages/:messageId/content-capability"], // after canSeeMessage
+    "routes/telegraphMemory.ts": ["telegraph_outcome_context in the file", "telegraph_record_outcome in the file"], // after circleSeatRefusal
+    "services/telegraph/forwardAttachments.ts": ["telegraph_finish_media_forward in copyForwardAttachments", "telegraph_prepare_media_forward in copyForwardAttachments"], // after canSeeMessage and the send gate in routes/telegraphForward.ts
+    "services/telegraph/sequenceState.ts": ["telegraph_ack_message in acknowledgeMessage"], // after memberGate or circleSeatRefusal in routes/telegraphLifecycle.ts
+    "services/telegraph/unsend.ts": ["telegraph_unsend_message_before_seen in unsendBeforeSeen"], // after memberGate there, and the gate in server/telegraph/commandRoute.ts
   };
   const code = serverCode();
   it("is complete, whichever way the table is read", () => {

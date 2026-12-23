@@ -1,0 +1,70 @@
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
+
+/**
+ * Which events a list of events begins with, and where its next page begins.
+ *
+ * "Your events", the events of a circle and the events of people somebody follows show what is still to come or going
+ * on: the end is ahead, or no end is known and the event started less than twelve hours ago, or it has no date yet.
+ * What is over is asked for on its own, newest first. The rule is here once, for every list.
+ *
+ * A page ends at an event the reader may perhaps not see. So the cursor is sealed: it holds the start and the id of that
+ * event, and only this server can read it.
+ */
+const HOURS_WITHOUT_AN_END = 12;
+const PURPOSE = "rumazi/events/list-cursor/v1";
+const IV = 12, TAG = 16;
+
+export interface EventPlace { startsAt: string | null; id: string }
+
+/** The filter for `.or()`. `ownDrafts`: those that are over without drafts, because a postponed event is a draft with its old date, and it is not over. */
+export function eventWindow(past: boolean, ownDrafts = false, now = Date.now()): string {
+  const at = new Date(now).toISOString(), startedBy = new Date(now - HOURS_WITHOUT_AN_END * 3_600_000).toISOString();
+  const over = `ends_at.lte.${at},and(ends_at.is.null,starts_at.lte.${startedBy})`;
+  if (past) return ownDrafts ? `and(state.neq.draft,or(${over}))` : over;
+  return `ends_at.gt.${at},and(ends_at.is.null,starts_at.gt.${startedBy}),and(ends_at.is.null,starts_at.is.null)`;
+}
+
+/** The order of every list: by start, the undated ones last, and by id where the start is the same. */
+export function byStart(past: boolean) {
+  const at = (e: { starts_at?: string | null }) => (e.starts_at ? Date.parse(e.starts_at) : null);
+  return (a: { id: string; starts_at?: string | null }, b: { id: string; starts_at?: string | null }): number => {
+    const x = at(a), y = at(b);
+    if (x !== y) return x === null ? 1 : y === null ? -1 : past ? y - x : x - y;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  };
+}
+
+/** What comes after a place in that order, for `.or()`. */
+export function afterPlace(place: EventPlace, past: boolean): string {
+  if (place.startsAt === null) return `and(starts_at.is.null,id.gt.${place.id})`;
+  return `starts_at.${past ? "lt" : "gt"}.${place.startsAt},and(starts_at.eq.${place.startsAt},id.gt.${place.id}),starts_at.is.null`;
+}
+
+function key(): Buffer {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret) throw new Error("SESSION_SECRET is required to seal the cursor of an event list");
+  return Buffer.from(hkdfSync("sha256", secret, "", PURPOSE, 32));
+}
+
+export function sealPlace(place: EventPlace, past: boolean): string {
+  const iv = randomBytes(IV), cipher = createCipheriv("aes-256-gcm", key(), iv);
+  return Buffer.concat([iv, cipher.update(JSON.stringify([place.startsAt, place.id, past])), cipher.final(), cipher.getAuthTag()]).toString("base64url");
+}
+
+/**
+ * The place a cursor names. An installed app may still hold the old form, the bare start of the last event: that is
+ * `{ from }`. Null when it is neither, or belongs to the other direction.
+ */
+export function openPlace(cursor: string, past: boolean): { place: EventPlace } | { from: string } | null {
+  if (/^\d{4}-\d{2}-\d{2}/.test(cursor)) {
+    const from = Date.parse(cursor.replace(" ", "+")); // a "+" of the time zone that was not encoded arrives as a blank
+    return Number.isNaN(from) ? null : { from: new Date(from).toISOString() };
+  }
+  try {
+    const raw = Buffer.from(cursor, "base64url");
+    const decipher = createDecipheriv("aes-256-gcm", key(), raw.subarray(0, IV));
+    decipher.setAuthTag(raw.subarray(-TAG));
+    const [startsAt, id, was] = JSON.parse(Buffer.concat([decipher.update(raw.subarray(IV, -TAG)), decipher.final()]).toString());
+    return was === past ? { place: { startsAt, id } } : null;
+  } catch { return null; }
+}

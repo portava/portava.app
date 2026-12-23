@@ -1389,7 +1389,7 @@ router.get('/me/unread-counts', async (req, res) => {
       req.log.warn({ err: upcomingErr }, 'unread-counts: meetups unreadable — badge under-reports');
       return null;
     }
-    // As in GET /me/meetups: one of a trip counts only while the caller is on that trip, one of a circle not across a block with its owner.
+    // As in GET /me/meetups: one of a trip counts only while the caller is on that trip, one of a circle only while they are in it.
     const rows = (upcoming ?? []) as Array<{ trip_id: string | null; circle_owner_id: string | null; creator_id: string | null }>;
     const people = await readMeetupTripPeople(sc, rows.map((m) => m.trip_id), [user.id]);
     if (!people.readable) {

@@ -162,6 +162,9 @@ const INITIAL: CallState = {
 
 /** Poll cadence for the group participant list while in a crew room. */
 const GROUP_ROSTER_POLL_MS = 15_000;
+/** How often, and after how long, the question for an open call is asked again when it was not answered. */
+const RESTORE_REPEATS = 3;
+const RESTORE_WAIT_MS = 2_000;
 
 const StateCtx = createContext<CallState>(INITIAL);
 const ActionsCtx = createContext<CallActions | null>(null);
@@ -186,6 +189,7 @@ export function CallProvider({
 }) {
   const [state, setState] = useState<CallState>(INITIAL);
   const ringTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ringUntil = useRef(0);
   const tick = useRef<ReturnType<typeof setInterval> | null>(null);
   const unbindConn = useRef<(() => void) | null>(null);
   const unbindSpeakers = useRef<(() => void) | null>(null);
@@ -344,15 +348,20 @@ export function CallProvider({
     return true;
   }, [bridge, patch, startGroupRosterPoll, teardown]);
 
+  const ringOn = useCallback((owner: MessagingOwnerRequest, info: IncomingCallInfo, ms: number) => {
+    ringTimer.current = setTimeout(() => {
+      if (attempt.current === owner && incoming.current === info) teardown();
+    }, ms);
+  }, [teardown]);
+
   const presentIncoming = useCallback((info: IncomingCallInfo) => {
     const owner = begin();
     if (!owner) return;
     incoming.current = info;
     patch({ phase: 'incoming_ringing', incoming: info, error: null });
-    ringTimer.current = setTimeout(() => {
-      if (attempt.current === owner && incoming.current === info) teardown();
-    }, ringTimeoutMs);
-  }, [begin, patch, ringTimeoutMs, teardown]);
+    ringUntil.current = Date.now() + ringTimeoutMs;
+    ringOn(owner, info, ringTimeoutMs);
+  }, [begin, patch, ringOn, ringTimeoutMs]);
 
   function validGrant(grant: CallJoinGrant | null | undefined) {
     return !!grant?.session?.id &&
@@ -557,8 +566,15 @@ export function CallProvider({
       const owner = attempt.current;
       if (!inc || incoming.current !== inc || !owner || sessionRef.current || !ringTimer.current) return false;
       clearRing();
+      patch({ error: null });
       const res = await apiAccept(inc.callId, { asVideo });
       if (attempt.current !== owner || incoming.current !== inc) return false;
+      const rest = ringUntil.current - Date.now();
+      if (!res.ok && res.error === 'degraded_unavailable' && rest > 0) { // only not checked: the call still rings, for the time that is left
+        ringOn(owner, inc, rest);
+        patch({ error: 'We could not connect you right now. Tap to try again.' });
+        return false;
+      }
       if (!res.ok || !res.data || !validGrant(res.data) || res.data.session.id !== inc.callId ||
         res.data.session.contextType !== inc.contextType || res.data.session.threadId !== inc.threadId ||
         res.data.session.callType !== inc.callType || inc.callType === 'group_voice') {
@@ -620,7 +636,12 @@ export function CallProvider({
       const viewer = captureMessagingOwnerRequest();
       if (!viewer) return;
       const revision = ++restoreRevision.current;
-      const res = await getActiveCall();
+      let res = await getActiveCall();
+      for (let n = 0; !res.ok && n < RESTORE_REPEATS; n++) { // no answer is not "no call"
+        await new Promise((done) => setTimeout(done, RESTORE_WAIT_MS));
+        if (revision !== restoreRevision.current || !viewer.isCurrent()) return;
+        res = await getActiveCall();
+      }
       if (revision !== restoreRevision.current || !viewer.isCurrent()) return;
       const session = res.ok ? res.data?.session ?? null : null;
       if (!session) return;
@@ -663,7 +684,7 @@ export function CallProvider({
       const ok = await connectMedia(owner, grant, false, { muted: true });
       if (ok && attempt.current === owner) patch({ minimized: true });
     },
-  }), [runControl, roomAttempt, begin, bridge, clearRing, clearTimers, connectMedia, enterRoom, patch, presentIncoming, refreshGroupRoster, ringTimeoutMs, state.session, state.myRole, state.cameraOn, state.incoming, state.micMuted, state.speakerOn, teardown]);
+  }), [runControl, roomAttempt, begin, bridge, clearRing, clearTimers, connectMedia, enterRoom, patch, presentIncoming, refreshGroupRoster, ringOn, ringTimeoutMs, state.session, state.myRole, state.cameraOn, state.incoming, state.micMuted, state.speakerOn, teardown]);
   React.useLayoutEffect(() => { roleChanged.current = actions.noteRoleChanged; }, [actions]);
 
   return (

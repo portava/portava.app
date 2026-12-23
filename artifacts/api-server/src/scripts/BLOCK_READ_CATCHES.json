@@ -91,9 +91,9 @@
       "reads": [
         "readPairExclusion"
       ],
-      "fingerprint": "0a055c11ec1c71b4",
-      "closedBy": "denies",
-      "why": "A thrown pair read returns true (treated as blocked), so a call between the pair is refused."
+      "fingerprint": "abe9d2faa64cc524",
+      "closedBy": "answers-unreadable",
+      "why": "A thrown pair read returns 'unreadable', as a failed one does; the permission engine refuses the call with degraded_unavailable (503, try again), at the start and at the acceptance."
     },
     {
       "key": "lib/discoveryTrendExplanation.ts::eligibleListPlaces::catch#1",

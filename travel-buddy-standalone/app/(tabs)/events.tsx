@@ -107,6 +107,7 @@ function EventsTabScreen() {
 
   // ── Discovery events ──────────────────────────────────────────────────────
   const [myEvents, setMyEvents]               = useState<EventListItem[]>([]);
+  const [pastEvents, setPastEvents]           = useState<EventListItem[]>([]);
   const [todayEvents, setTodayEvents]         = useState<EventListItem[]>([]);
   const [tomorrowEvents, setTomorrowEvents]   = useState<EventListItem[]>([]);
   const [weekendEvents, setWeekendEvents]     = useState<EventListItem[]>([]);
@@ -161,7 +162,7 @@ function EventsTabScreen() {
     setTodayEvents([]); setTomorrowEvents([]); setWeekendEvents([]);
     setFollowingEvents([]); setCircleEvents([]); setCategoryRows({});
     setSavedEvents([]); setSavedIds(new Set()); setSavedKnown(new Set()); setWithheld(new Set()); checkBookmarks.current = null;
-    setDrafts([]); setPendingInvites([]); setMyEvents([]);
+    setDrafts([]); setPendingInvites([]); setMyEvents([]); setPastEvents([]);
     myEventIdsRef.current.clear();
     nearby.current?.abort();
     setNearMeEvents([]); setNearMeLoading(false); setNearMeRequested(false); setNearMeOutcome('idle');
@@ -303,6 +304,14 @@ function EventsTabScreen() {
       else if (incomplete) setError('Some event sections could not be checked.');
       // Let the authorized primary sections paint while secondary rows load.
       setLoading(false);
+      // What the viewer hosted or went to. "Your events" shows only what is not over.
+      void listMyEvents(10, context, true).then(over => {
+        if (!current()) return;
+        const items = over.ok ? (over.data?.events ?? []).filter(e => !myIds.has(e.id)) : [];
+        setPastEvents(items);
+        checkBookmarks.current?.(items);
+        if (!over.ok) setError(previous => previous ?? 'Some event sections could not be checked.');
+      });
       if (datePreset === 'all' && category === 'All') {
         const catResults = await Promise.all(
           FEATURED_CATEGORIES.map(c => listEvents({ category: c, city, limit: 8 }, context)),
@@ -565,7 +574,7 @@ function EventsTabScreen() {
     todayEvents.length > 0 || tomorrowEvents.length > 0 ||
     weekendEvents.length > 0 || nearMeEvents.length > 0 ||
     followingEvents.length > 0 || circleEvents.length > 0 ||
-    savedEvents.length > 0 ||
+    savedEvents.length > 0 || pastEvents.length > 0 ||
     Object.values(categoryRows).some((r) => r.length > 0);
 
   return (
@@ -1003,6 +1012,13 @@ function EventsTabScreen() {
             'Saved',
             <Bookmark size={15} color={color.mute} />,
             savedEvents,
+          )}
+
+          {/* What the viewer hosted or went to */}
+          {renderSection(
+            'Your past events',
+            <Users size={15} color={color.mute} />,
+            pastEvents,
           )}
 
           {/* Empty states */}

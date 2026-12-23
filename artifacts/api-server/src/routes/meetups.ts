@@ -65,7 +65,7 @@ function refuseMeetupAccess(res: Response, access: { unread?: true }): void {
 /**
  * May this person use this meetup, and who is on its trip? The rule itself is
  * lib/meetupTripAccess.ts's meetupEntry, which the card in a chat asks too. The
- * whole roster, or a circle owner's blocks, is read here: every caller also counts answers with it.
+ * whole roster, or the members of a circle, is read here: every caller also counts answers with it.
  */
 async function canAccessMeetup(
   client: any,
@@ -929,7 +929,7 @@ async function notifyMeetupTimeConfirmed(
   const sc = getServiceClient(), tripId = meetup.trip_id;
   if (!sc) return;
 
-  // RSVPs to notify: Going + Maybe, excluding the confirmer themselves and anyone the meetup is no longer open to (its trip left, a block with its circle's owner).
+  // RSVPs to notify: Going + Maybe, excluding the confirmer themselves and anyone the meetup is no longer open to (its trip or its circle left, a block with the circle's owner).
   const [{ data: invites, error: invitesErr }, people] = await Promise.all([sc
     .from("meetup_invites")
     .select("user_id, status")

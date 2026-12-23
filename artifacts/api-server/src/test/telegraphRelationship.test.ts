@@ -163,10 +163,11 @@ describe("GET /users/:id/telegraph-relationship — derived from data that exist
     });
     assert.deepEqual((await rel()).body.origins, ["PLAN"]);
   });
-  describe("a meetup made in a circle, across a block of one of the two with the circle's owner", () => {
+  describe("a meetup made in a circle: across a block of one of the two with the circle's owner, and after a removal", () => {
     const OWNER = "0a0a0a0a-1111-4111-8111-111111111111", HOST = "0b0b0b0b-1111-4111-8111-111111111111";
-    const plan = (blocks: any[], meetup: Record<string, unknown> = {}, opts: FakeDbOptions = {}) => use({
-      blocks,
+    /** Both are going to it, and those in `members` are in the circle. */
+    const plan = (blocks: any[], meetup: Record<string, unknown> = {}, opts: FakeDbOptions = {}, members = [A, B], more: Partial<Record<string, any[]>> = {}) => use({
+      blocks, circle_memberships: members.map((other_id) => ({ user_id: OWNER, other_id })), ...more,
       meetups: [{ id: MEET, creator_id: HOST, circle_owner_id: OWNER, trip_id: null, status: "active", starts_at: "2099-01-01T00:00:00.000Z", ends_at: null, ...meetup }],
       meetup_invites: [A, B].map((user_id) => ({ meetup_id: MEET, user_id, status: "going" })),
     }, opts);
@@ -180,7 +181,38 @@ describe("GET /users/:id/telegraph-relationship — derived from data that exist
         assert.deepEqual([r.status, r.body.state, r.body.origins], [200, "REQUEST_ONLY", []], `${by} ${whom}`);
       }
     });
-    it("stays one for its creator, on a trip, and across a block with somebody else", async () => {
+    it("is no plan of theirs any more when the owner removed one of them, without a block; its creator keeps it", async () => {
+      for (const [as, other] of [[A, B], [B, A]] as const) for (const members of [[A], [B], []]) {
+        plan([], {}, {}, members);
+        const r = await rel(as, other);
+        assert.deepEqual([r.status, r.body.state, r.body.origins], [200, "REQUEST_ONLY", []], members.join());
+      }
+      plan([], { creator_id: B }, {}, [A]);
+      assert.deepEqual((await rel()).body.origins, ["PLAN"], "the creator was removed");
+    });
+    it("who is in the circle cannot be read: a 503, not 'nothing in common'", async () => {
+      const c = plan([]), from = c.from.bind(c), failed = { data: null, error: { message: "connection reset" } };
+      let asked = 0;
+      (c as any).from = (table: string) => { // only the question about the owner's circle fails: another reader asks for a circle the two share
+        const q: any = from(table);
+        if (table !== "circle_memberships") return q;
+        const select = q.select.bind(q);
+        q.select = (columns: string, ...rest: unknown[]) => { const next = select(columns, ...rest); if (columns !== "user_id, other_id") return next; asked += 1; const down: any = { eq: () => down, in: () => down, then: (done: any) => Promise.resolve(failed).then(done) }; return down; };
+        return q;
+      };
+      const r = await rel();
+      assert.deepEqual([asked > 0, r.status], [true, 503], JSON.stringify(r.body));
+    });
+    it("a trip's meetup that also names a circle is the trip's: it counts while both are on the trip, whatever is with the circle", async () => {
+      const TRIP = "0c0c0c0c-1111-4111-8111-111111111111", crew = (statusOfB: string) => ({ trips: [{ id: TRIP, owner_id: HOST }], trip_members: [[A, "accepted"], [B, statusOfB]].map(([user_id, status]) => ({ trip_id: TRIP, user_id, role: "member", status, permissions: {} })) });
+      for (const [blocks, members] of [[block(OWNER, B), []], [block(B, OWNER), [A, B]], [[], []]] as const) {
+        plan([...blocks], { trip_id: TRIP }, {}, [...members], crew("accepted"));
+        assert.ok((await rel()).body.origins.includes("PLAN"), JSON.stringify([blocks, members]));
+      }
+      plan([], { trip_id: TRIP }, {}, [A, B], crew("left"));
+      assert.ok(!(await rel()).body.origins.includes("PLAN"), "B left the trip");
+    });
+    it("stays one for its creator, without a circle, and across a block with somebody else", async () => {
       plan(block(OWNER, B), { creator_id: B });
       assert.deepEqual((await rel()).body.origins, ["PLAN"]);
       plan(block(OWNER, HOST));

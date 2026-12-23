@@ -43,7 +43,7 @@ import { RealtimeActivityService } from "../services/notifications/RealtimeActiv
 import { TEMPLATES } from "../services/notifications/NotificationTemplateService.js";
 import type { NotificationCategory } from "../services/notifications/NotificationTemplateService.js";
 
-import { requireAdmin } from "../lib/requireAdmin.js"; import { leaveOutOwnAlertNotices } from "../lib/adminOwnCases.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { leaveOutOwnAlertNotices } from "../lib/adminOwnCases.js"; import { withoutClosedReminders } from "../compass/CompassEventAccess.js";
 
 const router = Router();
 
@@ -155,7 +155,7 @@ router.get('/me/notifications', async (req, res) => {
       const position = inboxPosition.parse([1, scope, last?.createdAt, last?.id]);
       nextCursor = Buffer.from(JSON.stringify(position)).toString('base64url');
     }
-    res.json({ notifications, total, nextCursor });
+    res.json({ notifications: await withoutClosedReminders(sc, user.id, notifications, (n) => n.eventType), total, nextCursor });
   } catch (err: any) {
     sendError(res, 'db_error', err.message);
   }

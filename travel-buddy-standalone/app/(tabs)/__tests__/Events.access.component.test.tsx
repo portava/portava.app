@@ -10,6 +10,7 @@ let mockFocused = true;
 let mockOwnerReady = true;
 let mockCoords: { lat: number; lng: number } | null = null;
 const mockLists = jest.fn(), mockSaved = jest.fn(), mockDrafts = jest.fn(), mockInvites = jest.fn();
+const mockMine = jest.fn();
 const mockDelete = jest.fn(), mockSave = jest.fn(), mockUnsave = jest.fn();
 const mockTiming = jest.fn(), mockStatus = jest.fn();
 jest.mock('expo-router', () => ({
@@ -43,7 +44,7 @@ jest.mock('../../../src/hooks/useNavBarCollapse', () => ({ useNavBarScrollHandle
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 jest.mock('../../../src/services/events', () => ({
   listEvents: (...args: unknown[]) => mockLists(...args),
-  listMyEvents: async () => ({ ok: true, data: { events: [] } }),
+  listMyEvents: (...args: unknown[]) => mockMine(...args),
   listFollowingEvents: async () => ({ ok: true, data: { events: [] } }),
   listCircleEvents: async () => ({ ok: true, data: { events: [] } }),
   readEventBookmarks: (...args: unknown[]) => mockStatus(...args),
@@ -71,7 +72,7 @@ const refresh = (ui: Awaited<ReturnType<typeof render>>) =>
   act(async () => { ui.getByTestId('events-list').props.refreshControl.props.onRefresh(); });
 beforeEach(async () => {
   jest.clearAllMocks();
-  for (const service of [mockLists, mockStatus, mockSaved, mockDrafts, mockInvites, mockSave, mockUnsave, mockDelete]) service.mockReset();
+  for (const service of [mockLists, mockMine, mockStatus, mockSaved, mockDrafts, mockInvites, mockSave, mockUnsave, mockDelete]) service.mockReset();
   mockViewer = 'ana';
   mockFocused = true;
   mockOwnerReady = true;
@@ -80,12 +81,26 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   mockLists.mockResolvedValue(rows());
+  mockMine.mockResolvedValue(rows());
   mockSaved.mockResolvedValue(rows());
   mockStatus.mockResolvedValue(null);
   mockInvites.mockResolvedValue({ ok: true, data: { invites: [] } });
   mockDrafts.mockResolvedValue({ ok: true, data: { drafts: [] } });
 });
 afterEach(() => jest.restoreAllMocks());
+
+it('shows what the viewer hosted or went to in its own section, and says when that could not be read', async () => {
+  mockMine.mockImplementation(async (_limit, _context, past) => (past ? rows('Last week', 'Friday') : rows('Friday'))); // an older server sends both
+  const ui = await render(<Events />);
+  expect(ui.getByText('Your events')).toBeTruthy();
+  expect(ui.getByText('Your past events')).toBeTruthy();
+  expect(ui.getByText('Last week')).toBeTruthy();
+  expect(ui.getAllByText('Friday')).toHaveLength(1);
+  mockMine.mockImplementation(async (_limit, _context, past) => (past ? { ok: false } : rows('Friday')));
+  await refresh(ui);
+  expect(ui.queryByText('Your past events')).toBeNull();
+  expect(ui.getByText('Some event sections could not be checked.')).toBeTruthy();
+});
 
 it('never paints an old private snapshot or times it as first content while access is pending', async () => {
   const wait = deferred();

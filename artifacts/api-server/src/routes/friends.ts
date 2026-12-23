@@ -772,7 +772,7 @@ router.post("/circle-invites", async (req, res) => {
   // standing privileges (circle-visibility events and posts), and the invite
   // notification cannot be recalled, so an unreadable table refuses.
   const { data: existing, error: existingErr } = await sc
-    .from("circle_invites").select("id, status")
+    .from("circle_invites").select("id, status, responded_at")
     .eq("owner_id", user.id).eq("recipient_id", recipientId).maybeSingle();
 
   if (existingErr) {
@@ -795,19 +795,19 @@ router.post("/circle-invites", async (req, res) => {
       if (member) { res.status(200).json({ inviteId: (existing as any).id, status: "accepted" }); return; }
       // Accepted, but not in the circle: an acceptance that failed halfway (CB119). Only a new invitation leads out of it.
     }
-    if (await refusedByPause(req, res, sc, user.id, recipientId)) return;
+    if (await refusedByPause(req, res, sc, user.id, recipientId, existing)) return;
     // A WRITE WITH NO `.error` CHECK REPORTS SUCCESS BLIND. supabase-js resolves
     // a failed UPDATE as `{ error }`, and this one was awaited into nothing --
     // so a reactivation that never happened answered 200 `reactivated: true`,
     // leaving the invite in its declined/cancelled state while both the inviter
     // and the client believed a pending invitation existed.
-    const { error: reactivateErr } = await sc
-      .from("circle_invites").update({ status: "pending", responded_at: null }).eq("id", (existing as any).id);
+    const { data: reopened, error: reactivateErr } = await sc // only from the status that was read: a decline or an acceptance made since then stands
+      .from("circle_invites").update({ status: "pending", responded_at: null }).eq("id", (existing as any).id).eq("status", s).select("id");
     if (reactivateErr) {
       req.log.error({ err: reactivateErr, inviteId: (existing as any).id }, "circle invite reactivation update failed");
       sendError(res, "db_error", reactivateErr.message);
       return;
-    }
+    } if (Array.isArray(reopened) && reopened.length === 0) { sendError(res, "degraded_unavailable", "We could not check your existing circle invites right now. Please try again shortly."); return; }
     res.status(200).json({ inviteId: (existing as any).id, status: "pending", reactivated: true });
     return;
   }
@@ -1082,8 +1082,8 @@ function circleUnreadable(req: Request, res: Response, err: unknown): void {
 const CANNOT_INVITE_NOW = "You cannot invite this person to your circle right now.";
 
 /** Asked before an invitation is opened. After a decline there is a pause (lib/circleStanding.ts); true when the answer is sent. */
-async function refusedByPause(req: Request, res: Response, sc: Parameters<typeof circleInvitationsPaused>[0], ownerId: string, recipientId: string): Promise<boolean> {
-  const paused = await circleInvitationsPaused(sc, ownerId, recipientId);
+async function refusedByPause(req: Request, res: Response, sc: Parameters<typeof circleInvitationsPaused>[0], ownerId: string, recipientId: string, invitation?: Parameters<typeof circleInvitationsPaused>[3]): Promise<boolean> {
+  const paused = await circleInvitationsPaused(sc, ownerId, recipientId, invitation);
   if (paused === false) return false;
   if (paused === true) { sendError(res, "forbidden", CANNOT_INVITE_NOW); return true; }
   req.log.error({ err: paused.unreadable, recipientId }, "circle invite: the pause after a decline is unreadable — nothing sent");

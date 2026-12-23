@@ -1,0 +1,745 @@
+/**
+ * The lists of events, and what hangs on an event, for somebody who said they are going.
+ *
+ * Ben answered "going" to events of Ana. That row stays when one of them blocks the other or Ben leaves the circle, so each
+ * list and each thing on an event asks again whether the event is still open to him. The lists begin with what has not
+ * ended. The events for a circle describe the database once src/test/db/fixtures/eventAudienceProposal.sql is applied:
+ * those worlds say eventAudiences "proposed". The database of today refuses the two labels, and the part about the audiences says so.
+ *
+ * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
+ *   node --import tsx/esm --test src/test/eventLists.test.ts
+ */
+import { after, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { readFileSync } from "node:fs";
+import express from "express";
+import { eventsStillOpenTo } from "../compass/CompassEventAccess.js";
+import { invalidateFlagsCache } from "../compass/flags.js";
+import { eventWindow, openPlace, sealPlace } from "../lib/eventListWindow.js";
+import { whoMayHearOfEvent } from "../lib/eventViewAccess.js";
+import { _clearTestClient, _setTestClient } from "../lib/http.js";
+import { _setTestFetch } from "../lib/push.js";
+import { _setTestServiceClient } from "../lib/supabase.js";
+import { gateRefusesNow, GATE_SENDER_BLOCKED, RetryCheckUnreadable } from "../lib/pushRetrySafety.js";
+import { CreateEventSchema, eligibleWaitlisted, UpdateEventSchema } from "../routes/events.js";
+import { ANA, BEN, CAM, DAN, JOINED, world, type Row, type World } from "./helpers/circleWorld.js";
+import { vocabulary } from "./helpers/enumAwareSupabase.js";
+
+process.env.SESSION_SECRET ??= "test-only-key-of-the-event-list-cursor";
+const HOUR = 3_600_000, NOW = Date.now(), at = (hours: number) => new Date(NOW + hours * HOUR).toISOString();
+const uuid = (n: number) => `${String(n).padStart(8, "0")}-2222-4222-8222-222222222222`;
+const EVENT = uuid(1), INVITED = uuid(2), ASKED = uuid(3), OWN = uuid(4), TRIP = uuid(5);
+const DOWN = (op: { table: string }) => op.table === "blocks";
+const BLOCKS = [["the host blocked", ANA, BEN], ["the guest blocked", BEN, ANA]] as const;
+
+let server: http.Server, base = "";
+before(async () => {
+  const app = express(), log = { error() {}, warn() {}, info() {}, debug() {} };
+  app.use(express.json());
+  app.use((req: any, _res, next) => { req.log = log; next(); });
+  for (const name of ["events", "compassSense", "notifications"]) app.use((await import(`../routes/${name}.js`)).default);
+  app.use((err: any, _req: any, res: any, _next: any) => { res.status(err.status ?? 500).json({ error: err.code ?? "internal", message: err.message }); });
+  await new Promise<void>((done) => { server = app.listen(0, "127.0.0.1", () => done()); });
+  base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+});
+after(() => { server.close(); _clearTestClient(); _setTestServiceClient(null); });
+
+async function call(w: World, who: string, method: string, path: string, body?: Row) {
+  w.as(who); _setTestClient(w.sc, true); _setTestServiceClient(w.sc); invalidateFlagsCache();
+  w.writes.length = 0;
+  const r = await fetch(`${base}${path}`, { method, headers: { authorization: "Bearer t", "content-type": "application/json" }, body: body && JSON.stringify(body) });
+  const text = await r.text();
+  return { status: r.status, text, body: (text ? JSON.parse(text) : null) as any };
+}
+
+const event = (id: string, over: Row = {}): Row => ({ id, host_id: ANA, circle_id: null, trip_id: null, title: `Dinner ${id.slice(0, 8)}`, visibility: "public", state: "open", show_exact_location: false, location_name: "River Street", location_lat: 38.7123, location_lng: -9.1456, price_url: "https://dice.fm/x", starts_at: at(24), ends_at: null, updated_at: JOINED, created_at: JOINED, attendee_comments_enabled: true, ...over });
+const going = (event_id: string, user_id = BEN, status = "going"): Row => ({ event_id, user_id, status });
+
+/** The rows as a database gives them: in the order that is asked for, and only the page. The small world gives all, as stored. */
+function inOrder(w: World): World {
+  const from = w.sc.from;
+  w.sc.from = (table: string) => {
+    const query = from(table), orders: Array<[string, boolean, boolean]> = [];
+    let first = 0, size = Infinity;
+    const cmp = (a: Row, b: Row) => {
+      for (const [c, up, nullsFirst] of orders) {
+        const [x, y] = [a[c] ?? null, b[c] ?? null];
+        if (x === y) continue;
+        if (x === null || y === null) return (x === null) === nullsFirst ? -1 : 1;
+        return (x < y ? -1 : 1) * (up ? 1 : -1);
+      }
+      return 0;
+    };
+    const q: any = new Proxy(query, { get: (t, k) => {
+      if (k === "order") return (c: string, o: Row = {}) => { const up = o.ascending !== false; orders.push([c, up, o.nullsFirst ?? !up]); return q; };
+      if (k === "limit") return (n: number) => { size = n; return q; };
+      if (k === "range") return (a: number, b: number) => { [first, size] = [a, b - a + 1]; return q; };
+      if (k === "not") return (c: string, op: string, v: string) => (op === "in" ? t.or(v.replace(/[()"]/g, "").split(",").length ? `and(${v.replace(/[()"]/g, "").split(",").map((x) => `${c}.neq.${x}`).join(",")})` : "") && q : q);
+      if (k === "then") return (done: any, failed: any) => t.then((r: any) => ({ ...r, data: r.data && [...r.data].sort(cmp).slice(first, first + size) })).then(done, failed);
+      return (...a: unknown[]) => { const r = t[k](...a); return r === query ? q : r; };
+    } });
+    return q;
+  };
+  return w;
+}
+
+/** Lets `answer` take over a filter of the reads of one table: with a result instead of undefined, that read ends there. */
+function intercept(w: World, table: string, method: string, answer: (...args: any[]) => Row | undefined): World {
+  const from = w.sc.from;
+  w.sc.from = (name: string) => {
+    const query = from(name);
+    if (name !== table) return query;
+    let settled: Row | undefined;
+    const q: any = new Proxy(query, { get: (t, k) => {
+      if (k === "then" && settled) return (done: any, failed: any) => Promise.resolve(settled).then(done, failed);
+      return (...a: unknown[]) => { if (k === method) settled ??= answer(...a); const r = t[k](...a); return r === query ? q : r; };
+    } });
+    return q;
+  };
+  return w;
+}
+const FAILED = { data: null, error: { code: "57P01", message: "no answer" } };
+
+/** Ben is going to an event of Ana, is invited to a second one and was let in to a third by request. */
+function guest(over: Parameters<typeof world>[0] = {}, events: Row = {}): World {
+  const w = world(over);
+  w.tables.circle_memberships!.push({ user_id: ANA, other_id: BEN });
+  Object.assign(w.tables, {
+    feature_flags: [{ flag: "events_enabled", enabled: true }],
+    events: [EVENT, INVITED, ASKED].map((id) => event(id, { visibility: id === EVENT ? "public" : "invite_only", ...events })).concat(event(OWN, { host_id: BEN })),
+    event_rsvps: [going(EVENT)],
+    event_invites: [{ id: "i", event_id: INVITED, inviter_id: ANA, invitee_id: BEN, status: "pending", created_at: JOINED }],
+    event_activity_log: [{ id: "l", event_id: INVITED, actor_id: ANA, action: "user_invited", metadata: { inviteeId: BEN } }],
+    event_join_requests: [{ id: "r", event_id: ASKED, user_id: BEN, status: "approved", created_at: JOINED }],
+    event_roles: [], event_updates: [], event_posts: [], event_media: [], event_agenda_items: [], event_attendees: [], circle_context_settings: [],
+  });
+  return inOrder(w);
+}
+
+describe("an answer, an invitation or a request does not keep an event open", () => {
+  const LISTS = [["/events/me", EVENT], ["/events/joined", EVENT], ["/events/invites", INVITED], ["/events/requests", ASKED]] as const;
+  const says = (text: string, id: string) => text.includes(id) || text.includes("River Street") && !text.includes(OWN) || text.includes(`Dinner ${id.slice(0, 8)}`);
+  it("control: without a block each of the four names its event", async () => {
+    for (const [path, id] of LISTS) {
+      const r = await call(guest(), BEN, "GET", path);
+      assert.deepEqual([r.status, says(r.text, id)], [200, true], path);
+    }
+    assert.match((await call(guest(), BEN, "GET", "/events/me")).text, /38\.7123.*dice\.fm/, "with the place and the ticket link");
+  });
+  for (const [who, by, whom] of BLOCKS) it(`${who}: none of them says anything of it, and the own event stays`, async () => {
+    for (const [path, id] of LISTS) {
+      const w = guest();
+      w.block(by, whom);
+      const r = await call(w, BEN, "GET", path);
+      assert.deepEqual([r.status, says(r.text, id)], [200, false], `${path}: ${r.text}`);
+      assert.equal(r.text.includes(OWN), path === "/events/me");
+    }
+  });
+  it("the blocks cannot be read: a 503, not a list without the event", async () => {
+    for (const [path] of LISTS) {
+      const r = await call(guest({ fail: DOWN }), BEN, "GET", path);
+      assert.deepEqual([r.status, r.body.error], [503, "degraded_unavailable"], path);
+    }
+  });
+  it("only own events: nothing has to be checked, so an unreadable block list does not matter", async () => {
+    const w = guest({ fail: DOWN });
+    w.tables.event_rsvps = [];
+    const r = await call(w, BEN, "GET", "/events/me");
+    assert.deepEqual([r.status, r.body.events.map((e: Row) => e.id)], [200, [OWN]]);
+  });
+  it("an event of a circle: a member reads it, and somebody who was removed without a block does not (as proposed)", async () => {
+    for (const [path, id] of LISTS) for (const member of [true, false]) {
+      const w = guest({ eventAudiences: "proposed" }, { visibility: "circle", circle_id: ANA });
+      if (!member) w.tables.circle_memberships = [];
+      const r = await call(w, BEN, "GET", path);
+      assert.deepEqual([r.status, says(r.text, id)], [200, member], `${path}, member: ${member}`);
+    }
+    const down = await call(guest({ eventAudiences: "proposed", fail: (op) => op.table === "circle_memberships" }, { visibility: "circle", circle_id: ANA }), BEN, "GET", "/events/me");
+    assert.equal(down.status, 503);
+  });
+  it("an event that is off, postponed or that a moderator bars the person from: no invitation to it", async () => {
+    for (const change of [{ state: "cancelled" }, { state: "draft" }, { state: "archived" }]) {
+      const w = guest();
+      Object.assign(w.tables.events!.find((e) => e.id === INVITED)!, change);
+      assert.deepEqual((await call(w, BEN, "GET", "/events/invites")).body.invites, [], JSON.stringify(change));
+    }
+    const w = guest();
+    w.tables.event_roles = [{ event_id: INVITED, user_id: BEN, role: "banned" }];
+    assert.deepEqual((await call(w, BEN, "GET", "/events/invites")).body.invites, []);
+  });
+  it("an invitation of a co-host stands on the block with the host, not on one with the co-host alone", async () => {
+    const w = guest();
+    w.tables.event_invites![0]!.inviter_id = CAM; w.tables.event_activity_log![0]!.actor_id = CAM;
+    w.block(BEN, CAM);
+    const r = await call(w, BEN, "GET", "/events/invites");
+    assert.deepEqual([r.body.invites.length, r.body.invites[0].inviter, r.body.invites[0].event.id], [1, null, INVITED]);
+  });
+  it("a request that was refused opens nothing of an event by request; one to a public event stays", async () => {
+    const w = guest();
+    w.tables.event_join_requests![0]!.status = "denied";
+    assert.deepEqual((await call(w, BEN, "GET", "/events/requests")).body.requests, []);
+    w.tables.events!.find((e) => e.id === ASKED)!.visibility = "public";
+    assert.equal((await call(w, BEN, "GET", "/events/requests")).body.requests.length, 1);
+  });
+  it("a request that waits stays in the list, and opens no more than the event page does", async () => {
+    const asked = async (over: Row, change: (w: World) => void = () => {}) => {
+      const w = guest({ eventAudiences: "proposed" }, over);
+      w.tables.event_join_requests![0]!.status = "pending";
+      change(w);
+      const list = await call(w, BEN, "GET", "/events/requests"), page = await call(w, BEN, "GET", `/events/${ASKED}`);
+      assert.equal(list.status, 200);
+      return { rows: list.body.requests as Row[], text: list.text, page: page.status === 200 ? (page.body.locked ? "locked" : "open") : page.status };
+    };
+    for (const over of [{ visibility: "invite_only" }, { visibility: "friends_only" }, { visibility: "circle", circle_id: DAN }, { visibility: "invite_only", state: "draft" }]) {
+      const r = await asked(over);
+      assert.deepEqual([r.page, r.rows], ["locked", [{ id: "r", eventId: ASKED, status: "pending", message: null, createdAt: JOINED, event: null }]], JSON.stringify(over));
+      assert.doesNotMatch(r.text, /Dinner|River|38\.7|dice/);
+    }
+    for (const over of [{ visibility: "public" }, { visibility: "circle", circle_id: ANA }]) {
+      const r = await asked(over);
+      assert.deepEqual([r.page, r.rows[0]!.event.id], ["open", ASKED], JSON.stringify(over));
+    }
+    for (const [who, by, whom] of BLOCKS) { const r = await asked({ visibility: "invite_only" }, (w) => w.block(by, whom)); assert.deepEqual([r.page, r.rows], [404, []], who); }
+    const approved = await asked({ visibility: "invite_only" }, (w) => { w.tables.event_join_requests![0]!.status = "approved"; w.tables.event_rsvps!.push(going(ASKED)); }); // the approval stores the answer too
+    assert.deepEqual([approved.page, approved.rows[0]!.event.id], ["open", ASKED]);
+  });
+  it("the pages of the events somebody joined stay full, however many of them are closed", async () => {
+    const w = guest(), many = Array.from({ length: 230 }, (_, i) => event(uuid(100 + i), { host_id: i % 2 ? CAM : ANA, starts_at: at(-400 + i) }));
+    w.tables.events = many;
+    w.tables.event_rsvps = many.map((e) => going(e.id));
+    w.block(CAM, BEN);
+    const pages = [];
+    for (let page = 1; page <= 3; page += 1) pages.push((await call(w, BEN, "GET", `/events/joined?limit=50&page=${page}`)).body.events.map((e: Row) => e.id));
+    assert.deepEqual(pages.map((p) => p.length), [50, 50, 15]);
+    assert.deepEqual(pages.flat(), many.filter((e) => e.host_id === ANA).map((e) => e.id), "past ones as well, each once, by start");
+  });
+});
+
+describe("Who can see me: a closed event where the others still see the person", () => {
+  /** Ben goes to EVENT and shares his presence there, as the two rows of circleAccessGuard say. */
+  function sharing(over: Parameters<typeof world>[0] = {}, change: Row = {}) {
+    const w = guest({ eventAudiences: "proposed", ...over });
+    Object.assign(w.tables.events!.find((e) => e.id === EVENT)!, change);
+    w.tables.event_attendees = [{ event_id: EVENT, user_id: BEN }];
+    return w;
+  }
+  const joined = async (w: World, more = "") => { const r = await call(w, BEN, "GET", `/events/joined${more}`); assert.equal(r.status, 200, r.text); return r.body.events as Row[]; };
+  const NEUTRAL = [{ id: EVENT, title: "An event that is not open to you" }];
+  const gone = (w: World) => { w.tables.circle_memberships = []; };
+  const CLOSED: Array<[string, Row, (w: World) => void]> = [
+    ...BLOCKS.map(([who, by, whom]) => [who, {}, (w: World) => w.block(by, whom)] as [string, Row, (w: World) => void]),
+    ["postponed", { state: "draft" }, () => {}], ["cancelled", { state: "cancelled" }, () => {}],
+    ["out of the circle", { visibility: "circle", circle_id: ANA }, gone],
+  ];
+  it("it is in the list as an id and a neutral title, and says nothing else", async () => {
+    assert.equal((await joined(sharing()))[0]!.title, "Dinner 00000001", "control: open");
+    for (const [name, change, act] of CLOSED) { const w = sharing({}, change); act(w); assert.deepEqual(await joined(w), NEUTRAL, name); }
+  });
+  it("it is not there when nobody sees the person: sharing turned off, no place among the guests, or the event is over", async () => {
+    const off = sharing({}, { state: "draft" });
+    off.tables.circle_context_settings = [{ user_id: BEN, context_type: "event", context_id: EVENT, enabled: false }];
+    assert.deepEqual(await joined(off), []);
+    off.tables.circle_context_settings[0]!.enabled = true;
+    assert.deepEqual(await joined(off), NEUTRAL);
+    const out = sharing({}, { state: "draft" });
+    out.tables.event_attendees = [];
+    assert.deepEqual(await joined(out), []);
+    const old = { starts_at: at(-30), ends_at: at(-24) };
+    assert.deepEqual(await joined(sharing({}, { state: "cancelled", ...old })), []);
+    assert.deepEqual(await joined(sharing({}, { state: "draft", ...old })), NEUTRAL, "a postponed event is not over, whatever its old date");
+  });
+  it("what cannot be read is a 503, never a shorter list", async () => {
+    for (const table of ["events", "event_attendees", "circle_context_settings"]) {
+      let reads = 0;
+      const w = sharing({ fail: (op) => op.table === table && (table !== "events" || (reads += 1) > 1) }, { state: "draft" });
+      const r = await call(w, BEN, "GET", "/events/joined");
+      assert.deepEqual([r.status, r.body.error], [503, "degraded_unavailable"], table);
+    }
+  });
+  it("the pages hold them once each, after the open ones, and only the last page is short", async () => {
+    const w = sharing(), many = Array.from({ length: 230 }, (_, i) => event(uuid(100 + i), { host_id: i % 2 ? CAM : ANA, starts_at: at(400 - i) }));
+    w.tables.events = many;
+    w.tables.event_rsvps = many.map((e) => going(e.id));
+    w.tables.event_attendees = many.map((e) => ({ event_id: e.id, user_id: BEN }));
+    w.block(CAM, BEN);
+    const pages: Row[][] = [];
+    for (let page = 1; page <= 5; page += 1) pages.push(await joined(w, `?limit=50&page=${page}`));
+    assert.deepEqual(pages.map((p) => p.length), [50, 50, 50, 50, 30]);
+    const rows = pages.flat(), closed = rows.slice(115);
+    assert.ok(rows.slice(0, 115).every((e) => e.hostId === ANA || e.host_id === ANA));
+    assert.deepEqual(closed, many.filter((e) => e.host_id === CAM).map((e) => ({ id: e.id, title: NEUTRAL[0]!.title })));
+  });
+  it("no other list of the person has such a row", async () => {
+    for (const path of ["/events/me", "/events/invites", "/events/requests"]) { const w = sharing(); w.block(ANA, BEN); assert.doesNotMatch((await call(w, BEN, "GET", path)).text, /not open to you/, path); }
+  });
+});
+
+describe("a list begins with what has not ended", () => {
+  /** Twelve that are over, one that runs, one tomorrow and one without a date; Cam hosts and Dan follows Cam and is in Ana's circle. */
+  const PAST = Array.from({ length: 12 }, (_, i) => uuid(200 + i)), [RUNS, SOON, UNDATED] = [uuid(300), uuid(301), uuid(302)];
+  function months(host = CAM) {
+    const w = guest();
+    const make = (id: string, over: Row) => event(id, { host_id: host, circle_id: ANA, ...over });
+    w.tables.events = [
+      ...PAST.map((id, i) => make(id, { state: ["open", "started", "completed"][i % 3], starts_at: at(-24 * (60 - i)), ends_at: i % 2 ? at(-24 * (60 - i) + 3) : null })),
+      make(UNDATED, { starts_at: null }), make(SOON, { starts_at: at(24) }), make(RUNS, { starts_at: at(-11), ends_at: null }),
+    ];
+    w.tables.circle_memberships!.push({ user_id: ANA, other_id: DAN });
+    w.tables.user_follows = [{ follower_id: DAN, following_id: CAM }];
+    w.tables.event_rsvps = w.tables.events!.map((e) => going(e.id, DAN));
+    return w;
+  }
+  const ids = (r: { body: any }) => r.body.events.map((e: Row) => e.id);
+  const VIEWS = [["/events/circles", DAN], ["/events/following", DAN], ["/events/me", DAN], ["/events/me", CAM]] as const;
+  it("each list with ten places holds the one that runs, tomorrow's and the undated one, and none that is over", async () => {
+    for (const [path, who] of VIEWS) assert.deepEqual(ids(await call(months(), who, "GET", `${path}?limit=10`)), [RUNS, SOON, UNDATED], `${path}, ${who === CAM ? "host" : "guest"}`);
+  });
+  it("those that are over have their own parameter, newest first", async () => {
+    for (const [path, who] of VIEWS) assert.deepEqual(ids(await call(months(), who, "GET", `${path}?limit=5&past=true`)), PAST.slice(-5).reverse(), path);
+  });
+  it("an end decides before the start: over since an hour, and one of three days that goes on", async () => {
+    const w = months();
+    Object.assign(w.tables.events!.find((e) => e.id === RUNS)!, { starts_at: at(-3), ends_at: at(-1) });
+    Object.assign(w.tables.events!.find((e) => e.id === SOON)!, { starts_at: at(-48), ends_at: at(24) });
+    for (const [path, who] of VIEWS) assert.deepEqual(ids(await call(w, who, "GET", path)), [SOON, UNDATED], path);
+  });
+  it("without an end it counts for twelve hours", () => {
+    const now = Date.parse("2026-12-23T12:00:00.000Z");
+    assert.match(eventWindow(false, false, now), /ends_at\.is\.null,starts_at\.gt\.2026-12-23T00:00:00\.000Z/);
+    assert.match(eventWindow(true, false, now), /ends_at\.is\.null,starts_at\.lte\.2026-12-23T00:00:00\.000Z/);
+  });
+  it("a host still finds the event they postponed, after those to come; it is not among those that are over", async () => {
+    const w = months();
+    Object.assign(w.tables.events!.find((e) => e.id === PAST[0])!, { state: "draft" });
+    assert.deepEqual(ids(await call(w, CAM, "GET", "/events/me")), [RUNS, SOON, UNDATED, PAST[0]]);
+    assert.ok(!ids(await call(w, CAM, "GET", "/events/me?past=true")).includes(PAST[0]));
+  });
+  it("twelve old drafts take no place of tomorrow's event, a draft for tomorrow stays in its order, and both kinds are found", async () => {
+    const w = months();
+    for (const e of w.tables.events!) if (PAST.includes(e.id)) e.state = "draft";
+    w.tables.events!.push(event(uuid(303), { host_id: CAM, state: "draft", starts_at: at(30) }));
+    const first = ids(await call(w, CAM, "GET", "/events/me?limit=10")) as string[];
+    assert.deepEqual(first.slice(0, 4), [RUNS, SOON, uuid(303), UNDATED]);
+    assert.deepEqual(first.slice(4), PAST.slice(-10).reverse(), "the latest old ones, after everything that is to come");
+    const three = ids(await call(w, CAM, "GET", "/events/me?limit=3")) as string[];
+    assert.deepEqual(three.slice(0, 3), [RUNS, SOON, uuid(303)]);
+    assert.equal((await call(intercept(w, "events", "eq", (c, v) => (c === "state" && v === "draft" ? FAILED : undefined)), CAM, "GET", "/events/me")).status, 500, "an unread list is no empty list");
+  });
+  it("the lists of everything keep what is over: hosted and joined", async () => {
+    for (const [path, who] of [["/events/hosting", CAM], ["/events/joined", DAN]] as const) assert.equal(ids(await call(months(), who, "GET", `${path}?limit=50`)).length, 15, path);
+  });
+  it("many that are over and closed do not use up the rounds: tomorrow's is in the first answer", async () => {
+    const w = months();
+    w.tables.events!.push(...Array.from({ length: 400 }, (_, i) => event(uuid(1000 + i), { host_id: CAM, circle_id: ANA, visibility: "invite_only", starts_at: at(-2000 + i) })));
+    for (const path of ["/events/circles", "/events/following"]) assert.deepEqual(ids(await call(w, DAN, "GET", `${path}?limit=10`)), [RUNS, SOON, UNDATED], path);
+  });
+});
+
+describe("the cursor", () => {
+  const PATHS = ["/events/circles", "/events/following"];
+  function many(rows: Row[]) {
+    const w = guest();
+    w.tables.events = rows.map((r, i) => event(r.id ?? uuid(400 + i), { host_id: CAM, circle_id: ANA, ...r }));
+    w.tables.circle_memberships!.push({ user_id: ANA, other_id: DAN });
+    w.tables.user_follows = [{ follower_id: DAN, following_id: CAM }];
+    w.tables.event_rsvps = [];
+    return w;
+  }
+  async function pages(w: World, path: string, limit: number, more = "") {
+    const all: string[][] = [];
+    for (let cursor = ""; all.length < 20;) {
+      const r = await call(w, DAN, "GET", `${path}?limit=${limit}${more}${cursor && `&cursor=${encodeURIComponent(cursor)}`}`);
+      assert.equal(r.status, 200, r.text);
+      all.push(r.body.events.map((e: Row) => e.id));
+      if (!r.body.cursor) return all;
+      cursor = r.body.cursor;
+    }
+    throw new Error("it does not end");
+  }
+  it("three at the same time and two without a date, two on a page: each of them once, the undated ones last", async () => {
+    for (const path of PATHS) {
+      const w = many([{ starts_at: at(24) }, { starts_at: null }, { starts_at: at(24) }, { starts_at: null }, { starts_at: at(24) }]);
+      assert.deepEqual((await pages(w, path, 2)).flat(), [0, 2, 4, 1, 3].map((i) => uuid(400 + i)), path);
+    }
+  });
+  it("those that are over have pages too, and a cursor does not change the direction", async () => {
+    const w = many(Array.from({ length: 5 }, (_, i) => ({ starts_at: at(-100 - (i >> 1)) })));
+    assert.deepEqual((await pages(w, PATHS[0]!, 2, "&past=true")).flat(), [0, 1, 2, 3, 4].map((i) => uuid(400 + i)));
+    const first = await call(w, DAN, "GET", `${PATHS[0]}?limit=2&past=true`);
+    assert.equal((await call(w, DAN, "GET", `${PATHS[0]}?limit=2&cursor=${encodeURIComponent(first.body.cursor)}`)).status, 400);
+  });
+  it("it says nothing of a closed event, in no form", async () => {
+    for (const path of PATHS) {
+      const closed = Array.from({ length: 400 }, (_, i) => ({ visibility: "invite_only", starts_at: at(10 + i) }));
+      const w = many([...closed, { id: uuid(900), starts_at: at(1000) }]);
+      const r = await call(w, DAN, "GET", `${path}?limit=1`);
+      assert.deepEqual([r.status, r.body.events, typeof r.body.cursor], [200, [], "string"]);
+      const said = `${r.text} ${Buffer.from(r.body.cursor, "base64url").toString("latin1")}`;
+      for (const e of w.tables.events!) assert.ok(!said.includes(e.id) && !said.includes(e.starts_at) && !said.includes(e.starts_at.slice(0, 13)));
+      assert.deepEqual((await pages(w, path, 1)).flat(), [uuid(900)]);
+    }
+  });
+  it("the old form, a bare date, still leads on; anything else is refused in plain words", async () => {
+    for (const path of PATHS) {
+      const w = many([{ starts_at: at(24) }, { starts_at: at(48) }]);
+      for (const old of [at(24), at(24).replace("Z", "+00:00")]) assert.deepEqual((await call(w, DAN, "GET", `${path}?cursor=${encodeURIComponent(old)}`)).body.events.map((e: Row) => e.id), [uuid(401)]);
+      const sealed = sealPlace({ startsAt: at(24), id: uuid(400) }, false);
+      for (const bad of ["nonsense", "2026-99-99", sealed.slice(0, -2), `${sealed.slice(0, 20)}AAAA${sealed.slice(24)}`]) {
+        const r = await call(w, DAN, "GET", `${path}?cursor=${bad}`);
+        assert.deepEqual([r.status, r.body.error], [400, "invalid_payload"], bad);
+        assert.match(r.body.message, /Load it again from the start/);
+      }
+      assert.deepEqual(openPlace(sealed, false), { place: { startsAt: at(24), id: uuid(400) } });
+    }
+  });
+});
+
+describe("posts, photos, comments and the agenda of an event", () => {
+  const PHOTO = "http://127.0.0.1:9/storage/v1/object/public/post-media/b.jpg";
+  const DOORS = [["GET", "posts"], ["GET", "media"], ["GET", "comments"], ["POST", "posts", { body: "Hello" }], ["POST", "media", { mediaUrl: PHOTO, mediaType: "image" }], ["POST", "comments", { body: "Hello" }], ["GET", "agenda-items"], ["POST", "agenda-items", { title: "Fado" }]] as const;
+  const stored = (w: World) => ["event_posts", "event_media", "event_updates", "event_agenda_items"].reduce((n, t) => n + w.tables[t]!.length, 0);
+  it("control: a guest passes each of them", async () => {
+    for (const [method, what, body] of DOORS) {
+      const r = await call(guest(), BEN, method, `/events/${EVENT}/${what}`, body);
+      assert.ok(![403, 404, 503].includes(r.status), `${method} ${what}: ${r.text}`);
+    }
+  });
+  it("across a block with the host, in either direction, and out of the circle: the same answer as for no event, and nothing is written", async () => {
+    for (const [method, what, body] of DOORS) {
+      const none = await call(guest(), BEN, method, `/events/${uuid(999)}/${what}`, body);
+      assert.equal(none.status, 404);
+      const worlds: Array<[string, World]> = BLOCKS.map(([who, by, whom]) => { const w = guest(); w.block(by, whom); return [who, w]; });
+      const removed = guest({ eventAudiences: "proposed" }, { visibility: "circle", circle_id: ANA });
+      removed.tables.circle_memberships = [];
+      worlds.push(["removed from the circle", removed]);
+      for (const [who, w] of worlds) {
+        const r = await call(w, BEN, method, `/events/${EVENT}/${what}`, body);
+        assert.deepEqual([r.status, r.body, stored(w)], [404, none.body, 0], `${who}: ${method} ${what}`);
+      }
+    }
+  });
+  it("a co-host across a block is no exception, and the host is let in", async () => {
+    for (const [method, what, body] of DOORS) {
+      const w = guest();
+      w.tables.event_roles = [{ event_id: EVENT, user_id: BEN, role: "co_host" }];
+      w.block(ANA, BEN);
+      assert.equal((await call(w, BEN, method, `/events/${EVENT}/${what}`, body)).status, 404);
+      assert.notEqual((await call(w, ANA, method, `/events/${EVENT}/${what}`, body)).status, 404);
+    }
+  });
+  it("the blocks cannot be read: a 503, and nothing is written", async () => {
+    for (const [method, what, body] of DOORS) {
+      const w = guest({ fail: DOWN });
+      const r = await call(w, BEN, method, `/events/${EVENT}/${what}`, body);
+      assert.deepEqual([r.status, stored(w)], [503, 0], `${method} ${what}: ${r.text}`);
+    }
+  });
+});
+
+describe("the other doors of one event, across a block with its host", () => {
+  const NONE = uuid(999);
+  /** What a guest can do on an event, with the state it needs. Each answers as for an event that does not exist. */
+  const DOORS: Array<[string, string, Row, Row?]> = [
+    ["chat/join", "POST", { chat_enabled: true, chat_thread_id: "chat" }], ["memory", "POST", { state: "completed" }],
+    ["requests", "POST", { visibility: "invite_only" }, {}], ["join-request", "POST", { visibility: "invite_only" }, {}],
+  ];
+  it("the chat, the memory and the two ways to ask to join", async () => {
+    for (const [what, method, change, body = {}] of DOORS) {
+      const make = () => { const w = guest(); Object.assign(w.tables.events!.find((e) => e.id === EVENT)!, change); return w; };
+      const gone = make(); gone.tables.event_rsvps!.push(going(NONE)); // an answer whose event is gone
+      const none = await call(gone, BEN, method, `/events/${NONE}/${what}`, body), open = await call(make(), BEN, method, `/events/${EVENT}/${what}`, body);
+      assert.equal(none.status, 404, what);
+      assert.ok(![404, 503].includes(open.status), `control, ${what}: ${open.text}`);
+      for (const [who, by, whom] of BLOCKS) {
+        const w = make();
+        w.block(by, whom);
+        const r = await call(w, BEN, method, `/events/${EVENT}/${what}`, body);
+        assert.deepEqual([r.status, r.body, w.writes], [404, none.body, []], `${who}: ${what}`);
+      }
+      const down = guest({ fail: DOWN });
+      Object.assign(down.tables.events!.find((e) => e.id === EVENT)!, change);
+      assert.equal((await call(down, BEN, method, `/events/${EVENT}/${what}`, body)).status, 503, what);
+    }
+  });
+  it("somebody who left the circle comes into neither the chat nor the memory", async () => {
+    for (const [what, method, change] of DOORS.slice(0, 2)) {
+      const w = guest({ eventAudiences: "proposed" });
+      Object.assign(w.tables.events!.find((e) => e.id === EVENT)!, change, { visibility: "circle", circle_id: ANA });
+      w.tables.circle_memberships = [];
+      const r = await call(w, BEN, method, `/events/${EVENT}/${what}`, {});
+      assert.deepEqual([r.status, w.writes], [404, []], what);
+    }
+  });
+  it("a helper loses the lists and tools of helpers with the block, and has them again without it", async () => {
+    const TOOLS = [["GET", "attendees"], ["GET", "requests"], ["GET", "waitlist"], ["GET", "cohosts"], ["GET", "activity"], ["POST", "invite", { userId: DAN }], ["POST", "close-rsvps", {}]] as Array<[string, string, Row?]>;
+    for (const role of ["co_host", "moderator"]) for (const [method, what, body] of TOOLS) {
+      const helper = (over = {}) => { const w = guest(over); w.tables.event_roles = [{ event_id: EVENT, user_id: BEN, role }]; w.tables.event_activity_log = []; return w; };
+      const before = await call(helper(), BEN, method, `/events/${EVENT}/${what}`, body);
+      if (role === "co_host") assert.ok(before.status < 300, `control, ${what}: ${before.text}`);
+      for (const [who, by, whom] of BLOCKS) {
+        const w = helper();
+        w.block(by, whom);
+        const r = await call(w, BEN, method, `/events/${EVENT}/${what}`, body);
+        assert.deepEqual([[403, 404].includes(r.status), w.writes], [true, []], `${who}, ${role}: ${what}: ${r.text}`);
+      }
+      assert.equal((await call(helper({ fail: DOWN }), BEN, method, `/events/${EVENT}/${what}`, body)).status, 503, `${role}: ${what}`);
+    }
+  });
+});
+
+describe("the names of guests, inviters, reviewers and authors across a block", () => {
+  /** Ana hosts; Ben reads as a helper; Cam and Dan are the others. Each answer gives the people it names. */
+  const person = (p: Row | null | undefined) => (p ? [p.handle ?? null, p.displayName ?? p.name ?? null, p.avatarUrl ?? p.avatar_url ?? null] : [null, null, null]);
+  const PLACES: ReadonlyArray<readonly [name: string, path: string, rows: (body: any) => Array<[string, Row | null | undefined]>]> = [
+    ["the page of the event", `/events/${EVENT}`, (b) => b.goingAttendees.map((p: Row) => [p.id, p])],
+    ["its guests", `/events/${EVENT}/attendees`, (b) => b.attendees.map((p: Row) => [p.userId ?? p.user_id ?? p.id, p.user ?? p.profile ?? p])],
+    ["its waitlist", `/events/${EVENT}/waitlist`, (b) => (b.waitlist ?? b.entries ?? b).map((p: Row) => [p.userId ?? p.user_id ?? p.id, p.user ?? p.profile ?? p])],
+    ["who asked to join", `/events/${EVENT}/requests`, (b) => b.requests.map((p: Row) => [p.userId ?? p.user_id, p.user ?? p.profile ?? p])],
+    ["the own invitations", "/events/invites", (b) => b.invites.map((p: Row) => [p.id, p.inviter])],
+    ["its reviews", `/events/${EVENT}/reviews`, (b) => b.reviews.map((p: Row) => [p.id, p.reviewer ?? p.user ?? p.author])],
+    ["its posts", `/events/${EVENT}/posts`, (b) => b.posts.map((p: Row) => [p.id, p.author])],
+    ["its comments", `/events/${EVENT}/comments`, (b) => (b.comments ?? b.updates).map((p: Row) => [p.id, p.author])],
+    ["its helpers", `/events/${EVENT}/cohosts`, (b) => (b.cohosts ?? b).map((p: Row) => [p.userId ?? p.user_id, p.user ?? p.profile ?? p])],
+  ];
+  function crowd(over: Parameters<typeof world>[0] = {}): World {
+    const w = guest(over), all = [CAM, DAN];
+    for (const p of w.tables.profiles!) Object.assign(p, { handle: `h-${p.id[0]}`, name: `Name ${p.id[0]}`, display_name: `Name ${p.id[0]}`, avatar_url: `https://x/${p.id[0]}.jpg`, show_full_name: true, name_visibility: "everyone" });
+    w.tables.profile_privacy_settings = w.tables.profiles!.map((p) => ({ user_id: p.id, show_full_name: true }));
+    Object.assign(w.tables, {
+      event_rsvps: [going(EVENT), ...all.map((id) => going(EVENT, id))],
+      event_waitlist: all.map((user_id, i) => ({ id: user_id, event_id: EVENT, user_id, position: i + 1, offer_expires_at: null, created_at: JOINED })),
+      event_join_requests: all.map((user_id) => ({ id: user_id, event_id: EVENT, user_id, status: "pending", created_at: JOINED })),
+      event_roles: [{ event_id: EVENT, user_id: BEN, role: "co_host", permissions: {} }, ...all.map((user_id) => ({ event_id: EVENT, user_id, role: "co_host", permissions: {} }))],
+      event_invites: all.map((inviter_id, i) => ({ id: inviter_id, event_id: i ? ASKED : INVITED, inviter_id, invitee_id: BEN, status: "pending", created_at: JOINED })),
+      event_activity_log: all.map((actor_id, i) => ({ id: actor_id, event_id: i ? ASKED : INVITED, actor_id, action: "user_invited", metadata: { inviteeId: BEN } })),
+      event_cohosts: all.map((user_id) => ({ event_id: EVENT, user_id, permissions: {}, added_by: ANA, added_at: JOINED })),
+      event_reviews: all.map((reviewer_id) => ({ id: reviewer_id, event_id: EVENT, reviewer_id, user_id: reviewer_id, rating: 5, body: "Good", created_at: JOINED })),
+      event_posts: all.map((author_id) => ({ id: author_id, event_id: EVENT, author_id, body: "Hi", pinned: false, created_at: JOINED })),
+      event_updates: all.map((author_id) => ({ id: author_id, event_id: EVENT, author_id, body: "Hi", pinned: false, created_at: JOINED })),
+    });
+    w.tables.events!.find((e) => e.id === EVENT)!.state = "completed";
+    return w;
+  }
+  const read = async (w: World, [, path, rows]: (typeof PLACES)[number]) => {
+    const r = await call(w, BEN, "GET", path);
+    assert.equal(r.status, 200, `${path}: ${r.text}`);
+    return new Map(rows(r.body).map(([id, p]) => [id, person(p)]));
+  };
+  it("the host can still take the nameless guest out, or confirm that they came, by the id", async () => {
+    const asked: Row[] = [], host = () => { const w = crowd({ rpc: (name, args) => { asked.push({ name, ...args }); return { data: { action: "remove", removed: true, prior_status: "going" }, error: null }; } }); w.tables.event_attendee_states = []; w.block(CAM, ANA); return w; };
+    const w = host(), list = (await call(w, ANA, "GET", `/events/${EVENT}/attendees`)).body.attendees as Row[];
+    const guest = list.find((p) => (p.userId ?? p.user_id ?? p.id) === CAM)!;
+    assert.deepEqual(person(guest.user ?? guest.profile ?? guest), [null, null, null], "the case");
+    assert.equal((await call(w, ANA, "POST", `/events/${EVENT}/attendance/${CAM}`, {})).status, 200);
+    assert.ok(w.tables.event_attendee_states!.some((s) => s.user_id === CAM && s.confirmed_at));
+    assert.equal((await call(host(), ANA, "DELETE", `/events/${EVENT}/attendees/${CAM}`)).status, 200);
+    assert.ok(asked.some((a) => a.name === "event_manage_rsvp" && a.p_user_id === CAM && a.p_action === "remove"));
+  });
+  for (const place of PLACES) it(`${place[0]}: the person is there without a name, the third one as before, and unreadable blocks withhold both`, async () => {
+    const before = await read(crowd(), place), named = (id: string) => before.get(id)!;
+    for (const id of [CAM, DAN]) assert.ok(named(id)?.some((v) => v !== null), `control: ${JSON.stringify([...before])}`);
+    for (const [by, whom] of [[BEN, CAM], [CAM, BEN]] as const) {
+      const w = crowd();
+      w.block(by, whom);
+      const seen = await read(w, place);
+      assert.deepEqual([seen.get(CAM), seen.get(DAN)], [[null, null, null], named(DAN)], `${place[0]}, ${by === BEN ? "the reader" : "the other"} blocked`);
+    }
+    const others = intercept(crowd(), "blocks", "in", (_c, who: string[]) => (who.includes(CAM) || who.includes(DAN) ? FAILED : undefined)); // the block with the host is answered
+    const withheld = await read(others, place);
+    assert.deepEqual([withheld.get(CAM), withheld.get(DAN)], [[null, null, null], [null, null, null]], "unreadable");
+  });
+});
+
+describe("an event for a circle or a trip, and the labels the database has", () => {
+  const proposal = (name: string) => readFileSync(new URL(`./db/fixtures/${name}.sql`, import.meta.url), "utf8");
+  const TODAY = [...vocabulary().values.get("events.visibility")!], WANTED = CreateEventSchema.shape.visibility._def.innerType.options as readonly string[];
+  it("the schema has three of the five, the proposal adds the other two, and its way back leaves three", () => {
+    assert.deepEqual(TODAY, ["public", "friends_only", "invite_only"], "when this fails, the labels are there: remove the notes about the missing audiences");
+    const added = [...proposal("eventAudienceProposal").matchAll(/^ALTER TYPE public\.event_visibility ADD VALUE IF NOT EXISTS '(\w+)';$/gm)].map((m) => m[1]);
+    assert.deepEqual([...TODAY, ...added], [...WANTED]);
+    assert.deepEqual(UpdateEventSchema.shape.visibility._def.innerType.options, WANTED);
+    const back = /CREATE TYPE public\.event_visibility AS ENUM \(([^)]*)\)/.exec(proposal("eventAudienceRollbackProposal"))![1]!;
+    assert.deepEqual(back.match(/\w+/g), TODAY);
+  });
+  const doors = (visibility: string) => [
+    ["a new event", "POST", "/events", { title: "Dinner", visibility, circleId: ANA, tripId: TRIP }],
+    ["publishing a draft", "POST", `/events/drafts/${uuid(50)}/publish`, {}],
+    ["an edit", "PATCH", `/events/${OWN}`, { visibility, circleId: ANA, title: "New" }],
+    ["an edit that publishes", "PATCH", `/events/${uuid(51)}`, { visibility, circleId: ANA, state: "open" }],
+    ...(visibility === "circle" ? [["linking a circle", "POST", `/events/${OWN}/link-circle`, { circleId: ANA, setCircleVisibility: true }]] : []),
+  ] as Array<[string, string, string, Row]>;
+  function host(over: Parameters<typeof world>[0] = {}, visibility = "circle") {
+    const w = guest(over);
+    w.tables.event_drafts = [{ id: uuid(50), host_id: BEN, data: { title: "Dinner", startsAt: at(48), locationName: "Alfama", visibility, circleId: ANA } }];
+    w.tables.events!.push(event(uuid(51), { host_id: BEN, state: "draft" }));
+    return w;
+  }
+  it("today: every way to choose one is refused in plain words, and nothing is stored", async () => {
+    for (const visibility of ["circle", "trip"]) for (const [name, method, path, body] of doors(visibility)) {
+      const w = host({}, visibility), was = structuredClone(w.tables.events);
+      const r = await call(w, BEN, method, path, body);
+      assert.deepEqual([r.status, r.body.error], [400, "invalid_payload"], `${name}: ${r.text}`);
+      assert.match(r.body.message, new RegExp(`^An event only for a ${visibility} is not possible yet\\. Please choose somebody else who can see the event\\. Nothing was changed\\.$`));
+      assert.deepEqual([w.tables.events, w.tables.event_drafts], [was, host({}, visibility).tables.event_drafts], `${name}: the draft keeps its choice, nothing else is chosen`);
+      assert.doesNotMatch(r.body.message, /not.?found|no longer|unavailable|does not exist/i, "at these words an installed app sends the event again on the way without a draft");
+    }
+  });
+  it("an edit of something else, as an older app sends it, leaves the audience alone", async () => {
+    const w = host({ eventAudiences: "proposed" });
+    Object.assign(w.tables.events!.find((e) => e.id === OWN)!, { visibility: "circle", circle_id: ANA });
+    assert.equal((await call(w, BEN, "PATCH", `/events/${OWN}`, { title: "New" })).status, 200);
+    assert.deepEqual([w.tables.events!.find((e) => e.id === OWN)!.title, w.tables.events!.find((e) => e.id === OWN)!.visibility], ["New", "circle"]);
+  });
+  it("today: the other choices and a link that leaves the visibility alone work", async () => {
+    assert.equal((await call(host(), BEN, "POST", "/events", { title: "Dinner", visibility: "invite_only" })).status, 201);
+    const w = host();
+    assert.equal((await call(w, BEN, "POST", `/events/${OWN}/link-circle`, { circleId: ANA })).status, 200);
+    assert.deepEqual([w.tables.events!.find((e) => e.id === OWN)!.circle_id, w.tables.events!.find((e) => e.id === OWN)!.visibility], [ANA, "public"]);
+  });
+  it("with the proposal applied the same requests are stored, without a new release", async () => {
+    for (const visibility of ["circle", "trip"]) for (const [name, method, path, body] of doors(visibility)) {
+      const w = host({ eventAudiences: "proposed" }, visibility);
+      const r = await call(w, BEN, method, path, body);
+      assert.ok([200, 201].includes(r.status), `${name}: ${r.text}`);
+      assert.ok(w.tables.events!.some((e) => e.host_id === BEN && e.visibility === visibility), name);
+    }
+  });
+  it("the labels cannot be asked for: try again, and nothing is stored", async () => {
+    const w = host({ eventAudiences: "proposed" });
+    const was = structuredClone(w.tables.events);
+    intercept(w, "events", "eq", (column) => (column === "visibility" ? FAILED : undefined));
+    for (const [name, method, path, body] of doors("circle")) assert.equal((await call(w, BEN, method, path, body)).status, 503, name);
+    assert.deepEqual(w.tables.events, was);
+  });
+});
+
+describe("the events Compass names are judged together", () => {
+  const LIMITS = [{}, { visibility: "circle", circle_id: ANA }, { visibility: "invite_only" }, { visibility: "friends_only", age_min: 18 }];
+  function saved(n: number, over: Parameters<typeof world>[0] = {}) {
+    const w = guest({ eventAudiences: "proposed", ...over });
+    w.tables.feature_flags!.push({ flag: "events_trust_gates_enabled", enabled: true });
+    w.tables.events = Array.from({ length: n }, (_, i) => event(uuid(600 + i), { host_id: i % 2 ? CAM : ANA, ...LIMITS[i % 4] }));
+    w.tables.event_rsvps = w.tables.events.map((e) => going(e.id));
+    return w;
+  }
+  it("twelve events take as many reads as four, and the answer is the one the event page gives", async () => {
+    const reads: number[] = [];
+    for (const n of [4, 12]) {
+      const w = saved(n);
+      w.block(CAM, BEN);
+      w.counts.clear();
+      const open = await eventsStillOpenTo(w.sc, w.tables.events as any, BEN);
+      reads.push([...w.counts.values()].reduce((a, b) => a + b, 0));
+      const page: string[] = [];
+      for (const e of w.tables.events!) { const r = await call(w, BEN, "GET", `/events/${e.id}`); if (r.status === 200 && !r.body.locked) page.push(e.id); }
+      assert.deepEqual(open!.map((e) => e.id), page);
+      assert.equal(page.length, n / 2);
+    }
+    assert.equal(reads[0], reads[1]);
+  });
+  it("one thing that decides and cannot be read: null, not a shorter list", async () => {
+    for (const table of ["blocks", "event_roles", "event_rsvps", "circle_memberships"]) {
+      const w = saved(4, { fail: (op) => op.table === table });
+      assert.equal(await eventsStillOpenTo(w.sc, w.tables.events as any, BEN), null, table);
+    }
+  });
+});
+
+describe("a stored reminder of a saved event names it only while it is open", () => {
+  const LISTS = [["/compass/sense/nudges", "nudges"], ["/me/notifications", "notifications"]] as const;
+  const NOTHING = ["Reminder about a saved event", "The details are not available right now.", null];
+  function told(over: Parameters<typeof world>[0] = {}, events: Row = { visibility: "circle", circle_id: ANA, host_id: CAM }) {
+    const w = guest({ eventAudiences: "proposed", ...over }, events);
+    w.tables.feature_flags!.push({ flag: "COMPASS_ENABLED", enabled: true });
+    const at = new Date(NOW - HOUR).toISOString(), row = (id: string, title: string, url: string) => ({ id, user_id: BEN, category: "compass", title, body: `${title} starts at 19:00.`, action_url: url, created_at: at });
+    w.tables.compass_sense_nudges = [{ ...row("n1", "Rooftop", `/event/${EVENT}`), nudge_type: "saved_event_starting" }, { ...row("n2", "Rain", `/event/${EVENT}`), nudge_type: "weather" }];
+    w.tables.notifications = ["sense", "live"].map((from) => ({ ...row(from, "Rooftop", `/event/${EVENT}`), event_type: `compass.${from}.saved_event_starting`, dismissed_at: null, expires_at: null, read_at: null }))
+      .concat({ ...row("other", "Ana's news", `/event/${EVENT}`), event_type: "event_updated" } as never);
+    return w;
+  }
+  for (const [path, key] of LISTS) it(`GET ${path}`, async () => {
+    const shown = async (w: World) => { const r = await call(w, BEN, "GET", path); assert.equal(r.status, 200, r.text); return (r.body[key] as Row[]).sort((a, b) => Number(a.eventType === "event_updated") - Number(b.eventType === "event_updated")).map((n) => [n.title, n.body, n.actionUrl]); };
+    const named = (title: string) => [title, `${title} starts at 19:00.`, `/event/${EVENT}`];
+    const reminders = key === "nudges" ? 1 : 2, other = named(key === "nudges" ? "Rain" : "Ana's news");
+    const all = (reminder: unknown) => [...Array(reminders).fill(reminder), other];
+    assert.deepEqual(await shown(told()), all(named("Rooftop")), "a member (control)");
+    for (const [by, whom] of [[ANA, BEN], [BEN, ANA], [CAM, BEN], [BEN, CAM]] as const) { const w = told(); w.block(by, whom); assert.deepEqual(await shown(w), all(NOTHING)); }
+    const removed = told();
+    removed.tables.circle_memberships = removed.tables.circle_memberships!.filter((r) => r.other_id !== BEN);
+    assert.deepEqual(await shown(removed), all(NOTHING), "removed");
+    for (const table of ["events", "blocks", "circle_memberships"]) assert.deepEqual(await shown(told({ fail: (op) => op.table === table })), all(NOTHING), `${table} unreadable`);
+  });
+});
+
+describe("who may still be told about an event", () => {
+  const ALL = [ANA, BEN, CAM, DAN];
+  const told = async (w: World) => [...await whoMayHearOfEvent(w.sc, EVENT, ALL)].map((id) => "ABCD"["abcd".indexOf(id[0]!)]).join("");
+  it("nobody across a block with the host; for a circle or a trip only who is in it", async () => {
+    for (const [, by, whom] of BLOCKS) { const w = guest(); w.block(by, whom); assert.equal(await told(w), "ACD"); }
+    const circle = guest({ eventAudiences: "proposed" }, { visibility: "circle", circle_id: ANA });
+    assert.equal(await told(circle), "ABC");
+    circle.tables.circle_memberships = circle.tables.circle_memberships!.filter((m) => m.other_id !== BEN);
+    assert.equal(await told(circle), "AC");
+    const others = guest({ eventAudiences: "proposed" }, { visibility: "circle", circle_id: DAN });
+    assert.equal(await told(others), "AD", "its host and the circle's owner");
+    const trip = guest({ eventAudiences: "proposed" }, { visibility: "trip", trip_id: TRIP });
+    trip.tables.trip_members = [[BEN, "member", "accepted"], [CAM, "member", "left"], [DAN, "guest", "accepted"]].map(([user_id, role, status]) => ({ trip_id: TRIP, user_id, role, status }));
+    assert.equal(await told(trip), "AB");
+  });
+  it("what cannot be read is thrown, never answered with a shorter or a longer list", async () => {
+    for (const table of ["events", "blocks", "circle_memberships"]) await assert.rejects(told(guest({ eventAudiences: "proposed", fail: (op) => op.table === table }, { visibility: "circle", circle_id: ANA })), /unavailable/, table);
+    await assert.rejects(told(guest({ eventAudiences: "proposed", fail: (op) => op.table === "trip_members" }, { visibility: "trip", trip_id: TRIP })), /unavailable/);
+    const w = guest(); w.tables.events = [];
+    await assert.rejects(told(w), /unavailable/, "the event is gone");
+  });
+  it("a free seat is offered to nobody who left the circle or the trip; while that cannot be read, to nobody", async () => {
+    const row = (w: World) => w.tables.events!.find((e) => e.id === EVENT)!;
+    const circle = (over: Parameters<typeof world>[0] = {}) => { const w = guest({ eventAudiences: "proposed", ...over }, { visibility: "circle", circle_id: ANA }); w.tables.circle_memberships = w.tables.circle_memberships!.filter((m) => m.other_id !== BEN); return w; };
+    const w = circle();
+    assert.deepEqual((await eligibleWaitlisted(w.sc, row(w), [BEN, CAM, DAN], 2)).ids, [CAM], "Ben left, Dan never was in it");
+    const trip = guest({ eventAudiences: "proposed" }, { visibility: "trip", trip_id: TRIP });
+    trip.tables.trip_members = [[BEN, "left"], [CAM, "accepted"]].map(([user_id, status]) => ({ trip_id: TRIP, user_id, role: "member", status }));
+    assert.deepEqual((await eligibleWaitlisted(trip.sc, row(trip), [BEN, CAM], 1)).ids, [CAM]);
+    const down = circle({ fail: (op) => op.table === "circle_memberships" });
+    const r = await eligibleWaitlisted(down.sc, row(down), [CAM], 1);
+    assert.deepEqual([r.ids, r.unavailable], [[], true]);
+  });
+  it("an invitation is announced to nobody who is out of the circle or across a block with the host; the answer to who invites is the same", async () => {
+    const sent: string[] = [];
+    _setTestFetch((async (_u: unknown, init: any) => { const all = JSON.parse(String(init.body)) as Row[]; sent.push(...all.map((m) => m.to)); return new Response(JSON.stringify({ data: all.map(() => ({ status: "ok" })) }), { status: 200, headers: { "content-type": "application/json" } }); }) as any);
+    try {
+      const make = (over: Parameters<typeof world>[0] = {}) => {
+        const w = guest({ eventAudiences: "proposed", ...over }, { visibility: "circle", circle_id: ANA });
+        w.tables.event_roles = [{ event_id: EVENT, user_id: CAM, role: "co_host" }]; w.tables.event_activity_log = []; w.tables.notifications = [];
+        w.tables.feature_flags!.push({ flag: "push_notifications_enabled", enabled: true });
+        Object.assign(w.tables.profiles!.find((p) => p.id === BEN)!, { expo_push_token: "ExponentPushToken[ben]" });
+        return w;
+      };
+      const invite = async (w: World) => {
+        sent.length = 0;
+        const r = await call(w, CAM, "POST", `/events/${EVENT}/invite`, { userId: BEN });
+        await new Promise((done) => setTimeout(done, 60));
+        return [r.status, { ...r.body, inviteId: "x" }, sent.length, w.tables.notifications!.length];
+      };
+      const answer = [201, { inviteId: "x", status: "pending" }];
+      assert.deepEqual(await invite(make()), [...answer, 1, 1], "control: a member");
+      for (const [who, by, whom] of BLOCKS) { const w = make(); w.block(by, whom); assert.deepEqual(await invite(w), [...answer, 0, 0], who); }
+      const out = make(); out.tables.circle_memberships = out.tables.circle_memberships!.filter((m) => m.other_id !== BEN);
+      assert.deepEqual(await invite(out), [...answer, 0, 0], "out of the circle");
+      assert.deepEqual(await invite(make({ fail: (op) => op.table === "circle_memberships" })), [...answer, 0, 0], "unreadable");
+    } finally { _setTestFetch(null); }
+  });
+  it("a reminder of a saved event that waited for a retry is asked again: closed ends it, unreadable keeps it", async () => {
+    for (const from of ["sense", "live"]) {
+      const notice = { user_id: BEN, category: "compass", event_type: `compass.${from}.saved_event_starting`, source_type: `compass_${from}`, source_id: `event_start:${EVENT}` };
+      const ask = async (w: World) => { invalidateFlagsCache(); return gateRefusesNow(w.sc, BEN, notice as never, { title: "Dinner", body: "Dinner starts at 19:00.", data: {} }); };
+      const make = (over: Parameters<typeof world>[0] = {}) => guest({ eventAudiences: "proposed", ...over }, { visibility: "circle", circle_id: ANA });
+      assert.notEqual(await ask(make()), GATE_SENDER_BLOCKED, "control: a member");
+      for (const [, by, whom] of BLOCKS) { const w = make(); w.block(by, whom); assert.equal(await ask(w), GATE_SENDER_BLOCKED); }
+      const out = make(); out.tables.circle_memberships = [];
+      assert.equal(await ask(out), GATE_SENDER_BLOCKED);
+      for (const table of ["events", "blocks", "circle_memberships"]) await assert.rejects(ask(make({ fail: (op) => op.table === table })), RetryCheckUnreadable, table);
+    }
+  });
+});

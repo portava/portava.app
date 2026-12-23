@@ -26,7 +26,8 @@ describe("the search for the readers of a table", () => {
     ] as const) assert.deepEqual(seen(code), [1, 0, [name], []], code);
   });
   it("embedded in another table's select, first or second, renamed, with a hint, in a template", () => {
-    for (const select of [`"id, ${TABLE}(user_id)"`, `"id, messages(id, body), ${TABLE}(user_id)"`, `"id, seats:${TABLE}!inner(user_id)"`, `"id, ${TABLE}!thread_fkey!inner (user_id)"`, `\`id, \${more}, ${TABLE}(user_id)\``, `"id, " + "${TABLE}(user_id)"`]) {
+    for (const select of [`"id, ${TABLE}(user_id)"`, `"id, messages(id, body), ${TABLE}(user_id)"`, `"id, seats:${TABLE}!inner(user_id)"`, `"id, ${TABLE}!thread_fkey!inner (user_id)"`, `\`id, \${more}, ${TABLE}(user_id)\``, `"id, " + "${TABLE}(user_id)"`,
+      `"id, ${TABLE}_thread_id_fkey(user_id)"`, `"id, seats:${TABLE}_thread_id_fkey!inner(user_id)"`]) {
       assert.deepEqual(seen(inRoute(`await sc.from("message_threads").select(${select});`)), [0, 0, [], ["GET /x"]], select);
     }
   });
@@ -40,6 +41,8 @@ describe("the search for the readers of a table", () => {
     const code = new Map([["a.ts", `export const SEATS: string = "${TABLE}";`], ["b.ts", `import { SEATS } from "./a.js";\n${inRoute(`await sc.from(SEATS).select("user_id");`)}`]]);
     const found = readers(code, TABLE, GATE);
     assert.deepEqual([readsOf(found), namesOf(found)], [{ "b.ts": [1, 0, "GET /x"] }, { "a.ts": ["the file"] }]);
+    const renamed = new Map([["a.ts", code.get("a.ts")!], ["b.ts", `import { SEATS as S } from "./a.js";\n${inRoute(`await sc.from(S).select("user_id");`)}`], ["c.ts", `const S = "trips"; sc.from(S);`]]);
+    assert.deepEqual(readsOf(readers(renamed, TABLE, GATE)), { "b.ts": [1, 0, "GET /x"] });
     assert.deepEqual(seen(`const TABLES = { seats: "${TABLE}" };`), [0, 0, [], ["the file"]]);
     assert.deepEqual(seen(inRoute(`await readAll(sc, "${TABLE}", id);`)), [0, 0, [], ["GET /x"]]);
     assert.deepEqual(seen(inRoute(`await db.query("select user_id from public.${TABLE} where thread_id = $1", [id]);`)), [0, 0, [], ["GET /x"]]);
@@ -58,7 +61,7 @@ describe("the search for the readers of a table", () => {
     assert.deepEqual(seen(inRoute(`const q = ${READ}; await ${GATE}(sc, {}, q);`)), [1, 1, ["GET /x"], []]);
   });
   it("comments, longer names and the name of a table that could not be read are not reported", () => {
-    assert.deepEqual(seen(inRoute(`// from("${TABLE}")\n/* ${READ} */ await sc.from("${TABLE}_archive").select("${TABLE}_user_id_fkey(id)");`)), [0, 0, [], []]);
+    assert.deepEqual(seen(inRoute(`// from("${TABLE}")\n/* ${READ} */ await sc.from("${TABLE}_archive").select("profiles!${TABLE}_user_id_fkey(id)");`)), [0, 0, [], []]);
     assert.deepEqual(seen(inRoute(`refuseUnreadable(req, res, "${TABLE}", {}); throw new Error(\`read from ${TABLE} failed: \${why}\`);`)), [0, 0, [], []]);
   });
   it("a database function or view that reads it, or calls one that does, and who calls that", () => {
@@ -71,6 +74,8 @@ describe("the search for the readers of a table", () => {
     const names = databaseReaders(sql, TABLE, ["older_one"]);
     assert.deepEqual([...names].sort(), ["may_read", "older_one", "open_seats", "seats_of"]);
     const code = new Map([["a.ts", inRoute(`await sc.rpc("may_read", { p }); await sc.from("open_seats").select("*"); await sc.rpc("harmless");`)], ["b.ts", "// seats_of"]]);
-    assert.deepEqual(databaseReadersUsed(code, names), { "a.ts": ["may_read", "open_seats"] });
+    assert.deepEqual(databaseReadersUsed(code, names), { "a.ts": ["may_read in GET /x", "open_seats in GET /x"] });
+    const twice = new Map([["a.ts", inRoute(`await sc.rpc("may_read", { p }); await sc.rpc("may_read", { q });`) + `\nrouter.post("/y", async () => { await sc.rpc("may_read"); });`]]);
+    assert.deepEqual(databaseReadersUsed(twice, names), { "a.ts": ["may_read in GET /x", "may_read in GET /x (2)", "may_read in POST /y"] }, "a second call in the same file is seen");
   });
 });

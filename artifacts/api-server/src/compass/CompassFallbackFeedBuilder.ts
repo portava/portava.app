@@ -34,7 +34,7 @@ import { runSafetyFilterBatch }                              from "./CompassSafe
 import { sanitizeItem }                                      from "./CompassPrivacyGuard.js";
 import { getFlags }                                          from "./flags.js";
 import { isPostPublished }                                   from "../lib/postVisibility.js"; import { readBlockDirections, readMuteExclusions } from "../lib/exclusionSet.js"; // census-telegraph T220 (+T220c: mutes); on this line so no cited line moves
-import { loadBoostLiftWithheld }                             from "./CompassFeedBuilder.js"; import { acceptedTripRows, acceptedMemberTrips } from "./CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { buildTripCompassMemberTripsProjection } from "../domain/trips/projections/TripCompassMembershipProjection.js"; // CT-02
+import { withoutBlockedSeats } from "../lib/circleSeat.js"; import { readEveryRow } from "../lib/moderationCounts.js"; import { loadBoostLiftWithheld }                             from "./CompassFeedBuilder.js"; import { acceptedTripRows, acceptedMemberTrips } from "./CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { buildTripCompassMemberTripsProjection } from "../domain/trips/projections/TripCompassMembershipProjection.js"; // CT-02
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -418,21 +418,21 @@ async function fetchTelegraphThreads(
   db:         SupabaseClient,
   userId:     string,
   blockedIds: Set<string>,
-): Promise<FallbackItem[]> {
+): Promise<TripSection> {
   try {
-    // Fetch the user's threads along with all participant user IDs.
+    // The person's own open places, the newest first, then everybody in those threads now. One
+    // that was closed, or that a block with the circle's owner closes, is none of theirs.
     // We must exclude any thread that contains a blocked participant so
     // blocked users cannot surface via telegraph even in fallback mode.
-    const { data } = await db
-      .from("message_thread_members")
-      .select("thread_id, user_id")
-      .order("thread_id", { ascending: false })
-      .limit(50); // fetch broadly; we'll filter and deduplicate in JS
-
-    const rows: any[] = (data as any[]) ?? [];
+    const own = await withoutBlockedSeats<any>(db, { userId }, db.from("message_thread_members")
+      .select("thread_id").eq("user_id", userId).is("left_at", null).order("joined_at", { ascending: false }).limit(50));
+    if (own.error || !Array.isArray(own.data)) return { items: [], unread: true };
+    const mine = own.data.map((r: any) => r.thread_id as string).filter(Boolean); const all = mine.length === 0 ? own : await withoutBlockedSeats<any>(db, {}, readEveryRow((from, to, count) => db.from("message_thread_members")
+      .select("thread_id, user_id", { count }).in("thread_id", mine).is("left_at", null).order("thread_id").order("user_id").range(from, to)));
+    if (all.error || !Array.isArray(all.data)) return { items: [], unread: true }; const rows: any[] = all.data;
 
     // Group by thread_id to know all participants
-    const threadParticipants = new Map<string, Set<string>>();
+    const threadParticipants = new Map<string, Set<string>>(mine.map((tid: string) => [tid, new Set<string>()]));
     for (const r of rows) {
       const tid = r.thread_id as string;
       const uid = r.user_id   as string;
@@ -457,15 +457,15 @@ async function fetchTelegraphThreads(
       if (eligibleThreads.length >= 5) break;
     }
 
-    return eligibleThreads.map(({ tid, otherUserId }): FallbackItem => ({
+    return { unread: false, items: eligibleThreads.map(({ tid, otherUserId }): FallbackItem => ({
       id:       tid,
       type:     "message",
       category: "telegraph",
       title:    "Telegraph Thread",
       authorId: otherUserId,
       data:     { threadId: tid },
-    }));
-  } catch { return []; }
+    })) };
+  } catch { return { items: [], unread: true }; }
 }
 
 async function fetchVerifiedEvents(
@@ -719,7 +719,7 @@ export async function buildFallbackFeed(
 
   // Apply safety filter + privacy guard to all dynamic content
   const filtered = applySafetyAndPrivacy(
-    [...activeTrips.items, ...savedTrips.items, ...bookings, ...threads, ...events, ...cityGuide, ...posts, ...passport, ...discovery],
+    [...activeTrips.items, ...savedTrips.items, ...bookings, ...threads.items, ...events, ...cityGuide, ...posts, ...passport, ...discovery],
     safeProf,
     db,
     flags,
@@ -760,7 +760,7 @@ export async function buildFallbackFeed(
     sections,
     nextCursor:     null,
     fallback:       true,
-    fallbackReason: tripsUnread ? `${reason}+trip_sources_unavailable` : reason,
+    fallbackReason: `${reason}${tripsUnread ? "+trip_sources_unavailable" : ""}${threads.unread ? "+conversations_unavailable" : ""}`,
     safeItems,
   };
 }

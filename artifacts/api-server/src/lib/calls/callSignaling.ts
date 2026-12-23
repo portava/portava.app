@@ -431,7 +431,7 @@ export function emitCallAnalytics(
  * ── WHY THE ANNOUNCEMENTS MOVED INSIDE THE `applied` CHECK ──────────────────
  * `applyEvent` no-ops when the transition is illegal or when it loses the CAS
  * race, and its result was being discarded. Both parties were then told
- * `call.ended, reason: "blocked"` — and analytics got a second `ended` row —
+ * `call.ended` — and analytics got a second `ended` row —
  * for a call this code did not end. Announce only what was actually applied.
  */
 export async function forceEndDirectCallsBetween(
@@ -447,8 +447,10 @@ export async function forceEndDirectCallsBetween(
     for (const session of sessions) {
       const applied = await applyEvent(store, admin, session, { type: "END" }, nowIso);
       if (!applied) continue;
-      const ended: StoredCallSession = { ...session, status: "ended", endedAt: nowIso };
-      publishCallEvent("call.ended", [userA, userB], ended, { reason: "blocked" });
+      const canceled = session.status === "ringing"; // both are told what a hang-up tells them, and no reason: a block is not told
+      const ended: StoredCallSession = { ...session, status: canceled ? "canceled" : "ended", endedAt: nowIso };
+      publishCallEvent(canceled ? "call.canceled" : "call.ended", [userA, userB], ended);
+      logger.info({ callId: session.id, reason: "blocked" }, "call ended by a block");
       emitCallAnalytics("ended", ended); // use post-transition object so endedAt is populated
     }
   } catch (err) {

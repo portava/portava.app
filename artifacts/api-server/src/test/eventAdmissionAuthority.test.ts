@@ -438,6 +438,24 @@ describe("a holder whose offer a capacity cut withdrew is pushed once (A20)", ()
     assert.deepEqual(sent.map((m) => m.to), ["ExponentPushToken[w1-old-phone]"], "the remaining phone, with no profile address");
   });
 
+  it("W1d — a holder across a block with the host, or out of the circle, is not pushed; unreadable blocks: nobody", async () => {
+    const one = (fn: string) => (fn === "event_claim_offer_withdrawal_pushes" ? { data: [{ notification_id: "n1", holder: W1, outcome: "claimed" }], error: null } : null as any);
+    for (const [name, change, want] of [
+      ["control", () => {}, 1],
+      ["blocked", (s: any) => { s.blocks = [{ blocker_id: s.events[0].host_id, blocked_id: W1 }]; }, 0],
+      ["blocked by the holder", (s: any) => { s.blocks = [{ blocker_id: W1, blocked_id: s.events[0].host_id }]; }, 0],
+      ["out of the circle", (s: any) => { Object.assign(s.events[0], { visibility: "circle", circle_id: s.events[0].host_id }); s.circle_memberships = []; }, 0],
+    ] as Array<[string, (s: any) => void, number]>) {
+      const sent = pushes(), s = world({ max: 2, queue: [[W1, 1, null]] });
+      change(s);
+      assert.equal(await pushOfferWithdrawals(install(s, { rpc: one }).client, EV), want, name);
+      assert.equal(sent.length, want, name);
+    }
+    const sent = pushes();
+    assert.equal(await pushOfferWithdrawals(install(world({ max: 2, queue: [[W1, 1, null]] }), { rpc: one, overrides: { blocks: () => ({ data: null, error: { code: "57014" } }) } }).client, EV), 0);
+    assert.deepEqual(sent, []);
+  });
+
   it("W1c — the device registry cannot be read: nothing is pushed and nothing throws (D33-7)", async () => {
     const one = (fn: string) => (fn === "event_claim_offer_withdrawal_pushes" ? { data: [{ notification_id: "n1", holder: W1, outcome: "claimed" }], error: null } : null as any);
     const sent = pushes();

@@ -64,6 +64,9 @@ function placeOf(node: ts.Node): string {
   return "the file";
 }
 
+/** The second one of the same name is "name (2)". */
+const numbering = () => { const seen = new Map<string, number>(); return (name: string) => { const n = (seen.get(name) ?? 0) + 1; seen.set(name, n); return n === 1 ? name : `${name} (${n})`; }; };
+
 /** Whether `from(...)`, with everything chained to it, is an argument of the gate. */
 function directlyIn(call: ts.Node, gate: string): boolean {
   let n = call;
@@ -84,14 +87,24 @@ export function constantsFor(table: string, code: Iterable<string>): Set<string>
   return names;
 }
 
-export function readersIn(code: string, table: string, gate: string, constants: ReadonlySet<string> = new Set()): Found {
+/** Those constants, and the other names that an import of this file gives them: `import { SEATS as S }`. */
+function withRenamedImports(file: ts.SourceFile, constants: ReadonlySet<string>): Set<string> {
+  const names = new Set(constants);
+  for (const s of file.statements) {
+    const bindings = ts.isImportDeclaration(s) ? s.importClause?.namedBindings : undefined;
+    if (bindings && ts.isNamedImports(bindings)) for (const e of bindings.elements) if (e.propertyName && constants.has(e.propertyName.text)) names.add(e.name.text);
+  }
+  return names;
+}
+
+export function readersIn(code: string, table: string, gate: string, known: ReadonlySet<string> = new Set()): Found {
   const found: Found = { reads: 0, gates: 0, open: [], others: [] };
-  const names = [table, ...constants];
+  const names = [table, ...known];
   if (!names.some((name) => code.includes(name))) return found;
-  const seen = new Map<string, number>();
-  const numbered = (place: string) => { const n = (seen.get(place) ?? 0) + 1; seen.set(place, n); return n === 1 ? place : `${place} (${n})`; };
-  const file = ts.createSourceFile("a.ts", code, ts.ScriptTarget.Latest, true);
-  const embedded = new RegExp(`\\b${table}\\s*(?:![\\w!]*)?\\s*\\(|\\b(?:from|join|into|update)\\s+(?:"?public"?\\.)?"?${table}\\b`, "gi");
+  const numbered = numbering();
+  const file = ts.createSourceFile("a.ts", code, ts.ScriptTarget.Latest, true), constants = withRenamedImports(file, known);
+  // An embed is asked for by the table's name or by the name of one of its foreign keys. After "!" that name is only a hint.
+  const embedded = new RegExp(`(?<!!)\\b${table}(?:_\\w+_fkey)?\\s*(?:![\\w!]*)?\\s*\\(|\\b(?:from|join|into|update)\\s+(?:"?public"?\\.)?"?${table}\\b`, "gi");
   const isLabel = (node: ts.Node): boolean => {
     let up = around(node);
     while (ts.isTemplateSpan(up) || ts.isTemplateExpression(up) || ts.isBinaryExpression(up)) up = around(up);
@@ -161,16 +174,16 @@ export function databaseReaders(sql: Iterable<string>, table: string, known: Ite
 /** The migrations, as text. */
 export const migrations = (): string[] => under("migrations").filter((f) => f.endsWith(".sql")).map((f) => readFileSync(join(SRC, "migrations", f), "utf8"));
 
-/** Where the server's code names one of these database functions or views, as a whole text: `rpc(...)`, `from(...)` or a constant. */
+/** Where the server's code names one of these database functions or views, as a whole text: `rpc(...)`, `from(...)` or a constant. Each time by its place: "name in GET /x". */
 export function databaseReadersUsed(code: Map<string, string>, names: ReadonlySet<string>): Record<string, string[]> {
   const all: Record<string, string[]> = {};
   for (const [file, text] of code) {
     const there = new Set(text.match(/\w+/g)?.filter((word) => names.has(word)));
     if (there.size === 0) continue;
-    const used = new Set<string>();
-    const visit = (node: ts.Node): void => { if (ts.isStringLiteralLike(node) && names.has(node.text)) used.add(node.text); ts.forEachChild(node, visit); };
+    const used: string[] = [], numbered = numbering();
+    const visit = (node: ts.Node): void => { if (ts.isStringLiteralLike(node) && names.has(node.text)) used.push(numbered(`${node.text} in ${placeOf(node)}`)); ts.forEachChild(node, visit); };
     visit(ts.createSourceFile("a.ts", text, ts.ScriptTarget.Latest, true));
-    if (used.size > 0) all[file] = [...used].sort();
+    if (used.length > 0) all[file] = used.sort();
   }
   return all;
 }

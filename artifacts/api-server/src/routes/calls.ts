@@ -258,8 +258,8 @@ router.get("/calls/active", async (req, res) => {
   const d = deps();
   const store = d.makeStore(auth.client);
   const session = await store.findActiveSessionForUser(auth.user.id);
-  if (!session || await liveReadDenial(d.makeGateway(auth.client), session, auth.user.id,
-    await store.getParticipants(session.id))) return res.json({ session: null });
+  const denied = session && await liveReadDenial(d.makeGateway(auth.client), session, auth.user.id, await store.getParticipants(session.id));
+  if (denied === "degraded_unavailable") return sendDeny(res, denied); if (!session || denied) return res.json({ session: null }); // "no call" only when that is known
   // A restored ring must look like the live call.incoming event: include the
   // caller's privacy-safe identity when the viewer is not the caller.
   const caller = session.startedBy !== auth.user.id

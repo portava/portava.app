@@ -374,8 +374,29 @@ describe("call routes", () => {
       wireDeps({ isBlockedEither: async () => true });
       const r = await req("POST", "/api/calls", startBody);
       assert.equal(r.status, 403);
-      assert.equal(r.body.reason, "blocked");
       assert.equal(store.__sessions.size, 0, "no session persisted on deny");
+      wireDeps({ canMessage: async () => false });
+      assert.deepEqual(r, await req("POST", "/api/calls", startBody), "the answer for somebody who takes no messages: a block is not named");
+    });
+
+    it("whether there is a block cannot be read: 503 that may be repeated, at the start, at the acceptance and for the active call, and nothing changes", async () => {
+      const blocks = (down: boolean) => makeCallGateway(world({ fail: (op) => down && op.table === "blocks" }).sc).isBlockedEither;
+      const again = (r: { status: number; body: any }) => assert.deepEqual([r.status, r.body.reason, r.body.retryable, r.body.session], [503, "degraded_unavailable", true, undefined]);
+      wireDeps({ isBlockedEither: blocks(true) });
+      again(await req("POST", "/api/calls", startBody));
+      assert.equal(store.__sessions.size, 0);
+      wireDeps({ isBlockedEither: blocks(false) });
+      const made = await req("POST", "/api/calls", startBody);
+      assert.equal(made.status, 201, "control");
+      const active = () => req("GET", "/api/calls/active", undefined, CALLEE_TOKEN);
+      gateway.isBlockedEither = blocks(true);
+      again(await req("POST", `/api/calls/${made.body.session.id}/accept`, {}, CALLEE_TOKEN));
+      again(await active());
+      gateway.getThreadParticipants = async () => "unreadable";
+      again(await active());
+      assert.equal([...store.__sessions.values()][0]!.status, "ringing");
+      Object.assign(gateway, { isBlockedEither: blocks(false), getThreadParticipants: async () => [CALLER_ID, CALLEE_ID] });
+      assert.equal((await active()).body.session.id, made.body.session.id);
     });
 
     it("a real caller restriction denies 403 caller_restricted; a degraded (could-not-check) read denies 503 degraded_unavailable with a retry signal, never 403", async () => {
@@ -617,7 +638,7 @@ describe("call routes", () => {
       const active = await req("GET", "/api/calls/active", undefined, CALLEE_TOKEN);
       assert.deepEqual(active.body, { session: null });
       const detail = await req("GET", `/api/calls/${started.body.session.id}`, undefined, CALLEE_TOKEN);
-      assert.equal(detail.body.reason, "blocked");
+      assert.equal(detail.body.reason, "messaging_not_permitted"); // a block is not named
       assert.equal(detail.body.participants, undefined);
     });
 
@@ -2098,7 +2119,7 @@ describe("callGatewayAdapter — DB error paths (fail-closed)", () => {
 describe("block landing mid-ring", () => {
   beforeEach(() => wireDeps());
 
-  it("accept is denied with 'blocked' when a block lands between start and accept", async () => {
+  it("accept is denied, without naming the block, when a block lands between start and accept", async () => {
     const r = await req("POST", "/api/calls", startBody);
     assert.equal(r.status, 201);
     const id = r.body.session.id;
@@ -2106,7 +2127,7 @@ describe("block landing mid-ring", () => {
     wireDepsKeepStore({ isBlockedEither: async () => true });
     const accept = await req("POST", `/api/calls/${id}/accept`, {}, CALLEE_TOKEN);
     assert.equal(accept.status, 403);
-    assert.equal(accept.body.reason, "blocked");
+    assert.equal(accept.body.reason, "messaging_not_permitted");
     assert.equal(store.__sessions.get(id)!.status, "ringing", "session stays for the block hook / sweep to settle");
   });
 

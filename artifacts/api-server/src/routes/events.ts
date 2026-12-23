@@ -191,7 +191,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireTripMember, requireUser, sendError, type ApiErrorCode } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
-import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
+import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, whoMayHearOfEvent, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { afterPlace, byStart, eventWindow, openPlace, sealPlace } from "../lib/eventListWindow.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js"; import { readFlagState } from "../lib/capability/schemaCapability.js";  // census-trust §30: eventTrustGatesRun
@@ -213,7 +213,7 @@ import {
 } from "../lib/gateAge.js";
 import { readVerifiedAgeSignal } from "../lib/travelerVerification.js";
 import { tripKernelClient, executeTripCommand, TRIP_VERSION_RESPONSE_HEADER } from "../domain/trips/commands/tripKernel.js";
-import { readBlockExclusions, sendExclusionsUnavailable, readPairExclusion, type ExclusionSet } from "../lib/exclusionSet.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; // a person across a block keeps their row in an event list, without handle, name and photo
+import { isExcluded, readBlockExclusions, sendExclusionsUnavailable, readPairExclusion, type ExclusionSet } from "../lib/exclusionSet.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; // a person across a block keeps their row in an event list, without handle, name and photo
 import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { namesAnotherPersonsFile, isOwnStoredRef, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { COHOST_COVER_ACTION } from "../lib/sharedCover.js"; import { postMediaModerationHold, postMediaHoldRefusal } from "../lib/media/postMediaModerationHold.js"; // census-media MD269 (a), lead ruling D-82
 import { pushOfferWithdrawals } from "../lib/eventOfferWithdrawals.js"; import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { WAITLIST_OFFER_BODY, offerEventStands } from "../lib/pushRetrySafety.js"; import { pushWaitlistOffer } from "../lib/eventOfferPush.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
@@ -265,7 +265,7 @@ async function getEventRole(
     .eq("event_id", eventId)
     .eq("user_id", userId)
     .maybeSingle(); if (rErr) throw new EventAccessUnavailableError("event_roles", rErr); // a co-host's failed role read was "no role" (wave 5)
-  return (r as any)?.role ?? null;
+  const role = (r as any)?.role ?? null; if (role !== "co_host" && role !== "moderator") return role; const blocks = await readBlockExclusions(sc, userId, { among: [(ev as any).host_id] }); if (!blocks.ok) throw new EventAccessUnavailableError("blocks", blocks.reason); return isExcluded(blocks, (ev as any).host_id) ? null : role; // across a block with the host a helper has no role: the event page is closed to them
 }
 
 /**
@@ -832,7 +832,7 @@ export async function checkEventEligibility(
   return { ok: true };
 }
 
-/** Push recipients ({ userId, tokens }) for the Going/Maybe RSVPs on an event: EVERY RSVP, paged past the row cap, and a read that fails THROWS into the caller's logged catch (wave 5) — it was cut at the cap and answered "nobody" on a failed read, silently */
+/** Push recipients ({ userId, tokens }) for the Going/Maybe RSVPs on an event: EVERY RSVP, paged past the row cap, and a read that fails THROWS into the caller's logged catch (wave 5) — it was cut at the cap and answered "nobody" on a failed read, silently. Only those who may still hear of the event */
 async function getAttendeeRecipients(
   sc: any,
   eventId: string,
@@ -843,7 +843,7 @@ async function getAttendeeRecipients(
     .eq("event_id", eventId)
     .in("status", ["going", "maybe"]).order("user_id", { ascending: true }).range(from, to));
   if (rsvps.error || !rsvps.data) throw new Error(`the attendees could not be read (event_rsvps): ${rsvps.error?.message ?? "no rows answered"}; nobody was told`);
-  const ids = [...new Set(rsvps.data.map((r: any) => String(r.user_id)))];
+  const ids = [...await whoMayHearOfEvent(sc, eventId, [...new Set(rsvps.data.map((r: any) => String(r.user_id)))])];
   const out: { userId: string; tokens: (string | null | undefined)[] }[] = [];
   for (let i = 0; i < ids.length; i += ATTENDEE_ID_CHUNK) { // a bounded `.in()` per read keeps the request URI short; each chunk is itself paged
     const got = await readEveryRow((from, to, count) => sc
@@ -977,7 +977,7 @@ router.post("/events", async (req, res) => {
     if (dup === "duplicate") { sendError(res, "duplicate_event", "An event with the same host, location, and time already exists"); return; }
   }
 
-  const initialState = b.publishNow ? "open" : "draft"; const circle = await circleForEvent(sc, user.id, b.circleId); if (!circle.ok) { sendError(res, "forbidden", NOT_THE_HOSTS_CIRCLE); return; }
+  const initialState = b.publishNow ? "open" : "draft"; const refused = await audienceRefusal(sc, b.visibility); if (refused) { sendError(res, "invalid_payload", refused); return; } const circle = await circleForEvent(sc, user.id, b.circleId); if (!circle.ok) { sendError(res, "forbidden", NOT_THE_HOSTS_CIRCLE); return; }
 
   const { data: ev, error } = await sc
     .from("events")
@@ -1686,32 +1686,28 @@ router.get("/events/me", async (req, res) => {
 
   const limit = Math.min(50, Math.max(1, parseInt((req.query.limit as string) ?? "20")));
 
-  const [hostedResult, rsvpResult] = await Promise.all([
+  const past = asksForPast(req); // the coming ones; the ones that are over are asked for with ?past=true
+  const [hostedResult, rsvpResult, oldDrafts] = await Promise.all([
     sc.from("events").select("*")
       .eq("host_id", user.id)
-      .not("state", "in", '("cancelled","archived")')
-      .order("starts_at", { ascending: true, nullsFirst: false })
-      .limit(limit),
+      .not("state", "in", '("cancelled","archived")').or(eventWindow(past, true))
+      .order("starts_at", { ascending: !past, nullsFirst: false }).order("id").limit(limit),
     sc.from("event_rsvps").select("event_id")
       .eq("user_id", user.id)
-      .eq("status", "going"),
-  ]); { const meErr = (hostedResult as any).error ?? (rsvpResult as any).error; if (meErr) { req.log.error({ err: meErr }, "my events"); sendError(res, "db_error", meErr.message); return; } } // wave 5 (event reads): an unread list was "no events"
+      .eq("status", "going"), past ? { data: [], error: null } : sc.from("events").select("*").eq("host_id", user.id).eq("state", "draft").or(eventWindow(true)).order("starts_at", { ascending: false }).order("id").limit(limit),
+  ]); { const meErr = (hostedResult as any).error ?? (rsvpResult as any).error ?? oldDrafts.error; if (meErr) { req.log.error({ err: meErr }, "my events"); sendError(res, "db_error", meErr.message); return; } } // wave 5 (event reads): an unread list was "no events"
 
   const hosted = ((hostedResult as any).data ?? []) as any[];
   const rsvpIds = (((rsvpResult as any).data ?? []) as any[]).map((r: any) => r.event_id as string);
 
-  let attending: any[] = [];
-  if (rsvpIds.length > 0) {
-    const { data: ev, error: attErr } = await sc.from("events").select("*")
-      .in("id", rsvpIds)
-      .not("state", "in", '("cancelled","archived")')
-      .order("starts_at", { ascending: true, nullsFirst: false })
-      .limit(limit); if (attErr) { req.log.error({ err: attErr }, "my events (attending)"); sendError(res, "db_error", attErr.message); return; }
-    attending = (ev as any[]) ?? [];
-  }
+  // An answer that is stored does not open an event for good: the host may have blocked this
+  // person since, or a circle or a trip may be left. So the event page's gate decides.
+  const open = await openGoingEvents(req, res, sc, user, rsvpIds, past);
+  if (!open) return; // the refusal is sent
+  const attending = open.slice(0, limit);
 
   const hostedIds = new Set(hosted.map((e: any) => e.id as string));
-  const combined = [...hosted, ...attending.filter((e: any) => !hostedIds.has(e.id as string))];
+  const combined = [...hosted, ...attending.filter((e: any) => !hostedIds.has(e.id as string)), ...((oldDrafts.data ?? []) as any[])]; // own drafts and postponed events under an old date come last and take no place of a coming one
 
   // All events here are ones the viewer hosts or attends → always participant view.
   // Include myRsvp so the response matches the EventListItem contract used by list cards.
@@ -1771,15 +1767,12 @@ router.get("/events/joined", async (req, res) => {
   const ids = ((rsvps as any[]) ?? []).map((r: any) => r.event_id as string);
   if (ids.length === 0) { res.json({ events: [], page, limit }); return; }
 
-  const { data: events, error } = await sc.from("events").select("*")
-    .in("id", ids)
-    .not("state", "in", '("cancelled","archived")')
-    .order("starts_at", { ascending: true, nullsFirst: false })
-    .range(offset, offset + limit - 1);
-
-  if (error) { req.log.error({ err: error }, "joined events"); sendError(res, "db_error", error.message); return; }
-
-  res.json({ events: ((events as any[]) ?? []).map((e: any) => formatEvent(e, user.id, { goingRsvp: true })), page, limit });
+  // Past ones as well, as before: this is the whole list. Gated like the event page, and
+  // cut into pages after that, so that a page that is not full is still the last one.
+  const events = await openGoingEvents(req, res, sc, user, ids, null);
+  if (!events) return; // the refusal is sent
+  const opened = new Set(events.map((e: any) => e.id as string)), rows = [...events.map((e: any) => formatEvent(e, user.id, { goingRsvp: true })), ...await closedButSharing(sc, user.id, ids.filter((id) => !opened.has(id)))];
+  res.json({ events: rows.slice(offset, offset + limit), page, limit });
 });
 
 // ── GET /api/events/circles ───────────────────────────────────────────────────
@@ -1793,8 +1786,7 @@ router.get("/events/circles", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const limit  = Math.min(50, Math.max(1, parseInt((req.query.limit as string) ?? "20")));
-  const cursor = (req.query.cursor as string) ?? null;
+  const limit = Math.min(50, Math.max(1, parseInt((req.query.limit as string) ?? "20")));
 
   // Step 1 — Fetch all circle IDs the viewer belongs to (member or owner).
   // Live table is circle_memberships(user_id = circle owner, other_id = member,
@@ -1810,43 +1802,23 @@ router.get("/events/circles", async (req, res) => {
     ...(((memberRows as any[]) ?? []).map((r: any) => r.user_id as string)),
   ])];
 
-  // Step 2 — Fetch candidate events linked to these circles. Events that are
-  // closed to the reader do not end the list: it reads on, for three rounds at
-  // the most, and if there may be more then, the cursor is the last event READ.
-  let rsvps = new Map<string, string>(), more = true, readTo: string | null = null;
-  const kept = new Map<string, any>();
-  for (let round = 0, at = 0; more && kept.size < limit && round < 3; round += 1) {
-    const size = round === 0 ? limit * 3 : 150; // over-fetch to allow for post-filter attrition
-    let query = sc.from("events").select("*").in("circle_id", circleIds)
-      .not("state", "in", '("cancelled","archived","draft")')
-      .order("starts_at", { ascending: true, nullsFirst: false }).order("id").range(at, at + size - 1);
-    if (cursor) query = query.gt("starts_at", cursor);
-    const { data: events, error } = await query;
-    if (error) { req.log.error({ err: error }, "circle events"); sendError(res, "db_error", error.message); return; }
-    const candidates = (events as any[]) ?? [];
-    at += size; more = candidates.length >= size;
-    if (candidates.length === 0) break;
-    readTo = candidates[candidates.length - 1].starts_at ?? null;
+  // Step 2 — Fetch the events linked to these circles that have not ended (with
+  // ?past=true: those that have). Events that are closed to the reader do not end
+  // the list: it reads on, for three rounds at the most (openEventsOf).
 
-    // Step 3 — Apply the same access gates as the event page (GET /events/:id),
-    // for a round's candidates together, in a number of reads that does not grow with them:
-    //   • block check (viewer blocked by or has blocked host)
-    //   • visibility, as lib/eventViewAccess.ts decides it. An event can be in a
-    //     circle and be for others (friends_only, invite_only, trip): being in
-    //     the circle does not open it, so it is listed only to those it is for
-    //   • a ban, and age / trust / verified-profile eligibility
-    // An input that cannot be read is a 503 when it decides an event, never an event left out in silence.
-    // A host who is out of the circle and changes who can see the event takes it out of the
-    // circle (circleForEvent); this also covers rows stored before that.
-    const answers = await readViewerEventRsvps(sc, user, candidates.map((e: any) => e.id as string));
-    rsvps = new Map([...rsvps, ...answers]);
-    const blocks = await readBlockExclusions(sc, user.id, { among: [...new Set(candidates.map((e: any) => e.host_id as string))] });
-    if (!blocks.ok) { sendExclusionsUnavailable(req, res, blocks, "GET /events/circles host filter"); return; }
-    const viewable = await filterEventCards(req, res, sc, user, candidates, answers, blocks, true);
-    if (!viewable) return; // the refusal is sent
-    for (const e of viewable) kept.set(e.id as string, e);
-  }
-  const filtered: any[] = [...kept.values()].slice(0, limit);
+  // Step 3 — Apply the same access gates as the event page (GET /events/:id),
+  // for a round's candidates together, in a number of reads that does not grow with them:
+  //   • block check (viewer blocked by or has blocked host)
+  //   • visibility, as lib/eventViewAccess.ts decides it. An event can be in a
+  //     circle and be for others (friends_only, invite_only, trip): being in
+  //     the circle does not open it, so it is listed only to those it is for
+  //   • a ban, and age / trust / verified-profile eligibility
+  // An input that cannot be read is a 503 when it decides an event, never an event left out in silence.
+  // A host who is out of the circle and changes who can see the event takes it out of the
+  // circle (circleForEvent); this also covers rows stored before that.
+  const page = await openEventsOf(req, res, sc, user, "circle_id", circleIds, limit, "circle events");
+  if (!page) return; // the refusal is sent
+  const { events: filtered, rsvps } = page;
 
   // Step 4 — Batch-fetch host profiles for card display
   const hostIdSet = [...new Set(filtered.map((e: any) => e.host_id as string))];
@@ -1864,13 +1836,9 @@ router.get("/events/circles", async (req, res) => {
     myRsvp: rsvps.get(e.id as string) ?? null,
   });
 
-  const nextCursor = filtered.length === limit
-    ? (filtered[filtered.length - 1].starts_at ?? null)
-    : more ? readTo : null;
-
   res.json({
     events: filtered.map(cardOf),
-    cursor: nextCursor,
+    cursor: page.cursor,
   });
 });
 
@@ -2010,8 +1978,12 @@ router.get("/events/invites", async (req, res) => {
     for (const p of (profiles as any[]) ?? []) if (!across.withhold(p.id)) inviterMap[p.id as string] = sanitizeIdentity(p, allowedNames, user.id);
   }
 
+  // An invitation is no answer yet, so it counts as one here: it stands while the person could accept it, and
+  // not across a block with the host, after a ban or when the event is off.
+  const open = await openEventIds(req, res, sc, user, Object.values(eventMap), new Map(eventIds.map((id) => [id, "invited"])));
+  if (!open) return; // the refusal is sent
   res.json({
-    invites: (await authorizedInvites(sc, inviteRows)).map((inv: any) => ({
+    invites: (await authorizedInvites(sc, inviteRows.filter((inv: any) => open.has(inv.event_id)))).map((inv: any) => ({
       id:        inv.id,
       eventId:   inv.event_id,
       status:    inv.status,
@@ -2057,14 +2029,19 @@ router.get("/events/requests", async (req, res) => {
     for (const e of (evs as any[]) ?? []) eventMap[e.id as string] = e;
   }
 
+  // A request that was granted counts as an answer. One that waits opens nothing: it stays in the list, with `event` null while the page of the event is locked.
+  const answers = eventIds.length > 0 ? await readViewerEventRsvps(sc, user, eventIds) : new Map<string, string>();
+  for (const r of reqRows) if (r.status === "approved" && !answers.has(r.event_id)) answers.set(r.event_id, "asked");
+  const asked = Object.values(eventMap), blocks = await readBlockExclusions(sc, user.id, { among: [...new Set(asked.map((e: any) => e.host_id as string))].filter((h) => h !== user.id) }), openEvents = await filterEventCards(req, res, sc, user, asked, answers, blocks, true);
+  if (!openEvents) return; const open = new Set(openEvents.map((e: any) => e.id as string)), waits = (r: any) => r.status === "pending" && !!eventMap[r.event_id] && eventMap[r.event_id].visibility !== "public" && !isExcluded(blocks, eventMap[r.event_id].host_id); // without a list the refusal is sent
   res.json({
-    requests: reqRows.map((r: any) => ({
+    requests: reqRows.filter((r: any) => open.has(r.event_id) || waits(r)).map((r: any) => ({
       id:       r.id,
       eventId:  r.event_id,
       status:   r.status,
       message:  r.message ?? null,
       createdAt: r.created_at,
-      event:    eventMap[r.event_id] ? formatEvent(eventMap[r.event_id], user.id) : null,
+      event:    open.has(r.event_id) ? formatEvent(eventMap[r.event_id], user.id) : null,
     })),
     page,
     limit,
@@ -2272,7 +2249,7 @@ router.post("/events/drafts/:draftId/publish", async (req, res) => {
   // Publish-time spam / content / duplicate checks (same rules as /events/:id/publish).
   // Note: rejection logging happens AFTER event insert (below) so we have a valid events.id FK.
   // The rejectedReason is stored temporarily and logged once we know whether the event was created.
-  const circle = await circleForEvent(sc, user.id, b.circleId); if (!circle.ok) { sendError(res, "forbidden", NOT_THE_HOSTS_CIRCLE); return; } let publishRejectedReason: { type: "content" | "ticket_url" | "duplicate"; detail: string } | null = null;
+  const refused = await audienceRefusal(sc, b.visibility); if (refused) { sendError(res, "invalid_payload", refused); return; } const circle = await circleForEvent(sc, user.id, b.circleId); if (!circle.ok) { sendError(res, "forbidden", NOT_THE_HOSTS_CIRCLE); return; } let publishRejectedReason: { type: "content" | "ticket_url" | "duplicate"; detail: string } | null = null;
   const prohibitedErr = checkProhibitedContent(b.title, b.description);
   if (prohibitedErr) { publishRejectedReason = { type: "content", detail: prohibitedErr }; }
   if (!publishRejectedReason) {
@@ -2507,35 +2484,19 @@ router.get("/events/following", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const limit  = Math.min(50, Math.max(1, parseInt((req.query.limit as string) ?? "20")));
-  const cursor = (req.query.cursor as string) ?? null;
+  const limit = Math.min(50, Math.max(1, parseInt((req.query.limit as string) ?? "20")));
 
   const { data: followRows, error: followErr } = await sc
     .from("user_follows").select("following_id").eq("follower_id", user.id); if (followErr) { req.log.error({ err: followErr }, "following events"); sendError(res, "db_error", followErr.message); return; } // wave 5 (event reads): was "no events"
   const hostIds = [...new Set(((followRows as any[]) ?? []).map((r: any) => r.following_id as string))];
   if (hostIds.length === 0) { res.json({ events: [], cursor: null }); return; }
 
-  let query = sc
-    .from("events")
-    .select("*")
-    .in("host_id", hostIds)
-    .not("state", "in", '("cancelled","archived","draft")')
-    .order("starts_at", { ascending: true, nullsFirst: false })
-    .limit(limit * 3);
-  if (cursor) query = query.gt("starts_at", cursor);
-
-  const { data: events, error } = await query;
-  if (error) { req.log.error({ err: error }, "following events"); sendError(res, "db_error", error.message); return; }
-
-  const filtered: any[] = [];
-  for (const ev of (events as any[]) ?? []) {
-    if (filtered.length >= limit) break;
-    if (!await viewableOrThrow(sc, ev as any, user.id)) continue;
-    if (await isBlocked(sc, user.id, (ev as any).host_id)) continue;
-    const elig = await checkEventEligibility(sc, ev as any, user.id);
-    if (!elig.ok) { if (elig.unavailable) throw new EventAccessUnavailableError("eligibility", elig.message); continue; } // wave 5 (event reads): an unread gate input dropped the event in silence
-    filtered.push(ev);
-  }
+  // Those that have not ended (with ?past=true: those that have), gated like the event page, in a
+  // number of reads that does not grow with them. An input that cannot be read is a 503 when it
+  // decides an event, never an event left out in silence.
+  const page = await openEventsOf(req, res, sc, user, "host_id", hostIds, limit, "following events");
+  if (!page) return; // the refusal is sent
+  const { events: filtered, rsvps } = page;
 
   const hostIdSet = [...new Set(filtered.map((e: any) => e.host_id as string))];
   const hpMap: Record<string, { name?: string | null; handle?: string | null; avatar_url?: string | null }> = {};
@@ -2545,24 +2506,63 @@ router.get("/events/following", async (req, res) => {
     for (const p of (hps as any[]) ?? []) hpMap[p.id as string] = sanitizeIdentity(p, allowedNames, user.id);
   }
 
-  const filteredIds = filtered.map((e: any) => e.id as string);
-  const rsvpMap: Record<string, string> = {};
-  if (filteredIds.length > 0) {
-    const { data: rsvps, error: rsvpsErr } = await sc
-      .from("event_rsvps").select("event_id, status").eq("user_id", user.id).in("event_id", filteredIds); if (rsvpsErr) throw new EventAccessUnavailableError("event_rsvps", rsvpsErr);
-    for (const r of (rsvps as any[]) ?? []) rsvpMap[(r as any).event_id as string] = (r as any).status as string;
-  }
-
-  const nextCursor = filtered.length === limit ? (filtered[filtered.length - 1].starts_at ?? null) : null;
-
   res.json({
     events: filtered.map((e: any) => ({
       ...formatEvent(e, user.id, { hostProfile: hpMap[e.host_id as string] }),
-      myRsvp: rsvpMap[e.id as string] ?? null,
+      myRsvp: rsvps.get(e.id as string) ?? null,
     })),
-    cursor: nextCursor,
+    cursor: page.cursor,
   });
 });
+
+/** `?past=true`: the events that are over, newest first. Without it, a list shows what has not ended. */
+function asksForPast(req: import("express").Request): boolean {
+  return req.query.past === "true";
+}
+
+/** Which of these events the event page opens, with `answers` as the person's own. Undefined when the refusal is sent. */
+async function openEventIds(
+  req: import("express").Request, res: import("express").Response, sc: NonNullable<ReturnType<typeof getServiceClient>>,
+  user: { id: string }, rows: any[], answers: Map<string, string>,
+): Promise<Set<string> | undefined> {
+  if (rows.length === 0) return new Set();
+  const viewable = await filterEventCards(req, res, sc, user, rows, answers, undefined, true);
+  return viewable && new Set(viewable.map((e: any) => e.id as string));
+}
+
+/**
+ * One page of the events of some circles or hosts that the reader can open: those that have not ended, or with
+ * `?past=true` those that have. A round's candidates are judged together. The list reads on past closed events for three
+ * rounds at the most; if there may be more then, the cursor is the last event READ, sealed. Undefined when the refusal is sent.
+ */
+async function openEventsOf(
+  req: import("express").Request, res: import("express").Response, sc: NonNullable<ReturnType<typeof getServiceClient>>,
+  user: { id: string }, column: "circle_id" | "host_id", ids: string[], limit: number, what: string,
+): Promise<{ events: any[]; rsvps: Map<string, string>; cursor: string | null } | undefined> {
+  const past = asksForPast(req), inWindow = eventWindow(past);
+  const after = typeof req.query.cursor === "string" && req.query.cursor !== "" ? openPlace(req.query.cursor, past) : undefined;
+  if (after === null) { sendError(res, "invalid_payload", "This list cannot be continued from here. Load it again from the start."); return; }
+  const rsvps = new Map<string, string>(), kept = new Map<string, any>();
+  let more = true, readTo: any = null;
+  for (let round = 0, at = 0; more && kept.size < limit && round < 3; round += 1) {
+    const size = round === 0 ? limit * 3 : 150; // over-fetch to allow for post-filter attrition
+    let query = sc.from("events").select("*").in(column, ids)
+      .not("state", "in", '("cancelled","archived","draft")').or(inWindow)
+      .order("starts_at", { ascending: !past, nullsFirst: false }).order("id").range(at, at + size - 1);
+    if (after) query = "place" in after ? query.or(afterPlace(after.place, past)) : past ? query.lt("starts_at", after.from) : query.gt("starts_at", after.from);
+    const { data, error } = await query;
+    if (error) { req.log.error({ err: error }, what); sendError(res, "db_error", error.message); return; }
+    const candidates = (data as any[]) ?? [];
+    at += size; more = candidates.length >= size;
+    if (candidates.length === 0) break;
+    readTo = candidates[candidates.length - 1];
+    for (const [id, answer] of await readViewerEventRsvps(sc, user, candidates.map((e: any) => e.id as string))) rsvps.set(id, answer);
+    const viewable = await filterEventCards(req, res, sc, user, candidates, rsvps, undefined, true);
+    if (!viewable) return; for (const e of viewable) kept.set(e.id as string, e);
+  }
+  const events = [...kept.values()].slice(0, limit), last = events.length === limit ? events[limit - 1] : more ? readTo : null;
+  return { events, rsvps, cursor: last && sealPlace({ startsAt: last.starts_at ?? null, id: last.id }, past) };
+}
 
 router.get("/events/:id", async (req, res) => {
   res.set("Cache-Control", "private, no-store");
@@ -2735,7 +2735,7 @@ router.patch("/events/:id", async (req, res) => {
   // Fetch current event to detect key-detail changes for notifications
   const { data: current, error: currentErr } = await sc.from("events").select("*").eq("id", id).maybeSingle(); if (currentErr) { sendError(res, "degraded_unavailable", "The event could not be read right now, so nothing was changed. Please try again."); return; } // a failed read answered 404 (wave 5)
   if (!current) { sendError(res, "not_found", "Event not found"); return; }
-  if (namesAnotherPersonsFile(b.coverUrl, user.id, (current as any).cover_url, { type: "event", id })) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } if (refuseTicketUrlOnUpdate(res, b, current)) return; const visTo = b.visibility !== undefined && b.visibility !== (current as any).visibility ? b.visibility : null, visFrom = (current as any).visibility, opened = (current as any).state === "draft" && b.state === "open"; const stateChanges = b.state !== undefined && b.state !== (current as any).state; const held = await refuseHostWriteUnderModeration(sc, id, { visibility: visTo !== null, stateFrom: stateChanges ? (current as any).state : null }); if (!held.ok) { sendError(res, held.code, held.message); return; } // REV-020: before the state write, so a refusal changes nothing (helper at the end of this file); so is the moderation hold (wave 5: a host un-hid a moderator-hidden event here)
+  if (namesAnotherPersonsFile(b.coverUrl, user.id, (current as any).cover_url, { type: "event", id })) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } if (refuseTicketUrlOnUpdate(res, b, current)) return; const visTo = b.visibility !== undefined && b.visibility !== (current as any).visibility ? b.visibility : null, visFrom = (current as any).visibility, opened = (current as any).state === "draft" && b.state === "open"; const refused = await audienceRefusal(sc, visTo); if (refused) { sendError(res, "invalid_payload", refused); return; } const stateChanges = b.state !== undefined && b.state !== (current as any).state; const held = await refuseHostWriteUnderModeration(sc, id, { visibility: visTo !== null, stateFrom: stateChanges ? (current as any).state : null }); if (!held.ok) { sendError(res, held.code, held.message); return; } // REV-020: before the state write, so a refusal changes nothing (helper at the end of this file); so is the moderation hold (wave 5: a host un-hid a moderator-hidden event here)
   const storedCircle: string | null = (current as any).circle_id ?? null; const circle = await circleForEvent(sc, (current as any).host_id, b.circleId, { id, stored: storedCircle, asks: visTo !== null || opened, visibility: b.visibility ?? visFrom }); if (!circle.ok) { sendError(res, "forbidden", circle.message); return; } if (visTo === "circle" && circle.circleId === null) { sendError(res, "invalid_payload", EVENT_NEEDS_A_CIRCLE); return; } // ── the state transition, through the one authority ───────────────────────
   // `started` is refused here by NAME rather than by the table: the table says
   // open|full|waitlist -> started is a structurally legal pair, but WHO may
@@ -2826,13 +2826,13 @@ router.patch("/events/:id", async (req, res) => {
   if (b.state === "completed" && (current as any).state !== "completed") {
     void (async () => {
       try {
-        const { data: confirmed, error: confErr } = await sc
+        const { data: all, error: confErr } = await sc
           .from("event_attendee_states")
           .select("user_id, profiles!user_id(expo_push_token)")
           .eq("event_id", id)
           .not("confirmed_at", "is", null); if (confErr) { req.log?.warn({ err: confErr, eventId: id }, "review prompt: confirmed attendees unreadable — nobody was prompted"); return; }
-
-        if (confirmed && (confirmed as any[]).length > 0) {
+        const mayHear = await whoMayHearOfEvent(sc, id, ((all as any[]) ?? []).map((r: any) => String(r.user_id))), confirmed = ((all as any[]) ?? []).filter((r: any) => mayHear.has(String(r.user_id)));
+        if (confirmed.length > 0) {
           const recipients = (confirmed as any[])
             .map((r: any) => ({ userId: r.user_id as string, tokens: [r.profiles?.expo_push_token] }))
             .filter((r: any) => r.tokens[0]);
@@ -2871,7 +2871,7 @@ router.patch("/events/:id", async (req, res) => {
             ),
           );
         }
-      } catch {}
+      } catch (err) { req.log?.warn({ err, eventId: id }, "review prompt: nobody was prompted, or not everybody"); }
     })();
   }
 
@@ -3679,7 +3679,7 @@ router.post("/events/:id/requests", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   const { data: ev, error: evErr } = await sc.from("events").select("visibility, state, host_id, title").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev) { sendError(res, "not_found", "Event not found"); return; }
+  if (!ev || await isBlocked(sc, user.id, (ev as any).host_id)) { sendError(res, "not_found", "Event not found"); return; }
 
   if ((ev as any).visibility !== "invite_only") {
     sendError(res, "forbidden", "This event does not require a join request"); return;
@@ -3877,7 +3877,7 @@ router.patch("/events/:id/requests/:userId", async (req, res) => {
     try {
       const { data: evData, error: evDataErr } = await sc.from("events").select("title").eq("id", id).maybeSingle(); if (evDataErr) req.log?.warn({ err: evDataErr, eventId: id }, "request-decision push: event title unreadable");
       const { data: hp, error: hpErr } = await sc.from("profiles").select("expo_push_token").eq("id", userId).maybeSingle(); if (hpErr) req.log?.warn({ err: hpErr, eventId: id }, "request-decision push: requester token unreadable — not sent");
-      if ((hp as any)?.expo_push_token) {
+      if ((hp as any)?.expo_push_token && await mayStillHear(sc, id, userId) === true) { // not across a block with the host, nor out of the circle or trip the event is for by now
         await sendPushWithRetry(sc, { userId, tokens: [(hp as any).expo_push_token] }, {
           title: action === "approve" ? "You're in! 🎉" : "Join request declined",
           body: action === "approve"
@@ -4263,7 +4263,7 @@ router.post("/events/:id/memory", async (req, res) => {
   if (!ok) { sendError(res, "forbidden", "Only the host, co-hosts and Going attendees can save this event as a memory"); return; }
 
   const { data: ev, error: evErr } = await sc.from("events").select("*").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev) { sendError(res, "not_found", "Event not found"); return; }
+  if (!ev || !await opensForReader(sc, ev, user.id)) { sendError(res, "not_found", "Event not found"); return; }
   if ((ev as any).state !== "completed") {
     sendError(res, "forbidden", "Only completed events can be converted to a memory"); return;
   }
@@ -4346,11 +4346,11 @@ router.post("/events/:id/chat/join", async (req, res) => {
 
   const { data: ev, error: evErr } = await sc
     .from("events")
-    .select("chat_thread_id, chat_enabled, state, title")
+    .select("chat_thread_id, chat_enabled, state, title, id, host_id, visibility, circle_id, trip_id")
     .eq("id", id)
     .maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
 
-  if (!ev) {
+  if (!ev || !await opensForReader(sc, ev, user.id)) {
     sendError(res, "not_found", "Event not found"); return;
   }
   if (!(ev as any).chat_enabled) {
@@ -5203,7 +5203,7 @@ router.post("/events/:id/complete", async (req, res) => {
         ));
 
         // Send review-prompt push notifications to checked-in attendees (excluding host)
-        const attendeeIds = checkinUserIds.filter((uid) => uid !== evData.host_id);
+        const mayHear = await whoMayHearOfEvent(sc, id, checkinUserIds).catch((err) => { req.log?.warn({ err, eventId: id }, "complete: who may still hear of the event is unreadable — review prompts not sent"); return new Set<string>(); }), attendeeIds = checkinUserIds.filter((uid) => uid !== evData.host_id && mayHear.has(uid));
         if (attendeeIds.length > 0) {
           const { data: profiles, error: profilesErr } = await sc.from("profiles").select("id, expo_push_token")
             .in("id", attendeeIds).not("expo_push_token", "is", null); if (profilesErr) req.log?.warn({ err: profilesErr, eventId: id }, "complete: review-prompt tokens unreadable — not sent");
@@ -5458,7 +5458,7 @@ router.post("/events/:id/join-request", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   const { data: ev, error: evErr } = await sc.from("events").select("visibility, state, host_id, title").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev) { sendError(res, "not_found", "Event not found"); return; }
+  if (!ev || await isBlocked(sc, user.id, (ev as any).host_id)) { sendError(res, "not_found", "Event not found"); return; }
   if ((ev as any).visibility !== "invite_only") { sendError(res, "forbidden", "This event does not require a join request"); return; }
   if (!["open","full","waitlist"].includes((ev as any).state)) { sendError(res, "forbidden", "Event is not accepting requests"); return; }
 
@@ -5661,12 +5661,12 @@ router.post("/events/:id/invite", async (req, res) => {
   if (!await logEventActivity(sc, id, user.id, "user_invited", { inviteeId })) { sendError(res, "degraded_unavailable", "The invitation was not finished. Please invite this person again."); return; } // without its record the invitation does not count (inviterHadAuthority)
   void (async () => {
     try {
-      const [evData, inviteeProfile, inviterProfile] = await Promise.all([
-        null, // wave 5 (event reads): the event title was read here and never used (the push names no event) — no read, nothing discarded
+      const [mayHear, inviteeProfile, inviterProfile] = await Promise.all([
+        mayStillHear(sc, id, inviteeId), // not across a block with the host (a co-host may invite), nor out of the circle or trip of the event
         sc.from("profiles").select("expo_push_token").eq("id", inviteeId).maybeSingle(),
         sc.from("profiles").select("handle").eq("id", user.id).maybeSingle(),
       ]);
-      if ((inviteeProfile as any).error) req.log?.warn({ err: (inviteeProfile as any).error, eventId: id }, "invite push: invitee token unreadable — not sent"); if ((inviteeProfile as any).data?.expo_push_token) {
+      if (mayHear !== true) { if (mayHear) req.log?.warn({ eventId: id }, "invite: whether the invitee may hear of the event is unreadable — not told"); return; } if ((inviteeProfile as any).error) req.log?.warn({ err: (inviteeProfile as any).error, eventId: id }, "invite push: invitee token unreadable — not sent"); if ((inviteeProfile as any).data?.expo_push_token) {
         await sendPushWithRetry(sc, { userId: inviteeId, tokens: [(inviteeProfile as any).data.expo_push_token] }, {
           title: "You're invited!",
           // Privacy: do not expose the event name on the lock screen — the
@@ -6069,8 +6069,8 @@ router.get("/events/:id/posts", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: ev, error: evErr } = await sc.from("events").select("state, visibility, host_id").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev) { sendError(res, "not_found", "Event not found"); return; }
+  const { data: ev, error: evErr } = await sc.from("events").select("id, host_id, state, visibility, circle_id, trip_id").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
+  if (!ev || !await opensForReader(sc, ev, user.id)) { sendError(res, "not_found", "Event not found"); return; } // across a block or no longer open to them: as if there were none
 
   // Posts are participant-scoped: host/cohost or going/maybe attendees only.
   const role = await getEventRole(sc, id, user.id);
@@ -6134,8 +6134,8 @@ router.post("/events/:id/posts", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: ev, error: evErr } = await sc.from("events").select("state, host_id, attendee_comments_enabled").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev) { sendError(res, "not_found", "Event not found"); return; }
+  const { data: ev, error: evErr } = await sc.from("events").select("id, host_id, state, visibility, circle_id, trip_id, attendee_comments_enabled").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
+  if (!ev || !await opensForReader(sc, ev, user.id)) { sendError(res, "not_found", "Event not found"); return; } // across a block or no longer open to them: as if there were none
 
   const isStaff = await isHostOrCoHost(sc, id, user.id);
   if (!isStaff) {
@@ -6178,8 +6178,8 @@ router.get("/events/:id/media", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: ev, error: evErr } = await sc.from("events").select("state, visibility, host_id").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev) { sendError(res, "not_found", "Event not found"); return; }
+  const { data: ev, error: evErr } = await sc.from("events").select("id, host_id, state, visibility, circle_id, trip_id").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
+  if (!ev || !await opensForReader(sc, ev, user.id)) { sendError(res, "not_found", "Event not found"); return; } // across a block or no longer open to them: as if there were none
 
   // Media is participant-scoped: host/cohost or going/maybe attendees only.
   const mediaRole = await getEventRole(sc, id, user.id);
@@ -6219,8 +6219,8 @@ router.post("/events/:id/media", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: ev, error: evErr } = await sc.from("events").select("state, host_id").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev) { sendError(res, "not_found", "Event not found"); return; }
+  const { data: ev, error: evErr } = await sc.from("events").select("id, host_id, state, visibility, circle_id, trip_id").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
+  if (!ev || !await opensForReader(sc, ev, user.id)) { sendError(res, "not_found", "Event not found"); return; } // across a block or no longer open to them: as if there were none
 
   // Must be going or staff to upload media
   const isStaff = await isHostOrCoHost(sc, id, user.id);
@@ -6277,8 +6277,8 @@ router.get("/events/:id/comments", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: ev, error: evErr } = await sc.from("events").select("visibility, host_id, state").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev) { sendError(res, "not_found", "Event not found"); return; }
+  const { data: ev, error: evErr } = await sc.from("events").select("id, host_id, state, visibility, circle_id, trip_id").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
+  if (!ev || !await opensForReader(sc, ev, user.id)) { sendError(res, "not_found", "Event not found"); return; } // across a block or no longer open to them: as if there were none
 
   // Comments/updates are participant-scoped: host/cohost or going/maybe attendees only.
   const commRole = await getEventRole(sc, id, user.id);
@@ -6322,10 +6322,10 @@ router.post("/events/:id/comments", async (req, res) => {
 
   const { data: ev, error: evErr } = await sc
     .from("events")
-    .select("host_id, state, attendee_comments_enabled")
+    .select("id, host_id, state, visibility, circle_id, trip_id, attendee_comments_enabled")
     .eq("id", id)
     .maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev) { sendError(res, "not_found", "Event not found"); return; }
+  if (!ev || !await opensForReader(sc, ev, user.id)) { sendError(res, "not_found", "Event not found"); return; } // across a block or no longer open to them: as if there were none
 
   // Only host/cohosts or going attendees may post
   const role = await getEventRole(sc, id, user.id);
@@ -6880,7 +6880,7 @@ router.post("/events/:id/link-circle", async (req, res) => {
   }
 
   // Caller must be a circle member
-  const circle = await circleForEvent(sc, user.id, sentCircleId);
+  const refused = await audienceRefusal(sc, setCircleVisibility ? "circle" : null); if (refused) { sendError(res, "invalid_payload", refused); return; } const circle = await circleForEvent(sc, user.id, sentCircleId);
   if (!circle.ok) {
     sendError(res, "forbidden", "You must be a circle member to link this event"); return;
   }
@@ -7015,8 +7015,8 @@ router.get("/events/:id/agenda-items", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: ev, error: evErr } = await sc.from("events").select("host_id").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev) { sendError(res, "not_found", "Event not found"); return; }
+  const { data: ev, error: evErr } = await sc.from("events").select("id, host_id, state, visibility, circle_id, trip_id").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
+  if (!ev || !await opensForReader(sc, ev, user.id)) { sendError(res, "not_found", "Event not found"); return; }
 
   // Allow host/co-host and going/maybe RSVP'd attendees; 403 for outsiders
   const isStaff = await isHostOrCoHost(sc, id, user.id);
@@ -7062,8 +7062,8 @@ router.post("/events/:id/agenda-items", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: ev, error: evErr } = await sc.from("events").select("state, host_id").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev) { sendError(res, "not_found", "Event not found"); return; }
+  const { data: ev, error: evErr } = await sc.from("events").select("id, host_id, state, visibility, circle_id, trip_id").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
+  if (!ev || !await opensForReader(sc, ev, user.id)) { sendError(res, "not_found", "Event not found"); return; }
 
   // Allow hosts/co-hosts and going/maybe attendees to add agenda items
   const isStaff = await isHostOrCoHost(sc, id, user.id);
@@ -7324,8 +7324,8 @@ export async function eligibleWaitlisted(
   const ids: string[] = [];
   for (const userId of queued) {
     if (ids.length >= want) break;
-    const verdict = await checkEventEligibility(sc, ev, userId);
-    if (verdict.ok) { ids.push(userId); continue; }
+    const verdict = await checkEventEligibility(sc, ev, userId), inside = verdict.ok ? await mayStillHear(sc, ev.id, userId) : null; if (inside === "unreadable") return { ids, unavailable: true, message: "whether the event may still tell this person could not be read" };
+    if (verdict.ok) { if (inside) ids.push(userId); continue; } // whoever left the circle or the trip of the event is passed over
     if (verdict.unavailable) return { ids, unavailable: true, message: verdict.message };
   }
   return { ids, unavailable: false, message: null };
@@ -8090,4 +8090,80 @@ async function moveDraft(sc: any, eventId: string, from: string | null, to: stri
   if (error) logger.warn({ err: error, eventId }, "event publish: the circle of the draft was not changed");
   if (error) return { code: "db_error", message: String(error.message ?? error) };
   return Array.isArray(data) && data.length > 0 ? null : { code: "conflict", message: "The event changed while this request was in flight — reload and try again" };
+}
+
+/**
+ * Why an event cannot be for a circle or a trip now, or null. Many installs do not have the labels 'circle' and 'trip' in the
+ * type event_visibility yet (the change is written in src/test/db/fixtures/eventAudienceProposal.sql). Storing one
+ * there is a database error, in an edit even after its other half was stored. So the database is asked first, by a read that
+ * changes nothing: a label it does not know is refused with 22P02. Once it knows them, the two choices work without a release.
+ */
+async function audienceRefusal(sc: any, visibility: string | null | undefined): Promise<string | null> {
+  if (visibility !== "circle" && visibility !== "trip") return null;
+  const { error } = await sc.from("events").select("id").eq("visibility", visibility).limit(1);
+  if (!error) return null;
+  if (error.code !== "22P02") throw new EventAccessUnavailableError("event_visibility", error);
+  return `An event only for a ${visibility} is not possible yet. Please choose somebody else who can see the event. Nothing was changed.`;
+}
+
+/** Of these events, those the event page opens to somebody, in a number of reads that does not grow with them. Null, or thrown, when that could not be read. */
+export async function openEventsTogether<T extends { id: string }>(sc: NonNullable<ReturnType<typeof getServiceClient>>, rows: readonly T[], userId: string, blocks: ExclusionSet): Promise<T[] | null> {
+  const user = { id: userId }, answers = await readViewerEventRsvps(sc, user, rows.map((e) => e.id));
+  return await filterEventCards({} as import("express").Request, null, sc, user, [...rows], answers, blocks, true) ?? null;
+}
+
+/** What the event page asks before it opens, for what hangs on the event: its posts, photos and comments. */
+async function opensForReader(sc: any, ev: any, userId: string): Promise<boolean> {
+  return !await isBlocked(sc, userId, ev.host_id) && await viewableOrThrow(sc, ev, userId);
+}
+
+/**
+ * The events this person said they are going to and may still open, in the order of the lists: all of them (`past` null),
+ * the coming ones or the ones that are over. Undefined when the refusal is sent.
+ */
+async function openGoingEvents(
+  req: import("express").Request, res: import("express").Response, sc: NonNullable<ReturnType<typeof getServiceClient>>,
+  user: { id: string }, ids: string[], past: boolean | null,
+): Promise<any[] | undefined> {
+  const open: any[] = [];
+  for (let i = 0; i < ids.length; i += ATTENDEE_ID_CHUNK) {
+    const some = ids.slice(i, i + ATTENDEE_ID_CHUNK);
+    const stored = sc.from("events").select("*").in("id", some); // `past` null: also what was cancelled, which the page still opens to the host and helpers
+    const { data, error } = await (past === null ? stored : stored.not("state", "in", '("cancelled","archived")').or(eventWindow(past)));
+    if (error) { req.log.error({ err: error }, "events somebody is going to"); sendError(res, "db_error", error.message); return; }
+    const viewable = await filterEventCards(req, res, sc, user, (data as any[]) ?? [], new Map(some.map((id) => [id, "going"])), undefined, true);
+    if (!viewable) return;
+    open.push(...viewable);
+  }
+  return open.sort(byStart(past === true));
+}
+
+/**
+ * Of the events this person goes to and may not open: those whose other guests can still see their presence. Their "going"
+ * keeps doing that after a block, a postponement or a cancellation, and "Who can see me" asks GET /events/joined which
+ * events it has to look at. So each gets a row that says nothing but that. It has the two fields that screen shows, for
+ * installed apps too, and it leads nowhere: the event page stays closed. Left out are those that are over, as that screen
+ * leaves out all that are over (a postponed one is not, whatever its old date), and those where the person has turned the sharing off.
+ */
+async function closedButSharing(sc: any, userId: string, ids: string[]): Promise<Array<{ id: string; title: string }>> {
+  const at = Date.now(), rows: Array<{ id: string; title: string }> = [];
+  for (let i = 0; i < ids.length; i += ATTENDEE_ID_CHUNK) {
+    const some = ids.slice(i, i + ATTENDEE_ID_CHUNK);
+    const [stored, seats, off] = await Promise.all([
+      sc.from("events").select("id, ends_at, state").in("id", some),
+      sc.from("event_attendees").select("event_id").eq("user_id", userId).in("event_id", some),
+      sc.from("circle_context_settings").select("context_id").eq("user_id", userId).eq("context_type", "event").eq("enabled", false).in("context_id", some),
+    ]);
+    for (const [table, read] of [["events", stored], ["event_attendees", seats], ["circle_context_settings", off]] as const) {
+      if (read.error || !Array.isArray(read.data)) throw new EventAccessUnavailableError(table, read.error ?? "no rows answered");
+    }
+    const shared = new Set(seats.data.map((r: any) => r.event_id)), turnedOff = new Set(off.data.map((r: any) => r.context_id));
+    for (const e of stored.data) if (shared.has(e.id) && !turnedOff.has(e.id) && !(e.state !== "draft" && Date.parse(e.ends_at ?? "") < at)) rows.push({ id: e.id, title: "An event that is not open to you" });
+  }
+  return rows.sort((a, b) => (a.id < b.id ? -1 : 1)); // by id: the order says nothing about when the event is
+}
+
+/** Whether this one person may still be told about an event now (whoMayHearOfEvent). Unreadable is neither yes nor no: nobody is told. */
+async function mayStillHear(sc: any, eventId: string, userId: string): Promise<boolean | "unreadable"> {
+  try { return (await whoMayHearOfEvent(sc, eventId, [userId])).has(userId); } catch { return "unreadable"; }
 }

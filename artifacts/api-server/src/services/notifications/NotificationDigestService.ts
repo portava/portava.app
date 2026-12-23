@@ -193,7 +193,8 @@ export class NotificationDigestService {
       // and `undefined` — the ladder does not claim this event — keeps the row,
       // so nothing that used to be digested stops being digested by accident.
       const all = (rows ?? []) as DigestSource[];
-      const notifications = all.filter((n) => isDigestible(n.event_type) !== false);
+      // A reminder that a saved event starts within two hours is over by the next day, and it names an event that may be closed to the person since.
+      const notifications = all.filter((n) => isDigestible(n.event_type) !== false && !/\.saved_event_starting$/.test(n.event_type ?? ""));
       const deliverable = await this.stillDeliverable(userId, notifications);
       if (deliverable === null) {
         logger.error({ userId, category }, 'DigestService: audience unreadable — declining the digest; no row written, so the next run may produce it');

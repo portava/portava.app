@@ -3,7 +3,8 @@
  * lens resolves (census-media §19; see `state/experienceSources.ts`).
  *
  * Reads three existing canonical client services — nothing new is fetched from
- * Media: `listMyEvents` (hosting + attending), `listMyTrips` (membership, via
+ * Media: `listMyEvents` (hosting + attending, coming and past in turn, because the
+ * photos are of what has begun), `listMyTrips` (membership, via
  * `GET /api/trips/me`), and `listEvents` near the viewer's coarse location. A
  * source that fails contributes nothing; it never blocks the others, and the
  * lens still resolves whatever ids it has (including a deep-linked one).
@@ -29,13 +30,15 @@ export function useExperienceSources(opts: {
     const deepLinked = deepKey ? deepKey.split(',') : [];
     void Promise.allSettled([
       listMyEvents(10),
+      listMyEvents(10, undefined, true),
       listMyTrips(),
       lat != null && lng != null
         ? listEvents({ nearLat: lat, nearLng: lng, nearRadiusKm: NEARBY_EVENT_RADIUS_KM, limit: 5 })
         : Promise.resolve(null),
-    ]).then(([mine, trips, nearby]) => {
+    ]).then(([mine, over, trips, nearby]) => {
       if (cancelled) return;
-      const myEvents = mine.status === 'fulfilled' && mine.value.ok ? mine.value.data?.events ?? [] : [];
+      const [coming, past] = [mine, over].map((r) => (r.status === 'fulfilled' && r.value.ok ? r.value.data?.events ?? [] : []));
+      const myEvents = Array.from({ length: Math.max(coming.length, past.length) }, (_, i) => [coming[i], past[i]]).flat().filter((e) => !!e);
       const myTrips = trips.status === 'fulfilled' ? trips.value : [];
       const nearbyEvents =
         nearby.status === 'fulfilled' && nearby.value && nearby.value.ok ? nearby.value.data?.events ?? [] : [];
