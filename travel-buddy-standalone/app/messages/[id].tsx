@@ -123,7 +123,7 @@ import { RentABuddyThreadHeader } from '../../src/components/rentabuddy/BookingT
 import { MessageEntrance, useMessageEntranceGate } from '../../src/components/MessageEntrance';
 import { BookingMilestoneMessage } from '../../src/components/rentabuddy/BookingMilestoneMessage'; import { latestBookingTransitionKey } from '../../src/features/telegraph/booking/bookingTransition.ts'; // census-telegraph T320
 import { E2EE_VERIFICATION_UI_ENABLED, E2EE_CLAIM_UI_ENABLED } from '../../src/lib/e2ee/verificationGate';
-import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts'; import { meetupWallDate } from '../../src/lib/meetupTime.ts';
 
 /** "YYYY-MM-DD" or full ISO → "Fri Jun 27" */
 function fmtDate(isoDate: string): string {
@@ -131,9 +131,9 @@ function fmtDate(isoDate: string): string {
   return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
-/** Full ISO timestamp → "Fri Jun 27 · 7:00 PM" */
+/** A meetup's stored start → "Fri Jun 27 · 7:00 PM", the hour that was chosen whatever the phone's zone (lib/meetupTime.ts) */
 function fmtDateTime(iso: string): string {
-  const d = new Date(iso);
+  const d = meetupWallDate(iso) ?? new Date(iso);
   const datePart = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   const timePart = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   return `${datePart} · ${timePart}`;

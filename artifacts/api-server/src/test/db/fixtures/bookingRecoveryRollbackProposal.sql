@@ -46,7 +46,7 @@ BEGIN
  THEN RAISE EXCEPTION 'booking_recovery_rollback_refused'
    USING DETAIL='A layer this rollback removes is not installed.'; END IF;
  SELECT prosrc INTO src FROM pg_proc WHERE oid='public.roam_review_changed_hosts()'::regprocedure;
- IF md5(src) IS DISTINCT FROM '56d52de33be9c620da660c143e032a9f' THEN RAISE EXCEPTION 'booking_recovery_rollback_refused'
+ IF md5(src) IS DISTINCT FROM '5dac846d43fbb1f4123e7d53715202a4' THEN RAISE EXCEPTION 'booking_recovery_rollback_refused'
    USING DETAIL='roam_review_changed_hosts() is not the proposed version: it was amended or never replaced.'; END IF;
  -- A worker is between its claim and its finish.
  SELECT count(*) INTO n FROM public.roam_core_jobs WHERE state='queued' AND lease IS NOT NULL AND due>clock_timestamp();

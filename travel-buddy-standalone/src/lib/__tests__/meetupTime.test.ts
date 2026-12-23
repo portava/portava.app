@@ -9,6 +9,7 @@
  */
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { meetupWallDate, meetupWallTime } from '../meetupTime.ts';
 import {
   afterShowing, changedParts, meetupEditForm, meetupPatch, overwrittenParts,
@@ -104,4 +105,12 @@ describe('afterShowing: changes are measured against what the person was shown',
     assert.deepEqual(changedParts(after, now), ['title', 'location', 'description']);
     assert.deepEqual(changedParts(afterShowing(opened, now, ['title', 'location', 'description']), opened), ['title', 'location', 'description']);
   });
+});
+
+it('the meetup card in a chat reads the start through this helper too', () => {
+  // The chat screen has no component test, so its one formatter of a meetup's time is pinned in the source.
+  const screen = readFileSync(new URL('../../../app/messages/[id].tsx', import.meta.url), 'utf8');
+  const body = /function fmtDateTime\(iso: string\): string \{([\s\S]*?)\n\}/.exec(screen)?.[1] ?? '';
+  assert.match(body, /const d = meetupWallDate\(iso\) \?\? new Date\(iso\);/);
+  assert.equal(screen.match(/new Date\((fetchedStartsAt|payload\.confirmedTime)/), null);
 });
