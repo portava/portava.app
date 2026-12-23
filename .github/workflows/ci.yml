@@ -1206,6 +1206,16 @@ jobs:
           fi
           python3 docs/qualification/telegraph/pair/replay.py --observer
 
+      # The observer exits before the independent two-worker HTTP schedules.
+      # Start another disposable cluster for acceptance and withdrawal races.
+      - name: Telegraph direct conversations across two API workers
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PG_BIN=/usr/lib/postgresql/16/bin
+          python3 docs/qualification/telegraph/pair/replay.py
+
       - name: 'check:all and report totals'
         shell: bash
         env:
