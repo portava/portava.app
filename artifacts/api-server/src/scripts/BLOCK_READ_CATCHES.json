@@ -407,6 +407,16 @@
       "why": "The empty catch leaves enrichedRecommendations as the undecorated text: no tagSpans entry (a live mention) is emitted for anyone."
     },
     {
+      "key": "services/media/MediaActionResolver.ts::resolveMediaEntities::catch#1",
+      "kind": "catch",
+      "reads": [
+        "isBlockedBetween"
+      ],
+      "fingerprint": "88234e4338bb9bde",
+      "closedBy": "withholds",
+      "why": "A thrown block read leaves gemId null and pushes no gem ref: the hidden gem behind the post's place is neither named nor linked. Both are set only after the block check between the viewer and the gem's submitter has answered 'not blocked'."
+    },
+    {
       "key": "services/ranking/CreatorActivityScoreService.ts::_fetchBlockedIds::catch#1",
       "kind": "catch",
       "reads": [
