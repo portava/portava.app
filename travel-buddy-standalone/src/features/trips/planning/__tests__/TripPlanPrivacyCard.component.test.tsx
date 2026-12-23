@@ -129,3 +129,17 @@ it.each(['viewer', 'trip'])('retires a pending manual retry when the %s changes'
   expect(screen.queryByTestId('plan-privacy-p1')).toBeNull();
   expect(screen.getByTestId('plan-privacy-empty')).toBeTruthy();
 });
+
+it('does not let an older manual retry overwrite a refreshed plan for the same viewer', async () => {
+  let finish!: (value: typeof own) => void;
+  const load = jest.fn().mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' })
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce({ state: 'ok', data: [] });
+  const view = await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} loadPlans={jest.fn()} />);
+  await fireEvent.press(await screen.findByTestId('plan-privacy-reread'));
+  await view.rerender(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} loadPlans={jest.fn()} />);
+  await screen.findByTestId('plan-privacy-empty');
+  await act(async () => finish(own));
+  expect(screen.queryByTestId('plan-privacy-p1')).toBeNull();
+  expect(screen.getByTestId('plan-privacy-empty')).toBeTruthy();
+});

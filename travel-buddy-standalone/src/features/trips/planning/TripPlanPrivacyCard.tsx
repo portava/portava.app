@@ -20,6 +20,7 @@ import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-nati
 import { Eye } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { useLatestRead } from '../shared/latestRead.ts';
 import type { ApiRead } from '../shared/tripApi.ts';
 import {
   readOwnPlanScopes, setPlanItemPrivacyScope, OFFERED_PRIVACY_SCOPES, PRIVACY_SCOPE_LABEL,
@@ -51,15 +52,13 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
     () => (loadPlans ? load(tripId, currentUserId, loadPlans) : load(tripId, currentUserId)),
     [tripId, currentUserId, loadPlans, load],
   );
-  useEffect(() => {
-    let current = true;
-    void readScopes().then((r) => { if (current) setRead(r); });
-    return () => { current = false; };
-  }, [readScopes]);
-  const reload = useCallback(async () => {
-    setRead(undefined);
-    setRead(await readScopes());
-  }, [readScopes]);
+  // A manual retry and a refreshed shared loader compete for the same list.
+  const beginRead = useLatestRead();
+  const reload = useCallback(() => {
+    const current = beginRead();
+    return readScopes().then(result => { if (current()) setRead(result); });
+  }, [beginRead, readScopes]);
+  useEffect(() => { void reload(); }, [reload]);
 
   const choose = useCallback(async (itemId: string, scope: TripPlanPrivacyScope) => {
     setChanges((c) => ({ ...c, [itemId]: { scope, result: 'pending' } }));
@@ -86,7 +85,7 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
               <Text style={[s.detail, { color: color.signalStrong }]}>
                 Couldn&apos;t read this trip&apos;s plan — {read.state === 'off' ? 'not signed in' : read.detail}
               </Text>
-              <Pressable onPress={() => void reload()} style={s.button} testID="plan-privacy-reread" accessibilityRole="button" accessibilityLabel="Read your plans again">
+              <Pressable onPress={() => { setRead(undefined); void reload(); }} style={s.button} testID="plan-privacy-reread" accessibilityRole="button" accessibilityLabel="Read your plans again">
                 <Text style={s.buttonText}>Try again</Text>
               </Pressable>
             </View>

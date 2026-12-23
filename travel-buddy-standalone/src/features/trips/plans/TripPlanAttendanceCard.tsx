@@ -17,7 +17,7 @@
  * or attendance read that failed is said, never drawn as a trip with no plans
  * or as nobody going. Finished, cancelled and skipped plans are not offered.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { CheckCircle2, Users } from 'lucide-react-native';
 
@@ -55,11 +55,22 @@ async function readPlans(load: (tripId: string) => Promise<TripPlanResult>, trip
   }
 }
 
-export function TripPlanAttendanceCard({ tripId, currentUserId, loadPlans = fetchTripPlan, loadStructure = fetchTripStructure, answer = setAttendance }: Props) {
+export function TripPlanAttendanceCard(props: Props) {
+  return <ViewerAttendance key={JSON.stringify([props.tripId, props.currentUserId])} {...props} />;
+}
+
+function ViewerAttendance({ tripId, currentUserId, loadPlans = fetchTripPlan, loadStructure = fetchTripStructure, answer = setAttendance }: Props) {
   const [plans, setPlans] = useState<PlansRead | undefined>(undefined);
   const [structure, setStructure] = useState<StructureRead | undefined>(undefined);
   const [attempts, setAttempts] = useState<Record<string, Attempt>>({});
 
+  // A write can settle after this viewer has left. Do not start a new
+  // structure read for the former viewer when that happens.
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const beginPlans = useLatestRead();
   const beginStructure = useLatestRead();
   /** Both reads; each answer is applied only if it is still the latest. */
@@ -83,6 +94,7 @@ export function TripPlanAttendanceCard({ tripId, currentUserId, loadPlans = fetc
   const send = useCallback(async (planId: string, current: AttendanceState | null, target: Target, key: string) => {
     setAttempts((a) => ({ ...a, [planId]: { current, target, key, result: 'pending' } }));
     const result = await answer(tripId, planId, current, target, key);
+    if (!mounted.current) return;
     setAttempts((a) => ({ ...a, [planId]: { current, target, key, result } }));
     // Recorded or refused, the answer drawn may not be the server's: read it again.
     if (result.state !== 'unavailable') void rereadAttendance();

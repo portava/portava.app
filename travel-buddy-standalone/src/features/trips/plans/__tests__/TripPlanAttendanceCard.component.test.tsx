@@ -6,7 +6,7 @@
  * RNTL v14: always await render() and fireEvent.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { TripPlanAttendanceCard } from '../TripPlanAttendanceCard.tsx';
 import type { StructureRead, TripStructure } from '../../planning/tripDecisions.ts';
@@ -108,4 +108,22 @@ it('signed out draws nothing; a trip with no open plans draws nothing', async ()
   await render(<TripPlanAttendanceCard tripId="t1" currentUserId="me" loadPlans={jest.fn().mockResolvedValue(plans([{ id: P1, title: 'Dinner', status: 'done' }]))} loadStructure={jest.fn().mockResolvedValue(structureOf([]))} />);
   await waitFor(() => expect(screen.queryByTestId('plan-attendance-loading')).toBeNull());
   expect(screen.queryByTestId('plan-attendance-card')).toBeNull();
+});
+
+it.each(['viewer', 'trip'])('retires a pending answer and its follow-up read when the %s changes', async kind => {
+  let finish!: (value: typeof recorded) => void;
+  const answer = jest.fn().mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  const loadStructure = jest.fn().mockResolvedValue(structureOf([]));
+  const loadPlans = jest.fn().mockResolvedValueOnce(plans([{ id: P1, title: 'Dinner' }]))
+    .mockResolvedValue(plans([{ id: P1, title: 'Next plan' }]));
+  const props = { loadStructure, loadPlans, answer };
+  const view = await render(<TripPlanAttendanceCard tripId="t1" currentUserId="me" {...props} />);
+  await fireEvent.press(await screen.findByTestId(`plan-attendance-${P1}-going`));
+  await view.rerender(<TripPlanAttendanceCard tripId={kind === 'trip' ? 't2' : 't1'}
+    currentUserId={kind === 'viewer' ? 'next' : 'me'} {...props} />);
+  await act(async () => finish(recorded));
+  expect(screen.queryByText('Answer saved')).toBeNull();
+  expect(await screen.findByText('Next plan')).toBeTruthy();
+  expect(loadStructure).toHaveBeenCalledTimes(2);
+  expect(loadStructure.mock.calls[1][0]).toBe(kind === 'trip' ? 't2' : 't1');
 });
