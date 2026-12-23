@@ -382,12 +382,13 @@ function BetaManager() {
   const grant = async () => {
     if (!userId.trim() || !city.trim()) return;
     setGranting(true);
-    await apiFetch('/api/admin/rent-buddy/beta-access', {
+    const r = await apiFetch('/api/admin/rent-buddy/beta-access', {
       method: 'POST',
       body: JSON.stringify({ userId: userId.trim(), city: city.trim(), accessType: 'invited' }),
     });
-    setUserId(''); setCity('');
     setGranting(false);
+    if (!r.ok) { Alert.alert('Not granted', bookingErrorCopy(r.error)); return; }
+    setUserId(''); setCity('');
     load();
   };
 
@@ -397,7 +398,8 @@ function BetaManager() {
       {
         text: 'Revoke', style: 'destructive',
         onPress: async () => {
-          await apiFetch(`/api/admin/rent-buddy/beta-access/${id}/revoke`, { method: 'POST', body: '{}' });
+          const r = await apiFetch(`/api/admin/rent-buddy/beta-access/${id}/revoke`, { method: 'POST', body: '{}' });
+          if (!r.ok) Alert.alert('Not revoked', bookingErrorCopy(r.error));
           load();
         },
       },

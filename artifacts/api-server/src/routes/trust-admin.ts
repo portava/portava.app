@@ -42,7 +42,7 @@ import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEng
 import { getActiveCapsResult, getCapForUser } from "../services/trust/TrustCapService.js";
 import type { RestrictionType } from "../services/trust/TrustRestrictionService.js";
 
-import { requireAdmin } from "../lib/requireAdmin.js"; import { ownTrustRows, reasonsFor } from "../lib/adminOwnCases.js"; import { exactListCount, listTotalRefusal, parseListPage, parseVocabularyFilter, TRUST_REVIEW_STATUSES, TRUST_REVIEW_TYPES } from "../lib/moderationCounts.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { ownTrustRows, reasonsFor, refusedOwnHostingRestriction } from "../lib/adminOwnCases.js"; import { exactListCount, listTotalRefusal, parseListPage, parseVocabularyFilter, TRUST_REVIEW_STATUSES, TRUST_REVIEW_TYPES } from "../lib/moderationCounts.js";
 import {
   getTrustMaintenanceStatus,
   MAINTENANCE_INTERVAL_MS,
@@ -364,7 +364,7 @@ router.post("/admin/trust/restrictions/:id/remove", async (req, res) => {
   if (!UUID.test(id)) { sendError(res, "invalid_payload", "Invalid restriction id"); return; }
 
   const parsed = LiftSchema.safeParse(req.body);
-  if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body"); return; }
+  if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body"); return; } if (await refusedOwnHostingRestriction(req, res, sc, adminId, id)) return;
 
   try {
     const result = await adminLiftRestriction(sc, adminId, parsed.data.targetUser, id, parsed.data.reason);

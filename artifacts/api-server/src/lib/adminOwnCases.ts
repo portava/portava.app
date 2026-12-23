@@ -18,7 +18,7 @@ import { activeAdministrators } from "./activeAdministrators.js";
 import { rowsOf, everyRow, inChunks, unique, chunksOf, UnreadableError } from "./boundedReads.js";
 import { OFF_APP_CASE, OFF_APP_WARNING } from "./rentBuddyOffAppCases.js";
 import { sendError } from "./http.js";
-import { ownerSaysAll, reportsAbout, type Reported } from "./reportedPeople.js";
+import { ownerSaysAll, reportsAbout, type Reported } from "./reportedPeople.js"; import { readRestrictionSubject } from "../services/trust/TrustRestrictionService.js";
 
 type Row = Record<string, any>;
 export { UnreadableError } from "./boundedReads.js";
@@ -249,6 +249,24 @@ export async function refusedOwnAmong(req: any, res: any, sc: any, adminId: stri
   if (error || !Array.isArray(data)) return undecided(req, res, adminId, "rent_buddy_profiles", error ?? "not a row list", "your own Buddy profile");
   const own = new Set(data.map((p: Row) => bareId(p.id)));
   return buddyIds.some((id) => own.has(bareId(id))) && refusedOwnAccount(res, adminId, adminId);
+}
+
+/**
+ * For lifting a restriction, directly or by an appeal: true when it is the administrator's own and keeps them from hosting,
+ * which is what closes their Buddy profile to bookings (owner, 2026-12-23). The row says whose it is, not the request.
+ */
+export async function refusedOwnHostingRestriction(req: any, res: any, sc: any, adminId: string, restrictionId: string): Promise<boolean> {
+  const { data, error } = await readRestrictionSubject(sc, restrictionId);
+  if (error) return undecided(req, res, adminId, "trust_restrictions", error, "a restriction of your own");
+  return data?.restriction_type === "hosting" && refusedOwnAccount(res, adminId, data.user_id);
+}
+
+/** For changing somebody's beta access, by the id of the row: true when it is the administrator's own. */
+export async function refusedOwnBetaAccess(req: any, res: any, sc: any, adminId: string, accessId: string): Promise<boolean> {
+  const { data, error } = await sc.from("rent_buddy_beta_access").select("id, user_id").eq("id", accessId).maybeSingle();
+  if (error?.code === "22P02") return false; // not a uuid: the route finds nothing with it either
+  if (error) return undecided(req, res, adminId, "rent_buddy_beta_access", error, "your own beta access");
+  return Boolean(data) && refusedOwnAccount(res, adminId, data.user_id);
 }
 
 /** What of the money is this administrator's: the payments of their bookings, whom those pay, and their own account, which can owe something without a booking. */

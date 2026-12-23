@@ -20,7 +20,7 @@ import { isUuid } from "../lib/followDecisions.js";
 import { resolveAppeal, isDeferred } from "../services/appeals/resolveAppeal.js";
 import { listPendingRestorations } from "../services/appeals/pendingRestorations.js";
 
-import { requireAdmin } from "../lib/requireAdmin.js"; import { refusedOwnGeneralReview } from "../lib/adminOwnCases.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { refusedOwnGeneralReview, refusedOwnHostingRestriction } from "../lib/adminOwnCases.js";
 
 const router = Router();
 
@@ -270,7 +270,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
     .maybeSingle();
 
   if (fetchErr || !appeal) { sendError(res, "not_found", "Appeal not found"); return; }
-  if ((appeal as any).target_type === "review" && await refusedOwnGeneralReview(req, res, sc, adminId, (appeal as any).target_id)) return;
+  if ((appeal as any).target_type === "review" && await refusedOwnGeneralReview(req, res, sc, adminId, (appeal as any).target_id)) return; if ((appeal as any).target_type === "trust_restriction" && await refusedOwnHostingRestriction(req, res, sc, adminId, (appeal as any).target_id)) return;
 
   const current = (appeal as any).state as string;
 

@@ -122,9 +122,9 @@ export function _clearPlaceIdBridgeCache(): void {
   _bridgeCache.clear();
 }
 
-function csv(values: Iterable<string>): string {
-  return [...values].join(",");
-}
+// Keep the ID lists in the value position of each PostgREST predicate.
+// The schema scan reads each pushed predicate and checks its column before
+// joining the alternatives. The source keys are already materialized arrays.
 
 /**
  * Resolve a page of Discovery-served ids to the canonical `discovery_places.id`s
@@ -191,11 +191,11 @@ export async function resolvePlaceIdBridge(
     try {
       const orParts: string[] = [];
       if (dbUuids.length > 0) {
-        orParts.push(`id.in.(${csv(dbUuids)})`);
-        orParts.push(`canonical_location_id.in.(${csv(dbUuids)})`);
+        orParts.push(`id.in.(${dbUuids.join(",")})`);
+        orParts.push(`canonical_location_id.in.(${dbUuids.join(",")})`);
       }
       if (osmKeys.length > 0) {
-        orParts.push(`osm_id.in.(${csv(osmKeys)})`);
+        orParts.push(`osm_id.in.(${osmKeys.join(",")})`);
       }
       const { data, error } = await sc
         .from("discovery_places")

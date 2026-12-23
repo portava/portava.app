@@ -15,7 +15,7 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
-import { requireAdmin, isAdmin } from "../lib/requireAdmin.js"; import { ownBookingIds, withoutOwnOffAppCases } from "../lib/adminOwnCases.js";
+import { requireAdmin, isAdmin } from "../lib/requireAdmin.js"; import { ownBookingIds, withoutOwnOffAppCases, refusedOwnAccount, refusedOwnBetaAccess } from "../lib/adminOwnCases.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { loadTravelerIdentity } from "../lib/travelerVerification.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js";
@@ -968,7 +968,7 @@ router.post("/admin/rent-buddy/beta-access", asyncHandler(async (req, res) => {
   if (!admin) return;
 
   const { userId, city, accessType = "invited", notes } = req.body ?? {};
-  if (!userId || !city) return sendError(res, "invalid_payload", "userId and city are required");
+  if (!userId || !city) return sendError(res, "invalid_payload", "userId and city are required"); if (refusedOwnAccount(res, admin.userId, userId)) return;
 
   const now = new Date().toISOString();
   const { data, error } = await admin.sc
@@ -1004,7 +1004,7 @@ router.patch("/admin/rent-buddy/beta-access/:id", asyncHandler(async (req, res) 
   const admin = await requireAdmin(req, res, { roles: ROLLOUT_ADMIN_ROLES });
   if (!admin) return;
 
-  const { accessType, notes } = req.body ?? {};
+  if (await refusedOwnBetaAccess(req, res, admin.sc, admin.userId, String(req.params.id))) return; const { accessType, notes } = req.body ?? {};
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (accessType !== undefined) patch.access_type = accessType;
   if (notes      !== undefined) patch.notes = notes;
@@ -1024,18 +1024,18 @@ router.post("/admin/rent-buddy/beta-access/:id/revoke", asyncHandler(async (req,
   if (!admin) return;
 
   const now = new Date().toISOString();
-  const { data: row } = await admin.sc
+  const { data: row, error: readError } = await admin.sc
     .from("rent_buddy_beta_access")
     .select("user_id, city")
     .eq("id", req.params.id)
     .maybeSingle();
 
-  if (!row) return sendError(res, "not_found", "Beta access record not found");
+  if (readError) return sendError(res, "db_error", readError.message); if (!row) return sendError(res, "not_found", "Beta access record not found");
 
-  await admin.sc
+  const { error } = await admin.sc
     .from("rent_buddy_beta_access")
     .update({ status: "revoked", revoked_at: now, revoked_by: admin.userId, updated_at: now })
-    .eq("id", req.params.id);
+    .eq("id", req.params.id); if (error) return sendError(res, "db_error", error.message);
 
   await writeAuditLog(admin.sc, {
     adminId: admin.userId,

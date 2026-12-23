@@ -515,7 +515,12 @@ export function scanSchemaReferences(root: string = SRC, embedScan: EmbedScan = 
 
     if (method === "or") {
       const arg = args[0]!;
-      const strings = resolveStrings(arg, sf, usePos, 0, env) ?? skeleton(arg, sf, usePos, env);
+      const expr = unwrap(arg);
+      // Generic string resolution sees only an array's initial contents.
+      const joined = ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression)
+        && expr.expression.name.text === "join" && ts.isIdentifier(unwrap(expr.expression.expression));
+      const strings = joined ? skeleton(arg, sf, usePos, env)
+        : resolveStrings(arg, sf, usePos, 0, env) ?? skeleton(arg, sf, usePos, env);
       if (!strings) { if (hop([arg])) return; report({ ...site, kind: "filter", method, reason: "or() filter not statically resolvable", text: text(arg) }); return; }
       let dynamic = false;
       for (const t of tables) for (const s of strings) for (const raw of logicTreeColumns(s)) {
@@ -605,9 +610,10 @@ function filterParts(expr: ts.Expression, sf: ts.SourceFile, env: Env, depth = 0
     for (const span of e.templateSpans) {
       const value = span.expression;
       const nested = ts.isIdentifier(value) && !env.has(value.text) ? initializerIn(sf, value.text, pos) : null;
-      const parts = resolveStrings(value, sf, pos, 0, env)
-        ?? (nested && nested.sf === sf ? next(nested.init) : ts.isCallExpression(value) ? next(value) : null)
-        ?? [SENTINEL];
+      const known = resolveStrings(value, sf, pos, 0, env)
+        ?? (nested && nested.sf === sf ? next(nested.init) : ts.isCallExpression(value) ? next(value) : null);
+      if (!known && ts.isCallExpression(value) && ts.isIdentifier(value.expression)) return null;
+      const parts = known ?? [SENTINEL];
       out = out.flatMap(prefix => parts.map(piece => prefix + piece + span.literal.text));
       if (out.length > 64) return null;
     }
@@ -630,7 +636,7 @@ function joinedFilterParts(call: ts.CallExpression, name: ts.Identifier, sf: ts.
       const member = node.parent;
       if (ts.isPropertyAccessExpression(member) && member.expression === node && member.name.text === "push" &&
           ts.isCallExpression(member.parent) && member.parent.expression === member) elements.push(...member.parent.arguments);
-      else complete = false;
+      else if (!(ts.isPropertyAccessExpression(member) && member.expression === node && member.name.text === "length")) complete = false;
     }
     ts.forEachChild(node, visit);
   };
@@ -676,8 +682,7 @@ function skeleton(expr: ts.Expression, sf: ts.SourceFile, usePos: number, env: E
   if (ts.isCallExpression(e) && ts.isPropertyAccessExpression(e.expression) && e.expression.name.text === "join") {
     // [`a.eq.${x}`, `b.eq.${x}`].join(",")
     const recv = unwrap(e.expression.expression);
-    if (ts.isIdentifier(recv) && sf.fileName.endsWith("HiddenGemDiscoveryService.ts") &&
-        e.arguments[0] && ts.isStringLiteral(e.arguments[0]) && e.arguments[0].text === ",") {
+    if (ts.isIdentifier(recv) && (!e.arguments.length || (ts.isStringLiteral(e.arguments[0]!) && e.arguments[0]!.text === ","))) {
       return joinedFilterParts(e, recv, sf, env);
     }
     if (!ts.isArrayLiteralExpression(recv)) return null;

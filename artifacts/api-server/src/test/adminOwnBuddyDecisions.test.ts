@@ -17,6 +17,9 @@ import { _setTestServiceClient } from "../lib/supabase.js";
 import rentABuddyRouter, { TRAINING_CHECKLIST_ITEMS } from "../routes/rentABuddy.js";
 import { withVerifiedLayoverSpecialists } from "./helpers/verifiedLayoverSpecialists.js";
 import marketplaceRouter from "../routes/rentABuddyMarketplace.js";
+import appealsRouter from "../routes/appeals.js";
+import rolloutRouter from "../routes/rentABuddyRollout.js";
+import trustAdminRouter from "../routes/trust-admin.js";
 import productsRouter from "../routes/rentBuddyProducts.js";
 import rentABuddySpecRouter from "../routes/rentABuddySpec.js";
 
@@ -25,11 +28,13 @@ type Row = Record<string, any>;
 const id = (n: number) => `abcdef00-0000-4000-8abc-${String(n).padStart(12, "0")}`;
 /** PostgreSQL reads an id with or without hyphens, in braces and in capitals as the same one. */
 const uuid = (v: unknown) => { const bare = String(v).replace(/^\{(.*)\}$/, "$1").replace(/-/g, "").toLowerCase(); return /^[0-9a-f]{32}$/.test(bare) ? bare : v; };
-const ME = id(1), COLLEAGUE = id(2), STRANGER = id(3), PROFILE = id(4), APPLICATION = id(5), PACKAGE = id(6), SERVICE = id(7), SERIES = id(10), OTHER_PROFILE = id(8), OTHER_APPLICATION = id(9);
+const ME = id(1), COLLEAGUE = id(2), STRANGER = id(3), PROFILE = id(4), APPLICATION = id(5), PACKAGE = id(6), SERVICE = id(7), SERIES = id(10), HOSTING = id(11), MESSAGING = id(12), THEIRS = id(13), ACCESS = id(14), OTHER_ACCESS = id(15), APPEAL = id(16), OTHER_PROFILE = id(8), OTHER_APPLICATION = id(9);
 const WAYS: Record<string, (v: string) => string> = { "in capitals": (v) => v.toUpperCase(), "without hyphens": (v) => v.replace(/-/g, ""), "in braces": (v) => encodeURIComponent(`{${v}}`) };
 
 let tables: Record<string, Row[]>;
 let unreadable: Record<string, Row>;
+/** A table whose changes fail. */
+let unwritable: string | null;
 /** Whatever was changed. */
 let done: string[];
 let updateResult: "error" | "missing" | undefined;
@@ -43,10 +48,11 @@ function client() {
     const answer = (one: boolean) => {
       const rows = (tables[table] ?? []).filter((r) => keep.every((k) => k(r)));
       if (write) done.push(`${write} ${table}`);
-      else if (unreadable[table]) return { data: null, error: unreadable[table], count: null };
       if (write === "update" && table === "rent_buddy_profiles" && updateResult) {
         return updateResult === "error" ? { data: null, error: { message: "failed" } } : { data: [], error: null };
       }
+      if (write && table === unwritable) return { data: null, error: { message: "stub" }, count: null };
+      if (!write && unreadable[table]) return { data: null, error: unreadable[table], count: null };
       const shown = rows.map((r) => columns ? Object.fromEntries(columns.map((c) => [c, r[c]])) : r);
       return { data: one ? shown[0] ?? null : shown, error: null, count: rows.length };
     };
@@ -71,7 +77,8 @@ let server: http.Server, base = "";
 before(async () => {
   const app = express();
   app.use(express.json());
-  app.use("/api", ...routers);
+  app.use((q: any, _r, next) => { q.log = { info() {}, warn() {}, error() {} }; next(); });
+  app.use("/api", ...routers, rolloutRouter, trustAdminRouter, appealsRouter);
   await new Promise<void>((up) => { server = app.listen(0, "127.0.0.1", () => up()); });
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
 });
@@ -80,6 +87,7 @@ after(() => { server.close(); _setTestClient(null as never, false); _setTestServ
 beforeEach(() => {
   unreadable = {};
   updateResult = undefined;
+  unwritable = null;
   done = [];
   tables = {
     profiles: [ME, COLLEAGUE].map((p) => ({ id: p, role: "admin", account_status: null })),
@@ -88,6 +96,8 @@ beforeEach(() => {
     rent_buddy_training_checklist: [APPLICATION, OTHER_APPLICATION].flatMap((a) => TRAINING_CHECKLIST_ITEMS.map((_, n) => ({ id: n, application_id: a, completed: true }))),
     rent_buddy_packages: [{ id: PACKAGE, buddy_id: PROFILE }], buddy_services: [{ id: SERVICE, buddy_id: PROFILE }],
     rab_experience_editions: [{ series: SERIES, edition: 1, buddy_id: PROFILE, content: { market: "Testville", service: "food" }, state: "submitted" }],
+    trust_restrictions: [[HOSTING, ME, "hosting"], [MESSAGING, ME, "messaging"], [THEIRS, STRANGER, "hosting"]].map(([i, user, type]) => ({ id: i, user_id: user, restriction_type: type, lifted_at: null })),
+    rent_buddy_beta_access: [{ id: ACCESS, user_id: ME, city: "Testville" }, { id: OTHER_ACCESS, user_id: STRANGER, city: "Testville" }],
     rent_buddy_user_limits: [{ user_id: ME }, { user_id: STRANGER }],
   };
   const c = client();
@@ -219,9 +229,73 @@ for (const field of ["categories", "level"]) {
 }
 
 it("a colleague can save the categories of a Buddy who offers layovers: the check is asked about that Buddy", async () => {
+  tables["trust_restrictions"] = [];
   withVerifiedLayoverSpecialists(tables);
   const r = await send(COLLEAGUE, "PATCH", `${A}/buddies/${OTHER_PROFILE}/categories`, { categories: ["food", "layover"] });
   assert.deepEqual([r.status, done], [200, ["update rent_buddy_profiles", "insert rent_buddy_admin_actions"]], r.message);
+});
+
+describe("lifting a hosting restriction, which closes the Buddy profile to bookings", () => {
+  const lift = (as: string, restriction: string, targetUser: string) => send(as, "POST", `/admin/trust/restrictions/${restriction}/remove`, { reason: "synthetic", targetUser });
+  const decide = (as: string, restriction: string, appellant: string, state: string, from = "under_review") => {
+    tables["appeals"] = [{ id: APPEAL, appellant_id: appellant, target_type: "trust_restriction", target_id: restriction, state: from, resolution_note: null }];
+    return send(as, "PATCH", `/appeals/${APPEAL}`, { state });
+  };
+  it("is refused for their own, also under another name and by their own appeal", async () => {
+    const tries = [() => lift(ME, HOSTING, ME), () => lift(ME, HOSTING.toUpperCase(), ME.toUpperCase()), () => lift(ME, HOSTING, STRANGER),
+      () => decide(ME, HOSTING, ME, "under_review", "submitted"), () => decide(ME, HOSTING, ME, "approved"), () => decide(ME, HOSTING, ME, "denied")];
+    for (const [n, attempt] of tries.entries()) {
+      const r = await attempt();
+      assert.deepEqual([r.status, r.error, done], [403, "own_buddy_profile", []], `try ${n}`);
+    }
+  });
+  it("is refused while it cannot be read whose it is", async () => {
+    unreadable = { trust_restrictions: { message: "stub" } };
+    for (const attempt of [() => lift(ME, HOSTING, ME), () => decide(ME, HOSTING, ME, "approved")]) {
+      const r = await attempt();
+      assert.deepEqual([r.status, r.error, done], [500, "db_error", []]);
+      assert.match(r.message, /Nothing was changed/);
+    }
+  });
+  it("is open to a colleague, for somebody else, and for a restriction of another kind", async () => {
+    for (const [n, attempt] of [() => lift(COLLEAGUE, HOSTING, ME), () => lift(ME, THEIRS, STRANGER), () => lift(ME, MESSAGING, ME),
+      () => decide(COLLEAGUE, HOSTING, ME, "approved"), () => decide(ME, THEIRS, STRANGER, "approved"), () => decide(ME, MESSAGING, ME, "approved")].entries()) {
+      done = [];
+      const r = await attempt();
+      assert.deepEqual([r.status, done.includes("update trust_restrictions")], [200, true], `try ${n}: ${r.message}`);
+    }
+  });
+});
+
+describe("beta access", () => {
+  const path = "/admin/rent-buddy/beta-access";
+  it("nobody gives it to themselves, however the id is written, or changes their own", async () => {
+    for (const userId of [ME, ME.toUpperCase(), ME.replace(/-/g, ""), `{${ME}}`]) {
+      const r = await send(ME, "POST", path, { userId, city: "Testville" });
+      assert.deepEqual([r.status, r.error, done], [403, "own_buddy_profile", []], userId);
+    }
+    for (const row of [ACCESS, ...Object.values(WAYS).map((write) => write(ACCESS))]) {
+      const r = await send(ME, "PATCH", `${path}/${row}`, { accessType: "internal" });
+      assert.deepEqual([r.status, r.error, done], [403, "own_buddy_profile", []], row);
+    }
+  });
+  it("a row that cannot be read is not changed, and not reported as revoked", async () => {
+    unreadable = { rent_buddy_beta_access: { message: "stub" } };
+    assert.deepEqual([(await send(ME, "PATCH", `${path}/${ACCESS}`, { notes: "x" })).status, done], [500, []]);
+    assert.deepEqual([(await send(COLLEAGUE, "POST", `${path}/${ACCESS}/revoke`, {})).status, done], [500, []]);
+  });
+  it("a failed revocation is not reported as done or written into the record", async () => {
+    unwritable = "rent_buddy_beta_access";
+    assert.deepEqual([(await send(COLLEAGUE, "POST", `${path}/${ACCESS}/revoke`, {})).status, done], [500, ["update rent_buddy_beta_access"]]);
+  });
+  it("a colleague gives and changes it, an administrator does so for others, and gives up their own", async () => {
+    const wrote = async (as: string, method: string, to: string, body: Row) => { done = []; const r = await send(as, method, to, body); return [r.status, done[0]]; };
+    assert.deepEqual(await wrote(COLLEAGUE, "POST", path, { userId: ME, city: "Testville" }), [201, "upsert rent_buddy_beta_access"]);
+    assert.deepEqual(await wrote(ME, "POST", path, { userId: STRANGER, city: "Testville" }), [201, "upsert rent_buddy_beta_access"]);
+    assert.deepEqual(await wrote(COLLEAGUE, "PATCH", `${path}/${ACCESS}`, { notes: "x" }), [200, "update rent_buddy_beta_access"]);
+    assert.deepEqual(await wrote(ME, "PATCH", `${path}/${OTHER_ACCESS}`, { notes: "x" }), [200, "update rent_buddy_beta_access"]);
+    assert.deepEqual(await wrote(ME, "POST", `${path}/${ACCESS}/revoke`, {}), [200, "update rent_buddy_beta_access"]);
+  });
 });
 
 describe("what is not their own", () => {

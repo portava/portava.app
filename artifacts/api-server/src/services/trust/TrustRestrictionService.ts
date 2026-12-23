@@ -565,3 +565,20 @@ export async function restrictionsCiteTrustEvents(
   if (error || !Array.isArray(data)) return { state: "unavailable", code: (error as any)?.code ?? null };
   return { state: "ok", cited: data.length > 0 };
 }
+
+/**
+ * Whose restriction this is, and what it restricts, so that a route can refuse an
+ * administrator who would lift their own. In the `{ data, error }` form of the
+ * read; no row is `data: null` without an error.
+ */
+export async function readRestrictionSubject(
+  db: SupabaseClient,
+  restrictionId: string,
+): Promise<{ data: { user_id: string; restriction_type: string } | null; error: unknown }> {
+  const { data, error } = await db
+    .from("trust_restrictions")
+    .select("user_id, restriction_type")
+    .eq("id", restrictionId)
+    .maybeSingle();
+  return { data: (data as any) ?? null, error };
+}

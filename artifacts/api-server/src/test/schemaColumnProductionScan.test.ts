@@ -455,6 +455,9 @@ describe("the scan finds each kind of plant", () => {
     w("table.ts", `export async function a(sc: any) { return sc.from("zz_dead_table").select("id"); }\n`);
     w("embed.ts", `export async function a(sc: any) { return sc.from("trip_members").select("trip_id, trips(id, zz_dead_embed)"); }\n`);
     w("dotted.ts", `export async function a(sc: any, x: string) { return sc.from("trip_members").select("trip_id, t:trips!inner(id)").eq("t.zz_dead_dotted", x); }\n`);
+    w("pushOr.ts", 'export function a(sc: any, u: string) { const parts: string[] = []; if (u) parts.push(`zz_dead_push_or.eq.${u}`); if (!parts.length) return; return sc.from("posts").select("id").or(parts.join(",")); }');
+    w("escapedOr.ts", 'export function a(sc: any) { const parts: string[] = []; change(parts); return sc.from("posts").select("id").or(parts.join(",")); }');
+    w("HiddenGemPrivacyGuard.ts", 'function tail(id: string) { return [",zz_dead_tail.eq.",id].join(""); } function filter(id: string) { return `visibility.eq.public${tail(id)}`; } export function a(sc: any, u: string) { return sc.from("posts").select("id").or(filter(u)); }');
     w("or.ts", `export async function a(sc: any, u: string) { return sc.from("rent_buddy_bookings").select("id").or(\`traveler_id.eq.\${u},zz_dead_or.eq.\${u}\`); }\n`);
     w("unapplied.ts", `export async function a(sc: any) { await sc.from("messages").select("id, client_message_id"); return sc.from("memory_entity_links").select("anything_at_all"); }\n`);
     w("shadow.ts", [
@@ -485,6 +488,17 @@ describe("the scan finds each kind of plant", () => {
   after(() => fs.rmSync(root, { recursive: true, force: true }));
 
   const at = (cls: string, file: string) => [...(found.get(`${cls} ${file}`) ?? [])].sort();
+
+  it("reads pushed filters and reports escaped arrays and opaque filter tails", () => {
+    assert.deepEqual(at("A", "pushOr.ts"), ["column posts.zz_dead_push_or"]);
+    for (const file of ["escapedOr.ts", "HiddenGemPrivacyGuard.ts"]) {
+      assert.equal(planted.unresolved.filter(u => u.file === file && u.method === "or").length, 1, file);
+    }
+    const names = scan.refs.filter(r => r.file.endsWith("duplicateDetection.ts") && r.table === "hidden_gems" && r.method === "or").map(r => r.name);
+    for (const col of ["name", "city"]) assert.ok(names.includes(col), col);
+    const bridge = scan.refs.filter(r => r.file.endsWith("placeIdBridge.ts") && r.table === "discovery_places" && r.method === "or");
+    for (const col of ["id", "canonical_location_id", "osm_id"]) assert.ok(bridge.some(r => r.name === col), col);
+  });
 
   it("A: a select column, a filter column, a write key (map, spread, onConflict), an rpc, a table, an embed column, a dotted embed filter, an or() column", () => {
     assert.deepEqual(at("A", "select.ts"), ["column places.zz_dead_select"]);
