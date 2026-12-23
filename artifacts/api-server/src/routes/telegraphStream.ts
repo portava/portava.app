@@ -291,7 +291,7 @@ router.get("/telegraph/stream", async (req, res) => {
   // skipped the ban gate: a banned/suspended account kept a LIVE feed of its threads and history resume.
   // requireUserFromToken (lib/accountStateGate.ts) = requireUser's answers: 401 / 403 banned / 503 unreadable.
   const authUser = await requireUserFromToken(req, res, sc, token, "current"); // D32-1: a stream outlives the remembered sign-in
-  if (!authUser) return;
+  if (!authUser || req.aborted || res.destroyed || res.writableEnded) return;
   const userId = authUser.id;
 
   // Open the SSE stream.
@@ -311,7 +311,9 @@ router.get("/telegraph/stream", async (req, res) => {
    * reconnect, so the cursor round-trips through the transport rather than
    * through application state a client has to remember to keep.
    */
+  let cleanedUp = false;
   const frame = (id: string | null, event: string, data: unknown) => {
+    if (cleanedUp || res.writableEnded || res.destroyed) return;
     try {
       res.write(
         `${id ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`,
@@ -328,88 +330,7 @@ router.get("/telegraph/stream", async (req, res) => {
 
   const unsubscribe = subscribe(userId, send);
 
-  // ── §17.3 resume ────────────────────────────────────────────────────────────
-  // Runs BEFORE the live subscription is useful to the client but AFTER it is
-  // registered, so an event arriving mid-replay is delivered rather than lost.
-  // The client dedupes on messageId, which it must do anyway for the inclusive
-  // cursor boundary.
-  const cursor = parseCursor(
-    typeof req.headers["last-event-id"] === "string" && req.headers["last-event-id"]
-      ? req.headers["last-event-id"]
-      : req.query.since,
-  );
-
-  // §71 (T233): per-thread SEQUENCE cursors the client acknowledged, in a header (never the URL). With
-  // telegraph_sequence_resume_enabled + the kernel ON, those threads are replayed by sequence — exact, no
-  // boundary duplicate, never across a block — and the timestamp replay below skips them. OFF, or no header:
-  // nothing here runs and the stream is byte-identical to before.
-  const seqCursors = parseSequenceCursors(req.headers[SEQUENCE_CURSOR_HEADER]);
-  let seq: SequenceResume | null = null;
-  if (seqCursors.size > 0 && (await sequenceResumeEnabled(sc))) {
-    seq = await readSequenceResume(sc, userId, seqCursors);
-    if (seq.ok) {
-      for (const r of seq.frames) {
-        frame(String(r.created_at ?? ""), "message.created", {
-          type: "message.created",
-          threadId: r.thread_id ?? null,
-          ts: r.created_at,
-          payload: { messageId: r.id, senderId: r.sender_id, msgType: r.msg_type ?? "text", subtype: r.subtype ?? null, createdAt: r.created_at, sequence: r.sequence, replay: true },
-        });
-      }
-    }
-  }
-  // Threads the sequence path closed are skipped by the timestamp replay. If the sequence path REFUSED for
-  // unreadable block state, the named threads are skipped too (§73, V-TM B-F1): the fallback must not serve
-  // what the guard just refused. A plain read failure still falls back to the timestamp replay.
-  const seqClosed: ReadonlySet<string> = seq
-    ? seq.ok ? new Set(Object.keys(seq.threads)) : seq.reason === "blocks_unreadable" ? new Set(seqCursors.keys()) : new Set()
-    : new Set();
-
-  let outcome: ResumeOutcome;
-  if ("bad" in cursor) {
-    outcome = { resumed: false, reason: cursor.bad, since: null, replayed: 0, truncated: false };
-  } else {
-    const result = await readResume(sc, userId, cursor.iso, seqClosed);
-    if ("failed" in result) {
-      outcome = { resumed: false, reason: result.failed, since: cursor.iso, replayed: 0, truncated: false };
-    } else {
-      // `truncated` is decided by readResume on the RAW read, before the §14.3
-      // window filter, so a bound that removed rows cannot turn a truncated
-      // replay into a reported-complete one.
-      const truncated = result.truncated;
-      const rows = result.rows.slice(0, MAX_RESUME_MESSAGES);
-      for (const r of rows) {
-        frame(String(r.created_at ?? ""), "message.created", {
-          type: "message.created",
-          threadId: r.thread_id ?? null,
-          ts: r.created_at ?? cursor.iso,
-          payload: {
-            messageId: r.id,
-            senderId: r.sender_id,
-            msgType: r.msg_type ?? "text",
-            subtype: r.subtype ?? null,
-            createdAt: r.created_at,
-            // A replayed frame is labelled. A client that cannot tell a replay
-            // from a live arrival will re-notify for messages the person has
-            // already been notified about.
-            replay: true,
-          },
-        });
-      }
-      outcome = {
-        // A truncated replay is NOT a resume. Reporting success here would
-        // leave a hole the client has no reason to look for.
-        resumed: !truncated,
-        reason: truncated ? "truncated" : "ok",
-        since: cursor.iso,
-        replayed: rows.length,
-        truncated,
-      };
-    }
-  }
-
-  frame(null, "stream.resumed", { type: "stream.resumed", ...outcome, ...(seq ? { sequence: seq.ok ? { resumed: Object.values(seq.threads).every((t) => !t.hasMore), threads: seq.threads } : { resumed: false, reason: seq.reason } } : {}), ts: new Date().toISOString() });
-
+  // A disconnect or sign-out can happen while the replay is waiting for storage.
   const heartbeat = setInterval(() => {
     try {
       res.write(`: ping ${Date.now()}\n\n`);
@@ -419,7 +340,6 @@ router.get("/telegraph/stream", async (req, res) => {
   }, HEARTBEAT_MS);
   heartbeat.unref?.();
 
-  let cleanedUp = false;
   const cleanup = () => {
     if (cleanedUp) return;
     cleanedUp = true;
@@ -464,7 +384,99 @@ router.get("/telegraph/stream", async (req, res) => {
 
   req.on("close", cleanup);
   res.on("close", cleanup);
+  res.on("finish", cleanup);
   res.on("error", cleanup);
+
+  try {
+    // ── §17.3 resume ────────────────────────────────────────────────────────────
+    // Runs BEFORE the live subscription is useful to the client but AFTER it is
+    // registered, so an event arriving mid-replay is delivered rather than lost.
+    // The client dedupes on messageId, which it must do anyway for the inclusive
+    // cursor boundary.
+    const cursor = parseCursor(
+      typeof req.headers["last-event-id"] === "string" && req.headers["last-event-id"]
+        ? req.headers["last-event-id"]
+        : req.query.since,
+    );
+
+    // §71 (T233): per-thread SEQUENCE cursors the client acknowledged, in a header (never the URL). With
+    // telegraph_sequence_resume_enabled + the kernel ON, those threads are replayed by sequence — exact, no
+    // boundary duplicate, never across a block — and the timestamp replay below skips them. OFF, or no header:
+    // nothing here runs and the stream is byte-identical to before.
+    const seqCursors = parseSequenceCursors(req.headers[SEQUENCE_CURSOR_HEADER]);
+    let seq: SequenceResume | null = null;
+    if (seqCursors.size > 0 && (await sequenceResumeEnabled(sc))) {
+      if (cleanedUp) return;
+      seq = await readSequenceResume(sc, userId, seqCursors);
+      if (cleanedUp) return;
+      if (seq.ok) {
+        for (const r of seq.frames) {
+          frame(String(r.created_at ?? ""), "message.created", {
+            type: "message.created",
+            threadId: r.thread_id ?? null,
+            ts: r.created_at,
+            payload: { messageId: r.id, senderId: r.sender_id, msgType: r.msg_type ?? "text", subtype: r.subtype ?? null, createdAt: r.created_at, sequence: r.sequence, replay: true },
+          });
+        }
+      }
+    }
+    // Threads the sequence path closed are skipped by the timestamp replay. If the sequence path REFUSED for
+    // unreadable block state, the named threads are skipped too (§73, V-TM B-F1): the fallback must not serve
+    // what the guard just refused. A plain read failure still falls back to the timestamp replay.
+    const seqClosed: ReadonlySet<string> = seq
+      ? seq.ok ? new Set(Object.keys(seq.threads)) : seq.reason === "blocks_unreadable" ? new Set(seqCursors.keys()) : new Set()
+      : new Set();
+
+    if (cleanedUp) return;
+    let outcome: ResumeOutcome;
+    if ("bad" in cursor) {
+      outcome = { resumed: false, reason: cursor.bad, since: null, replayed: 0, truncated: false };
+    } else {
+      const result = await readResume(sc, userId, cursor.iso, seqClosed);
+      if (cleanedUp) return;
+      if ("failed" in result) {
+        outcome = { resumed: false, reason: result.failed, since: cursor.iso, replayed: 0, truncated: false };
+      } else {
+        // `truncated` is decided by readResume on the RAW read, before the §14.3
+        // window filter, so a bound that removed rows cannot turn a truncated
+        // replay into a reported-complete one.
+        const truncated = result.truncated;
+        const rows = result.rows.slice(0, MAX_RESUME_MESSAGES);
+        for (const r of rows) {
+          frame(String(r.created_at ?? ""), "message.created", {
+            type: "message.created",
+            threadId: r.thread_id ?? null,
+            ts: r.created_at ?? cursor.iso,
+            payload: {
+              messageId: r.id,
+              senderId: r.sender_id,
+              msgType: r.msg_type ?? "text",
+              subtype: r.subtype ?? null,
+              createdAt: r.created_at,
+              // A replayed frame is labelled. A client that cannot tell a replay
+              // from a live arrival will re-notify for messages the person has
+              // already been notified about.
+              replay: true,
+            },
+          });
+        }
+        outcome = {
+          // A truncated replay is NOT a resume. Reporting success here would
+          // leave a hole the client has no reason to look for.
+          resumed: !truncated,
+          reason: truncated ? "truncated" : "ok",
+          since: cursor.iso,
+          replayed: rows.length,
+          truncated,
+        };
+      }
+    }
+
+    frame(null, "stream.resumed", { type: "stream.resumed", ...outcome, ...(seq ? { sequence: seq.ok ? { resumed: Object.values(seq.threads).every((t) => !t.hasMore), threads: seq.threads } : { resumed: false, reason: seq.reason } } : {}), ts: new Date().toISOString() });
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
 });
 
 /**

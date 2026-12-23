@@ -9,6 +9,10 @@
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *   node --import tsx/esm --test src/test/telegraphStreamSessionWatch.test.ts
  */
+import { EventEmitter } from "node:events";
+import { isUserConnected } from "../lib/telegraphEvents.js";
+
+import type { Request, Response } from "express";
 import { describe, it, before, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import streamRouter, { watchStreamSession } from "../routes/telegraphStream.js";
@@ -133,5 +137,125 @@ describe("GET /telegraph/stream", () => {
       await reply.body?.cancel();
       assert.deepEqual([reply.status, asked], [401, 1]);
     } finally { _setTestServiceClient(null); _clearTestClient(); _resetHotPathCachesForTest(); await api.close(); }
+  });
+});
+
+// Exercise the registered GET handler itself. No socket, real credentials or database.
+describe("mounted stream lifecycle", () => {
+  beforeEach(() => {
+    mock.timers.enable({apis:["Date","setTimeout","setInterval"], now:NOW});
+    _setTestServiceClient(client);
+    _setTestClient(client, true);
+  });
+  afterEach(() => {
+    _setTestServiceClient(null);
+    _clearTestClient();
+    _resetHotPathCachesForTest();
+    mock.timers.reset();
+  });
+
+  const settle = () => new Promise<void>(done => setImmediate(done));
+  function connect(since?: string) {
+    const route = streamRouter.stack.find(layer => layer.route?.path === "/telegraph/stream")?.route;
+    assert.ok(route);
+    const get = route.stack.find((layer:any) => layer.method === "get");
+    assert.ok(get);
+    const req = Object.assign(new EventEmitter(), {
+      method:"GET", headers:{authorization:"Bearer " + token(3600)}, query:{since},
+      log:{warn(){},error(){},info(){}},
+    });
+    const frames: string[] = [];
+    const res = Object.assign(new EventEmitter(), {
+      writableEnded:false, destroyed:false,
+      writeHead(status:number) { assert.equal(status,200); },
+      write(frame:string) { frames.push(frame); return true; },
+      end() { this.writableEnded = true; res.emit("finish"); res.emit("close"); },
+    });
+    const ready = get.handle(req as unknown as Request, res as unknown as Response, () => assert.fail("unexpected fallthrough"));
+    return {req,res,frames,ready};
+  }
+
+  it("starts the watch on admission and closes a revoked live connection once", async () => {
+    const s = connect();
+    try {
+      await s.ready;
+      assert.ok(isUserConnected(USER));
+      assert.ok(s.frames.some(frame => frame.includes("event: stream.resumed")));
+      answer = REFUSED;
+      mock.timers.tick(25000);
+      await settle();
+      assert.equal(asked,2);
+      assert.equal(s.frames.filter(frame => frame.includes("event: access.revoked")).length,1);
+      assert.equal(s.res.writableEnded,true);
+      assert.equal(isUserConnected(USER),false);
+    } finally { s.res.emit("close"); }
+  });
+
+  for (const event of ["close","error","finish"] as const) {
+    it("stops checks and heartbeat on response " + event, async () => {
+      const s = connect();
+      try {
+        await s.ready;
+        const count = s.frames.length;
+        s.res.emit(event);
+        assert.equal(isUserConnected(USER),false);
+        mock.timers.tick(60000);
+        await settle();
+        assert.equal(asked,1);
+        assert.equal(s.frames.length,count);
+      } finally { s.res.emit("close"); }
+    });
+  }
+
+  it("does not register a stream after a disconnect during sign-in", async () => {
+    let release!: (value:unknown) => void;
+    answer = new Promise(resolve => { release = resolve; });
+    const s = connect();
+    try {
+      s.res.destroyed = true;
+      s.res.emit("close");
+      release(OK);
+      await s.ready;
+      assert.equal(isUserConnected(USER),false);
+      assert.deepEqual(s.frames,[]);
+    } finally { s.res.emit("close"); }
+  });
+  for (const reason of ["disconnect", "revocation"]) it("stops a pending replay on " + reason, async () => {
+    const original = client.from;
+    let release!: (value:unknown) => void;
+    const roster = new Promise(resolve => { release = resolve; });
+    let reading = false;
+    const query:any = new Proxy({}, {get:(_,key) => key === "then" ? roster.then.bind(roster) : () => query});
+    client.from = (table:string) => {
+      if (table !== "message_thread_members") return original(table);
+      reading = true;
+      return query;
+    };
+    const s = connect(new Date(NOW-1000).toISOString());
+    try {
+      await settle();
+      assert.ok(reading && isUserConnected(USER));
+      if (reason === "disconnect") {
+        s.req.emit("close");
+      } else {
+        answer = REFUSED;
+        mock.timers.tick(25000);
+        await settle();
+        assert.equal(s.frames.filter(frame => frame.includes("event: access.revoked")).length, 1);
+      }
+      const count = s.frames.length;
+      assert.equal(isUserConnected(USER),false);
+      release({data:[],error:null});
+      await s.ready;
+      mock.timers.tick(60000);
+      await settle();
+      assert.equal(asked, reason === "disconnect" ? 1 : 2);
+      assert.equal(s.frames.length,count);
+    } finally {
+      client.from = original;
+      release({data:[],error:null});
+      await s.ready;
+      s.res.emit("close");
+    }
   });
 });
