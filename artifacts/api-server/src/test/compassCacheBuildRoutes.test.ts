@@ -440,7 +440,8 @@ it("preloads respect permanent hides, temporary dismissals, location and suggest
   assert.deepEqual(preview(restricted,"top_buddies"),[]);
   assert.deepEqual(preview(restricted,"saved_places"),[]);
   assert.deepEqual(preview(restricted,"city_pulse_preview",1),[]);
-  for (const entry of fake.upserts) assert.doesNotMatch(String(entry.cache_key),/event-0|post-a|Lisbon|cafe/);
+  // Without the digest at the end: its hexadecimal letters can spell "cafe" by chance.
+  for (const entry of fake.upserts) assert.doesNotMatch(String(entry.cache_key).replace(/:v2:[0-9a-f]{64}$/,""),/event-0|post-a|Lisbon|cafe/);
   fake.faults.add("compass_settings");
   await invoke("frontload",503);
 });
