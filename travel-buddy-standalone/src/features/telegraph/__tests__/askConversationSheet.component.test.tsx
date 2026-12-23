@@ -78,3 +78,11 @@ it('a failure is an error with Try again', async () => {
   await fireEvent.press(screen.getByTestId('telegraph-ask-retry'));
   await waitFor(() => expect(screen.getByText('TP 1234')).toBeTruthy());
 });
+
+it('says that the sign-in could not be checked, and does not ask to sign in again', async () => {
+  mockAsk.mockResolvedValueOnce({ ok: false, structured: [], prose: [], degraded: false, error: 'sign_in_unchecked' });
+  await render(<AskConversationSheet visible threadId="t-1" onClose={() => {}} />);
+  await ask('flight number');
+  await waitFor(() => expect(screen.getByText('We could not check your sign-in, so nothing was searched. Try again.')).toBeTruthy());
+  expect(screen.getByTestId('telegraph-ask-retry')).toBeTruthy();
+});

@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'; import { showAlert } from '../../../lib/showAlert.ts';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'; import { showAlert } from '../../../lib/showAlert.ts';
 import { ActivityIndicator, AppState, Pressable, ScrollView, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SharedContextRail } from './SharedContextRail.tsx';
 import { answerFor } from '../sharing/shareRevocationPoller.ts'; import { isCancelledItem } from './railBehavior.ts';
 import { useSession } from '../../../context/SessionContext.tsx';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { captureObservedOwnerSnapshot } from '../../../services/observedOwnerSnapshot.ts'; import { signInMissing, signInUncheckedCopy } from '../../../services/signInMissing.ts';
-import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
+import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../../services/discoveryViewerScope.ts';
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts';
 import { resolveShareProjections, type ShareRef } from '../sharing/shareApi.ts';
 import type { SharedContextItem, TelegraphAction, TelegraphSharedContextProjection } from './types.ts';
@@ -23,6 +23,8 @@ interface ContextAnswer {
   };
 }
 export interface ContextAction { label: string; run: () => void }
+/** Moves with a mute, a block and a missing token: each ends the read on its way, and the answer that is shown. */
+const answerScope = () => { const { viewer, epoch } = currentDiscoveryScope(); return `${viewer}:${epoch}`; };
 
 /** Never navigate using the old rail snapshot; recheck the source for this member. */
 export async function currentSharedObjectLink(threadId: string, item: ShareRef): Promise<string | null> {
@@ -45,7 +47,7 @@ export function ConversationContext({ threadId, expanded, onExpanded, actions, o
   actions: Partial<Record<TelegraphAction, ContextAction>>; onOpenObject: (item: SharedContextItem) => void;
 }) {
   const p = useTelegraphPalette();
-  const { userId } = useSession();
+  const { userId } = useSession(); const scope = useSyncExternalStore(onDiscoveryScopeChange, answerScope);
   const [answer, setAnswer] = useState<ContextAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -76,14 +78,14 @@ export function ConversationContext({ threadId, expanded, onExpanded, actions, o
           const projection = shared.value?.projection;
           if (!projection || projection.conversationId !== threadId || ![projection.now, projection.upcoming, projection.unresolved, projection.past].every(items => Array.isArray(items) && items.every(item => typeof item?.objectId === 'string' && typeof item?.objectType === 'string' && typeof item?.title === 'string' && typeof item?.orderBand === 'string'))) throw new Error('Shared plans are incomplete. Try again.');
         }
-        if (!owner.isCurrent() || abort.signal.aborted) return;
+        if (abort.signal.aborted) return; if (!owner.isCurrent()) throw new Error('This request ended.');
         setAnswer(value);
         timer = setTimeout(() => { if (owner.isCurrent()) setRefresh(n => n + 1); }, 60_000);
-      } catch (e) { if (owner.isCurrent() && !abort.signal.aborted) setError(signInMissing(e) ? signInUncheckedCopy('loaded') : e instanceof Error ? e.message : 'Try again.'); }
-      finally { if (owner.isCurrent() && !abort.signal.aborted) setLoading(false); }
+      } catch (e) { if (!abort.signal.aborted) setError(signInMissing(e) || !owner.isCurrent() ? signInUncheckedCopy('loaded') : e instanceof Error ? e.message : 'Try again.'); }
+      finally { if (!abort.signal.aborted) setLoading(false); }
     })();
     return () => { if (timer) clearTimeout(timer); abort.abort(); owner.invalidate(); };
-  }, [threadId, userId, expanded, focused, active, refresh]);
+  }, [threadId, userId, expanded, focused, active, refresh, scope]);
   const live = renderedOwner.current === userId && currentRequest.current?.isCurrent() && focused && active ? answer : null;
   const shared = live?.inputs.sharedObjects;
   const projection = shared?.revealed ? shared.value?.projection : null;

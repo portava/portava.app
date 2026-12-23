@@ -32,7 +32,7 @@ import { Bookmark } from 'lucide-react-native';
 import { AppHeader } from '../../../components/ui/AppHeader.tsx';
 import { NavBarFiller, useNavBarScrollHandler } from '../../../hooks/useNavBarCollapse.ts';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
-import { getSavedMessages, unsaveSavedMessage, type SavedMessageItem } from '../../../services/messaging.ts';
+import { getSavedMessages, unsaveSavedMessage, type SavedMessageItem } from '../../../services/messaging.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts';
 
 type Phase = 'loading' | 'error' | 'ready';
 
@@ -54,7 +54,7 @@ export function savedPreview(item: SavedMessageItem): string {
 
 export function savedErrorCopy(code: string | undefined): string {
   if (code === 'network_unreachable') return 'You appear to be offline. Your saved messages were not loaded.';
-  if (code === 'unauthenticated') return 'Please sign in again to see your saved messages.';
+  if (code === 'unauthenticated') return 'Please sign in again to see your saved messages.'; if (code === SIGN_IN_UNCHECKED) return signInUncheckedCopy('loaded');
   return 'We could not load your saved messages right now.';
 }
 

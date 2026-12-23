@@ -21,7 +21,7 @@
 import React, { useState } from 'react';
 import { Modal, Pressable, Text, TextInput, View, ActivityIndicator, ScrollView } from 'react-native';
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
-import { askConversation, type TelegraphSearchError } from '../services/telegraphSearch.ts';
+import { askConversation, type TelegraphSearchError } from '../services/telegraphSearch.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts';
 import type { SearchHit } from '../types/index.ts';
 import { useMessageActionSheet } from '../messageActions/sheetStyles.ts';
 
@@ -39,7 +39,7 @@ export function askErrorCopy(e: TelegraphSearchError | undefined): string {
   switch (e) {
     case 'query_too_short': return 'Ask with at least two characters.';
     case 'network_unreachable': return 'You appear to be offline. Nothing was searched.';
-    case 'unauthenticated': return 'Please sign in again to ask.';
+    case 'unauthenticated': return 'Please sign in again to ask.'; case SIGN_IN_UNCHECKED: return signInUncheckedCopy('searched');
     case 'not_configured': return 'Asking is not available in this build.';
     default: return 'We could not answer that right now.';
   }

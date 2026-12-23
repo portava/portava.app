@@ -58,6 +58,13 @@ it('a failed read is the ERROR state with Try again — never "No saved messages
   await waitFor(() => expect(screen.getByText('the hostel is on Rua Augusta')).toBeTruthy());
 });
 
+it('says that the sign-in could not be checked, and does not ask to sign in again', async () => {
+  mockGetSaved.mockResolvedValueOnce({ ok: false, data: null, code: 'sign_in_unchecked' });
+  await render(<SavedMessagesScreen />);
+  await waitFor(() => expect(screen.getByText('We could not check your sign-in, so nothing was loaded. Try again.')).toBeTruthy());
+  expect(screen.getByTestId('saved-messages-retry')).toBeTruthy();
+});
+
 it('an empty successful read is the empty state', async () => {
   mockGetSaved.mockResolvedValueOnce({ ok: true, data: { saved: [] } });
   await render(<SavedMessagesScreen />);

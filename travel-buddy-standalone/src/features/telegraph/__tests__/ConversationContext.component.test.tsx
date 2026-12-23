@@ -6,6 +6,7 @@ import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
 import { resolveShareProjections } from '../sharing/shareApi.ts'; import { markSignInMissing } from '../../../services/signInMissing.ts';
 
 import { router } from 'expo-router'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts';
+import { _resetDiscoveryViewerScopeForTests, invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 let mockRail: any;
 jest.mock('../sharedContext/SharedContextRail.tsx', () => ({
   ...jest.requireActual('../sharedContext/SharedContextRail.tsx'),
@@ -16,8 +17,10 @@ let mockUser = 'viewer';
 jest.mock('../../../services/ownedApiRequest.ts', () => ({ fetchOwnedApi: jest.fn() }));
 jest.mock('../../../context/SessionContext.tsx', () => ({ useSession: () => ({ userId: mockUser }) }));
 jest.mock('../../../services/messagingOwnerRequest.ts', () => ({ captureMessagingOwnerRequest: () => {
-  const user = mockUser; let valid = true;
-  return { ownerId: user, sessionId: 'session', isCurrent: () => valid && mockUser === user, invalidate: () => { valid = false; } };
+  const { currentDiscoveryScope, isCurrentDiscoveryScope } = require('../../../services/discoveryViewerScope.ts');
+  const user = mockUser, scope = currentDiscoveryScope(); let valid = true;
+  if (scope.viewer === 'anon') return null;
+  return { ownerId: user, sessionId: 'session', isCurrent: () => valid && mockUser === user && isCurrentDiscoveryScope(scope), invalidate: () => { valid = false; } };
 } }));
 // NOTE: source projection responses are controlled separately from the context read.
 jest.mock('../sharing/shareApi.ts', () => ({ resolveShareProjections: jest.fn() }));
@@ -73,6 +76,50 @@ it('says that the sign-in could not be checked, and does not ask to sign in agai
   await render(<ConversationContext {...props()} />);
   await waitFor(() => expect(screen.getByText('We could not check your sign-in, so nothing was loaded. Try again.')).toBeTruthy());
   expect(screen.getByText('Retry shared plans')).toBeTruthy();
+});
+describe('when the answers of Discovery end while the login stays', () => {
+  const UNCHECKED = 'We could not check your sign-in, so nothing was loaded. Try again.';
+  const spinner = () => screen.queryByLabelText('Loading shared plans');
+  const held = () => { let finish!: (value?: unknown) => void, fail!: (why: Error) => void; jest.mocked(fetchOwnedApi).mockReturnValueOnce(new Promise<any>((yes, no) => { finish = yes; fail = no; })); return { finish: () => finish({ ok: true, status: 200, json: async () => answer() }), fail: () => fail(new Error('This request ended.')) }; };
+  const observer = Symbol.for('portava.messagingOwnerRequest.observer'), registry = globalThis as unknown as Record<symbol, unknown>;
+  beforeEach(() => { setDiscoveryViewerFromSession('viewer'); registry[observer] = { active: true, observed: true, revision: 0, identity: { ownerId: 'viewer', sessionId: 'session' } }; });
+  afterEach(() => { delete registry[observer]; _resetDiscoveryViewerScopeForTests(); });
+
+  it('names the reason and offers another try when the token is lost during the read, and reads by itself once there is one', async () => {
+    const read = held();
+    await render(<ConversationContext {...props()} />);
+    expect(spinner()).toBeTruthy();
+    await act(async () => { setDiscoveryViewerFromSession(null); read.fail(); });
+    expect(spinner()).toBeNull(); expect(screen.getByText(UNCHECKED)).toBeTruthy(); expect(screen.getByText('Retry shared plans')).toBeTruthy();
+    await act(async () => { setDiscoveryViewerFromSession('viewer'); });
+    expect(await screen.findByText('Dinner plan')).toBeTruthy(); expect(screen.queryByText(UNCHECKED)).toBeNull();
+  });
+
+  it('reads again when somebody is muted during the read, and does not show the earlier answer', async () => {
+    const read = held(), next = held();
+    await render(<ConversationContext {...props()} />);
+    await act(async () => { invalidateDiscoveryCaches(); read.finish(); });
+    expect(fetchOwnedApi).toHaveBeenCalledTimes(2); expect(jest.mocked(fetchOwnedApi).mock.calls[0]![1]!.signal!.aborted).toBe(true);
+    expect(spinner()).toBeTruthy(); expect(screen.queryByText('Dinner plan')).toBeNull();
+    await act(async () => { next.finish(); });
+    expect(spinner()).toBeNull(); expect(screen.getByText('Dinner plan')).toBeTruthy();
+  });
+
+  it('shows the plans again when somebody is muted after they were loaded', async () => {
+    await render(<ConversationContext {...props()} />);
+    expect(await screen.findByText('Dinner plan')).toBeTruthy();
+    await act(async () => { invalidateDiscoveryCaches(); });
+    expect(await screen.findByText('Dinner plan')).toBeTruthy(); expect(fetchOwnedApi).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['before its answer', () => { throw new Error('This request ended.'); }],
+    ['while its answer is read', () => ({ ok: true, status: 200, json: async () => answer() }) as any],
+  ])('ends the spinner and names the reason when the owner of the read ends for any other cause, %s', async (_when, reply) => {
+    jest.mocked(fetchOwnedApi).mockImplementationOnce(async (_path, options) => { options!.owner!.invalidate(); return reply(); });
+    await render(<ConversationContext {...props()} />);
+    expect(await screen.findByText(UNCHECKED)).toBeTruthy(); expect(spinner()).toBeNull(); expect(screen.getByText('Retry shared plans')).toBeTruthy();
+  });
 });
 it('cancels an old account read and cannot display its delayed context', async () => {
   let finish!: (value: any) => void;
