@@ -227,6 +227,40 @@ for (const [what, send] of SENDS) describe(`the same ${what} twice is one messag
   });
 });
 
+describe("the burst limit and the statuses of the coordination panel", () => {
+  const help = state({ state: "NEED_HELP" });
+  const spend = async (what: (id: unknown) => ReturnType<typeof post>) => {
+    for (let i = 0; i < SEND_LIMITS.stranger; i += 1) { const r = await what(undefined); assert.equal(r.status, 201, JSON.stringify(r.body)); }
+    assert.equal((await what(undefined)).status, 429, "CONTROL: the allowance is spent");
+  };
+
+  it("ordinary talk never uses up the call for help, which has an end of its own", async () => {
+    store();
+    await spend(place());
+    assert.equal((await state({ state: "ON_MY_WAY" })(undefined)).status, 429, "CONTROL: another status waits");
+    await spend(help);
+  });
+
+  it("a repetition of what is stored is answered with it, also when every allowance is spent", async () => {
+    const db = store();
+    const late = "0f0f0f0f-0000-4000-8000-000000000009", onTheWay = state({ state: "ON_MY_WAY" });
+    const first = [await help(KEY), await onTheWay(late)];
+    assert.deepEqual(first.map((r) => r.status), [201, 201]);
+    for (let i = 1; i < SEND_LIMITS.stranger; i += 1) { await help(undefined); await place()(undefined); }
+    assert.deepEqual([(await help(undefined)).status, (await place()(undefined)).status], [429, 429], "CONTROL");
+    const stored = db.messages!.length;
+    const again = [await help(KEY), await onTheWay(late)];
+    assert.deepEqual(again.map((r) => [r.status, r.body.idempotentReplay, r.body.id]), first.map((r) => [200, true, r.body.id]));
+    assert.equal(db.messages!.length, stored);
+  });
+
+  it("a call for help whose look-up fails still counts", async () => {
+    store({ unreadable: true });
+    let n = 0;
+    await spend(() => help(`0f0f0f0f-0000-4000-8000-0000000001${String(n++).padStart(2, "0")}`));
+  });
+});
+
 describe("a key that was used for something else is refused, and nothing is said about that message", () => {
   const refused = async (first: (id: unknown) => ReturnType<typeof post>, others: Array<(id: unknown) => ReturnType<typeof post>>) => {
     const db = store();
