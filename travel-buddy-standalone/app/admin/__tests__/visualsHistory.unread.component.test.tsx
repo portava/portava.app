@@ -3,7 +3,7 @@
  * cannot be read, the rows of the filter before must go, or they pass for its answer.
  */
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -37,4 +37,24 @@ it('takes the rows of the filter before away when the new filter cannot be read,
 
   await fireEvent.press(screen.getByLabelText('Retry'));
   expect(await screen.findByText('event · 11111111…')).toBeTruthy();
+});
+
+it('says above the rows that the next page could not be read, and no longer when a request worked', async () => {
+  const STALE = 'The last request failed. These rows were read before it.';
+  const first = { ok: true, data: { ...page, total: 31 } } as never;
+  history.mockResolvedValueOnce(first).mockResolvedValueOnce({ ok: false, error: 'db_error' } as never).mockResolvedValueOnce(first);
+  await render(<AdminVisualsScreen />);
+  await fireEvent.press(screen.getByText('History'));
+  expect(await screen.findByText('event · 11111111…')).toBeTruthy();
+  expect(screen.queryByText(STALE)).toBeNull();
+
+  const [list] = screen.container.queryAll((el) => typeof el.props.onEndReached === 'function');
+  await act(async () => { list!.props.onEndReached({ distanceFromEnd: 0 }); });
+  expect(history).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
+  expect(await screen.findByText(STALE)).toBeTruthy();
+  expect(screen.getByText('event · 11111111…')).toBeTruthy();
+
+  await fireEvent.press(screen.getByLabelText('Retry'));
+  await waitFor(() => expect(screen.queryByText(STALE)).toBeNull());
+  expect(screen.getByText('event · 11111111…')).toBeTruthy();
 });

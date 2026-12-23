@@ -88,6 +88,51 @@ it('a choice made after a failed read counts, and without its confirmation the l
   expect(hook.result.current).toMatchObject({ preferredLanguage: 'de', unread: false });
 });
 
+it.each([
+  ['the stored language', settings('es'), { preferredLanguage: 'es', unread: false }],
+  ['that it is unread', { ok: false }, { preferredLanguage: null, unread: true }],
+])('a choice that fails before the first read has answered goes back to loading, and then the page shows %s', async (_what, answer, shown) => {
+  const [read, save] = [deferred<unknown>(), deferred<{ ok: boolean }>()];
+  mockRead.mockReturnValue(read.promise);
+  mockUpdate.mockReturnValue(save.promise);
+  const hook = await renderHook(useLanguagePreference, { wrapper });
+  await waitFor(() => expect(mockRead).toHaveBeenCalled());
+  let saving!: Promise<unknown>;
+  await act(() => { saving = hook.result.current.updateLanguage('de'); });
+  expect(hook.result.current).toMatchObject({ preferredLanguage: 'de', loading: false });
+  await act(async () => { save.resolve({ ok: false }); await saving; });
+  expect(hook.result.current).toMatchObject({ preferredLanguage: null, loading: true, unread: false });
+  await act(async () => { read.resolve(answer); });
+  expect(hook.result.current).toMatchObject({ ...shown, loading: false });
+});
+
+it('a choice on its way stays while the first read answers, and what was read is shown when the choice fails', async () => {
+  const [read, save] = [deferred<unknown>(), deferred<{ ok: boolean }>()];
+  mockRead.mockReturnValue(read.promise);
+  mockUpdate.mockReturnValue(save.promise);
+  const hook = await renderHook(useLanguagePreference, { wrapper });
+  await waitFor(() => expect(mockRead).toHaveBeenCalled());
+  let saving!: Promise<unknown>;
+  await act(() => { saving = hook.result.current.updateLanguage('de'); });
+  await act(async () => { read.resolve(settings('es')); });
+  expect(hook.result.current).toMatchObject({ preferredLanguage: 'de', loading: false });
+  await act(async () => { save.resolve({ ok: false }); await saving; });
+  expect(hook.result.current).toMatchObject({ preferredLanguage: 'es', loading: false, unread: false });
+});
+
+it('a choice that was saved before the first read answered is not replaced by that older answer, also when the next one fails', async () => {
+  const read = deferred<unknown>();
+  mockRead.mockReturnValue(read.promise);
+  mockUpdate.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false });
+  const hook = await renderHook(useLanguagePreference, { wrapper });
+  await waitFor(() => expect(mockRead).toHaveBeenCalled());
+  await act(async () => { await hook.result.current.updateLanguage('de'); });
+  await act(async () => { read.resolve(settings('es')); });
+  expect(hook.result.current).toMatchObject({ preferredLanguage: 'de', loading: false, unread: false });
+  await act(async () => { await hook.result.current.updateLanguage('fr'); });
+  expect(hook.result.current).toMatchObject({ preferredLanguage: 'de', loading: false, unread: false });
+});
+
 it('CONTROL: somebody without a language is not told that it could not be read', async () => {
   mockRead.mockResolvedValue({ ok: true, data: { preferred_language: null } });
   const hook = await renderHook(useLanguagePreference, { wrapper });

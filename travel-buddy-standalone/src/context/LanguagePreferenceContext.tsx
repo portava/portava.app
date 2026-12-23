@@ -47,7 +47,8 @@ export function LanguagePreferenceProvider({ children }: { children: React.React
   const session = scope.current;
   const operation = useRef(0);
   const automaticOperation = useRef(0);
-  const confirmedLanguage = useRef<{ language: string | null; unread: boolean }>({ language: null, unread: false });
+  /** What the page goes back to when a choice is not saved. Until something was read or saved, that is "loading", not "none". */
+  const confirmedLanguage = useRef<{ language: string | null; loading: boolean; unread: boolean }>({ language: null, loading: false, unread: false });
   const [attempt, setAttempt] = useState(0);
   const reload = useCallback(() => setAttempt(value => value + 1), []);
   const [state, setState] = useState<{ session: typeof session | null; language: string | null; loading: boolean; unread: boolean }>({
@@ -121,25 +122,25 @@ export function LanguagePreferenceProvider({ children }: { children: React.React
     && !!viewerId && session.viewerId === viewerId && session.identity?.ownerId === viewerId, [session, viewerId]);
 
   useEffect(() => {
-    const request = ++operation.current;
+    operation.current += 1;
     const automaticRequest = ++automaticOperation.current;
     let cancelled = false;
     const current = () => !cancelled && isCurrentSession();
-    confirmedLanguage.current = { language: null, unread: false };
-    setState({ session, language: null, loading: Boolean(viewerId), unread: false });
+    const beforeReading = confirmedLanguage.current = { language: null, loading: Boolean(viewerId), unread: false };
+    setState({ session, ...beforeReading });
     setAutomaticState({ session, enabled: false, loading: Boolean(viewerId) });
     if (!viewerId || !current()) return;
-    getMyLanguageSettings({ userId: viewerId, isCurrent: current }).then((res) => {
-      if (!current() || request !== operation.current) return;
-      const language = res.ok && res.data ? res.data.preferred_language ?? null : null;
-      confirmedLanguage.current = { language, unread: !(res.ok && res.data) };
-      setState({ session, loading: false, ...confirmedLanguage.current });
-    }).catch(() => {
-      if (current() && request === operation.current) {
-        confirmedLanguage.current = { language: null, unread: true };
-        setState({ session, loading: false, ...confirmedLanguage.current });
-      }
-    });
+    const answered = (language: string | null, unread: boolean) => {
+      if (!current()) return;
+      // A choice that was saved meanwhile is newer than this answer.
+      if (confirmedLanguage.current === beforeReading) confirmedLanguage.current = { language, loading: false, unread };
+      const known = confirmedLanguage.current;
+      // A choice on its way stays on the page. If it fails, the page goes back to what was read here.
+      setState(shown => (shown.loading ? { session, ...known } : shown));
+    };
+    getMyLanguageSettings({ userId: viewerId, isCurrent: current })
+      .then((res) => answered(res.ok && res.data ? res.data.preferred_language ?? null : null, !(res.ok && res.data)))
+      .catch(() => answered(null, true));
     void readAutomaticDubbingPreference(viewerId).then(enabled => {
       if (current() && automaticRequest === automaticOperation.current) setAutomaticState({ session, enabled, loading: false });
     });
@@ -161,10 +162,8 @@ export function LanguagePreferenceProvider({ children }: { children: React.React
     setState({ session, language: code, loading: false, unread: false });
     const result = await updateMyLanguageSettings({ preferred_language: code }, { userId: viewerId, isCurrent: current }).catch(() => ({ ok: false }));
     if (!current()) return { ok: false, message: 'Your account changed. Try again.' };
-    if (result.ok) confirmedLanguage.current = { language: code, unread: false };
-    if (!result.ok && request === operation.current) {
-      setState({ session, loading: false, ...confirmedLanguage.current });
-    }
+    if (result.ok) confirmedLanguage.current = { language: code, loading: false, unread: false };
+    if (!result.ok && request === operation.current) setState({ session, ...confirmedLanguage.current });
     return result;
   }, [session, viewerId, isCurrentSession]);
 
