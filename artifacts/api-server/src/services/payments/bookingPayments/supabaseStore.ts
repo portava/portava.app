@@ -20,6 +20,7 @@ import {
   readFail,
   readOk,
   writeFail,
+  WRITE_REFUSED,
   writeOk,
   type BookingForPayment,
   type BookingPaymentRecord,
@@ -379,7 +380,7 @@ export function buddyRecipientReader(sc: any): Pick<BookingPaymentStore, "partyF
 }
 
 /** Refusals of the database that the caller answers by name. All but the first are 4394's, for a payout about to be sent. */
-const NAMED_REFUSALS: ReadonlySet<string | undefined> = new Set(["fresh_payer_approval_required", "trail_booking_price_changed", "booking_already_captured", "earlier_payment_outcome_required", "price_revision_superseded", "payouts_not_enabled", "earlier_payout_not_settled", "server_clock_is_slow", "journal_does_not_cover_payout"]);
+const NAMED_REFUSALS: ReadonlySet<string | undefined> = new Set(["fresh_payer_approval_required", "trail_booking_price_changed", "booking_already_captured", "earlier_payment_outcome_required", "price_revision_superseded", "payouts_not_enabled", "earlier_payout_not_settled", "server_clock_is_slow", "journal_does_not_cover_payout", "second_payment_undecided", "duplicate_capture_reconciliation_required", "finance_answer_required"]);
 
 /** Build the store over a service-role client. */
 export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
@@ -398,7 +399,7 @@ export function supabaseBookingPaymentStore(sc: any): BookingPaymentStore {
       const { data, error } = await q;
       if (error) {
         const dbError = error as {code?: string; message?: string};
-        if (dbError.code === "P0001" && NAMED_REFUSALS.has(dbError.message)) return writeFail(dbError.message!);
+        if (dbError.code === "P0001") return writeFail(NAMED_REFUSALS.has(dbError.message) ? dbError.message! : WRITE_REFUSED);
         return writeFail("write failed", isUnique(dbError));
       }
       if (!Array.isArray(data) || data.length === 0) return writeFail("write matched no row", zeroIsConflict);

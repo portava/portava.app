@@ -169,6 +169,32 @@ export async function listAdminBuddies(
 
 // ── Bookings ───────────────────────────────────────────────────────────────────
 
+/** A payment of a booking as support sees it before a refund. `paidAt` and `method` are null where the payment provider does not say. */
+export interface AdminBookingPayment {
+  paymentId: string;
+  state: string;
+  paidAt: string | null;
+  startedAt: string;
+  method: { kind: string; brand: string | null } | null;
+  currency: string;
+  amountMinor: number;
+  refundedMinor: number;
+  paidOutsideMinor: number;
+  refundUnderWay: boolean;
+  remainingMinor: number;
+  inPayout: boolean;
+}
+
+export function listBookingPayments(bookingId: string): Promise<AdminApiResult<{ payments: AdminBookingPayment[]; choiceRequired: boolean }>> {
+  return adminGet(`/api/admin/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/payments`);
+}
+
+/** Support's refund of one named payment. The same `requestKey` again is the same refund. */
+export function refundBookingPayment(bookingId: string, r: { paymentId: string; amountMinor: number; requestKey: string }): Promise<AdminApiResult<{ message?: string }>> {
+  return sharedAdminPost(`/api/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/payment/refund`,
+    { trigger: 'support_decision', paymentId: r.paymentId, amountMinor: r.amountMinor }, { ...FORBIDDEN, requestKey: r.requestKey });
+}
+
 export async function listAdminBookings(
   params: { status?: string; city?: string; category?: string; paymentMode?: string; dateFrom?: string; dateTo?: string; page?: number } = {},
 ): Promise<{ bookings: AdminBooking[]; total: number }> {

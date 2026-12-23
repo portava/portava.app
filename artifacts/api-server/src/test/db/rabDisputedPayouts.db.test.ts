@@ -319,10 +319,11 @@ describe("what a dispute holds and what a payout does, over real restarts", { sk
 
   it("H4 another Buddy, and the same Buddy's other currency, are planned in full through a dispute, a debt and a win", async () => {
     const b = await buddy("several"), neighbour = await buddy("neighbour");
-    /** A charge of this Buddy in EUR. No market sells one in two currencies, so its row is seeded from the USD one. */
+    /** A charge of this Buddy in EUR, for a booking of its own. No market sells one in two currencies, so both rows are seeded from the USD ones. */
     const euro = async (c: Charge) => {
-      const booking = (await charged(b)).booking;
+      const booking = randomUUID(), like = (await charged(b)).booking;
       await w.db.query("BEGIN; SET LOCAL session_replication_role=replica");
+      await w.db.query("INSERT INTO public.rent_buddy_bookings SELECT (jsonb_populate_record(o, jsonb_build_object('id',$1::text))).* FROM public.rent_buddy_bookings o WHERE id=$2", [booking, like]);
       await w.db.query(`INSERT INTO public.rent_buddy_booking_payments SELECT (jsonb_populate_record(p, jsonb_build_object('id',gen_random_uuid(),'booking_id',$2::text,'attempt_no',2,'currency','EUR','settlement',NULL,
         'last_snapshot',NULL,'payout_id',NULL,'state','succeeded','disputes','{}'::jsonb,'loss_adjustment_minor',0,'platform_fee_refunded_minor',0,'idempotency_key',gen_random_uuid(),'intent_ref','fake_pi_eur_'||$2::text))).*
         FROM public.rent_buddy_booking_payments p WHERE id=$1`, [c.id, booking]);

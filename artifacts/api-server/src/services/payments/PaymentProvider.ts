@@ -645,6 +645,14 @@ export interface PaymentIntentSnapshot {
    * intent by the counters that only grow (refunded, captured) before time.
    */
   readonly updatedAt: string;
+  /**
+   * ISO 8601: when the provider took the money, by its own clock. The same in every later reading of the intent, unlike
+   * `updatedAt`. Absent when nothing was taken, and when the provider does not say it: the time of a charge that was only
+   * authorised, or of a bank debit that is paid days later, is not the time at which its money was taken.
+   */
+  readonly capturedAt?: string;
+  /** What it was paid with: the provider's name for the kind and, for a card, the brand. Never digits, and never stored. Absent when no money was taken. */
+  readonly paymentMethod?: { readonly kind: string; readonly brand: string | null };
 }
 
 /**
@@ -724,6 +732,8 @@ export type RefundReason =
   | "safety_issue_upheld"
   | "cancelled_before_service"
   | "support_decision"
+  /** The agreed price of the booking went down, and the difference goes back (changeAccounting.ts). */
+  | "price_reduced"
   | "duplicate";
 
 export interface RefundPaymentRequest {
@@ -1223,7 +1233,7 @@ export function isIdempotencyKey(v: unknown): v is string {
 }
 
 const CANCEL_REASONS: readonly CancelReason[] = ["requested_by_payer", "requested_by_recipient", "service_unavailable", "safety", "abandoned", "duplicate"];
-const REFUND_REASONS: readonly RefundReason[] = ["provider_cancelled", "service_unavailable", "safety_issue_upheld", "cancelled_before_service", "support_decision", "duplicate"];
+const REFUND_REASONS: readonly RefundReason[] = ["provider_cancelled", "service_unavailable", "safety_issue_upheld", "cancelled_before_service", "support_decision", "price_reduced", "duplicate"];
 const REFUND_STATES: readonly RefundState[] = ["pending", "succeeded", "failed", "canceled"];
 const ONBOARDING_STATES: readonly RecipientOnboardingState[] = ["not_started", "in_progress", "pending_verification", "verified", "restricted", "rejected"];
 const DISPUTE_STATES: readonly DisputeState[] = ["needs_response", "under_review", "won", "lost"];

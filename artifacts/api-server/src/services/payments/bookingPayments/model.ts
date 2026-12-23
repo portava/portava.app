@@ -44,6 +44,8 @@ export const readOk = <T>(value: T): Read<T> => ({ ok: true, value });
 export const readFail = <T>(detail: string): Read<T> => ({ ok: false, detail });
 export const writeOk: Write = Object.freeze({ ok: true }) as Write;
 export const writeFail = (detail: string, conflict = false): Write => ({ ok: false, conflict, detail });
+/** `detail` when a rule of the database turned the write down. Asking again gives the same answer until something changes. */
+export const WRITE_REFUSED = "write refused";
 
 /** Booking statuses from which a traveller may pay: the buddy accepted and the service has not begun. */
 export const PAYABLE_BOOKING_STATUSES: readonly string[] = ["confirmed", "scheduled"];
@@ -131,9 +133,18 @@ export const BOOKING_PAYMENT_STATES: readonly BookingPaymentState[] = [
 /** States in which another attempt for the same booking may be started. */
 export const RETRYABLE_PAYMENT_STATES: readonly BookingPaymentState[] = ["failed", "canceled"];
 
+/** What one agreed change gives back on a charge, and of Portava's fee on it. `request` is its refund's idempotency key. */
+export interface RefundPart {
+  readonly request: string;
+  readonly refundMinor: number;
+  readonly taxCreditMinor: number;
+  readonly commissionCreditMinor: number;
+}
+
 export interface BookingPaymentRecord {
   /** Immutable Finance decision linked to this original charge. */
-  readonly refundAllocation?: { taxCreditMinor: number; commissionCreditMinor: number; /** What it decided to refund. */ refundMinor?: number };
+  readonly refundAllocation?: { taxCreditMinor: number; commissionCreditMinor: number; /** What it decided to refund. */ refundMinor?: number;
+    /** Where agreed price changes make up these sums (changeAccounting.ts): each of them, in their order, with the request that refunds it. */ parts?: readonly RefundPart[] };
   readonly id: string;
   readonly bookingId: string;
   readonly attemptNo: number;

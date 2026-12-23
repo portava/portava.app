@@ -20,6 +20,8 @@
  *
  * Run: node --import tsx/esm --test src/test/rentBuddyPaymentSlice.test.ts
  */
+import { settledEvidence } from "../services/payments/bookingPayments/disputeEvidence.js";
+import type { DuplicateDecision } from "../services/payments/bookingPayments/duplicateDecisions.js";
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createFakePaymentProvider, type FakePaymentProvider } from "../services/payments/FakePaymentProvider.js";
@@ -36,7 +38,7 @@ import { reconcilePayout, type PayoutEvidence, type PayoutFinance } from "../ser
 import { startRecipientOnboarding } from "../services/payments/bookingPayments/recipients.js";
 import { createMemoryStore, createMemoryLedger, partyIdFor, type MemoryStore, type MemoryLedger } from "./helpers/memoryBookingPayments.js";
 import { paymentOutcome } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
-import type { BookingForPayment } from "../services/payments/bookingPayments/model.js";
+import type { BookingForPayment, BookingPaymentRecord, RefundRecord } from "../services/payments/bookingPayments/model.js";
 import { STRIPE_CONNECT_ACCOUNT_CONFIGURATION_ENV, createStripeConnectProvider, type StripeTransport } from "../services/payments/StripeConnectProvider.js";
 import { createStripeSimulator } from "./helpers/stripeSimulator.js";
 import { buildCharge, okValue } from "./helpers/paymentFixtures.js";
@@ -383,13 +385,25 @@ describe("handoff payment and payout timing", () => {
     seedBooking(w, { ...done, disputeWindowExpiresAt: "2026-09-04T00:00:00Z" });
     assert.deepEqual([await plan([BOOKING]), await plan([])], [[], ["dispute_window_open"]], "leaving out the hold alone would be the sign");
     seedBooking(w, done);
-    await plan([BOOKING]);
-    const payoutId = w.store.payments.get(id)!.payoutId!;
-    w.store.internalHolds.add(BOOKING);
-    const execute = async (own: string[]) => rows((await executePlannedPayouts(w.deps, [payoutId], new Set(own))).body["results"])[0]!.result;
-    assert.deepEqual([await execute([BOOKING]), await execute(["another"])], ["payments_changed", "segment_settlement_review"]);
-    w.store.payments.set(id, { ...w.store.payments.get(id)!, payoutId: null });
-    assert.equal(await execute([BOOKING]), "payments_changed", "the word a changed payment has always had");
+    // One that waits only after it was planned: what is said, now and when it is run again, and what is left of the plan.
+    const planned = async (happen: () => unknown, own: string[]) => {
+      await plan(own);
+      const payoutId = w.store.payments.get(id)!.payoutId!;
+      await happen();
+      const execute = async () => rows((await executePlannedPayouts(w.deps, [payoutId], new Set(own))).body["results"])[0]!.result;
+      const said = [await execute(), await execute()], { state, carryReason, bookingPaymentIds } = w.store.payouts.get(payoutId)!;
+      w.store.internalHolds.clear();
+      return [...said, state, carryReason, bookingPaymentIds, w.store.payments.get(id)!.payoutId];
+    };
+    const hold = () => w.store.internalHolds.add(BOOKING), left = ["skipped_carried_forward", "carried_forward", "charges_changed", [], null];
+    assert.deepEqual([await planned(hold, [BOOKING]), await planned(hold, ["another"])], [["payments_changed", ...left], ["segment_settlement_review", ...left]]);
+    // Named, it would tell by its absence that something else holds the booking as well.
+    const paidTwice = () => { const p = w.store.payments.get(id)!; w.store.payments.set("late", { ...p, id: "late", idempotencyKey: "late", intentRef: "pi_late", attemptNo: 2, payoutId: null }); };
+    const both = () => { paidTwice(); hold(); }, once = async (r: Promise<unknown>) => { const got = await r; w.store.payments.delete("late"); return got; };
+    assert.deepEqual([await once(planned(paidTwice, [BOOKING])), await once(planned(both, [BOOKING])), await once(planned(paidTwice, ["another"]))],
+      [["payments_changed", ...left], ["payments_changed", ...left], ["booking_paid_twice", ...left]]);
+    const refunded = async () => { assert.equal((await requestBookingRefund(w.deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1100 })).httpStatus, 202); await deliverAll(w); };
+    assert.deepEqual(await planned(refunded, [BOOKING]), ["payments_changed", ...left], "a payment that did change reads the same in every way");
   });
 });
 
@@ -1137,6 +1151,12 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     return paymentId;
   }
 
+  /** One more completed booking of the same people. A booking is paid once, so each further charge of a Buddy needs its own. */
+  function anotherBooking(bookingId: string): string {
+    w.store.bookings.set(bookingId, { ...w.store.bookings.get(BOOKING)!, bookingId });
+    return bookingId;
+  }
+
   async function plannedPayout() {
     await finalisedPayment();
     const plan = await planMonthlyPayouts(w.deps, { minimumByCurrency: { USD: 100 } }, "2026-08");
@@ -1236,7 +1256,7 @@ describe("payout eligibility is current and bound to the recorded provider", () 
   it("a dispute on one of two planned charges leaves the other payable", async () => {
     const first = await finalisedPayment();
     const p = w.store.payments.get(first)!;
-    w.store.payments.set("second", { ...p, id: "second" });
+    w.store.payments.set("second", { ...p, id: "second", bookingId: anotherBooking("booking-2") });
     const plan = await planMonthlyPayouts(w.deps, { minimumByCurrency: { USD: 100 } }, "2026-08");
     const id = String(rows(plan.body["report"])[0]!.payoutId);
     assert.equal(w.store.payouts.get(id)?.amountMinor, 7200);
@@ -1263,7 +1283,7 @@ describe("payout eligibility is current and bound to the recorded provider", () 
       const d = w.fake.control.openDispute(p.intentRef!, "fraudulent");
       w.fake.control.resolveDispute(d.disputeRef, "lost");
       await deliverAll(w);
-      const add = (key: string) => w.store.payments.set(key, { ...p, id: key, payoutId: null });
+      const add = (key: string) => w.store.payments.set(key, { ...p, id: key, bookingId: anotherBooking(`booking-${key}`), payoutId: null });
       const plan = async (period: string) => rows((await planMonthlyPayouts(w.deps, { minimumByCurrency: { USD: 100 } }, period)).body["report"])[0]!;
       hoursPass(24 * 100);
       add("next");
@@ -1753,6 +1773,8 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     ["a Finance review", "segment_settlement_review", async () => { w.store.bookings.set(BOOKING, { ...w.store.bookings.get(BOOKING)!, settlementHold: true }); }],
     ["an internal hold", "segment_settlement_review", async () => { w.store.internalHolds.add(BOOKING); }],
     ["an internal hold that cannot be read", "payments_unreadable", async () => { w.store.failNext("internalHold"); }],
+    ["another payment of its booking", "booking_paid_twice", async () => { paidAgain(); }],
+    ["the other payments of its booking cannot be read", "payments_unreadable", async () => { w.store.failNext("listPaymentsForBooking"); }],
     ["a charge that belongs to another payout", "payments_changed", async () => { w.store.payments.set(charge().id, { ...charge(), payoutId: "another" }); }],
     ["payments that cannot be read", "payments_unreadable", async () => { w.store.failNext("listPaymentsForPayout"); }],
     ["refunds that cannot be read", "payments_unreadable", async () => { w.store.failNext("listRefundsForPayment"); }],
@@ -1772,13 +1794,260 @@ describe("payout eligibility is current and bound to the recorded provider", () 
       if (expected === "carried_forward") {
         assert.equal(w.store.payouts.get(payoutId)?.state, "canceled");
         assert.equal(charge().payoutId, null);
-      } else if (change === "a refund that has landed") {
-        // What is left is planned again, so the plan made on the old amount lets its charge go.
+      } else if (change === "a refund that has landed" || expected === "segment_settlement_review" || expected === "booking_paid_twice") {
+        // What is left is planned again, so the plan made on the old amount lets its charge go. A hold can last, and so can a
+        // booking that was paid twice: whatever else was in the payout does not wait for it.
         assert.deepEqual([w.store.payouts.get(payoutId)?.state, charge().payoutId], ["carried_forward", null]);
       } else assert.deepEqual(w.store.payouts.get(payoutId), planned);
       assert.deepEqual(w.fake.control.balances().paidOut, paidOut);
     });
   }
+
+  /** Another payment of the same booking that the provider took as well, usually an earlier attempt that went through late. */
+  function paidAgain(over: Partial<BookingPaymentRecord> = {}): void {
+    w.store.payments.set("late", { ...charge(), id: "late", idempotencyKey: "late", intentRef: "pi_late", attemptNo: 2, payoutId: null, ...over });
+  }
+  const allBack = () => ({ state: "refunded" as const, amountRefundedMinor: charge().amountCapturedMinor, platformFeeRefundedMinor: charge().platformFeeCollectedMinor });
+  function itsRefund(over: Partial<RefundRecord> = {}): void {
+    const at = w.deps.now().toISOString();
+    w.store.refunds.set("back", { id: "back", bookingPaymentId: "late", provider: "fake", idempotencyKey: "rab-refund:late:full", refundRef: "re_late", state: "succeeded", reason: "support_decision", amountMinor: null, currency: "USD",
+      refundPlatformFee: true, requestedByRole: "admin", requestedByPartyId: null, lastSnapshot: null, createdAt: at, updatedAt: at, ...over });
+  }
+  /** A dispute of the other payment was lost, about this much, and Portava gave its fee back. `later`: what a later report says that does not fit. */
+  function lostAgain(amountMinor: number, later: "won" | null = null): void {
+    const facts = { amountMinor, currency: "USD", updatedAt: w.clock.now.toISOString() };
+    paidAgain({ state: "reversed", platformFeeRefundedMinor: charge().platformFeeCollectedMinor });
+    w.store.disputeEvidence.set("late", { dp_late: { accepted: { state: "lost", ...facts }, reconcile: later && { state: later, ...facts, reason: "outcome_changed" } } });
+  }
+  const BOTH = (first: string) => [{ paymentId: first, reason: "booking_paid_twice" }, { paymentId: "late", reason: "booking_paid_twice" }];
+  const planAugust = async () => { const { body } = await planMonthlyPayouts(w.deps, { minimumByCurrency: { USD: 100 } }, "2026-08"); return { planned: rows(body["report"]).map((l) => [l.result, l.amountMinor, l.paymentCount]), waits: body["ineligible"] as unknown }; };
+
+  for (const [what, happen, waits] of [
+    ["holds money too", () => paidAgain(), BOTH],
+    ["went back in part", () => { paidAgain({ state: "partially_refunded", amountRefundedMinor: 1100 }); itsRefund({ amountMinor: 1100 }); }, BOTH],
+    ["is to go back, and the provider has not confirmed it", () => { paidAgain(); itsRefund({ state: "pending" }); }, (first: string) => [{ paymentId: first, reason: "booking_paid_twice" }, { paymentId: "late", reason: "refund_pending" }]],
+    ["was refunded, and the refund failed at the bank", () => { paidAgain(); itsRefund({ state: "failed" }); }, (first: string) => [{ paymentId: first, reason: "booking_paid_twice" }, { paymentId: "late", reason: "refund_failed" }]],
+    ["went back, and no refund recorded here says who decided it", () => paidAgain(allBack()), (first: string) => [{ paymentId: first, reason: "booking_paid_twice" }]],
+    ["was refunded, and that is not booked yet", () => { paidAgain(); itsRefund(); }, (first: string) => [{ paymentId: first, reason: "booking_paid_twice" }, { paymentId: "late", reason: "refund_pending" }]],
+    ["went back by hand, after a refund here was refused", () => { paidAgain(allBack()); itsRefund({ state: "refused", refundRef: null }); }, (first: string) => [{ paymentId: first, reason: "booking_paid_twice" }]],
+    ["went back, and only a part of it by a refund recorded here", () => { paidAgain(allBack()); itsRefund({ amountMinor: 1100 }); }, (first: string) => [{ paymentId: first, reason: "booking_paid_twice" }]],
+    ["was taken back by a lost dispute", () => paidAgain({ state: "reversed" }), (first: string) => [{ paymentId: first, reason: "booking_paid_twice" }, { paymentId: "late", reason: "not_settled" }]],
+  ] as const) {
+    it(`a booking is paid once: another payment of it ${what}, so nobody is paid for it yet`, async () => {
+      const first = await finalisedPayment();
+      happen();
+      assert.deepEqual(await planAugust(), { planned: [], waits: waits(first) });
+      assert.deepEqual([charge().payoutId, w.store.payments.get("late")!.payoutId], [null, null]);
+    });
+  }
+
+  /** What Finance decided about the second payments of the booking, each time with the lost disputes as they stand now. */
+  const decided = (...list: Array<[paymentId: string, outcome: "returned" | "replacement", replacesId?: string]>) => {
+    const value = list.map(([paymentId, outcome, replacesId], n): DuplicateDecision => ({
+      id: `d${n}`, paymentId, outcome, replacesId: replacesId ?? null, stays: replacesId ? [paymentId] : [...w.store.payments.values()].filter((o) => o.bookingId === BOOKING && o.id !== paymentId).map((o) => o.id),
+      lost: Object.entries(w.store.disputeEvidence.get(replacesId ?? paymentId) ?? {}).flatMap(([disputeRef, { accepted }]) => (accepted?.state === "lost" ? [{ disputeRef, amountMinor: accepted.amountMinor, updatedAt: accepted.updatedAt }] : [])),
+    }));
+    w.deps = { ...w.deps, duplicates: { forBooking: async (id) => ({ ok: true, value: id !== BOOKING ? [] : value }) } };
+  };
+
+  for (const [how, happen] of [
+    ["by a refund recorded here", () => { paidAgain(allBack()); itsRefund(); }], ["by hand", () => paidAgain(allBack())], ["by a lost dispute", () => lostAgain(4400)],
+    ["by a refund of a part and a lost dispute about the rest", () => { lostAgain(3300); w.store.payments.set("late", { ...w.store.payments.get("late")!, amountRefundedMinor: 1100 }); itsRefund({ amountMinor: 1100 }); }],
+  ] as const) {
+    it(`a booking is paid once: the other payment went back in full ${how}. That settles nothing, and Finance's decision does`, async () => {
+      const first = await finalisedPayment(), waits = async () => ((await planAugust()).waits as Array<{ paymentId: string; reason: string }>).filter((x) => x.paymentId === first).map((x) => x.reason);
+      happen();
+      assert.deepEqual(await waits(), ["booking_paid_twice"]);
+      for (const about of [[first, "returned"], ["late", "replacement", first], ["another", "returned"]] as const) {
+        decided([...about] as [string, "returned" | "replacement", string?]);
+        assert.deepEqual(await waits(), ["booking_paid_twice"], `a decision about something else: ${about.join()}`);
+      }
+      decided(["late", "returned"]);
+      assert.deepEqual((await planAugust()).planned, [["planned", 3600, 1]]);
+      assert.deepEqual([w.store.payments.get(first)!.payoutId !== null, w.store.payments.get("late")!.payoutId], [true, null]);
+    });
+  }
+
+  it("a booking is paid once: Finance decided that the second payment takes the place of the first, and the Buddy is paid by the second", async () => {
+    const first = await finalisedPayment();
+    paidAgain();
+    w.store.payments.set(first, { ...w.store.payments.get(first)!, ...allBack() }); itsRefund({ bookingPaymentId: first, idempotencyKey: `rab-refund:${first}:full` });
+    for (const about of [null, "another"]) {
+      if (about) decided(["late", "replacement", about]);
+      assert.deepEqual(await planAugust(), { planned: [], waits: [{ paymentId: "late", reason: "booking_paid_twice" }] }, about ? "approved in the place of another payment" : "nothing was decided");
+    }
+    decided(["late", "replacement", first]);
+    assert.deepEqual(await planAugust(), { planned: [["planned", 3600, 1]], waits: [] });
+    assert.deepEqual([w.store.payments.get(first)!.payoutId, w.store.payments.get("late")!.payoutId !== null], [null, true]);
+  });
+
+  it("a decision holds only while the money is gone: not before all of it is back, and not after a refund failed at the bank", async () => {
+    const first = await finalisedPayment(), wait = [{ paymentId: first, reason: "booking_paid_twice" }];
+    for (const [what, happen] of [
+      ["nothing went back", () => paidAgain()], ["a part went back", () => { paidAgain({ state: "partially_refunded", amountRefundedMinor: 4399 }); itsRefund({ amountMinor: 4399 }); }],
+      ["the refund failed, and the provider's total says so", () => { paidAgain(); itsRefund({ state: "failed" }); }], ["the refund failed, and the provider still counts it", () => { paidAgain(allBack()); itsRefund({ state: "failed" }); }],
+      ["a dispute was lost, about a part of it", () => lostAgain(4399)], ["a later report contradicts the lost dispute", () => lostAgain(4400, "won")], ["it is reversed, and nothing says how much was lost", () => paidAgain({ state: "reversed" })],
+      ["another refund of it is on its way", () => { paidAgain(allBack()); itsRefund({ state: "pending" }); }],
+    ] as const) {
+      happen(); decided(["late", "returned"]);
+      const got = await planAugust();
+      assert.deepEqual([got.planned, (got.waits as typeof wait).filter((x) => x.paymentId === first)], [[], wait], what);
+      w.store.payments.delete("late"); w.store.refunds.delete("back"); w.store.disputeEvidence.delete("late");
+    }
+  });
+
+  /** The first payment was lost in a dispute, and the second one is there. Returns the first one's id. */
+  async function firstLost(amountMinor = 4400): Promise<string> {
+    const first = await finalisedPayment(), of = w.store.payments.get(first)!;
+    paidAgain();
+    w.store.payments.set(first, { ...of, state: "reversed", platformFeeRefundedMinor: of.platformFeeCollectedMinor });
+    w.store.disputeEvidence.set(first, { dp_first: { accepted: { state: "lost", amountMinor, currency: "USD", updatedAt: w.clock.now.toISOString() }, reconcile: null } });
+    return first;
+  }
+  const secondWaits = async () => ((await planAugust()).waits as Array<{ paymentId: string; reason: string }>).find((x) => x.paymentId === "late")?.reason ?? null;
+
+  it("the first payment was lost in a dispute: the second one waits until Finance approves it as the replacement of that payment, and both stay on record", async () => {
+    const first = await firstLost(), before = structuredClone([w.store.payments.get(first), w.store.disputeEvidence.get(first)]);
+    for (const [what, ...list] of [
+      ["nothing was decided"], ["it takes the place of another payment", ["late", "replacement", "another"]], ["another payment takes the place of the first", ["another", "replacement", first]],
+      ["the first takes the place of itself", [first, "replacement", first]], ["the first takes the place of the second", [first, "replacement", "late"]],
+    ] as ReadonlyArray<[string, ...Parameters<typeof decided>]>) {
+      decided(...list);
+      assert.deepEqual([(await planAugust()).planned, await secondWaits()], [[], "booking_paid_twice"], what);
+    }
+    decided(["late", "replacement", first]);
+    assert.deepEqual((await planAugust()).planned, [["planned", 3600, 1]], "the Buddy is paid once");
+    assert.ok(w.store.payments.get("late")!.payoutId, "by the second payment");
+    assert.deepEqual([[w.store.payments.get(first), w.store.disputeEvidence.get(first)], w.store.payments.get("late")!.amountCapturedMinor, w.store.refunds.size], [before, 4400, 0], "nothing was changed or refunded");
+  });
+
+  for (const [what, turn] of [
+    ["a later report says that it was won", (first: string) => { const e = w.store.disputeEvidence.get(first)!["dp_first"]!; w.store.disputeEvidence.set(first, { dp_first: { ...e, reconcile: { ...e.accepted!, state: "won", reason: "outcome_changed" } } }); }],
+    ["Finance recorded that it was won", (first: string) => { won(first); }],
+    ["it was won, and then the money was refunded", (first: string) => { won(first); w.store.payments.set(first, { ...w.store.payments.get(first)!, ...allBack() }); }],
+    ["it was won, and lost again later", (first: string) => { const e = w.store.disputeEvidence.get(first)!["dp_first"]!.accepted!; w.store.disputeEvidence.set(first, { dp_first: { accepted: { ...e, updatedAt: new Date(Date.parse(e.updatedAt) + 60_000).toISOString() }, reconcile: null } }); }],
+    ["the bank changed the amount", (first: string) => { const e = w.store.disputeEvidence.get(first)!["dp_first"]!.accepted!; w.store.disputeEvidence.set(first, { dp_first: { accepted: { ...e, amountMinor: 4399 }, reconcile: null } }); }],
+    ["another dispute of the payment is unclear", (first: string) => { const e = w.store.disputeEvidence.get(first)!; w.store.disputeEvidence.set(first, { ...e, dp_other: { accepted: null, reconcile: { ...e["dp_first"]!.accepted!, reason: "exceeds_charge" } } }); }],
+  ] as const) {
+    it(`Finance approved a replacement for a payment lost in a dispute, and then ${what}: the case is Finance's again, also when the payout was planned`, async () => {
+      const first = await firstLost();
+      decided(["late", "replacement", first]);
+      await planAugust();
+      const payoutId = w.store.payments.get("late")!.payoutId!, paidOut = w.fake.control.balances().paidOut;
+      assert.ok(payoutId);
+      turn(first);
+      assert.deepEqual([await runOnce(payoutId), w.fake.control.balances().paidOut], [{ payoutId, result: "booking_paid_twice" }, paidOut]);
+      const got = await planAugust();
+      assert.deepEqual([got.planned, await secondWaits(), w.store.payments.get(first)!.payoutId], [[], "booking_paid_twice", null], "neither payment is paid out");
+    });
+  }
+  function won(first: string): void {
+    const e = w.store.disputeEvidence.get(first)!["dp_first"]!.accepted!;
+    w.store.disputeEvidence.set(first, { dp_first: { accepted: { ...e, state: "won" }, reconcile: null } });
+    w.store.payments.set(first, { ...w.store.payments.get(first)!, state: "succeeded", platformFeeRefundedMinor: 0 });
+  }
+
+  it("the case that came back to Finance is settled by a new decision about what is so now, and by nothing else", async () => {
+    const first = await firstLost();
+    decided(["late", "replacement", first]);
+    won(first); w.store.payments.set(first, { ...w.store.payments.get(first)!, ...allBack() });
+    assert.equal(await secondWaits(), "booking_paid_twice", "the money is gone again, and the old decision was about the dispute");
+    decided(["late", "replacement", first]);
+    assert.deepEqual((await planAugust()).planned, [["planned", 3600, 1]]);
+  });
+
+  it("a report contradicted the loss, and Finance confirmed with Stripe that it was lost all the same: nothing was reversed, so the approval counts again", async () => {
+    const first = await firstLost(), was = w.store.disputeEvidence.get(first)!, { accepted } = was["dp_first"]!, at = new Date(Date.parse(accepted!.updatedAt) + 60_000).toISOString();
+    decided(["late", "replacement", first]);
+    w.store.disputeEvidence.set(first, { dp_first: { accepted, reconcile: { ...accepted!, state: "won", updatedAt: at, reason: "outcome_changed" } } });
+    assert.equal(await secondWaits(), "booking_paid_twice");
+    w.store.disputeEvidence.set(first, settledEvidence(w.store.disputeEvidence.get(first)!, "dp_first", { ...accepted!, updatedAt: at }));
+    assert.deepEqual((await planAugust()).planned, [["planned", 3600, 1]]);
+  });
+
+  it("a decision about a refund says nothing about a dispute that was lost later, and one dispute does not count twice", async () => {
+    const first = await firstLost(2200), of = w.store.payments.get(first)!, lost = { disputeRef: "dp_first", amountMinor: 2200, updatedAt: w.clock.now.toISOString() };
+    const by = (list: DuplicateDecision["lost"]) => { w.deps = { ...w.deps, duplicates: { forBooking: async () => ({ ok: true, value: [{ id: "d", paymentId: "late", outcome: "replacement", replacesId: first, lost: list, stays: ["late"] }] }) } }; };
+    by([lost, lost]);
+    assert.equal(await secondWaits(), "booking_paid_twice", "half of the money, named twice");
+    w.store.payments.set(first, { ...of, amountRefundedMinor: 2200 });
+    by([]);
+    assert.equal(await secondWaits(), "booking_paid_twice", "the decision does not name the dispute");
+    by([lost]);
+    assert.deepEqual((await planAugust()).planned, [["planned", 3600, 1]]);
+  });
+
+  it("the second payment was paid out before the dispute turned: the first one is not paid out beside it", async () => {
+    const first = await firstLost();
+    decided(["late", "replacement", first]);
+    await planAugust();
+    const payoutId = w.store.payments.get("late")!.payoutId!;
+    assert.equal(((await runOnce(payoutId)) as { result: string }).result, "requested");
+    won(first);
+    const got = await planAugust();
+    assert.deepEqual([got.planned, (got.waits as Array<{ paymentId: string }>).filter((x) => x.paymentId === first)], [[], [{ paymentId: first, reason: "booking_paid_twice" }]]);
+  });
+
+  it("three payments: each of the two that went back needs its own decision", async () => {
+    const first = await finalisedPayment();
+    paidAgain(allBack()); w.store.payments.set("later", { ...w.store.payments.get("late")!, id: "later", idempotencyKey: "later", intentRef: "pi_later", attemptNo: 3 });
+    decided(["late", "returned"]);
+    assert.deepEqual(await planAugust(), { planned: [], waits: [{ paymentId: first, reason: "booking_paid_twice" }] });
+    decided(["late", "returned"], ["later", "returned"]);
+    assert.deepEqual((await planAugust()).planned, [["planned", 3600, 1]]);
+  });
+
+  it("an attempt that took no money does not keep its booking waiting, and other bookings do not wait for one that was paid twice", async () => {
+    const first = await finalisedPayment();
+    paidAgain({ state: "canceled", amountCapturedMinor: 0, platformFeeCollectedMinor: 0 });
+    secondCharge();
+    assert.deepEqual(await planAugust(), { planned: [["planned", 7200, 2]], waits: [] });
+    const payoutId = w.store.payments.get(first)!.payoutId!;
+    paidAgain();
+    assert.deepEqual([await runOnce(payoutId), await planAugust()], [{ payoutId, result: "booking_paid_twice" }, { planned: [["planned", 3600, 1]], waits: BOTH(first) }]);
+    assert.notEqual(w.store.payments.get("second")!.payoutId, payoutId, "in a new payout");
+  });
+
+  it("a booking whose other payments cannot be read is not planned", async () => {
+    const first = await finalisedPayment(), before = w.deps;
+    paidAgain(allBack()); itsRefund();
+    w.deps = { ...before, duplicates: { forBooking: async () => ({ ok: false, detail: "scripted" }) } };
+    assert.deepEqual(await planAugust(), { planned: [], waits: [{ paymentId: first, reason: "booking_unreadable" }] }, "Finance's decisions");
+    w.deps = before; decided(["late", "returned"]);
+    for (const read of ["listPaymentsForBooking", "listRefundsForPayment", "readDisputeEvidence"] as const) {
+      if (read === "readDisputeEvidence") { w.store.refunds.delete("back"); lostAgain(4400); decided(["late", "returned"]); }
+      const { store } = w.deps, deps = w.deps;
+      // The refunds of the payment itself can be read, and those of the other one cannot.
+      w.deps = { ...deps, store: { ...store, [read]: async (id: string) => (read === "listPaymentsForBooking" || id === "late" ? { ok: false, detail: "scripted" } : store[read](id)) } };
+      const got = await planAugust();
+      assert.deepEqual([got.planned, (got.waits as Array<{ paymentId: string }>).filter((x) => x.paymentId === first)], [[], [{ paymentId: first, reason: "booking_unreadable" }]], read);
+      w.deps = deps;
+    }
+  });
+
+  it("a payment that goes through late while the worker writes its mark: nothing is sent, and the next run gives the plan up", async () => {
+    const payoutId = await plannedPayout(), { store } = w.deps, seen = answering((real) => real());
+    w.deps = { ...w.deps, store: { ...store, transitionPayout: async (id, from, patch, expect) => {
+      const r = await store.transitionPayout(id, from, patch, expect);
+      if (patch.failureCode === "no_answer_recorded") paidAgain();
+      return r;
+    } } };
+    const is = () => [w.store.payouts.get(payoutId)!.state, w.store.payouts.get(payoutId)!.failureCode, charge().payoutId];
+    assert.deepEqual([await runOnce(payoutId), is()], [{ payoutId, result: "booking_paid_twice" }, ["planned", null, payoutId]]);
+    assert.deepEqual([await runOnce(payoutId), is(), seen.requests], [{ payoutId, result: "booking_paid_twice" }, ["carried_forward", null, null], 0]);
+  });
+
+  it("a hold that comes while the worker writes its mark: nothing is sent, and the next run gives the plan up", async () => {
+    const payoutId = await plannedPayout(), { store } = w.deps, seen = answering((real) => real());
+    w.deps = { ...w.deps, store: { ...store, transitionPayout: async (id, from, patch, expect) => {
+      const r = await store.transitionPayout(id, from, patch, expect);
+      if (patch.failureCode === "no_answer_recorded") w.store.internalHolds.add(BOOKING);
+      return r;
+    } } };
+    const is = () => [w.store.payouts.get(payoutId)!.state, w.store.payouts.get(payoutId)!.failureCode, charge().payoutId];
+    assert.deepEqual([await runOnce(payoutId), is()], [{ payoutId, result: "segment_settlement_review" }, ["planned", null, payoutId]]);
+    assert.deepEqual([await runOnce(payoutId), is(), seen.requests], [{ payoutId, result: "segment_settlement_review" }, ["carried_forward", null, null], 0]);
+  });
 
   it("a refund the books have not heard of keeps its charge out of the plan", async () => {
     const paymentId = await finalisedPayment();
@@ -2373,11 +2642,57 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     assert.equal([...w.store.payments.values()].filter((p) => p.payoutId === payoutId).length, 1);
   });
 
+  // The test above never gets to its third answer, because a worker asks once. In these the conflict is the first answer.
+  it("the provider had this payout's key for another request: it may have left, so it stays open, keeps its charges and is not asked for again", async () => {
+    const payoutId = await plannedPayout(), plan = structuredClone(w.store.payouts.get(payoutId)!);
+    const older = { idempotencyKey: plan.idempotencyKey, kind: "payout" as const, recipientRef: plan.recipientRef, amount: { amountMinor: plan.amountMinor - 1, currency: plan.currency }, reference: { kind: "rab_monthly_payout" as const, id: payoutId } };
+    assert.equal((await w.deps.provider.requestPayout(older)).status, "ok", "an older server had another amount");
+    const balances = w.fake.control.balances(), seen = answering((real) => real());
+    for (let run = 0; run < 2; run++) {
+      assert.deepEqual(await runOnce(payoutId), { payoutId, result: "outcome_unknown", unresolved: "payout_outcome_unknown" });
+      assert.deepEqual([w.store.payouts.get(payoutId)!.state, w.store.payouts.get(payoutId)!.failureCode, [...w.store.payments.values()].filter((p) => p.payoutId === payoutId).length], ["planned", "no_answer_recorded", 1]);
+      hoursPass(30);
+    }
+    assert.deepEqual([seen.requests, w.fake.control.balances()], [1, balances]);
+  });
+
+  it("the provider had this refund's key for another request: it may have been made, so it stays open and no other refund is recorded", async () => {
+    await finalisedPayment();
+    const { provider } = w.deps;
+    let asked = 0;
+    w.deps = { ...w.deps, provider: { ...provider, refundPayment: async (request) => {
+      if (++asked === 1) assert.equal((await provider.refundPayment({ ...request, amountMinor: 1099 })).status, "ok", "an older server had another amount");
+      return provider.refundPayment(request);
+    } } };
+    const first = await part();
+    assert.deepEqual([first.httpStatus, first.body["reason"], first.body["unresolved"], recorded()], [422, "idempotency_conflict", "refund_outcome_unknown", [["pending", false]]]);
+    pastLease(w);
+    const again = await part();
+    assert.deepEqual([again.httpStatus, again.body["unresolved"], recorded()], [422, "refund_outcome_unknown", [["pending", false]]]);
+  });
+
+  it("another total of the fee was asked for a moment ago: the provider's event about the refund is sent again until the fee is back", async () => {
+    seedBooking(w);
+    const paymentId = await paidBooking(w);
+    w.store.payments.set(paymentId, { ...w.store.payments.get(paymentId)!, refundAllocation: { taxCreditMinor: 280, commissionCreditMinor: 280 } });
+    const { provider } = w.deps;
+    let conflicts = 2;
+    w.deps = { ...w.deps, provider: { ...provider, returnPlatformFee: async (request) => conflicts-- > 0
+      ? { status: "failed" as const, provider: provider.id, reason: "idempotency_conflict" as const, retriable: false, detail: "scripted" } : provider.returnPlatformFee(request) } };
+    const r = await settleReviewedSegment(w.deps, { bookingId: BOOKING, adminUserId: ADMIN }, { state: "refund_due", refundDueMinor: 3080 });
+    assert.deepEqual([r?.httpStatus, r?.body["platformFeeReturn"]], [202, "pending"]);
+    const [event, ...more] = w.fake.control.webhooks.deliver().filter((d) => /refund/.test(String(d.rawBody)));
+    assert.ok(event);
+    assert.equal((await processPaymentWebhook(w.deps, event)).httpStatus, 503, "not done: the provider sends it again");
+    for (const d of [event, ...more]) assert.equal((await processPaymentWebhook(w.deps, d)).httpStatus, 200);
+    assert.equal(w.store.payments.get(paymentId)!.platformFeeRefundedMinor, 560);
+  });
+
   // ── Two plans at once ─────────────────────────────────────────────────────
   const POLICY = { minimumByCurrency: { USD: 100 } };
-  /** A second charge of the same Buddy, paid like the first. */
+  /** A charge of the same Buddy for another booking, paid like the first. */
   function secondCharge(): string {
-    w.store.payments.set("second", { ...charge(), id: "second", idempotencyKey: "second", intentRef: "pi_second", attemptNo: 2 });
+    w.store.payments.set("second", { ...charge(), id: "second", bookingId: anotherBooking("booking-2"), idempotencyKey: "second", intentRef: "pi_second" });
     return "second";
   }
   const tied = () => Object.fromEntries([...w.store.payments.values()].map((p) => [p.id, p.payoutId]));
@@ -2391,6 +2706,102 @@ describe("payout eligibility is current and bound to the recorded provider", () 
     return planMonthlyPayouts({ ...deps, store: { ...store, ...patched } }, POLICY, "2026-09");
   }
   const october = () => { w.clock.now = new Date("2026-10-03T12:00:00.000Z"); };
+
+  /** The database keeps these charges out of every payout, as it does when a review was opened after the planner had looked. */
+  function keepsOut(...ids: string[]): void { refusesBy("write refused", ...ids); }
+  /** And says why. */
+  function refusesBy(detail: string, ...ids: string[]): void {
+    const { store } = w.deps;
+    w.deps = { ...w.deps, store: { ...store, movePaymentToPayout: async (held, payoutId, updatedAt) => (payoutId !== null && ids.includes(held.id) ? { ok: false, conflict: false, detail } : store.movePaymentToPayout(held, payoutId, updatedAt)) } };
+  }
+  /** Another Buddy with a paid booking. Their charge comes after those of the first one. */
+  async function otherBuddy(): Promise<string> {
+    const onboarded = await startRecipientOnboarding(w.deps, { userId: "other-buddy", country: "US", settlementCurrency: "USD", returnUrl: "app://ok", refreshUrl: "app://again" });
+    const recipientRef = String(onboarded.body["recipientRef"]);
+    w.fake.control.setRecipientOnboarding(recipientRef, "verified"); await deliverAll(w);
+    w.store.payments.set("theirs", { ...charge(), id: "theirs", bookingId: anotherBooking("booking-3"), idempotencyKey: "theirs", intentRef: "pi_theirs", recipientRef, recipientPartyId: partyIdFor("other-buddy") });
+    return "theirs";
+  }
+
+  it("the database keeps one charge out of the payout: the Buddy's other charge and every other Buddy are planned, and no plan is left half-way", async () => {
+    for (const interrupted of [false, true]) for (const nth of [0, 1]) {
+      w = world();
+      const both = [await finalisedPayment(), secondCharge()], kept = both[nth]!, second = both[1 - nth]!, theirs = await otherBuddy();
+      october();
+      if (interrupted) { w.store.failNext("movePaymentToPayout"); assert.equal((await planMonthlyPayouts(w.deps, POLICY, "2026-09")).httpStatus, 503); }
+      const without = w.deps;
+      keepsOut(kept);
+      for (let run = 0; run < 3; run++) {
+        const plan = await planMonthlyPayouts(w.deps, POLICY, "2026-09");
+        assert.deepEqual([plan.httpStatus, plan.body["ineligible"]], [200, run === 0 ? [{ paymentId: kept, reason: "held_by_the_database" }] : []], `run ${run}`);
+        assert.deepEqual(rows(plan.body["report"]).map((l) => [l.result, l.reason, l.amountMinor]), run === 0 ? [["planned", null, 3600], ["planned", null, 3600]] : [["skipped", "already_planned", 3600]], `run ${run}: the month is planned, and a charge that was kept out waits for the next one`);
+        const live = [...w.store.payouts.values()].filter((p) => p.state === "planned");
+        assert.deepEqual(live.map((p) => p.bookingPaymentIds).sort(), [[second], [theirs]].sort());
+        assert.deepEqual([tied()[kept], live.map((p) => p.id).sort()], [null, [tied()[second], tied()[theirs]].sort()]);
+      }
+      const mine = tied()[second]!;
+      assert.deepEqual(await runOnce(mine), { payoutId: mine, result: "requested" });
+      w.deps = without; w.clock.now = new Date("2026-11-03T12:00:00.000Z");
+      assert.deepEqual(rows((await planMonthlyPayouts(w.deps, POLICY, "2026-10")).body["report"]).map((l) => [l.result, l.amountMinor]), [["planned", 3600]], "nothing holds it any more");
+    }
+  });
+
+  it("the database does not let a planned payout leave because of one booking: the plan is taken back, and the Buddy's other charge is paid by the next one", async () => {
+    for (const name of ["second_payment_undecided", "duplicate_capture_reconciliation_required"]) for (const lost of [false, true]) {
+      w = world();
+      const kept = await finalisedPayment(), second = await secondCharge();
+      october();
+      await planMonthlyPayouts(w.deps, POLICY, "2026-08");
+      const first = tied()[kept]!, without = w.deps, { store } = w.deps, seen = answering((real) => real());
+      assert.deepEqual(tied(), { [kept]: first, [second]: first });
+      // The database looks at the charges of the payout, as its rule does. This server knows nothing of it.
+      let refused = 0;
+      w.deps = { ...w.deps, store: { ...store, transitionPayout: async (id, from, patch, expect) => (patch.failureCode === "no_answer_recorded" && tied()[kept] === id ? (refused++, { ok: false, conflict: false, detail: name }) : store.transitionPayout(id, from, patch, expect)) } };
+      const word = name === "second_payment_undecided" ? "write refused" : name;
+      refusesBy(word, kept);
+      const told = async (own: string[]) => rows((await executePlannedPayouts(w.deps, [first], new Set(own))).body["results"])[0] as unknown;
+      if (lost) {
+        // The plan is taken back, and its charges cannot be let go yet: that is said, and running it again finishes it.
+        w.store.failNext("movePaymentToPayout");
+        assert.deepEqual([await told([]), w.store.payouts.get(first)!.state], [{ payoutId: first, result: name, unresolved: "payout_not_settled" }, "carried_forward"]);
+      } else assert.deepEqual(await told([]), { payoutId: first, result: name });
+      assert.deepEqual([await told([]), refused, seen.requests, tied()], [{ payoutId: first, result: "skipped_carried_forward" }, 1, 0, { [kept]: null, [second]: null }]);
+      const next = await planMonthlyPayouts(w.deps, POLICY, "2026-09");
+      assert.deepEqual([next.httpStatus, next.body["ineligible"]], [200, [{ paymentId: kept, reason: word === "write refused" ? "held_by_the_database" : word }]]);
+      const mine = tied()[second]!;
+      assert.deepEqual([await runOnce(mine), w.store.payouts.get(mine)!.amountMinor, tied()[kept]], [{ payoutId: mine, result: "requested" }, 3600, null]);
+      w.deps = without; w.clock.now = new Date("2026-11-03T12:00:00.000Z");
+      assert.deepEqual(rows((await planMonthlyPayouts(w.deps, POLICY, "2026-10")).body["report"]).map((l) => [l.result, l.amountMinor]), [["planned", 3600]], "decided, it is paid as well");
+    }
+  });
+
+  it("an administrator is not told that the database holds their own booking", async () => {
+    for (const name of ["second_payment_undecided", "duplicate_capture_reconciliation_required"]) for (const [own, said] of [[BOOKING, "payments_changed"], ["another", name]] as const) {
+      w = world();
+      const paymentId = await finalisedPayment();
+      october();
+      await planMonthlyPayouts(w.deps, POLICY, "2026-08");
+      const payoutId = tied()[paymentId]!, { store } = w.deps;
+      w.deps = { ...w.deps, store: { ...store, transitionPayout: async (id, from, patch, expect) => (patch.failureCode === "no_answer_recorded" ? { ok: false, conflict: false, detail: name } : store.transitionPayout(id, from, patch, expect)) } };
+      assert.deepEqual(rows((await executePlannedPayouts(w.deps, [payoutId], new Set([own]))).body["results"]), [{ payoutId, result: said }]);
+    }
+  });
+
+  it("nor when another run takes that plan back in between, so that nobody can see any more whose charges were in it", async () => {
+    w = world();
+    const paymentId = await finalisedPayment();
+    october();
+    await planMonthlyPayouts(w.deps, POLICY, "2026-08");
+    const payoutId = tied()[paymentId]!, { store } = w.deps, name = "second_payment_undecided";
+    let others: unknown = null;
+    w.deps = { ...w.deps, store: { ...store, transitionPayout: async (id, from, patch, expect) => {
+      if (patch.failureCode !== "no_answer_recorded") return store.transitionPayout(id, from, patch, expect);
+      if (others === null) { others = "running"; others = rows((await executePlannedPayouts(w.deps, [payoutId])).body["results"]); }
+      return { ok: false, conflict: false, detail: name };
+    } } };
+    const told = rows((await executePlannedPayouts(w.deps, [payoutId], new Set([BOOKING]))).body["results"]);
+    assert.deepEqual([others, tied()[paymentId], told], [[{ payoutId, result: name }], null, [{ payoutId, result: "payments_changed" }]]);
+  });
 
   it("a charge planned and sent in another month in between stays in that payout, and the new one cannot be sent", async () => {
     const paymentId = await finalisedPayment();

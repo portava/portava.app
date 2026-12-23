@@ -5,6 +5,9 @@
 -- open-attempt rule, whose function body it replaces) and Finance's two answers (Chat 02), which this file only reads:
 --   rab_finance_obligation(booking)          what the traveller still has to pay, for which revision, and which captures it counted
 --   rab_finance_duplicate_decision(payment)  what was decided about a second capture
+-- and after Finance's refusal to write off the loss of a payment that another one replaces (payment_replaced in rab_write_off_debt).
+-- and its hold on what a dispute brings back that is won after the second payment has left (rab_credit_waits in rab_charge_position).
+-- A first payment that had been paid out can be replaced, and without these two the Buddy could keep both.
 -- Until Chat 02 has them, tests load a stand-in (bookingFinanceStandIn.sql). It does not use bookingCaptureRehearsal.sql and
 -- cannot stand beside it: both decide what a second capture is.
 --
@@ -24,6 +27,21 @@ BEGIN
  IF to_regclass('public.rab_material_changes') IS NULL OR to_regprocedure('public.rab_one_open_attempt()') IS NULL
    OR to_regprocedure('public.rab_finance_obligation(uuid)') IS NULL OR to_regprocedure('public.rab_finance_duplicate_decision(uuid)') IS NULL THEN
   RAISE EXCEPTION 'supplementary_capture_prerequisite_missing'; END IF;
+ IF to_regprocedure('public.rab_debt_is_repaid(uuid)') IS NULL OR NOT EXISTS (SELECT FROM pg_proc
+   WHERE oid=to_regprocedure('public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text)') AND prosrc LIKE '%payment_replaced%')
+ THEN RAISE EXCEPTION 'supplementary_capture_prerequisite_missing' USING HINT='rab_write_off_debt has to refuse a payment that was replaced.'; END IF;
+ IF to_regprocedure('public.rab_credit_waits(public.rent_buddy_booking_payments)') IS NULL OR NOT EXISTS (SELECT FROM pg_proc
+   WHERE oid=to_regprocedure('public.rab_charge_position(public.rent_buddy_booking_payments)') AND prosrc LIKE '%rab_credit_waits%')
+ THEN RAISE EXCEPTION 'supplementary_capture_prerequisite_missing' USING HINT='rab_charge_position has to hold what a replaced payment gets back.'; END IF;
+ -- Older versions of Finance's rules have all of the above as well. Only later ones have this.
+ IF to_regprocedure('public.rab_paid_by_another(public.rent_buddy_booking_payments)') IS NULL OR NOT EXISTS (SELECT FROM pg_proc
+   WHERE oid=to_regprocedure('public.rab_charge_with(public.rent_buddy_booking_payments,text[],bigint)') AND prosrc LIKE '%rab_paid_by_another%')
+ THEN RAISE EXCEPTION 'supplementary_capture_prerequisite_missing' USING HINT='rab_charge_with has to take off a write-off what another payment for the same thing brings in later.'; END IF;
+ -- And only the corrected one has both of these.
+ IF to_regprocedure('public.rab_payment_was_for(public.rent_buddy_booking_payments)') IS NULL OR to_regprocedure('public.rab_payment_made_for(public.rent_buddy_booking_payments)') IS NULL
+   OR NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure('public.rab_paid_for_the_same(public.rent_buddy_booking_payments)') AND prosrc LIKE '%rab_payment_was_for%')
+   OR NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure('public.rab_payment_was_for(public.rent_buddy_booking_payments)') AND prosrc LIKE '%rab_payment_made_for%')
+ THEN RAISE EXCEPTION 'supplementary_capture_prerequisite_missing' USING HINT='rab_paid_for_the_same has to know what a payment was taken for, also once it counts for nothing.'; END IF;
  IF to_regclass('public.rab_duplicate_capture_reports') IS NOT NULL THEN RAISE EXCEPTION 'capture_rehearsal_present'; END IF;
 END $pre$;
 
@@ -119,9 +137,7 @@ CREATE FUNCTION public.rab_replacement_stands(p_payment uuid) RETURNS boolean
  WITH RECURSIVE before(id) AS (
   SELECT replaces_id FROM public.rab_payment_replacements WHERE payment_id=p_payment
   UNION SELECT r.replaces_id FROM before JOIN public.rab_payment_replacements r ON r.payment_id=before.id)
- SELECT coalesce((SELECT NOT EXISTS (SELECT FROM before WHERE NOT public.rab_payment_returned(before.id))
-   -- A payout of the first one can be found later as well (see rab_record_replacement).
-   AND NOT EXISTS (SELECT FROM before JOIN public.rent_buddy_booking_payments o ON o.id=before.id WHERE o.payout_id IS NOT NULL) AND d.answer->>'outcome'='replacement' AND d.answer->>'decision' IS NOT NULL
+ SELECT coalesce((SELECT NOT EXISTS (SELECT FROM before WHERE NOT public.rab_payment_returned(before.id)) AND d.answer->>'outcome'='replacement' AND d.answer->>'decision' IS NOT NULL
    AND (d.answer->>'replaces')::uuid=r.replaces_id
   FROM public.rab_payment_replacements r CROSS JOIN LATERAL (SELECT public.rab_finance_duplicate_decision(r.payment_id) AS answer) d WHERE r.payment_id=p_payment),false) $stands$;
 
@@ -520,7 +536,9 @@ BEGIN
    -- A refund that Finance gave up with nothing paid changes nothing.
    OR EXISTS (SELECT FROM public.rab_refund_attempts(p.id) f WHERE f.state NOT IN ('failed','canceled') OR f.not_repeated_by IS NULL OR f.paid_outside_minor+f.given_up_by_hand_minor>0)
  THEN RETURN jsonb_build_object('refused','replacement_not_whole'); END IF;
- IF o.payout_id IS NOT NULL OR NOT public.rab_payment_returned(o.id) THEN RETURN jsonb_build_object('refused','replaced_payment_not_returned'); END IF;
+ -- It may have been paid out before it was lost. What the Buddy owes for it comes off the next payout. Finance's
+ -- rab_write_off_debt refuses to write that off until Finance has recorded that the second payment went back too.
+ IF NOT public.rab_payment_returned(o.id) THEN RETURN jsonb_build_object('refused','replaced_payment_not_returned'); END IF;
  INSERT INTO public.rab_payment_replacements(payment_id,replaces_id,decision_id) VALUES (p.id,o.id,(d->>'decision')::uuid);
  RETURN jsonb_build_object('payment',p.id,'replaces',o.id);
 END $replace$;

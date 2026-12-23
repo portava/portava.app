@@ -47,6 +47,7 @@ import type { PaymentSliceDeps, SliceOutcome } from "../services/payments/bookin
 import { paymentLedgerAdapter } from "../services/payments/bookingPayments/ledgerAdapter.js";
 import { supabaseBookingPaymentStore } from "../services/payments/bookingPayments/supabaseStore.js";
 import { confirmBookingPayment, quoteBookingPayment, startBookingCheckout } from "../services/payments/bookingPayments/checkout.js";
+import { listRefundChoices } from "../services/payments/bookingPayments/refundChoice.js";
 import { REFUND_TRIGGERS, requestBookingRefund, type RefundTrigger } from "../services/payments/bookingPayments/refunds.js";
 import { refreshRecipient, startRecipientOnboarding } from "../services/payments/bookingPayments/recipients.js";
 import { executePlannedPayouts, holdOrReleasePayout, payoutPolicyFromEnv, planMonthlyPayouts } from "../services/payments/bookingPayments/payouts.js";
@@ -192,6 +193,8 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     if (!REFUND_TRIGGERS.includes(trigger)) return sendError(res, "invalid_payload", `trigger must be one of ${REFUND_TRIGGERS.join(", ")}`);
     const amount = intOrUndefined(req.body?.amountMinor);
     if (amount === null) return sendError(res, "invalid_payload", "amountMinor must be a positive integer of minor units");
+    const paymentId = req.body?.paymentId;
+    if (paymentId !== undefined && (typeof paymentId !== "string" || !UUID.test(paymentId) || trigger !== "support_decision")) return sendError(res, "invalid_payload", "paymentId names one payment of the booking, and only for support_decision: every other reason refunds all of them");
     // Admin is decided from the verified token's profile, never from the body.
     let actorIsAdmin = false;
     if (trigger === "service_unavailable" || trigger === "safety_issue_upheld" || trigger === "support_decision") {
@@ -204,7 +207,7 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     const requestKey = await boundRequestKey(req, res, ctx.deps, ctx.userId, String(req.params.bookingId), "rab_refund", actorIsAdmin);
     if (requestKey === null) return;
     send(res, await requestBookingRefund(ctx.deps, {
-      bookingId: String(req.params.bookingId), actorUserId: ctx.userId, actorIsAdmin, trigger: trigger as RefundTrigger, amountMinor: amount, requestKey,
+      bookingId: String(req.params.bookingId), actorUserId: ctx.userId, actorIsAdmin, trigger: trigger as RefundTrigger, amountMinor: amount, requestKey, ...(paymentId && { paymentId: paymentId.toLowerCase() }),
     }));
   }));
 
@@ -223,6 +226,13 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     const ctx = await userCtx(req, res);
     if (!ctx) return;
     send(res, await refreshRecipient(ctx.deps, ctx.userId));
+  }));
+
+  // What support is shown before it refunds. It only reads, also at the provider.
+  router.get("/admin/rent-a-buddy/bookings/:bookingId/payments", asyncHandler(async (req, res) => {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    send(res, await listRefundChoices(makeDeps(admin.sc), String(req.params.bookingId)));
   }));
 
   router.post("/admin/rent-a-buddy/payouts/plan", asyncHandler(async (req, res) => {

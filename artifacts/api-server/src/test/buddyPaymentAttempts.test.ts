@@ -693,8 +693,11 @@ describe("two attempts, one or both captured", () => {
     assert.deepEqual([r.httpStatus, r.body["error"], r.body["openPayments"]], [409, "service_already_started", 1], JSON.stringify(r.body));
     await deliver();
     assert.deepEqual([row(first).amountCapturedMinor, row(second).amountCapturedMinor, row(second).state, payable(), bookingStatus()], [4400, 4400, "succeeded", 7200, "captured"]);
-    const back = await ask("support_decision", 4400);
+    const which = await ask("support_decision", 4400);
+    assert.deepEqual([which.httpStatus, which.body["error"], which.body["paymentIds"], refundsAtProvider()], [409, "payment_choice_required", [first.id, second.id], []]);
+    const back = await requestBookingRefund(deps, { bookingId: BOOKING, actorUserId: ADMIN, actorIsAdmin: true, trigger: "support_decision", amountMinor: 4400, paymentId: second.id });
     assert.equal(back.httpStatus, 202, JSON.stringify(back.body));
+    assert.deepEqual([...store.refunds.values()].map((x) => x.bookingPaymentId), [second.id]);
     await deliver();
     assert.deepEqual([refundsAtProvider().map((x) => x.amount), payable(), bookingStatus()], [[4400], 3600, "partial"]);
   });

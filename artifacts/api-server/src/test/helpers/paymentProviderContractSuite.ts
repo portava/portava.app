@@ -163,6 +163,25 @@ export function runPaymentProviderContract(label: string, make: () => ContractHa
       assert.ok(cap.platformFeeCollectedMinor > 0);
     });
 
+    it("K4b a payment says when its money was taken, the same in every later reading; one that was not taken, or was captured by hand, says nothing", async () => {
+      const h = make();
+      const read = async (i: PaymentIntentSnapshot) => okValue(await h.provider.getPaymentIntent(intentHandle(i)), "read");
+      const { created } = await captured(h, "k4b");
+      assert.equal(created.capturedAt, undefined);
+      const first = await read(created);
+      assert.ok(first.capturedAt && Date.parse(first.capturedAt) <= Date.parse(first.updatedAt), JSON.stringify(first));
+      okValue(await h.provider.refundPayment({ idempotencyKey: "k4b-refund", intent: intentHandle(created), amountMinor: 100, reason: "support_decision", refundPlatformFee: false, reverseTransfer: false }), "refund");
+      const later = await read(created);
+      assert.deepEqual([later.amountRefundedMinor, later.capturedAt], [100, first.capturedAt]);
+
+      const byHand = await charge(h, "k4b-manual", await verified(h, "r-k4b-manual"), { capture: "manual" });
+      okValue(await h.provider.confirmPaymentIntent({ idempotencyKey: "k4b-manual-confirm", intent: intentHandle(byHand), paymentMethodRef: "pm_card_visa", returnUrl: null }), "confirm");
+      assert.equal((await read(byHand)).capturedAt, undefined);
+      okValue(await h.provider.capturePaymentIntent({ idempotencyKey: "k4b-manual-capture", intent: intentHandle(byHand), amountMinor: "full", partial: null }), "capture");
+      const done = await read(byHand);
+      assert.deepEqual([done.state, done.capturedAt], ["succeeded", undefined]);
+    });
+
     it("K5 an open intent is cancelled; a captured one cannot be (illegal_state)", async () => {
       const h = make();
       const rec = await verified(h, "r-k5");

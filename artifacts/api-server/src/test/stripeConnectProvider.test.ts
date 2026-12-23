@@ -257,6 +257,45 @@ describe("SC1 — what is sent to Stripe", () => {
     assert.deepEqual(sim.violations, []);
   });
 
+  it("the time of a charge is the time its money was taken only where Stripe takes it at once: a card that was captured by itself", async () => {
+    const { sim, provider } = world();
+    const rec = await onboard(provider, sim, "taken");
+    sim.control.verifyAccount(rec);
+    const pi = okValue(await provider.createPaymentIntent(await buildCharge({ key: "taken", recipientRef: rec })), "create"), intent = intentHandle(pi);
+    okValue(await provider.confirmPaymentIntent({ idempotencyKey: "taken-confirm", intent, paymentMethodRef: "pm_card_visa", returnUrl: null }), "confirm");
+    const TAKEN = 1_780_000_000;
+    const read = async (charge: object, over: object = {}) => {
+      sim.control.changeReads("/v1/payment_intents/", (a) => { const body = a.body as Record<string, any>; return { ...a, body: { ...body, ...over, latest_charge: { ...body["latest_charge"], created: TAKEN, ...charge } } }; });
+      return okValue(await provider.getPaymentIntent(intent), "read").capturedAt;
+    };
+    assert.equal(await read({}), new Date(TAKEN * 1000).toISOString());
+    // A bank debit is charged when it is asked for and paid days later; a manual capture is only authorised by its charge.
+    for (const type of ["us_bank_account", "a_method_of_later", null]) assert.equal(await read({ payment_method_details: { type } }), undefined, String(type));
+    assert.equal(await read({ payment_method_details: null }), undefined);
+    assert.equal(await read({}, { capture_method: "manual" }), undefined);
+    assert.equal(await read({}, { amount_received: 0 }), undefined, "nothing was taken");
+    assert.equal(await read({ created: null }), undefined);
+  });
+
+  it("what a charge was paid with: the kind, and the brand of a card, and none of the digits that Stripe says beside it", async () => {
+    const { sim, provider } = world();
+    const rec = await onboard(provider, sim, "method");
+    sim.control.verifyAccount(rec);
+    const pi = okValue(await provider.createPaymentIntent(await buildCharge({ key: "method", recipientRef: rec })), "create"), intent = intentHandle(pi);
+    assert.equal(okValue(await provider.getPaymentIntent(intent), "before").paymentMethod, undefined);
+    okValue(await provider.confirmPaymentIntent({ idempotencyKey: "method-confirm", intent, paymentMethodRef: "pm_card_visa", returnUrl: null }), "confirm");
+    const read = async (details: unknown, over: object = {}) => {
+      sim.control.changeReads("/v1/payment_intents/", (a) => { const body = a.body as Record<string, any>; return { ...a, body: { ...body, ...over, latest_charge: { ...body["latest_charge"], payment_method_details: details } } }; });
+      return okValue(await provider.getPaymentIntent(intent), "read");
+    };
+    const card = await read({ type: "card", card: { brand: "visa", last4: "4242", fingerprint: "synthetic" } });
+    assert.deepEqual(card.paymentMethod, { kind: "card", brand: "visa" });
+    assert.doesNotMatch(JSON.stringify(card), /4242|synthetic/);
+    assert.deepEqual((await read({ type: "us_bank_account", us_bank_account: { last4: "6789" } })).paymentMethod, { kind: "us_bank_account", brand: null });
+    for (const none of [null, { type: null }, { type: "Not A Code" }]) assert.equal((await read(none)).paymentMethod, undefined);
+    assert.equal((await read({ type: "card", card: { brand: "visa" } }, { amount_received: 0 })).paymentMethod, undefined, "nothing was taken");
+  });
+
   it("a request Stripe is still working on is not a refusal of it", async () => {
     const { sim, provider } = world();
     const rec = await onboard(provider, sim, "r7");

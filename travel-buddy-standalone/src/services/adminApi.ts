@@ -18,6 +18,8 @@ export type AdminApiResult<T> = { ok: true; data: T } | { ok: false; error: stri
 export interface AdminRequestOptions {
   /** Map an HTTP 403 to the sentinel error string 'forbidden'. */
   treat403AsForbidden?: boolean;
+  /** Sent as `Idempotency-Key`: the same key again is the same request. Not used with `session`. */
+  requestKey?: string;
   session?: OwnedApiContext;
 }
 
@@ -62,7 +64,7 @@ async function request<T>(
   const token = await freshToken();
   if (!token) return { ok: false, error: 'Not authenticated' };
   try {
-    const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+    const headers: Record<string, string> = { Authorization: `Bearer ${token}`, ...(opts?.requestKey && { 'Idempotency-Key': opts.requestKey }) };
     const fetchOpts: RequestInit = { headers };
     if (init?.method) fetchOpts.method = init.method;
     if (init?.body !== undefined) {

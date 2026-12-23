@@ -1,0 +1,161 @@
+/**
+ * rabFinanceRollbackProposals.db.test.ts: taking Finance's two proposals back (fixtures/rabDuplicateDecisionsRollbackProposal.sql,
+ * fixtures/rabChangeFinanceRollbackProposal.sql).
+ *
+ * An installation that nothing has gone through goes away without a trace: every function, table, column, constraint, index,
+ * trigger, view and grant is what it was before. One that was used does not: a decision, a record of money, or a booking that
+ * only these files keep from being paid out wrongly stays where it is.
+ *
+ * The second part loads all six proposals in their order and takes them back in reverse. Four of them, and their rollbacks,
+ * belong to other work and are not part of this branch; without them it skips, and says so.
+ * Synthetic people and integer minor units. Skips without LOCAL_DB_URL exactly as the other db tests do.
+ */
+import { after, afterEach, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+
+import { settleBookingChanges } from "../../services/payments/bookingPayments/changeRefunds.ts";
+import { supabaseDuplicateFinance } from "./fixtures/changeStore.ts";
+import { resolveDuplicatePayment } from "../../services/payments/bookingPayments/duplicateResolution.ts";
+import { financeProposalWorld, raised, type FinanceWorld } from "./financeProposalWorld.ts";
+import { HAVE_DB } from "./localDb.ts";
+
+const at = (name: string) => new URL(`./fixtures/${name}.sql`, import.meta.url), text = (name: string) => readFileSync(at(name), "utf8");
+const undo = (name: string) => name.replace(/Proposal$/, "RollbackProposal");
+const WHY = "Compared both charges at Stripe";
+
+/** Every object of the public schema with its grants, one to a line. */
+const SHAPE = `SELECT coalesce(string_agg(x, E'\\n' ORDER BY x),'') FROM (
+  SELECT 'function '||p.oid::regprocedure||' '||md5(pg_get_functiondef(p.oid))||' '||(SELECT string_agg(a::text,',' ORDER BY a::text) FROM unnest(coalesce(p.proacl,acldefault('f',p.proowner))) a) AS x FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.prokind='f'
+  UNION ALL SELECT 'relation '||c.relkind::text||' '||c.relname||' '||c.relrowsecurity||' '||coalesce((SELECT string_agg(a::text,',' ORDER BY a::text) FROM unnest(coalesce(c.relacl,acldefault('r',c.relowner))) a),'')||' '||CASE WHEN c.relkind='v' THEN md5(pg_get_viewdef(c.oid)) ELSE '' END
+    FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','v','m','S','p')
+  UNION ALL SELECT 'column '||c.relname||'.'||a.attname||' '||format_type(a.atttypid,a.atttypmod)||' '||a.attnotnull||' '||coalesce(pg_get_expr(d.adbin,d.adrelid),'')||' '||coalesce(a.attacl::text,'')
+    FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','v','p') AND a.attnum>0 AND NOT a.attisdropped
+  UNION ALL SELECT 'constraint '||conrelid::regclass||' '||conname||' '||pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace='public'::regnamespace AND conrelid<>0
+  UNION ALL SELECT 'index '||indexdef FROM pg_indexes WHERE schemaname='public'
+  UNION ALL SELECT 'policy '||tablename||' '||policyname||' '||coalesce(qual,'')||' '||coalesce(with_check,'') FROM pg_policies WHERE schemaname='public'
+  UNION ALL SELECT 'trigger '||tgrelid::regclass||' '||tgname||' '||tgenabled::text||' '||pg_get_triggerdef(oid) FROM pg_trigger WHERE NOT tgisinternal) q`;
+
+function parts(f: () => FinanceWorld) {
+  const shape = () => f().w.one<string>(SHAPE);
+  /** "allowed", or why not. Each file is a transaction of its own, so a refused one has changed nothing. */
+  const run = async (name: string) => { const said = await raised(f().w.db.query(text(name))); if (said !== "allowed") await f().w.db.query("ROLLBACK"); return said; };
+  const lines = (a: string, b: string) => { const have = new Set(b.split("\n")); return a.split("\n").filter((l) => !have.has(l)); };
+  /** Nothing that was there is missing, and nothing is there that was not. */
+  const same = async (was: string, when: string) => { const now = await shape(); assert.deepEqual([lines(was, now), lines(now, was)], [[], []], when); };
+  return { shape, run, same };
+}
+
+describe("taking back Finance's decisions about second payments", { skip: !HAVE_DB }, () => {
+  const NAME = "rabDuplicateDecisionsProposal";
+  let f: FinanceWorld;
+  const { shape, run, same } = parts(() => f);
+  before(async () => { f = await financeProposalWorld([]); });
+  after(async () => { await f?.close(); });
+  afterEach(() => f.checked());
+
+  it("unused, it goes away without a trace, and can be installed again", async () => {
+    // Every booking has at most one payment here. What Finance decided about other things is no use of it.
+    const b = await f.paid("once"), { closes } = await f.disputed(b.payment);
+    await closes("lost", 1);
+    const was = await shape();
+    assert.equal(await run(NAME), "allowed");
+    const installed = await shape();
+    assert.notEqual(installed, was);
+    assert.equal(await run(undo(NAME)), "allowed");
+    await same(was, "after the rollback");
+    assert.notEqual(await run(undo(NAME)), "allowed", "there is nothing to take back twice");
+    assert.equal(await run(NAME), "allowed");
+    await same(installed, "installed again");
+  });
+
+  it("a booking that was paid twice waits for Finance, and after that Finance's decision is on record: it stays, whole", async () => {
+    const b = await f.paid("twice"), late = await f.again(b), installed = await shape();
+    assert.equal(await run(undo(NAME)), "second_payment_undecided");
+    await f.refunded(b, late.id);
+    assert.equal(await run(undo(NAME)), "second_payment_undecided", "the refund alone settles nothing");
+    const decided = await resolveDuplicatePayment(f.deps, supabaseDuplicateFinance(f.bridge.client), { paymentId: late.id, replacesId: null, operatorUserId: f.fin, reason: WHY });
+    assert.equal(decided.httpStatus, 200, JSON.stringify(decided.body));
+    assert.equal(await run(undo(NAME)), "duplicate_decisions_in_use");
+    await same(installed, "after three refusals");
+  });
+});
+
+const ORDER = ["bookingMaterialChangeProposal", "bookingCaptureOutcomeProposal", "rabDuplicateDecisionsProposal", "rabChangeFinanceProposal", "bookingSupplementaryCaptureProposal", "bookingMaterialChangeFinanceLinkProposal"];
+const missing = [...ORDER, ...ORDER.map(undo)].filter((name) => !existsSync(at(name)));
+
+const SKIP = { skip: !HAVE_DB || (missing.length > 0 && `not on this branch: ${missing.join(", ")}`) };
+
+describe("taking back all six proposals", SKIP, () => {
+  let f: FinanceWorld;
+  const { shape, run, same } = parts(() => f);
+  before(async () => { f = await financeProposalWorld([]); });
+  after(async () => { await f?.close(); });
+  afterEach(() => f.checked());
+
+  it("unused, each goes away without a trace in the reverse order, and Finance's two refuse to go before what reads them", async () => {
+    await f.paid("ordinary");
+    const was: string[] = [];
+    for (const name of ORDER) {
+      was.push(await shape());
+      if (name === "rabChangeFinanceProposal") {
+        // An earlier version of the decision rules had the same names, and other answers. Over that one it does not install.
+        const now = await f.w.one<string>("SELECT pg_get_functiondef('public.rab_paid_for_the_same(public.rent_buddy_booking_payments)'::regprocedure)");
+        for (const [older, current] of [[now.replaceAll("rab_payment_was_for", "rab_payment_slot"), now], ["ALTER FUNCTION public.rab_payment_made_for(public.rent_buddy_booking_payments) RENAME TO older", "ALTER FUNCTION public.older(public.rent_buddy_booking_payments) RENAME TO rab_payment_made_for"]] as const) {
+          await f.w.db.query(older);
+          assert.equal(await run(name), "change_finance_prerequisite_missing");
+          await f.w.db.query(current);
+        }
+        await same(was.at(-1)!, "as before");
+      }
+      assert.equal(await run(name), "allowed", name);
+    }
+    const installed = await shape();
+    assert.deepEqual([await run(undo("rabDuplicateDecisionsProposal")), await run(undo("rabChangeFinanceProposal"))], ["duplicate_decisions_still_read", "change_finance_still_read"]);
+    await same(installed, "after two refusals");
+    for (const name of [...ORDER].reverse()) {
+      if (name === "bookingSupplementaryCaptureProposal") assert.equal(await run(undo("rabChangeFinanceProposal")), "change_finance_still_read", "the capture rules still read it");
+      if (name === "rabChangeFinanceProposal") assert.equal(await run(undo("rabDuplicateDecisionsProposal")), "duplicate_decisions_still_read");
+      assert.equal(await run(undo(name)), "allowed", name);
+      await same(was[ORDER.indexOf(name)]!, `after the rollback of ${name}`);
+    }
+  });
+});
+
+describe("taking back a proposal that was used", SKIP, () => {
+  let f: FinanceWorld;
+  const { shape, run, same } = parts(() => f);
+  before(async () => { f = await financeProposalWorld(ORDER.map(text)); });
+  after(async () => { await f?.close(); });
+  afterEach(() => f.checked());
+
+  it("a price was changed: Finance's file stays, whether the difference has gone back or not, and keeps the Buddy from being paid for the old price", async () => {
+    const { w } = f, back = undo("rabChangeFinanceProposal");
+    const lowered = async (name: string) => {
+      const b = await f.paid(name, f.withChanges);
+      await w.db.query("UPDATE public.rent_buddy_bookings SET reviewed_total_minor=4000 WHERE id=$1", [b.booking]);
+      const change = await w.one<Record<string, unknown>>("SELECT public.rab_material_change_open($1,'buddy',3000,false,600,'synthetic change',$2,$3)", [b.booking, randomUUID(), b.user]);
+      assert.ok(change["change"], JSON.stringify(change));
+      return b;
+    };
+    const after = ["bookingMaterialChangeFinanceLinkProposal", "bookingSupplementaryCaptureProposal"];
+    // Agreed just now, and nothing about it is on Finance's record yet.
+    const owed = await lowered("still_owed");
+    for (const name of after) assert.equal(await run(undo(name)), "allowed", name);
+    assert.equal(await run(back), "change_finance_in_use");
+    for (const name of [...after].reverse()) assert.equal(await run(name), "allowed", name);
+    const gone = await lowered("given_back");
+    await settleBookingChanges(f.withChanges, gone.booking);
+    await f.deliver(f.withChanges);
+    assert.equal(await w.one("SELECT amount_refunded_minor::int FROM public.rent_buddy_booking_payments WHERE id=$1", [gone.payment]), 1100, f.trouble());
+    for (const name of after) assert.equal(await run(undo(name)), "allowed", name);
+    const installed = await shape();
+    assert.equal(await run(back), "change_finance_in_use");
+    await same(installed, "after the refusal");
+    await w.db.query("UPDATE public.rent_buddy_bookings SET status='scheduled' WHERE id=$1", [owed.booking]);
+    await f.completed(owed);
+    assert.deepEqual(await f.planning(2, [owed.payment]), [null], "as a server from before all this plans it");
+    assert.equal(await f.send((await f.payoutOf(owed.payment))!), "finance_answer_required");
+  });
+});

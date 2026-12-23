@@ -9,7 +9,7 @@ import type { SettlementDetails } from "../PaymentProvider.js";
 import { heldDispute, type DisputeEvidence } from "./disputeEvidence.js";
 import { stampAfter, type PaymentSliceDeps } from "./deps.js";
 import { planChargebackPosting, planPaymentPostings, planProviderFeePosting, type LedgerPosting, type PreparedPosting } from "./ledgerPostings.js";
-import { lossShare, lostMinor, providerFeeMinor, type LossShare } from "./lossShare.js";
+import { agreedFee, lossShare, lostMinor, providerFeeMinor, type LossShare } from "./lossShare.js";
 import { writeFail, type BookingPaymentRecord, type PaymentMoneyPatch, type Write } from "./model.js";
 
 /** What the provider says has moved on one charge. */
@@ -22,12 +22,11 @@ export interface ChargeCounters {
 }
 
 export function lossShareOf(payment: Pick<BookingPaymentRecord, "amount" | "refundAllocation">, c: ChargeCounters, evidence: DisputeEvidence): LossShare {
-  const reviewed = payment.refundAllocation;
   return lossShare({
     capturedMinor: c.amountCapturedMinor, refundedMinor: c.amountRefundedMinor,
     feeCollectedMinor: c.platformFeeCollectedMinor, feeRefundedMinor: c.platformFeeRefundedMinor,
     providerFeeMinor: providerFeeMinor(c.settlement, payment.amount.currency),
-    approvedFeeMinor: reviewed ? reviewed.taxCreditMinor + reviewed.commissionCreditMinor : null, reviewedRefundMinor: reviewed?.refundMinor ?? null,
+    ...agreedFee(payment.refundAllocation, c.amountRefundedMinor),
     lostMinor: lostMinor(evidence),
   });
 }
@@ -41,10 +40,11 @@ const counters = (c: ChargeCounters, evidence: DisputeEvidence, lossAdjustmentMi
 /**
  * Taking `payment` from what it holds, with the disputes in `before`, to `next` and `after`. The order is the journal's:
  * money that comes in first, then a loss, which may take what is payable below zero (3822), then what Portava bears.
+ * `capturedAt`: when the provider took the money, if it says so. Everything else is timed by `occurredAt`.
  */
-export function planChange(payment: BookingPaymentRecord, before: DisputeEvidence, after: DisputeEvidence, next: ChargeCounters, occurredAt: string): { readonly lossAdjustmentMinor: number; readonly postings: readonly LedgerPosting[] } {
+export function planChange(payment: BookingPaymentRecord, before: DisputeEvidence, after: DisputeEvidence, next: ChargeCounters, occurredAt: string, capturedAt?: string): { readonly lossAdjustmentMinor: number; readonly postings: readonly LedgerPosting[] } {
   const currency = payment.amount.currency, { adjustmentMinor } = lossShareOf(payment, next, after);
-  const moved = planPaymentPostings(payment, counters(payment, before, payment.lossAdjustmentMinor ?? 0), counters(next, after, adjustmentMinor), occurredAt);
+  const moved = planPaymentPostings(payment, counters(payment, before, payment.lossAdjustmentMinor ?? 0), counters(next, after, adjustmentMinor), occurredAt, capturedAt);
   const fee = planProviderFeePosting(payment, providerFeeMinor(payment.settlement, currency), providerFeeMinor(next.settlement, currency), occurredAt);
   // Keyed by the dispute and timed by the provider's own report of the loss, so it is the same posting however often it is
   // planned. A dispute that was closed before may have been booked and taken back: its loss now is another booking.

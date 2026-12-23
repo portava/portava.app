@@ -20,6 +20,7 @@ import { createRefundRequestsRouter } from "../routes/rentABuddyRefundRequests.j
 import { createFakePaymentProvider, type FakePaymentProvider } from "../services/payments/FakePaymentProvider.js";
 import { guardPaymentProvider } from "../services/payments/PaymentProvider.js";
 import { enforcePaymentPolicy } from "../services/payments/providerRegistry.js";
+import { STRIPE_CONNECT_ACCOUNT_CONFIGURATION_ENV, createStripeConnectProvider } from "../services/payments/StripeConnectProvider.js";
 import { createFakeTaxProvider } from "../services/payments/TaxProvider.js";
 import { _setTestStopDeps, PAYMENT_STOP_LIMIT_MS, readPaymentOutcome, stopPaymentsOf } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
 import { stopCancelledBooking, stopCancelledPayments, supabaseCancelledPayments, type CancelledPayments, type ForSupport } from "../services/payments/bookingPayments/cancelledBookingStop.js";
@@ -32,6 +33,7 @@ import { requestBookingRefund } from "../services/payments/bookingPayments/refun
 import { captureKeys } from "../services/payments/bookingPayments/ledgerPostings.js";
 import { processPaymentWebhook } from "../services/payments/bookingPayments/webhookProcessor.js";
 import { createMemoryLedger, withCaptureTimes, createMemoryStore, type MemoryStore } from "./helpers/memoryBookingPayments.js";
+import { createStripeSimulator, type StripeSimulator } from "./helpers/stripeSimulator.js";
 
 const LOCAL = { NODE_TEST_CONTEXT: "child-v8" } as unknown as NodeJS.ProcessEnv;
 const TRAVELER = "traveler-1", BUDDY = "buddy-user-1", BOOKING = "dddddddd-0000-4000-8000-000000000004";
@@ -806,6 +808,57 @@ describe("cancelling the booking ends its payment, without a refund request", ()
       assert.deepEqual([await said(), refunds().length], ["captured", 0]);
       await submit(); await heard();
       assert.deepEqual([await said(), refunds()[0]!.requestedByRole], ["returned", "traveler"]);
+    });
+  });
+
+  describe("with the real Stripe adapter: the time Stripe took it decides, whichever of its events we hear first", () => {
+    const ENV = { STRIPE_SECRET_KEY: "sk_test_local_only", STRIPE_WEBHOOK_SECRET: "whsec_platform_stub", STRIPE_CONNECT_WEBHOOK_SECRET: "whsec_connect_stub",
+      [STRIPE_CONNECT_ACCOUNT_CONFIGURATION_ENV]: "express_platform_liable" } as unknown as NodeJS.ProcessEnv;
+    type Delivery = ReturnType<StripeSimulator["control"]["deliveries"]>[number];
+    const typeOf = (d: Delivery) => JSON.parse(String(d.rawBody))["type"] as string;
+    let sim: StripeSimulator;
+    /** Stripe signs an event again whenever it sends it, also one it could not deliver before. */
+    const hear = async (...events: Delivery[]) => { for (const d of events) assert.equal((await processPaymentWebhook(deps, sim.control.sign(String(d.rawBody), d.endpoint))).httpStatus, 200, typeOf(d)); };
+    const hearAll = async () => hear(...sim.control.deliveries());
+    /** One Stripe sends about the charge itself, such as when its receipt or its balance entry changed. */
+    const chargeUpdated = async (): Promise<Delivery> => {
+      const p = attempts()[0]!, headers = { Authorization: "Bearer sk_test_x", "Stripe-Account": p.recipientRef! };
+      const pi = (await sim.transport({ method: "GET", path: `/v1/payment_intents/${p.intentRef}`, query: [["expand[]", "latest_charge"]], form: [], headers } as any)).body as Record<string, any>;
+      return sim.control.sign(JSON.stringify({ id: "evt_charge_updated", object: "event", type: "charge.updated", created: Math.floor(now.getTime() / 1000), livemode: false, account: p.recipientRef, data: { object: { ...pi["latest_charge"], payment_intent: p.intentRef } } }), "connect");
+    };
+    beforeEach(async () => {
+      sim = createStripeSimulator({ env: ENV, nowMs: () => now.getTime() });
+      deps = { ...deps, provider: enforcePaymentPolicy(guardPaymentProvider(createStripeConnectProvider({ env: ENV, transport: sim.transport, nowMs: () => now.getTime() }), () => null), { enabledMarkets: () => ["US"], taxProvider: () => deps.tax }) };
+      store = createMemoryStore(); deps = { ...deps, store }; seed();
+      const r = await startRecipientOnboarding(deps, { userId: BUDDY, country: "US", settlementCurrency: "USD", returnUrl: "app://ok", refreshUrl: "app://again" });
+      sim.control.verifyAccount(String(r.body["recipientRef"]));
+      await hearAll();
+      assert.equal((await startBookingCheckout(deps, { bookingId: BOOKING, actorUserId: TRAVELER })).httpStatus, 201);
+    });
+    const pay = () => confirmBookingPayment(deps, { bookingId: BOOKING, actorUserId: TRAVELER, paymentMethodRef: "pm_card_visa", returnUrl: null });
+
+    for (const first of ["payment_intent.succeeded", "charge.updated"]) it(`paid ten minutes before the traveller cancelled, and ${first} is the first we hear: it stays until the traveller asks`, async () => {
+      assert.equal((await pay()).httpStatus, 200);
+      const events = sim.control.deliveries();
+      later(600_000); await cancel(); later(60_000);
+      if (first === "charge.updated") await hear(await chargeUpdated());
+      await hear(...events);
+      for (let i = 0; i < 3; i++) { await stops(); await hearAll(); later(HOUR); }
+      assert.deepEqual([taken(), await said(), refunds().length], [4400, "captured", 0]);
+    });
+
+    for (const first of ["payment_intent.succeeded", "payment_intent.created"]) it(`taken after the traveller cancelled, and ${first} is the first we hear: it goes back without a request`, async () => {
+      const created = sim.control.deliveries();
+      assert.deepEqual(created.map(typeOf), ["payment_intent.created"]);
+      later(60_000); seed({ status: "cancelled_by_traveler", cancelledAt: now.toISOString() });
+      later(30_000);
+      const p = attempts()[0]!;
+      const r = await deps.provider.confirmPaymentIntent({ intent: { intentRef: p.intentRef!, chargeModel: p.chargeModel, recipientRef: p.recipientRef }, idempotencyKey: "late", paymentMethodRef: "pm_card_visa", returnUrl: null } as any);
+      assert.equal(r.status, "ok", JSON.stringify(r));
+      const taking = sim.control.deliveries();
+      await hear(...(first === "payment_intent.created" ? [...created, ...taking] : [...taking, ...created]));
+      for (let i = 0; i < 3; i++) { await stops(); await hearAll(); later(HOUR); }
+      assert.deepEqual([await said(), refunds().length], ["returned", 1]);
     });
   });
 

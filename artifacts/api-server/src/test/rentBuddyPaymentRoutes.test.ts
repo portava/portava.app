@@ -402,3 +402,93 @@ describe("F2: a caller who is not a party to the booking creates nothing and lea
     assert.equal(store.parties.has("traveler-1"), true, "the traveller's own party is bound to their key");
   });
 });
+
+// ── A double payment: support is shown the payments and says which one (owner, 2026-12-22) ──
+describe("support chooses the payment that is refunded", () => {
+  const REFUND = "/api/rent-a-buddy/bookings/booking-1/payment/refund", LIST = "/api/admin/rent-a-buddy/bookings/booking-1/payments";
+  const NOBODYS = "00000000-0000-4000-8000-00000000ffff";
+  let FIRST = "", SECOND = "";
+
+  async function pay(): Promise<void> {
+    await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/checkout", "t-traveler", {});
+    await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/confirm", "t-traveler", { paymentMethodRef: "fake_pm_card" });
+    await deliverAllOverHttp();
+  }
+  /** The first payment is read as ended while the second is made, as when it was reported so and then went through after all. */
+  async function paid(times: 1 | 2): Promise<void> {
+    let n = 0;
+    const ob = await call("POST", "/api/rent-a-buddy/me/payouts/onboarding", "t-buddy", { country: "US", settlementCurrency: "USD" });
+    fake.control.setRecipientOnboarding(ob.body.recipientRef, "verified");
+    await deliverAllOverHttp();
+    const list = store.listPaymentsForBooking.bind(store);
+    let hidden: string | null = null;
+    deps = { ...deps, newId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`, store: Object.assign(Object.create(store), {
+      listPaymentsForBooking: async (id: string) => { const all = await list(id); return all.ok ? { ok: true, value: all.value.map((p) => (p.id === hidden ? { ...p, state: "canceled", intentState: "canceled", amountCapturedMinor: 0 } : p)) } : all; },
+    }) };
+    await pay();
+    FIRST = [...store.payments.keys()][0]!;
+    if (times === 2) { hidden = FIRST; store.bookings.set("booking-1", { ...store.bookings.get("booking-1")!, paymentStatus: "not_required" }); await pay(); hidden = null; SECOND = [...store.payments.keys()][1]!; }
+    assert.deepEqual([...store.payments.values()].map((p) => [p.attemptNo, p.state, p.amountCapturedMinor]), [1, 2].slice(0, times).map((no) => [no, "succeeded", 4400]), "premise");
+  }
+  const refund = (body: object, key?: string) => call("POST", REFUND, "t-admin", { trigger: "support_decision", amountMinor: 4400, ...body }, key);
+  const refunds = () => [...store.refunds.values()].map((r) => [r.bookingPaymentId, r.amountMinor]);
+
+  it("the list has the date, the method, the amount and what is left of each payment, and nobody but an administrator sees it", async () => {
+    await paid(2);
+    assert.equal((await refund({ paymentId: SECOND, amountMinor: 1100 })).status, 202);
+    await deliverAllOverHttp();
+    const r = await call("GET", LIST, "t-admin");
+    assert.deepEqual([r.status, r.body.choiceRequired], [200, true], JSON.stringify(r.body));
+    assert.deepEqual(r.body.payments.map((p: any) => [p.paymentId, typeof p.paidAt, p.method, p.currency, p.amountMinor, p.refundedMinor, p.remainingMinor, p.inPayout]), [
+      [FIRST, "string", { kind: "card", brand: null }, "USD", 4400, 0, 4400, false], [SECOND, "string", { kind: "card", brand: null }, "USD", 4400, 1100, 3300, false],
+    ]);
+    for (const [who, status] of [["t-traveler", 403], ["t-buddy", 403], [null, 401]] as const) assert.equal((await call("GET", LIST, who)).status, status, String(who));
+    assert.equal((await call("GET", LIST.replace("booking-1", "booking-9"), "t-admin")).status, 404);
+  });
+
+  it("the provider does not answer: the list says that it does not know the method and the time, and still shows the rest", async () => {
+    await paid(1);
+    deps = { ...deps, provider: { ...deps.provider, getPaymentIntent: async () => ({ status: "unavailable", provider: "fake", reason: "provider_unreachable", detail: "stub", retriable: true }) as any } };
+    const r = await call("GET", LIST, "t-admin");
+    assert.deepEqual([r.status, r.body.choiceRequired, r.body.payments.map((p: any) => [p.paidAt, p.method, p.remainingMinor])], [200, false, [[null, null, 4400]]]);
+  });
+
+  it("without a choice nothing is refunded; the chosen payment is, and the other one is left as it was", async () => {
+    await paid(2);
+    const none = await refund({});
+    assert.deepEqual([none.status, none.body.error, none.body.paymentIds, refunds()], [409, "payment_choice_required", [FIRST, SECOND], []]);
+    assert.equal((await refund({ paymentId: SECOND })).status, 202);
+    await deliverAllOverHttp();
+    assert.deepEqual([refunds(), store.payments.get(FIRST)!.amountRefundedMinor, store.payments.get(SECOND)!.state], [[[SECOND, 4400]], 0, "refunded"]);
+    const again = await refund({ paymentId: SECOND });
+    assert.deepEqual([again.status, again.body.error, refunds().length], [409, "payment_not_refundable", 1]);
+  });
+
+  it("the same request for another payment is no second refund, and asked again without the payment it is still the first one", async () => {
+    await paid(2);
+    const first = await refund({ paymentId: SECOND, amountMinor: 500 }, "choice-1");
+    assert.equal(first.status, 202);
+    const other = await refund({ paymentId: FIRST, amountMinor: 500 }, "choice-1");
+    assert.deepEqual([other.status, other.body.error, other.body.changed, refunds()], [409, "refund_terms_changed", ["payment"], [[SECOND, 500]]]);
+    for (const body of [{ paymentId: SECOND, amountMinor: 500 }, { amountMinor: 500 }]) {
+      const r = await refund(body, "choice-1");
+      assert.deepEqual([r.status, r.body.refundId, refunds().length], [202, first.body.refundId, 1], JSON.stringify(r.body));
+    }
+    assert.equal((await refund({ paymentId: FIRST, amountMinor: 500 }, "choice-2")).status, 202, "a new request is a new decision");
+  });
+
+  it("one payment needs no choice; a payment of no such booking, a wrong id and a choice for a full refund are refused", async () => {
+    await paid(1);
+    for (const [body, status, error] of [[{ paymentId: NOBODYS }, 404, "payment_not_found"], [{ paymentId: "second" }, 400, "invalid_payload"], [{ paymentId: FIRST, trigger: "service_unavailable" }, 400, "invalid_payload"]] as const) {
+      const r = await refund(body);
+      assert.deepEqual([r.status, r.body.error, refunds()], [status, error, []], JSON.stringify(r.body));
+    }
+    assert.equal((await refund({ amountMinor: 1100 })).status, 202);
+  });
+
+  it("a booking that did not take place gives back every payment, without a choice", async () => {
+    await paid(2);
+    assert.equal((await refund({ trigger: "service_unavailable", amountMinor: undefined })).status, 202);
+    assert.deepEqual(refunds().map(([id]) => id), [FIRST, SECOND]);
+  });
+});

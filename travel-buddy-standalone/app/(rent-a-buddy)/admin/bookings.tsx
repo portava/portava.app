@@ -15,6 +15,7 @@ import { ArrowLeft, DollarSign, AlertTriangle } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
 import { listAdminBookings, type AdminBooking } from '../../../src/services/rentABuddyAdmin';
+import { BookingRefundPanel } from '../../../src/components/rentabuddy/BookingRefundPanel';
 import { DatePickerField } from '../../../src/components/DatePickerField';
 
 const STATUS_FILTERS = ['all', 'pending', 'confirmed', 'in_progress', 'completed', 'cancelled', 'disputed'] as const;
@@ -230,6 +231,7 @@ export default function AdminBookingsScreen() {
                     <Text style={detail.label}>CASH BALANCE</Text>
                     <Text style={detail.value}>${selected.cashBalanceUsd.toFixed(2)} · Buddy: {selected.cashBalanceConfirmedByBuddy == null ? 'pending' : selected.cashBalanceConfirmedByBuddy ? 'confirmed' : 'disputed'} · Traveler: {selected.cashBalanceConfirmedByTraveler == null ? 'pending' : selected.cashBalanceConfirmedByTraveler ? 'confirmed' : 'disputed'}</Text>
                   </>)}
+                  <BookingRefundPanel key={selected.id} bookingId={selected.id} />
                   <Text style={detail.label}>BUDDY ID</Text>
                   <Text style={detail.value}>{selected.buddyId}</Text>
                   <Text style={detail.label}>TRAVELER ID</Text>

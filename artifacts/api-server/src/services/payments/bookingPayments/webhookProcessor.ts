@@ -51,7 +51,7 @@ import { outcome, stampAfter, type PaymentSliceDeps, type SliceOutcome } from ".
 import { stateFromIntent } from "./checkout.js";
 import { decideDispute, heldDispute, holdUnreadable, stateWithDisputes } from "./disputeEvidence.js";
 import { planChargebackPosting } from "./ledgerPostings.js";
-import { lostMinor, refundFeeInAllMinor } from "./lossShare.js";
+import { agreedFee, lostMinor, refundFeeInAllMinor } from "./lossShare.js";
 import type { BookingPaymentRecord, BookingPaymentState, MonthlyPayoutState, RefundRecord, WebhookEventOutcome } from "./model.js";
 import { feeReturnKey, lossShareOf, planChange, writeChange } from "./paymentWrite.js";
 import { payoutEnded, settlePayout } from "./payoutSettlement.js";
@@ -214,19 +214,17 @@ export async function returnRefundFee(deps: PaymentSliceDeps, intentRef: string,
   const made = rows.value.filter((r) => r.state === "succeeded"), reviewed = made.some((r) => carriesReview(p, r.idempotencyKey)) ? p.refundAllocation : undefined;
   if (!reviewed && !byHand && made.every((r) => r.refundPlatformFee)) return null;
   const refundedMinor = Math.min(p.amountCapturedMinor, made.reduce((sum, r) => sum + (r.amountMinor ?? p.amountCapturedMinor), 0));
-  const total = refundFeeInAllMinor({
-    capturedMinor: p.amountCapturedMinor, refundedMinor, feeCollectedMinor: p.platformFeeCollectedMinor,
-    approvedFeeMinor: reviewed ? reviewed.taxCreditMinor + reviewed.commissionCreditMinor : null, reviewedRefundMinor: reviewed?.refundMinor ?? null,
-  });
+  const total = refundFeeInAllMinor({ capturedMinor: p.amountCapturedMinor, refundedMinor, feeCollectedMinor: p.platformFeeCollectedMinor, ...agreedFee(reviewed, refundedMinor) });
   // The provider rounds each refund's part down, and the total is rounded once: rab_loss_findings allows the same.
   const rounding = reviewed || refundedMinor >= p.amountCapturedMinor ? 0 : made.filter((r) => r.refundPlatformFee).length;
   if (total - p.platformFeeRefundedMinor <= rounding) return null;
   return p.state === "succeeded" || p.state === "partially_refunded" || p.state === "refunded" ? bringFeeTo(deps, p, intentRef, total, book, refundedMinor) : feePending("the charge is disputed", false);
 }
 
-/** Is this the refund of the booking's review? An older server's request for everything names no review, so each counts as one (4393, rab_close_failed_refund). */
+/** Does this refund carry out what was decided about the fee: the booking's review, or an agreed price change? An older server's request for everything names no review, so each counts as one (4393, rab_close_failed_refund). */
 function carriesReview(p: BookingPaymentRecord, key: string): boolean {
   const { request } = attemptOf(key);
+  if (p.refundAllocation?.parts) return p.refundAllocation.parts.some((x) => x.request === request);
   return !!p.refundAllocation && [`req:segment/${p.bookingId}`, "full"].some((seq) => request.endsWith(`:support_decision:${seq}`));
 }
 
@@ -314,7 +312,7 @@ async function applyIntentOnce(deps: PaymentSliceDeps, snap: PaymentIntentSnapsh
     platformFeeRefundedMinor: snap.platformFeeRefundedMinor,
     settlement: snap.settlement ?? payment.settlement,
   };
-  const change = planChange(payment, evidence.value, evidence.value, next, occurredAt);
+  const change = planChange(payment, evidence.value, evidence.value, next, occurredAt, snap.capturedAt);
 
   // The provider said already that the payer's part is done (checkout.ts reads it when they press again). There is no way back
   // from that to waiting for them: this event was sent before, and the one that books the money follows.

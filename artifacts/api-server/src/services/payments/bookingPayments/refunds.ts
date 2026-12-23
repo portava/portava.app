@@ -16,11 +16,13 @@
  *                             (an unknown start time is not "before": support). For a cancelled booking its cancellation counts
  *   support_decision          an admin, after the service began, with an
  *                             explicit amount — local rules are support's
+ *   price_reduced             no person: the booking's price went down by agreement, and the difference is on record
+ *                             (changeRefunds.ts). Exactly that amount, once for each change
  * Every refund returns the platform's fee IN PROPORTION (`refundPlatformFee:
  * true`): nothing here makes a fee non-refundable. There is no deposit.
  *
- * The one exception is a refund that carries out a Finance review (4317): it
- * returns the fee the review approved. A provider's proportion is taken over
+ * The one exception is a refund that carries out a Finance review (4317) or an
+ * agreed price change: it returns the fee that was worked out for it. A provider's proportion is taken over
  * the whole charge, and a named tip carries no fee, so the two differ. The
  * stated fee is a second call (`returnPlatformFee`). Where the provider cannot
  * make it, or it is not confirmed, the difference stays on the books and the
@@ -38,14 +40,15 @@
  */
 import type { CancelReason, RefundReason, UnavailableReason } from "../PaymentProvider.js";
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
-import { refundFeeMinor } from "./lossShare.js";
+import { agreedFee, refundFeeInAllMinor, refundFeeMinor } from "./lossShare.js";
 import type { BookingForPayment, BookingPaymentRecord, BookingPaymentState, RefundCasKey, RefundRecord } from "./model.js";
 import { endBookingAttempts, endOpenAttempts, mayStillBeTaken } from "./openAttempts.js";
 import { payoutMayHaveLeft } from "./payouts.js";
 import { attemptOf, CLOCKS_MS, ended, fullRefundGivenUp, lastAttempts, othersSince, overtaken, paidOutsideMinor, refundDecidedMinor, standsInPlace, undecidedFailures } from "./refundAttempts.js";
 import { returnRefundFee } from "./webhookProcessor.js";
 
-export type RefundTrigger = "provider_cancelled" | "service_unavailable" | "safety_issue_upheld" | "cancelled_before_service" | "support_decision";
+export type RefundTrigger = "provider_cancelled" | "service_unavailable" | "safety_issue_upheld" | "cancelled_before_service" | "support_decision" | "price_reduced";
+/** What a person may ask for. `price_reduced` is not one of them: only changeRefunds.ts asks for it, from an adjustment on record. */
 export const REFUND_TRIGGERS: readonly RefundTrigger[] = ["provider_cancelled", "service_unavailable", "safety_issue_upheld", "cancelled_before_service", "support_decision"];
 
 export type RefundActorRole = "traveler" | "buddy" | "admin";
@@ -54,7 +57,7 @@ export type RefundDecision =
   | { readonly ok: true; readonly amount: "full" | number; readonly reason: RefundReason; readonly refundPlatformFee: true }
   | { readonly ok: false; readonly httpStatus: number; readonly error: string; readonly message: string };
 
-const REFUNDABLE_STATES: readonly BookingPaymentState[] = ["succeeded", "partially_refunded"];
+export const REFUNDABLE_STATES: readonly BookingPaymentState[] = ["succeeded", "partially_refunded"];
 
 /**
  * Who may trigger what, and for how much. Pure: no I/O, no clock of its own.
@@ -91,12 +94,13 @@ export function decideRefund(input: {
       }
       return { ok: true, amount: "full", reason: "cancelled_before_service", refundPlatformFee: true };
     }
+    case "price_reduced":
     case "support_decision": {
       if (input.role !== "admin") return deny(403, "forbidden", "Only support can decide this refund.");
       const a = input.amountMinor;
       if (typeof a !== "number" || !Number.isSafeInteger(a) || a <= 0) return deny(400, "invalid_payload", "A support refund needs a positive amount in minor units.");
       if (a > refundable) return deny(422, "amount_exceeds_refundable", "That is more than remains refundable on this payment.");
-      return { ok: true, amount: a === refundable ? "full" : a, reason: "support_decision", refundPlatformFee: true };
+      return { ok: true, amount: a === refundable ? "full" : a, reason: input.trigger, refundPlatformFee: true };
     }
   }
 }
@@ -107,17 +111,22 @@ const CANCEL_REASON: Record<RefundTrigger, CancelReason> = {
   safety_issue_upheld: "safety",
   cancelled_before_service: "requested_by_payer",
   support_decision: "requested_by_payer",
+  price_reduced: "requested_by_payer",
 };
+/** These are for an amount and one charge. All others are for everything that the booking took. */
+const forAnAmount = (trigger: RefundTrigger): boolean => trigger === "support_decision" || trigger === "price_reduced";
 
 /**
  * The fee Finance approved to give back on this charge, or null when no review stands on it. Read from the immutable
- * decision, so a repeated request asks for the same total whatever has been booked in between.
+ * decision, so a repeated request asks for the same total whatever has been booked in between. With the key of an agreed
+ * price change, the total up to that change, and `pricesMinor`: what the prices up to it give back.
  */
-async function approvedFee(deps: PaymentSliceDeps, payment: BookingPaymentRecord): Promise<{ readonly ok: true; readonly value: number | null } | { readonly ok: false }> {
+async function approvedFee(deps: PaymentSliceDeps, payment: BookingPaymentRecord, key?: string): Promise<{ readonly ok: true; readonly value: number | null; readonly pricesMinor: number | null } | { readonly ok: false }> {
   const p = await deps.store.findPaymentByIntent(payment.provider, payment.intentRef ?? "");
   if (!p.ok || !p.value) return { ok: false };
-  const a = p.value.refundAllocation;
-  return { ok: true, value: a ? a.taxCreditMinor + a.commissionCreditMinor : null };
+  const a = p.value.refundAllocation, upTo = a?.parts && key !== undefined ? a.parts.findIndex((x) => x.request === attemptOf(key).request) : -1;
+  const pricesMinor = upTo < 0 ? null : a!.parts!.slice(0, upTo + 1).reduce((n, x) => n + x.refundMinor, 0);
+  return { ok: true, value: agreedFee(a, pricesMinor ?? Infinity).approvedFeeMinor, pricesMinor };
 }
 
 const canReturnExactFee = (deps: PaymentSliceDeps): boolean => deps.provider.capabilities().exactPlatformFeeReturn;
@@ -170,7 +179,13 @@ async function returnsFee(deps: PaymentSliceDeps, payment: BookingPaymentRecord,
     if (agreed.value !== null) return true;
   }
   const amount = asked === p.amountCapturedMinor - p.amountRefundedMinor ? "full" : asked;
-  if (approved !== null) return proportionFits(p, amount, approved);
+  if (approved !== null) {
+    const a = await approvedFee(deps, payment, key);
+    if (!a.ok) return false;
+    // Money that went back for something else had its ordinary part of the fee: that is not in the way of a price change.
+    return proportionFits(p, amount, a.pricesMinor === null || amount === "full" ? approved : refundFeeInAllMinor({ capturedMinor: p.amountCapturedMinor, refundedMinor: p.amountRefundedMinor + amount, feeCollectedMinor: p.platformFeeCollectedMinor,
+      approvedFeeMinor: approved, reviewedRefundMinor: a.pricesMinor }));
+  }
   const { request } = attemptOf(key), others = refunds.filter((r) => attemptOf(r.idempotencyKey).request !== request);
   return feeStillDue(p, amount, refundDecidedMinor(p, others) + (amount === "full" ? 0 : amount));
 }
@@ -208,7 +223,10 @@ function refundedAnew(rows: readonly RefundRecord[], key: string): SliceOutcome 
 
 export interface RefundRequest {
   readonly bookingId: string;
-  /** Only this payment of the booking (cancelledBookingStop.ts): the others are not looked at. */
+  /**
+   * Only this payment of the booking: the others are not looked at. Support has to name it where more than one can be refunded
+   * (owner, 2026-12-22), after it was shown them (refundChoice.ts).
+   */
   readonly paymentId?: string;
   readonly actorUserId: string;
   /** Decided by the ROUTE from the verified token and the booking, never from the body. */
@@ -252,6 +270,26 @@ const paymentsAskedFor = async (deps: PaymentSliceDeps, req: RefundRequest): Ret
   return all.ok && req.paymentId ? { ok: true, value: all.value.filter((p) => p.id === req.paymentId) } : all;
 };
 
+/**
+ * The payment that support's refund is about. Nobody guesses which one: where more than one can be refunded it has to be named.
+ * The provider key of a refund carries its payment, so the same request key with another payment would be a second refund.
+ */
+async function chosenPayment(deps: PaymentSliceDeps, req: RefundRequest, asked: readonly BookingPaymentRecord[]): Promise<SliceOutcome | { readonly payments: readonly BookingPaymentRecord[] }> {
+  if (req.paymentId && asked.length === 0) return refusal(404, "payment_not_found", "This booking has no such payment. Nothing was refunded.");
+  const all = req.paymentId ? await deps.store.listPaymentsForBooking(req.bookingId) : { ok: true as const, value: asked };
+  if (!all.ok) return READ_FAILED;
+  for (const p of req.requestKey ? all.value.filter((x) => x.intentRef) : []) {
+    const rows = await deps.store.listRefundsForPayment(p.id);
+    if (!rows.ok) return READ_FAILED;
+    if (!rows.value.some((r) => r.idempotencyKey === `rab-refund:${p.id}:support_decision:req:${req.requestKey}`)) continue;
+    if (!req.paymentId || req.paymentId === p.id) return { payments: [p] };
+    return refusal(409, "refund_terms_changed", "This request was already made for another payment of the booking. Nothing was changed or sent. A new decision needs a new request.", { changed: ["payment"], paymentId: p.id });
+  }
+  const refundable = all.value.filter((p) => REFUNDABLE_STATES.includes(p.state));
+  if (req.paymentId || refundable.length <= 1) return { payments: asked };
+  return refusal(409, "payment_choice_required", "This booking has more than one payment that can be refunded. Look at its payments and say which one. Nothing was refunded.", { paymentIds: refundable.map((p) => p.id) });
+}
+
 /** The key a reviewed settlement asks under (settleReviewedSegment). The review is bound to its request through it. */
 const reviewKey = (bookingId: string): string => `segment/${bookingId}`;
 
@@ -272,6 +310,7 @@ function refundPermission(trigger: RefundTrigger, role: RefundActorRole, booking
     case "service_unavailable":
     case "safety_issue_upheld": return role === "admin" ? null : deny("Only support can issue this refund.");
     case "cancelled_before_service": return role === "traveler" || role === "admin" ? null : deny("Only the traveller can cancel their booking for a refund.");
+    case "price_reduced":
     case "support_decision": return role === "admin" ? null : deny("Only support can decide this refund.");
   }
 }
@@ -307,7 +346,7 @@ interface Asked {
  */
 async function findAsked(deps: PaymentSliceDeps, payments: readonly BookingPaymentRecord[], terms: AskedTerms, requestKey: string | undefined): Promise<{ readonly ok: true; readonly value: readonly Asked[] } | { readonly ok: false }> {
   const found: Asked[] = [];
-  const seqs = terms.trigger === "support_decision" && requestKey ? [`req:${requestKey}`, "full"] : ["full"];
+  const seqs = terms.trigger === "price_reduced" ? [`req:${requestKey}`] : terms.trigger === "support_decision" && requestKey ? [`req:${requestKey}`, "full"] : ["full"];
   for (const payment of payments.filter((p) => p.intentRef)) {
     const rows = await deps.store.listRefundsForPayment(payment.id);
     if (!rows.ok) return { ok: false };
@@ -355,7 +394,8 @@ const UNDECIDED = refusal(409, "refund_failed_before", "A refund of this charge 
 
 /** Execute a refund (or the cancellation of an uncaptured payment) for a booking. */
 export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRequest): Promise<SliceOutcome> {
-  if (!REFUND_TRIGGERS.includes(req.trigger)) return refusal(400, "invalid_payload", "Unknown refund reason.");
+  const byPrice = req.trigger === "price_reduced";
+  if (!(byPrice ? req.worker && req.requestKey && req.paymentId : REFUND_TRIGGERS.includes(req.trigger))) return refusal(400, "invalid_payload", "Unknown refund reason.");
   const b = await deps.store.loadBooking(req.bookingId);
   if (!b.ok) return READ_FAILED;
   if (!b.value) return refusal(404, "not_found", "Booking not found.");
@@ -369,7 +409,7 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
   // Authorize before anything else: a caller who may not ask for this refund learns nothing about one on file.
   const denied = refundPermission(req.trigger, role, booking);
   if (denied) return refusal(denied.httpStatus, denied.error, denied.message);
-  if (req.trigger === "support_decision" && (typeof req.amountMinor !== "number" || !Number.isSafeInteger(req.amountMinor) || req.amountMinor <= 0)) {
+  if (forAnAmount(req.trigger) && (typeof req.amountMinor !== "number" || !Number.isSafeInteger(req.amountMinor) || req.amountMinor <= 0)) {
     return refusal(400, "invalid_payload", "A support refund needs a positive amount in minor units.");
   }
   // A reviewed refund is asked under its review's own key, and nothing else is: the key carries the review.
@@ -388,18 +428,34 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
     if (!p.ok) return READ_FAILED;
     requesterParty = p.value;
   }
-  const terms: AskedTerms = { trigger: req.trigger, role, partyId: requesterParty, amount: req.trigger === "support_decision" ? req.amountMinor! : "full", reviewed: req.reviewed === true, worker: req.worker === true };
+  const terms: AskedTerms = { trigger: req.trigger, role, partyId: requesterParty, amount: forAnAmount(req.trigger) ? req.amountMinor! : "full", reviewed: req.reviewed === true || byPrice, worker: req.worker === true };
+  // What a lower price gives back is sent only as it was recorded: that record is what is owed, with the fee that belongs to it.
+  for (const p of byPrice ? ps.value : []) {
+    const known = await deps.store.findPaymentByIntent(p.provider, p.intentRef ?? "");
+    if (!known.ok) return READ_FAILED;
+    if (!known.value?.refundAllocation?.parts?.some((x) => x.request === `rab-refund:${p.id}:price_reduced:req:${req.requestKey}` && x.refundMinor === req.amountMinor)) {
+      return refusal(409, "change_not_recorded", "No agreed price change on record asks for this refund. Nothing was refunded.");
+    }
+  }
 
-  const asked = await findAsked(deps, ps.value, terms, req.requestKey);
+  let payments = ps.value;
+  if (req.trigger === "support_decision" && !req.reviewed && !req.worker) {
+    const chosen = await chosenPayment(deps, req, payments);
+    if ("httpStatus" in chosen) return chosen;
+    payments = chosen.payments;
+  }
+  const asked = await findAsked(deps, payments, terms, req.requestKey);
   if (!asked.ok) return READ_FAILED;
   // A full refund gives back everything the booking took: each charge that has money left or was asked about before.
   // Support decides an amount, and that is one refund of one charge.
-  const everything = req.trigger !== "support_decision";
-  const refundable = ps.value.filter((p) => REFUNDABLE_STATES.includes(p.state));
+  const everything = !forAnAmount(req.trigger);
+  const refundable = payments.filter((p) => REFUNDABLE_STATES.includes(p.state));
   const charges = everything
-    ? ps.value.filter((p) => refundable.includes(p) || asked.value.some((a) => a.payment.id === p.id))
+    ? payments.filter((p) => refundable.includes(p) || asked.value.some((a) => a.payment.id === p.id))
     : asked.value.length > 0 ? [asked.value[0]!.payment] : refundable.slice(0, 1);
-  if (charges.length === 0) return cancelOpenAttempts(deps, booking, ps.value, req.trigger);
+  if (charges.length === 0 && byPrice) return refusal(409, "payments_changed", "This booking's payment can no longer be refunded in part. Nothing was refunded.");
+  if (charges.length === 0 && req.paymentId && req.trigger === "support_decision") return refusal(409, "payment_not_refundable", "This payment holds no money that can be refunded now. Nothing was refunded.", { paymentId: req.paymentId });
+  if (charges.length === 0) return cancelOpenAttempts(deps, booking, payments, req.trigger);
 
   const answers: SliceOutcome[] = [];
   for (const charge of charges) {
@@ -409,7 +465,7 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
   if (!everything) return answer;
   // Whoever may ask for a refund ends every attempt that is still open, also when the paid charge is not refunded: nobody
   // wants to pay this booking once more (owner, 2026-12-18). Who may not ask was turned away above.
-  const left = await endOpenAttempts(deps, ps.value, CANCEL_REASON[req.trigger]);
+  const left = await endOpenAttempts(deps, payments, CANCEL_REASON[req.trigger]);
   if (left.length === 0) return answer;
   return outcome(answer.httpStatus >= 300 ? answer.httpStatus : 202, { ...answer.body, openPayments: left.length, message: `${String(answer.body["message"])} ${STILL_OPEN}` });
 }
@@ -520,8 +576,8 @@ async function refundCharge(deps: PaymentSliceDeps, req: RefundRequest, { bookin
   if (full && left <= 0) return GIVEN_UP;
   const amount = full ? fullAmount(failed, left, remaining) : decision.amount;
   let approved: number | null = null;
-  if (req.reviewed) {
-    const a = await approvedFee(deps, captured);
+  if (terms.reviewed) {
+    const a = await approvedFee(deps, captured, idempotencyKey);
     if (!a.ok) return READ_FAILED;
     approved = a.value;
   }
@@ -651,7 +707,7 @@ async function dispatch(deps: PaymentSliceDeps, bookingId: string, recorded: Ref
     if (!payment?.intentRef) return close(unread);
     let approved: number | null = null;
     if (reviewed) {
-      const a = await approvedFee(deps, payment);
+      const a = await approvedFee(deps, payment, row.idempotencyKey);
       if (!a.ok) return close(unread);
       approved = a.value;
     }
@@ -716,7 +772,7 @@ async function receipt(deps: PaymentSliceDeps, payment: BookingPaymentRecord, ro
   let approved: number | null = null;
   let feeUnread = false;
   if (reviewed) {
-    const a = await approvedFee(deps, payment);
+    const a = await approvedFee(deps, payment, row.idempotencyKey);
     if (a.ok) approved = a.value;
     else feeUnread = true; // the refund is on record all the same: its fee is answered as still to come
   }
@@ -764,7 +820,7 @@ function outdated(p: BookingPaymentRecord, rows: readonly RefundRecord[], refuse
  * the largest of the three is what is gone. `left` of it may still be sent: what the traveller was paid outside the provider
  * (4393, rab_close_failed_refund) may not, whoever asks for it.
  */
-function leftToRefund(p: BookingPaymentRecord, refunds: readonly RefundRecord[]): { readonly underWay: boolean; readonly remaining: number; readonly left: number } {
+export function leftToRefund(p: BookingPaymentRecord, refunds: readonly RefundRecord[]): { readonly underWay: boolean; readonly remaining: number; readonly left: number } {
   const standing = refunds.filter((r) => r.state === "requested" || r.state === "pending" || r.state === "succeeded"), known = p.lastSnapshot ? Date.parse(p.lastSnapshot.updatedAt) : 0;
   const said = standing.map(({ state, lastSnapshot: s }) => (state === "succeeded" && s?.chargeRefundedMinor !== undefined && !(known > Date.parse(s.chargeReadAt ?? s.updatedAt)) ? s.chargeRefundedMinor : 0));
   const byRows = standing.reduce((sum, r) => sum + (r.amountMinor ?? p.amountCapturedMinor), 0), remaining = p.amountCapturedMinor - Math.max(p.amountRefundedMinor, byRows, ...said);
@@ -792,7 +848,7 @@ function fullAmount(failed: RefundRecord | undefined, left: number, remaining: n
  * may no longer have the key of the first request: a bank can turn a refund down weeks later. Asked twice it is one refund.
  */
 export async function repeatRefund(deps: PaymentSliceDeps, payment: BookingPaymentRecord, row: RefundRecord): Promise<SliceOutcome> {
-  const { request } = attemptOf(row.idempotencyKey), reviewed = request === `rab-refund:${payment.id}:support_decision:req:${reviewKey(payment.bookingId)}`;
+  const { request } = attemptOf(row.idempotencyKey), reviewed = request === `rab-refund:${payment.id}:support_decision:req:${reviewKey(payment.bookingId)}` || row.reason === "price_reduced";
   const rows = await deps.store.listRefundsForPayment(payment.id);
   if (!rows.ok) return READ_FAILED;
   const { key, row: current, failed } = currentAttempt(rows.value, request, payment);
@@ -809,7 +865,7 @@ export async function repeatRefund(deps: PaymentSliceDeps, payment: BookingPayme
   if (instead) return instead;
   let approved: number | null = null;
   if (reviewed) {
-    const a = await approvedFee(deps, payment);
+    const a = await approvedFee(deps, payment, key);
     if (!a.ok) return READ_FAILED;
     approved = a.value;
   }

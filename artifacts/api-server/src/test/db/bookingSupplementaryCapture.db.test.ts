@@ -944,7 +944,8 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     assert.equal((await c.start(worker, b, up, 1000))["httpStatus"], 201);
     assert.doesNotMatch(await paidOut(extra), /duplicate_capture_reconciliation_required/);
 
-    // It had been paid out before it was lost: the second one stays held, whatever Finance decided. The payout that left stays recorded.
+    // It had been paid out before it was lost: the second one takes its place all the same. The payout that left stays recorded, and
+    // the debt from it is Finance's to keep back (rab_write_off_debt refuses to write it off).
     const paid = await pair("p15a4"), gone = randomUUID();
     const [to] = await w.all<Json>(`SELECT recipient_party_id AS party, recipient_ref AS ref, provider FROM ${PAYMENTS} WHERE id=$1`, [paid.first]);
     await w.db.query(`INSERT INTO public.rent_buddy_monthly_payouts(id,recipient_party_id,provider,period,currency,amount_minor,gross_minor,state,idempotency_key,recipient_ref,booking_payment_ids)
@@ -952,19 +953,20 @@ describe("supplementary payments and second captures", { skip: !HAVE_DB }, () =>
     await w.db.query(`UPDATE ${PAYMENTS} SET payout_id=$2 WHERE id=$1`, [paid.first, gone]);
     await (await lose(paid.b, 1)).end();
     await c.decide(paid.extra, "replacement", paid.first);
-    assert.deepEqual(await replace(paid.extra), { refused: "replaced_payment_not_returned" });
+    assert.match(await paidOut(paid.extra), /duplicate_capture_reconciliation_required/, "not before it is recorded");
+    assert.deepEqual(await replace(paid.extra), { payment: paid.extra, replaces: paid.first });
     assert.equal(await w.one(`SELECT payout_id FROM ${PAYMENTS} WHERE id=$1`, [paid.first]), gone);
-    assert.match(await paidOut(paid.extra), /duplicate_capture_reconciliation_required/);
+    assert.doesNotMatch(await paidOut(paid.extra), /duplicate_capture_reconciliation_required/);
 
-    // The payout is found only after the replacement was recorded: the second one is held again, and asking again does not help.
+    // The payout is found only after the replacement was recorded: that changes nothing here.
     const found = await pair("p15a5");
     await (await lose(found.b, 1)).end();
     await c.decide(found.extra, "replacement", found.first);
     assert.deepEqual(await replace(found.extra), { payment: found.extra, replaces: found.first });
     await w.db.query("BEGIN"); await w.db.query("SET LOCAL session_replication_role=replica");
     await w.db.query(`UPDATE ${PAYMENTS} SET payout_id=gen_random_uuid() WHERE id=$1`, [found.first]); await w.db.query("COMMIT");
-    assert.deepEqual(await replace(found.extra), { refused: "replaced_payment_not_returned" });
-    assert.match(await paidOut(found.extra), /duplicate_capture_reconciliation_required/);
+    assert.deepEqual(await replace(found.extra), { payment: found.extra, replaces: found.first });
+    assert.doesNotMatch(await paidOut(found.extra), /duplicate_capture_reconciliation_required/);
 
     // Undecided, won, or lost for a part only: Finance's decision alone is not enough.
     for (const [name, amount, outcome] of [["p15a2", undefined, "won"], ["p15a3", 2200, "lost"]] as const) {
@@ -1441,6 +1443,20 @@ describe("the installation meets payments from before, and can be taken back", {
     assert.equal(await w.one("SELECT to_regprocedure('public.rab_attempt_may_still_be_taken(public.rent_buddy_booking_payments)') IS NOT NULL"), true);
     await w.db.query(fixture("bookingMaterialChangeFinanceLinkRollbackProposal"));
     const before = await shape(), money = await rows();
+    // Not without Finance's four rules about a payment that was replaced: neither the rule nor the function that asks it.
+    const WRITE_OFF = "public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text)", POSITION = "public.rab_charge_position(public.rent_buddy_booking_payments)", WITH = "public.rab_charge_with(public.rent_buddy_booking_payments,text[],bigint)",
+      SAME = "public.rab_paid_for_the_same(public.rent_buddy_booking_payments)", WAS = "public.rab_payment_was_for(public.rent_buddy_booking_payments)";
+    const body = (of: string, from: string, to: string) => `DO $x$ BEGIN EXECUTE replace(pg_get_functiondef('${of}'::regprocedure),'${from}','${to}'); END $x$`;
+    for (const [name, without] of [["the debt", "ALTER FUNCTION public.rab_debt_is_repaid(uuid) RENAME TO not_there"], ["its refusal", body(WRITE_OFF, "payment_replaced", "other")],
+      ["the credit", "ALTER FUNCTION public.rab_credit_waits(public.rent_buddy_booking_payments) RENAME TO not_there"], ["its hold", body(POSITION, " OR public.rab_credit_waits(p)", "")],
+      ["the other payment", "ALTER FUNCTION public.rab_paid_by_another(public.rent_buddy_booking_payments) RENAME TO not_there"], ["its use", body(WITH, "public.rab_paid_by_another(p)+", "")],
+      ["what it was for", `ALTER FUNCTION ${WAS} RENAME TO not_there`], ["asked of the others", body(SAME, "public.rab_payment_was_for(o)=public.rab_payment_was_for(p)", "true")],
+      ["what it was made for", "ALTER FUNCTION public.rab_payment_made_for(public.rent_buddy_booking_payments) RENAME TO not_there"], ["and its use", body(WAS, "public.rab_payment_made_for(p)", "NULL::text")]] as const) {
+      await w.db.query(`BEGIN; ${without}`);
+      assert.equal(await c.raised(fixture("bookingSupplementaryCaptureProposal").replace("BEGIN;\nSET LOCAL", "SET LOCAL")), "supplementary_capture_prerequisite_missing", name);
+      await w.db.query("ROLLBACK");
+    }
+    assert.equal(await shape(), before);
     await w.db.query(fixture("bookingSupplementaryCaptureProposal"));
     const found = async () => [await c.classes(twice), await c.classes(once), await c.classes(unpaid)];
     const named = [[{ class: "original", captured: 4400 }, { class: "duplicate", captured: 4400 }], [{ class: "original", captured: 4400 }], []];

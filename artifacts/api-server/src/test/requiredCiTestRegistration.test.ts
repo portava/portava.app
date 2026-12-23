@@ -200,7 +200,7 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   // The Buddy booking chat suite (4405) joined on 2026-12-18.
   const databaseFiles = [...files].filter(file => file.startsWith("src/test/db/"));
   const raceFiles = [...files].filter(file => !file.startsWith("src/test/db/"));
-  assert.equal(databaseFiles.length, 76);
+  assert.equal(databaseFiles.length, 80);
   assert.ok(files.has("src/test/db/eventManagerErasure.db.test.ts"));
   assert.ok(files.has("src/test/db/telegraphCardOnce.db.test.ts"));
   assert.ok(files.has("src/test/db/rollbackOrderGuards.db.test.ts"));
@@ -224,6 +224,10 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   assert.ok(files.has("src/test/db/bookingCaptureOutcomeProposal.db.test.ts"));
   assert.ok(files.has("src/test/db/bookingMaterialChangePolicy.db.test.ts"));
   assert.ok(files.has("src/test/db/bookingSupplementaryCapture.db.test.ts"));
+  assert.ok(files.has("src/test/db/bookingPaymentDraftsTogether.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabChangeFinance.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabDuplicateDecisions.db.test.ts"));
+  assert.ok(files.has("src/test/db/rabFinanceRollbackProposals.db.test.ts"));
   assert.ok(files.has("src/test/db/bookingCoordinatorCycle.db.test.ts"));
   assert.ok(files.has("src/test/db/bookingRoamExpiryRehearsal.db.test.ts"));
   assert.ok(files.has("src/test/db/bookingBuddyReleaseRehearsal.db.test.ts"));

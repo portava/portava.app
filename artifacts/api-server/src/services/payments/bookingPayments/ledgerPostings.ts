@@ -95,7 +95,7 @@ export interface PaymentLedgerPort {
 
 /** The entry stays as it was first booked, so no later report about the payment moves these times. */
 export interface FirstCapture {
-  /** The provider's time of the first report of it. */
+  /** The provider's own time for it, or, when it says none (PaymentIntentSnapshot.capturedAt), of the first report of it. */
   readonly takenAt: string;
   /** When we booked it. */
   readonly bookedAt: string;
@@ -167,8 +167,11 @@ const base = (p: Pick<BookingPaymentRecord, "id" | "bookingId" | "provider" | "i
  * only a `processor` party own one. The credits name who it is for: the buddy's
  * `user_payable` (principal and tip, kept apart), the platform's revenue (the
  * commission) and the tax the platform must remit.
+ *
+ * The first capture is timed by the provider's own time for it, where it says one. `occurredAt` may be the time of any
+ * event of the charge, before or after that: the first one that was heard.
  */
-export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCounters, next: CaptureCounters, occurredAt: string): LedgerPosting[] {
+export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCounters, next: CaptureCounters, occurredAt: string, capturedAt?: string): LedgerPosting[] {
   const out: LedgerPosting[] = [];
   const party = payment.recipientPartyId;
   const total = payment.amount.amountMinor;
@@ -184,7 +187,7 @@ export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCou
     out.push({
       key: `${captureKeys(payment.id)}${next.capturedMinor}:fee:${next.feeCollectedMinor}`,
       kind: "capture",
-      ...base(payment, occurredAt),
+      ...base(payment, prev.capturedMinor === 0 && capturedAt ? capturedAt : occurredAt),
       entries: compact([
         entry("processor_clearing", null, dCap, "principal"),
         entry("user_payable", party, -principal, "principal"),
@@ -199,6 +202,15 @@ export function planPaymentPostings(payment: PaymentForPosting, prev: CaptureCou
   const approved = credit ? credit.taxCreditMinor + credit.commissionCreditMinor : null;
   const refundedTax = (fee: number): number => {
     if (!credit || approved === null) return share(fee, payment.platformFee.taxMinor, feeTotal);
+    // Decision by decision, so a later one never changes how the fee of an earlier one was booked.
+    if (credit.parts && fee < approved) {
+      let left = fee, tax = 0;
+      for (const { taxCreditMinor, commissionCreditMinor } of credit.parts) {
+        const own = Math.min(left, taxCreditMinor + commissionCreditMinor);
+        tax += share(own, taxCreditMinor, taxCreditMinor + commissionCreditMinor); left -= own;
+      }
+      return tax;
+    }
     if (fee <= approved) return share(fee, credit.taxCreditMinor, approved);
     return credit.taxCreditMinor + share(fee - approved, payment.platformFee.taxMinor - credit.taxCreditMinor, feeTotal - approved);
   };

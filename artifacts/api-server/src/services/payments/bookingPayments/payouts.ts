@@ -28,6 +28,9 @@
  *   finalised       its dispute window has CLOSED (`dispute_window_expires_at`
  *                   in the past). Unknown is not closed.
  *   settled         only the net after lost and open disputes, with no pending refund
+ *   paid_once       no other payment of its booking took money, or Finance decided that it
+ *                   counts for nothing and all of it is gone (duplicateDecisions.ts)
+ *   changes_settled what its booking's agreed changes give back was made (changeRecords.ts)
  *   same_currency   it settled in the currency it was charged in. A converted
  *                   settlement needs reconciliation by a person: no conversion
  *                   rate is invented here.
@@ -42,12 +45,16 @@
  * the owner's number for them.
  */
 import type { UnavailableReason } from "../PaymentProvider.js";
+import { bothAgreed } from "./changeAccounting.js";
+import { workOutObligation } from "./changeObligation.js";
+import { agreedSupplements, changesHold, readChanges } from "./changeRecords.js";
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
+import { duplicateStanding } from "./duplicateDecisions.js";
 import type { DisputeEvidence } from "./disputeEvidence.js";
 import { heldMinor, lostMinor, providerFeeMinor } from "./lossShare.js";
-import type { BookingForPayment, BookingPaymentRecord, MonthlyPayoutRecord, MonthlyPayoutState, RefundRecord, Write } from "./model.js";
+import { WRITE_REFUSED, type BookingForPayment, type BookingPaymentRecord, type MonthlyPayoutRecord, type MonthlyPayoutState, type RefundRecord, type Write } from "./model.js";
 import { settlePayout } from "./payoutSettlement.js";
-import { failedStillCounted, refundOwedMinor } from "./refundAttempts.js";
+import { refundHold } from "./refundAttempts.js";
 import { returnLossFee, returnRefundFeesOwed } from "./webhookProcessor.js";
 
 export const PAYOUT_MINIMUMS_ENV = "RAB_PAYOUT_MINIMUMS" as const;
@@ -85,6 +92,11 @@ export type IneligibleReason =
   | "not_settled"
   | "refund_pending"
   | "refund_failed"
+  | "booking_paid_twice"
+  | "change_not_settled"
+  | "change_money_kept"
+  | "held_by_the_database"
+  | "duplicate_capture_reconciliation_required"
   | "settled_in_other_currency"
   | "booking_unreadable";
 
@@ -122,6 +134,8 @@ const KEY_KEPT_MS = 23 * 3_600_000;
  * owes this Buddy less than the payout.
  */
 const NOT_ALLOWED: ReadonlySet<string> = new Set(["payouts_not_enabled", "earlier_payout_not_settled", "server_clock_is_slow", "journal_does_not_cover_payout"]);
+/** The same, for one booking in the payout only: it was paid twice and Finance has not decided about it, or it was changed and nobody could work out what that means. That can last, and the others do not wait for it. */
+const OF_ONE_BOOKING: ReadonlySet<string> = new Set(["finance_answer_required", "second_payment_undecided", "duplicate_capture_reconciliation_required"]);
 
 /**
  * The refusals that the provider keeps under the key: it looked at the request and turned it down. rab_payout_api_guard
@@ -156,20 +170,35 @@ async function available(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promi
 }
 
 /**
- * Why a refund of this charge keeps it out of payouts, or null. `refund_pending`: its own total does not show one yet that
- * was asked for, is on its way, or is confirmed and not booked. Money that went back by hand can make up for one of ours in
- * that total, so the total that the provider stated beside the refund counts as well, until the charge is read later than
- * that (refund_not_booked in sql/rab-dispute-payout-reconciliation.sql is the same rule). `refund_failed`: one failed at the
- * bank, so its money is back with the Buddy and still owed to the traveller, or the provider still counts it as returned.
- * Only somebody can end that: by asking for the refund again, or by a Finance decision not to.
+ * A booking is paid once. When another payment of it took money as well, usually an earlier attempt that went through late,
+ * nothing here can tell which of them is one too many. So neither is paid out until Finance decided it, however the money
+ * went back: a refund alone does not settle it (duplicateDecisions.ts).
+ * A further charge that pays for an increase the traveller agreed to is not one too many: each pays for something else.
+ * One that Finance has to decide about again holds all of them (rab_second_payment_waits is the same rule).
+ * The database lets no charge of a changed booking leave without Finance's answer about it, as things stand now. So that is
+ * worked out here, and a charge for which it cannot be is left out before it is planned.
+ * sql/rab-dispute-payout-reconciliation.sql names these bookings (booking_paid_twice, second_payment_unresolved).
  */
-function refundHold(p: BookingPaymentRecord, refunds: readonly RefundRecord[]): "refund_pending" | "refund_failed" | null {
-  if (refunds.some((r) => r.state === "requested" || r.state === "pending")) return "refund_pending";
-  const confirmed = refunds.reduce((n, r) => n + (r.state === "succeeded" ? r.amountMinor ?? p.amountCapturedMinor : 0), 0);
-  const read = Date.parse(p.lastSnapshot?.updatedAt ?? "");
-  const stated = refunds.some(({ state, lastSnapshot: s }) => state === "succeeded" && (s?.chargeRefundedMinor ?? 0) > p.amountRefundedMinor && !(read > Date.parse(s!.chargeReadAt ?? s!.updatedAt)));
-  if (confirmed > p.amountRefundedMinor || stated) return "refund_pending";
-  return refundOwedMinor(p, refunds) > 0 || failedStillCounted(p, refunds) ? "refund_failed" : null;
+async function bookingPaidTwice(deps: PaymentSliceDeps, p: BookingPaymentRecord): Promise<"booking_paid_twice" | NonNullable<ReturnType<typeof changesHold>> | "change_not_worked_out" | "unreadable" | null> {
+  const changes = deps.changes ? await readChanges(deps, p.bookingId) : null;
+  if (changes === "unreadable") return "unreadable";
+  const supplements = agreedSupplements(changes);
+  const all = await deps.store.listPaymentsForBooking(p.bookingId);
+  if (!all.ok) return "unreadable";
+  const taken = all.value.filter((o) => o.amountCapturedMinor > 0), beside = (o: BookingPaymentRecord) => o.id === p.id || bothAgreed(p, o, supplements);
+  if (taken.length > 1) {
+    const decisions = deps.duplicates ? await deps.duplicates.forBooking(p.bookingId) : { ok: true as const, value: [] };
+    if (!decisions.ok) return "unreadable";
+    for (const o of taken) {
+      const standing = await duplicateStanding(deps.store, (id) => deps.store.listRefundsForPayment(id), o, all.value, decisions.value);
+      if (standing === "unreadable") return standing;
+      if (standing === "reopened" || (standing === "undecided" && !beside(o))) return "booking_paid_twice";
+    }
+  }
+  const held = changesHold(p, changes);
+  if (held || !changes || !deps.obligations) return held;
+  // It could not be worked out just now. That passes, so a plan is not taken back for it.
+  return (await workOutObligation(deps, p.bookingId)).state === "waiting" ? "change_not_worked_out" : null;
 }
 
 /** Reprice disputes and offsets only. A changed gross amount still requires refund review. */
@@ -191,6 +220,8 @@ async function checkedPayout(deps: PaymentSliceDeps, payout: MonthlyPayoutRecord
     const held = await reviewOf(deps, p.bookingId, booking.value); if (held) return held === "unreadable" ? "payments_unreadable" : held;
     const refundWaits = refundHold(p, refunds.value);
     if (refundWaits) return refundWaits;
+    const twice = await bookingPaidTwice(deps, p);
+    if (twice) return twice === "unreadable" ? "payments_unreadable" : twice;
     const amount = await available(deps, p);
     if (amount === null) return "payments_unreadable";
     owed += amount;
@@ -280,6 +311,10 @@ async function payoutEligibilityRefusal(
   return null;
 }
 
+/** The database keeps this one charge out of any payout, in its own words where it has some. Nobody else's plan waits for that. */
+const keptOut = (detail: string): IneligibleReason | null =>
+  detail === WRITE_REFUSED ? "held_by_the_database" : detail === "duplicate_capture_reconciliation_required" ? detail : null;
+
 const UNMARKED = (report: readonly PlanReportLine[]): SliceOutcome =>
   refusal(503, "degraded_unavailable", "A payment could not be marked as planned; planning stopped part-way and can be re-run.", { report });
 
@@ -311,6 +346,8 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
     if (!refunds.ok) { ineligible.push({ paymentId: p.id, reason: "booking_unreadable" }); continue; }
     const refundWaits = refundHold(p, refunds.value);
     if (refundWaits) { ineligible.push({ paymentId: p.id, reason: refundWaits }); continue; }
+    const twice = await bookingPaidTwice(deps, p);
+    if (twice) { ineligible.push({ paymentId: p.id, reason: twice === "unreadable" ? "booking_unreadable" : twice === "change_not_worked_out" ? "change_not_settled" : twice }); continue; }
     const settled = p.settlement?.settled.currency;
     if (settled && settled !== p.amount.currency) { ineligible.push({ paymentId: p.id, reason: "settled_in_other_currency" }); continue; }
     const key = `${p.recipientPartyId}\u0000${p.recipientRef}\u0000${p.amount.currency}\u0000${p.provider}`;
@@ -326,7 +363,24 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
     if (!groups.has(key)) groups.set(key, []);
   }
   const report: PlanReportLine[] = [];
-  for (const [key, items] of groups) {
+  // A Buddy comes a second time when the database kept a charge of theirs out, for example for a review that was opened
+  // just now. It stays out, their other charges are planned without it, and nobody else's plan waits for it.
+  const queue = [...groups];
+  const withoutIt = async (key: string, items: readonly BookingPaymentRecord[], out: BookingPaymentRecord, reason: IneligibleReason, payoutId: string): Promise<boolean> => {
+    if (await settlePlan(deps, payoutId) === "unsettled") return false;
+    const fresh = await deps.store.listUnpaidSucceededPayments(out.recipientPartyId); // the plan that was taken back let the others go
+    if (!fresh.ok) return false;
+    const rest: BookingPaymentRecord[] = [];
+    for (const p of fresh.value.filter((f) => f.id !== out.id && items.some((x) => x.id === f.id))) {
+      const amount = await available(deps, p);
+      if (amount === null) return false;
+      if (amount > 0) { amounts.set(p.id, amount); rest.push(p); }
+    }
+    ineligible.push({ paymentId: out.id, reason });
+    queue.push([key, rest]);
+    return true;
+  };
+  for (const [key, items] of queue) {
     const [recipientPartyId, recipientRef, currency, provider] = key.split("\u0000") as [string, string, string, string];
     const balance = await deps.store.payoutBalance(recipientPartyId, currency, null);
     if (!balance.ok) return refusal(503, "degraded_unavailable", "Balance unreadable.", { report });
@@ -352,10 +406,15 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
       // An earlier run may have stopped before it had marked every payment it planned: finish it, or take it back.
       // A payment that is in this payout by now is as it should be; one that is anywhere else, settlePlan sees.
       const { id, state, bookingPaymentIds } = existing.value;
+      let out: { readonly p: BookingPaymentRecord; readonly why: IneligibleReason } | null = null;
       for (const p of items.filter((x) => state === "planned" && bookingPaymentIds.includes(x.id))) {
         const u = await deps.store.movePaymentToPayout(p, id, stampAfter(p.updatedAt, now));
-        if (!u.ok && !u.conflict) return UNMARKED(report);
+        if (u.ok || u.conflict) continue;
+        const why = keptOut(u.detail);
+        if (!why) return UNMARKED(report);
+        out = { p, why }; break;
       }
+      if (out) { if (!await withoutIt(key, items, out.p, out.why, id)) return UNMARKED(report); continue; }
       const plan = state === "planned" ? await settlePlan(deps, id) : "stands";
       if (plan === "unsettled") return UNMARKED(report);
       report.push({ ...base, result: "skipped", reason: plan === "stands" ? `already_${state}` : "charges_changed", payoutId: id });
@@ -399,11 +458,16 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
     // Another run recorded this month for this Buddy first. It is that run's plan, and the other Buddies are still to do.
     if (!w.ok) { report.push({ ...base, result: "skipped", reason: "planned_by_another_run", payoutId: existing.value?.id ?? null }); continue; }
     if (!carryReason) {
+      let out: { readonly p: BookingPaymentRecord; readonly why: IneligibleReason } | null = null;
       for (const p of items) {
         const u = await deps.store.movePaymentToPayout(p, rec.id, stampAfter(p.updatedAt, now));
-        if (!u.ok && !u.conflict) return UNMARKED(report);
-        // Not as this run read it. Another run of this month may have put it here, or it has changed: settlePlan sees which.
+        // A conflict: not as this run read it. Another run of this month may have put it here, or it has changed. settlePlan sees which.
+        if (u.ok || u.conflict) continue;
+        const why = keptOut(u.detail);
+        if (!why) return UNMARKED(report);
+        out = { p, why }; break;
       }
+      if (out) { if (!await withoutIt(key, items, out.p, out.why, rec.id)) return UNMARKED(report); continue; }
       const plan = await settlePlan(deps, rec.id);
       if (plan === "unsettled") return UNMARKED(report);
       if (plan === "taken_back") { report.push({ ...base, result: "skipped", reason: "charges_changed", payoutId: rec.id }); continue; }
@@ -413,8 +477,8 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
   const ofOwn = new Set(unpaid.value.filter((p) => own.has(p.bookingId)).map((p) => p.id)); return outcome(200, { period, report, ineligible: ineligible.filter((i) => !ofOwn.has(i.paymentId)) });
 }
 
-/** EXECUTE: request every planned (not held) payout of a period from the provider. `own` as in planMonthlyPayouts: a review on the administrator's own booking reads "payments_changed". */
-export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: readonly string[], own: ReadonlySet<string> = new Set()): Promise<SliceOutcome> { const said = (id: string, refusal: string) => sayRefusal(deps, id, refusal, own);
+/** EXECUTE: request every planned (not held) payout of a period from the provider. `own` as in planMonthlyPayouts: a review, or a second payment, of the administrator's own booking reads "payments_changed". */
+export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: readonly string[], own: ReadonlySet<string> = new Set()): Promise<SliceOutcome> { const said = (plan: MonthlyPayoutRecord, refusal: string) => sayRefusal(deps, plan, refusal, own);
   /** `unresolved` names what nobody knows or could book yet; it is absent when the result is the whole answer. */
   const results: Array<{ payoutId: string; result: string; unresolved?: string }> = [];
   for (const id of payoutIds) {
@@ -449,14 +513,14 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
       results.push({ payoutId: id, result: canceled.ok ? "carried_forward" : "changed_concurrently", ...(unsettled && { unresolved: unsettled.unresolved }) });
       continue;
     }
-    if (checked === "refund_failed") {
-      // That can last, and the other charges of this payout have nothing to do with it. The plan is taken back, and the next
-      // one leaves this charge out.
-      const back = await takePlanBack(deps, payout);
-      const plan = back.ok || back.conflict ? await settlePlan(deps, id) : "unsettled";
-      results.push({ payoutId: id, result: checked, ...(plan === "unsettled" && { unresolved: "payout_not_settled" }) });
-      continue;
-    }
+    // It can last, and the other charges of this payout have nothing to do with it. The plan is taken back, and the next one
+    // leaves this charge out. What this administrator is told depends on the charges that the plan is about to let go.
+    const without = async (why: string, plan: MonthlyPayoutRecord) => {
+      const result = await said(plan, why), back = await takePlanBack(deps, plan);
+      const settled = back.ok || back.conflict ? await settlePlan(deps, id) : "unsettled";
+      results.push({ payoutId: id, result, ...(settled === "unsettled" && { unresolved: "payout_not_settled" }) });
+    };
+    if (checked === "refund_failed" || checked === "segment_settlement_review" || checked === "booking_paid_twice" || checked === "change_not_settled" || checked === "change_money_kept") { await without(checked, payout); continue; }
     if (checked === "payments_changed") {
       // It holds other charges than it lists, or one was refunded since, so no run can ever send it as it was planned: the
       // plan is taken back, and the next one takes what is left of them. One that holds nothing stays, for Finance to look at.
@@ -467,7 +531,7 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
         continue;
       }
     }
-    if (typeof checked === "string") { results.push({ payoutId: id, result: await said(id, checked) }); continue; }
+    if (typeof checked === "string") { results.push({ payoutId: id, result: await said(payout, checked) }); continue; }
     payout = checked;
     const askedAt = new Date(started).toISOString();
     const leaving = await deps.store.transitionPayout(id, ["planned"], {
@@ -484,12 +548,13 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
       const pending = await stillOpen();
       results.push({ payoutId: id, result: "unresolved" in pending ? "outcome_unknown" : `retry_later:${why}`, ...pending });
     };
-    if (!leaving.ok && NOT_ALLOWED.has(leaving.detail)) { results.push({ payoutId: id, result: leaving.detail }); continue; }
+    if (!leaving.ok && OF_ONE_BOOKING.has(leaving.detail)) { await without(leaving.detail, payout); continue; }
+    if (!leaving.ok && NOT_ALLOWED.has(leaving.detail)) { results.push({ payoutId: id, result: await said(payout, leaving.detail) }); continue; }
     if (!leaving.ok) { results.push({ payoutId: id, result: leaving.conflict ? "changed_concurrently" : "write_failed", ...(await stillOpen()) }); continue; }
     const since = await checkedPayout(deps, payout);
     if (typeof since === "string" || since.amountMinor !== payout.amountMinor) {
       await unmark();
-      results.push({ payoutId: id, result: typeof since === "string" ? await said(id, since) : "payments_changed", ...(await stillOpen()) });
+      results.push({ payoutId: id, result: typeof since === "string" ? await said(payout, since) : "payments_changed", ...(await stillOpen()) });
       continue;
     }
     // Never send after the point at which an administrator can settle the marker.
@@ -582,10 +647,12 @@ export function dispatchUncertain(payout: Pick<MonthlyPayoutRecord, "state" | "p
 const UNCERTAIN = (payout: Pick<MonthlyPayoutRecord, "state" | "failureCode">): SliceOutcome =>
   refusal(409, "payout_outcome_unknown", "This payout may already be with the payment provider: it is marked as possibly sent and no answer was recorded. Nothing was changed. Wait for the provider event, or 23 hours after it was marked have an administrator settle it from the provider's records with reconcile-payout.", { state: payout.state, failureCode: payout.failureCode });
 
-async function sayRefusal(deps: PaymentSliceDeps, payoutId: string, refusal: string, own: ReadonlySet<string>): Promise<string> {
-  if (refusal !== "segment_settlement_review" || own.size === 0) return refusal;
-  const payments = await deps.store.listPaymentsForPayout(payoutId);
-  return payments.ok && !payments.value.some((p) => own.has(p.bookingId)) ? refusal : "payments_changed";
+async function sayRefusal(deps: PaymentSliceDeps, plan: Pick<MonthlyPayoutRecord, "id" | "bookingPaymentIds">, refusal: string, own: ReadonlySet<string>): Promise<string> {
+  if ((refusal !== "segment_settlement_review" && refusal !== "booking_paid_twice" && !refusal.startsWith("change_") && refusal !== "finance_answer_required" && !OF_ONE_BOOKING.has(refusal)) || own.size === 0) return refusal;
+  const payments = await deps.store.listPaymentsForPayout(plan.id);
+  // Another run may have let some of its charges go by now, and nobody can say from here whose they are.
+  const known = payments.ok && plan.bookingPaymentIds.every((id) => payments.value.some((p) => p.id === id)) ? payments.value : null;
+  return known && !known.some((p) => own.has(p.bookingId)) ? refusal : "payments_changed";
 }
 
 /** Is Finance still looking at this booking: in the review both people see, or in a hold that only administrators see (4406)? */
