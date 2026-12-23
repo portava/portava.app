@@ -324,7 +324,8 @@ describe("routes, Compass, Today and the map", () => {
     const trips = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../routes/trips.ts"), "utf8");
     const at = trips.indexOf("recordOpportunityCompletion(planCommandTypeForPatch(patch), r.result, tripId, r.duplicate)");
     assert.ok(at > 0, "the plan PATCH cutover does not record completions");
-    assert.ok(trips.lastIndexOf("type: planCommandTypeForPatch(patch),", at) > 0 && at - trips.lastIndexOf("type: planCommandTypeForPatch(patch),", at) < 400, "the call is not on the kernel path");
+    const sent = trips.lastIndexOf("type: planCommandTypeForPatch(patch),", at); // in the same `if (kernel) {` block, however long it is
+    assert.ok(sent > 0 && !trips.slice(sent, at).includes("\n  }\n"), "the call is not on the kernel path");
   });
   it("Compass get_opportunities returns the accepted portfolio with names wrapped; Today carries the executable list as its opportunities layer; the map's liveOpportunities layer has the point", async () => {
     const tables = base(); tables.trip_saved_places = [saved("park")];
