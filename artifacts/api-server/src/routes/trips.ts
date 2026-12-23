@@ -1022,7 +1022,7 @@ router.patch("/trips/:tripId", async (req, res) => {
 
   // Post-attendance review prompt — fire-and-forget when trip transitions to completed
   if (patch.status === "completed" && t.status !== "completed") {
-    void creditAndAskAfterTrip(sc, { id: tripId, title: (updated as any)?.title, destination_city: (updated as any)?.destination_city }, user.id).catch(() => {});
+    void creditAndAskAfterTrip(sc, { ...(updated as any), id: tripId }, user.id).catch(() => {});
     //
     // The credit for taking part and the question "How was the trip?" are in
     // services/passport/tripEndAwards.ts since 2026-12-23, because a trip that is

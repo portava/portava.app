@@ -314,6 +314,38 @@ it("without a check-in there is no stamp; the credit and the question come as be
   assert.deepEqual(everything(s), { ...ALL, ben: [] });
 });
 
+it("a trip that was written down after its last day gives no credit; one from its last day does", async () => {
+  // Ten in the morning in UTC on the 11th: still the 10th in Pago Pago, and the 12th already for a day that ended there.
+  for (const [created_at, timezone, counts] of [
+    ["2026-03-11T00:00:00Z", null, false], ["2026-03-10T23:59:59Z", null, true], ["2026-01-05T08:00:00Z", null, true],
+    ["2026-03-10T10:00:00Z", "Pacific/Kiritimati", false], ["2026-03-10T09:59:59Z", "Pacific/Kiritimati", true],
+    ["2026-03-11T10:59:59Z", "Pacific/Pago_Pago", true], ["2026-03-11T11:00:00Z", "Pacific/Pago_Pago", false],
+  ] as const) {
+    _forgetSettledTrips();
+    const s = store({ trips: [trip(TRIP, { created_at, timezone })] });
+    await run(s, new Date("2026-03-12T10:00:00Z")); // 23:00 the evening before in Pago Pago: not served
+    await run(s, new Date("2026-03-12T21:00:00Z"));
+    assert.deepEqual(everything(s), counts ? ALL : { ...ALL, credited: [] }, `${created_at} ${timezone}`);
+  }
+});
+
+it("thirty trips written down today for yesterday make nobody a contributor", async () => {
+  const trips = Array.from({ length: 30 }, (_, i) => trip(id(200 + i), { created_at: "2026-03-11T08:00:00Z", status: "completed" }));
+  const s = store({ trips, trip_members: trips.map((t) => seat(t.id, ANA, "owner")), plan_checkins: [] });
+  await run(s);
+  assert.deepEqual([credited(s), stamps(s, ANA)], [[], []]);
+  await run(s, new Date(MORNING.getTime() + HOUR));
+  assert.deepEqual(credited(s), []);
+});
+
+it("the PATCH that ends a trip by hand follows the same rule", async () => {
+  for (const [created_at, expected] of [["2026-03-11T08:00:00Z", []], ["2026-03-01T08:00:00Z", [ANA, BEN]]] as const) {
+    const s = store({ trips: [trip(TRIP, { created_at })] });
+    await patch(s, { status: "completed" });
+    assert.deepEqual([asked(s), credited(s)], [[ANA, BEN], expected], created_at);
+  }
+});
+
 it("trips or members that cannot be read give nothing, and the next run gives everything", async () => {
   for (const table of ["trips", "trip_members"]) {
     _forgetSettledTrips();

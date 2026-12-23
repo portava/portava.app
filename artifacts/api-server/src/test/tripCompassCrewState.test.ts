@@ -116,7 +116,7 @@ function crewFixture(over: Partial<FakeState> = {}): FakeState {
       { user_id: SHARER_ID, city: "Cebu City", district: "IT Park", country: "PH", updated_at: FRESH, last_known_at: FRESH, lat: 10.3157, lng: 123.8854, source: "gps", accuracy_meters: 12 },
       { user_id: GHOST_ID,  city: "Cebu City", district: "Lahug",   country: "PH", updated_at: FRESH, last_known_at: FRESH, lat: 10.33,   lng: 123.90,   source: "gps", accuracy_meters: 12 },
     ],
-    safeReturnSessions: [{ user_id: SHARER_ID, status: "active" }],
+    safeReturnSessions: [{ user_id: SHARER_ID, trip_id: TRIP_ID, status: "active" }],
     crewSessions: [{ id: "s1", trip_id: TRIP_ID, user_id: SHARER_ID, status: "active", visibility_level: "nearby", expires_at: LATER, allowed_member_ids: [VIEWER_ID] }],
     ...over,
   };

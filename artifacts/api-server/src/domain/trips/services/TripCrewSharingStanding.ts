@@ -37,6 +37,16 @@ export function passiveAreaIsOver(trip: { end_date?: string | null; timezone?: s
   return !Number.isFinite(lastDay) || todayInTimezone(trip.timezone, new Date(nowMs)) > new Date(lastDay + 2 * DAY_MS).toISOString().slice(0, 10);
 }
 
+/**
+ * The other end of those days: true from the day before the first day of the trip on, in the trip's zone, or in UTC when
+ * none is stored. That one day is for a zone that is missing and for whoever travels ahead. Without a first day, or with
+ * one that cannot be read, nobody knows which days they are, so it never is.
+ */
+export function tripDaysHaveBegun(trip: { start_date?: string | null; timezone?: string | null } | null, nowMs: number): boolean {
+  const firstDay = Date.parse(`${trip?.start_date?.slice(0, 10)}T00:00:00Z`);
+  return Number.isFinite(firstDay) && todayInTimezone(trip?.timezone, new Date(nowMs)) >= new Date(firstDay - DAY_MS).toISOString().slice(0, 10);
+}
+
 const ACCEPTED_ROLES = ["owner", "co_host", "member"];
 /** On the trip, and not only invited: the rule of getMemberRole in routes/tripCrewLocation.ts. */
 export const isAcceptedSeat = (row: any): boolean => ACCEPTED_ROLES.includes(row?.role) && (row.status ?? "accepted") === "accepted";

@@ -17,7 +17,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildCrewCard, type RawMemberLocation, type CrewMemberCard } from "./tripCrewLocation.js";
 import { logger as rootLogger } from "../../../lib/logger.js";
 import { nameVisibilitySet, presentedName } from "../../../lib/publicIdentity.js";
-import { fetchBlockedSet } from "../../../lib/blocks.js"; import { readOwnArrivals } from "./TripOwnArrivals.js"; import { crewSharingIsOver, isAcceptedSeat, passiveAreaIsOver } from "./TripCrewSharingStanding.js"; import { withAccountStanding } from "../../../services/airport/LayoverPrivacyGuard.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
+import { fetchBlockedSet } from "../../../lib/blocks.js"; import { readOwnArrivals } from "./TripOwnArrivals.js"; import { crewSharingIsOver, isAcceptedSeat, passiveAreaIsOver, tripDaysHaveBegun } from "./TripCrewSharingStanding.js"; import { withAccountStanding } from "../../../services/airport/LayoverPrivacyGuard.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 import { tripOperationalProjectionsGate } from "../policies/tripOperationalProjections.js"; import { CREW_LIVE_SHARE_PURPOSE, SharePurposeUnreadableError, admitSharesForPurpose } from "../../../lib/locationSharePurpose.js"; // 3753: purpose binding (T215)
 import {
   PRESENCE_WRITE_CAPABILITIES,
@@ -245,7 +245,7 @@ export async function getCrewMap(
 ): Promise<CrewMapResult> {
   // 1. Load trip owner + accepted members
   const [ownerRes, membersRes] = await Promise.all([
-    db.from("trips").select("owner_id, status, end_date, timezone").eq("id", tripId).maybeSingle(),
+    db.from("trips").select("owner_id, status, start_date, end_date, timezone").eq("id", tripId).maybeSingle(),
     db.from("trip_members")
       .select("user_id, role, status")
       .eq("trip_id", tripId)
@@ -403,7 +403,7 @@ export async function getCrewMap(
   // serving.
   if (srRes.error) throw crewMapUnavailable("safe_return_sessions", srRes.error);
   const activeSRSet = new Set<string>(
-    ((srRes.data as any[]) ?? []).filter((r) => recipients.has(viewerId) && (r.trip_id == null ? !passiveOver : r.trip_id === tripId)).map((r) => r.user_id), // for members only, as in GET /trips/:id/safety. The way home on another trip is not this crew's; one without a trip is, on the days of this one
+    ((srRes.data as any[]) ?? []).filter((r) => recipients.has(viewerId) && (r.trip_id == null ? !passiveOver && tripDaysHaveBegun(ownerRes.data as any, nowMs) : r.trip_id === tripId)).map((r) => r.user_id), // for members only, as in GET /trips/:id/safety. The way home on another trip is not this crew's; one without a trip is, on the days of this one: not at home weeks before it
   );
 
   // 7. Load active live-share sessions visible to this viewer

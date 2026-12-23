@@ -17,7 +17,8 @@
  * A failed read gives nothing and is tried again at the next run.
  *
  * Who took part: the accepted owner and members, never somebody who is only invited, has left or was removed. Stamps need
- * a check-in on the trip as before (tripCompletionPresence.ts); the credit and the question do not, also as before.
+ * a check-in on the trip as before (tripCompletionPresence.ts); the credit and the question do not, also as before. A trip
+ * that was written down after its last day gives no credit.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
@@ -34,7 +35,17 @@ export interface EndedTrip {
   id: string;
   title?: string | null;
   destination_city?: string | null;
+  created_at?: string | null;
+  end_date?: string | null;
+  timezone?: string | null;
 }
+
+/**
+ * Written down when its last day was over already, by the trip's own zone: that says nothing about who travelled
+ * together, and anybody can write down as many as they like. The question may still be asked.
+ */
+const writtenDownAfterwards = (trip: EndedTrip): boolean =>
+  !!trip.created_at && !!trip.end_date && todayInTimezone(trip.timezone, new Date(trip.created_at)) > trip.end_date.slice(0, 10);
 
 /**
  * The credit and the question. `actorId` is who ended the trip by hand; nobody did when the dates ended it.
@@ -67,7 +78,7 @@ export async function creditAndAskAfterTrip(sc: SupabaseClient, trip: EndedTrip,
 
   // §20 ledger (TABLE 21): a trip that is over is the verified moment for `trip_crew_participation`, a positive event
   // that adds to the contributor level.
-  const credits = await Promise.all(without(credited.data).map(async (uid) => {
+  const credits = await Promise.all((writtenDownAfterwards(trip) ? [] : without(credited.data)).map(async (uid) => {
     return recordContributionIfEnabled(sc, {
       userId: uid,
       eventType: "trip_crew_participation",
@@ -150,7 +161,7 @@ export async function runTripEndAwards(sc: SupabaseClient | null, now: Date): Pr
   const ended: TripRow[] = [];
   for (let after = ""; ;) {
     let page = sc.from("trips")
-      .select("id, owner_id, title, destination_city, destination_country, start_date, end_date, status, timezone")
+      .select("id, owner_id, title, destination_city, destination_country, start_date, end_date, status, timezone, created_at")
       .gte("end_date", from).lte("end_date", now.toISOString().slice(0, 10))
       .in("status", ["planning", "upcoming", "active", "completed"]);
     if (after) page = page.gt("id", after);

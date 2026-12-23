@@ -10,7 +10,7 @@ import { _setTestClient } from "../lib/http.js"; import { _setTestServiceClient 
 import { canSeePresence, ownArrivalCounts, type OwnArrival } from "../domain/trips/policies/tripPresencePolicy.js";
 import { buildCrewCard, type RawMemberLocation } from "../domain/trips/services/tripCrewLocation.js";
 import { getCrewMap } from "../domain/trips/services/TripCrewLocationService.js";
-import { passiveAreaIsOver } from "../domain/trips/services/TripCrewSharingStanding.js";
+import { passiveAreaIsOver, tripDaysHaveBegun } from "../domain/trips/services/TripCrewSharingStanding.js";
 import { crewStore, type CrewStore, type Query } from "./helpers/crewStore.js";
 
 const TRIP = "trip-1", ELSEWHERE = "trip-2", ALICE = "alice", BOB = "bob", OWNER = "owner";
@@ -272,9 +272,10 @@ describe("'arrived' next to an area: only the person's own check-in says so, and
 });
 
 describe("a Safe Return belongs to its own trip", () => {
+  const dayFrom = (days: number) => new Date(NOW + days * 86_400_000).toISOString().slice(0, 10);
   const shown = { trip_crew_location_preferences: [{ trip_id: TRIP, user_id: ALICE, default_visibility: "neighborhood", share_arrival_status: true, share_safe_return_status: true }] };
-  const on = async (trip_id: string | null, end_date: string | null) => {
-    const store = world([], { ...shown, safe_return_sessions: [{ user_id: ALICE, trip_id, status: "active" }], trips: [{ id: TRIP, owner_id: OWNER, status: "active", end_date, timezone: "UTC" }] });
+  const on = async (trip_id: string | null, end_date: string | null, start_date: string | null = "2026-06-01", timezone: string | null = "UTC") => {
+    const store = world([], { ...shown, safe_return_sessions: [{ user_id: ALICE, trip_id, status: "active" }], trips: [{ id: TRIP, owner_id: OWNER, status: "active", start_date, end_date, timezone }] });
     const card = await cardOf(store);
     return [card.safeReturnActive, card.statusLabel, card.areaLabel];
   };
@@ -288,6 +289,35 @@ describe("a Safe Return belongs to its own trip", () => {
     assert.deepEqual(await on(TRIP, null), [true, "safe_return_active", AREA]);
     assert.deepEqual(await on(null, null), [true, "safe_return_active", AREA]);
     assert.deepEqual(await on("another-trip", null), [false, "neighborhood", AREA]);
+  });
+  it("one without a trip is nobody's business before the trip begins; one of this trip is shown", async () => {
+    const WITHOUT = [false, "neighborhood", AREA], SHOWN = [true, "safe_return_active", AREA];
+    for (const [name, first, zone, expected] of [
+      ["in two months", dayFrom(60), "UTC", WITHOUT],
+      ["the day after tomorrow", dayFrom(2), "UTC", WITHOUT],
+      ["tomorrow", dayFrom(1), "UTC", SHOWN],
+      ["today", dayFrom(0), "UTC", SHOWN],
+      ["the day after tomorrow, without a zone", dayFrom(2), null, WITHOUT],
+      ["tomorrow, without a zone", dayFrom(1), null, SHOWN],
+      ["no first day", null, "UTC", WITHOUT],
+      ["a first day that cannot be read", "soon", "UTC", WITHOUT],
+    ] as const) {
+      assert.deepEqual(await on(null, dayFrom(90), first, zone), expected, name);
+      assert.deepEqual(await on(TRIP, dayFrom(90), first, zone), SHOWN, `${name}: of this trip`);
+    }
+  });
+  it("the map asks the database for both ends of the trip", async () => {
+    const store = world([], shown), from = store.client.from, asked: string[] = [];
+    store.client.from = (table: string) => { const b = from(table), select = b.select; b.select = (columns: string, ...rest: any[]) => { if (table === "trips") asked.push(columns); return select(columns, ...rest); }; return b; };
+    await cardOf(store);
+    assert.ok(asked.some((columns) => ["start_date", "end_date", "timezone"].every((c) => columns.split(", ").includes(c))), asked.join(" | "));
+  });
+  it("the first day is counted in the trip's zone", () => {
+    const trip = { start_date: "2026-08-10" }, dayBefore = Date.parse("2026-08-09T00:00:00Z"), H = 3_600_000;
+    for (const [timezone, turn] of [[null, dayBefore], ["Nowhere/Land", dayBefore], ["Pacific/Kiritimati", dayBefore - 14 * H], ["Pacific/Pago_Pago", dayBefore + 11 * H]] as const) {
+      assert.deepEqual([tripDaysHaveBegun({ ...trip, timezone }, turn - 1), tripDaysHaveBegun({ ...trip, timezone }, turn)], [false, true], String(timezone));
+    }
+    assert.equal(tripDaysHaveBegun(null, dayBefore), false);
   });
 });
 

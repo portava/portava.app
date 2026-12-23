@@ -89,7 +89,7 @@ describe("the crew map", () => {
     ["a live share runs", { [SESSIONS]: [share()] }, "live_sharing_active"],
     ["a live share runs, and the crew sees nothing else", { [PREFS]: [wants({ default_visibility: "hidden" })], [SESSIONS]: [share()] }, "live_sharing_active"],
     ["'Arrived only' after an own check-in", { [PREFS]: [wants({ default_visibility: "arrived_only" })], plan_checkins: [checkIn] }, "arrived"],
-    ["a Safe Return that is shared with the crew", { safe_return_sessions: [{ id: "r", user_id: ALICE, status: "active" }] }, "safe_return_active"],
+    ["a Safe Return that is shared with the crew", { safe_return_sessions: [{ id: "r", user_id: ALICE, trip_id: TRIP, status: "active" }] }, "safe_return_active"],
   ];
   for (const [choice, rows, label] of CHOICES) {
     for (const [why, how] of ALLOWED) it(`${choice}, ${why}: shown as before`, async () => {
