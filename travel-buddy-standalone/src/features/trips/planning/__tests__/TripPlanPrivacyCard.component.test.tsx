@@ -81,7 +81,7 @@ it('never shows "Saved" beside the audience of a read that left before the save'
   const setScope = jest.fn((_trip: string, item: string) => (item === 'p2'
     ? new Promise(resolve => { finishSave = resolve; })
     : Promise.resolve({ state: 'unavailable', detail: 'lost response' })));
-  await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} setScope={setScope as never} />);
+  await render(<TripPlanPrivacyCard tripId="t-early" currentUserId="me" load={load} setScope={setScope as never} />);
   await fireEvent.press(await screen.findByTestId('plan-privacy-set-p2-public'));
   await fireEvent.press(screen.getByTestId('plan-privacy-set-p1-private'));
   await act(async () => finishSave({ state: 'saved', scope: 'public' }));
@@ -114,15 +114,205 @@ it.each(['public', 'crew'])('does not call an audience current while an unconfir
   } finally { jest.useRealTimers(); }
 });
 
-it('retries only the read after both the write reply and the immediate check fail', async () => {
-  const load = jest.fn().mockResolvedValueOnce(own).mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' }).mockResolvedValueOnce(own);
-  const setScope = jest.fn().mockRejectedValue(new Error('lost reply'));
-  await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} setScope={setScope} />);
-  await fireEvent.press(await screen.findByTestId('plan-privacy-set-p1-public'));
-  await fireEvent.press(await screen.findByTestId('plan-privacy-reread'));
-  expect((await screen.findByTestId('plan-privacy-set-p1-crew')).props.accessibilityState.selected).toBe(true);
-  expect(load).toHaveBeenCalledTimes(3);
-  expect(setScope).toHaveBeenCalledTimes(1);
+describe('while a choice whose reply was lost may still take effect', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(async () => {
+    // Every wait ends here, so no test hands an open choice to the next one.
+    await act(async () => { await jest.advanceTimersByTimeAsync(10_000); });
+    jest.useRealTimers();
+  });
+  const lost = { state: 'unavailable' as const, detail: 'lost response' };
+  const reads = (scope: string | null) => ({ state: 'ok' as const, data: [{ id: 'p1', title: 'Dinner', scope }] });
+  const seenBy = () => screen.getByTestId('plan-privacy-scope-p1').props.children[1];
+  const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  const press = async (scope: string) => fireEvent.press(await screen.findByTestId(`plan-privacy-set-p1-${scope}`));
+  const expectOpen = () => {
+    expect(seenBy()).toBe('not known');
+    expect(screen.queryByText(/current settings/)).toBeNull();
+    expect(screen.getByText(/may still take effect/)).toBeTruthy();
+    expect(screen.queryByTestId('plan-privacy-saved-p1')).toBeNull();
+  };
+
+  it.each(['public', 'crew'] as const)('retries only the read after both the write reply and the immediate check fail (then %s)', async later => {
+    const load = jest.fn().mockResolvedValueOnce(own).mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' })
+      .mockResolvedValueOnce(own).mockResolvedValue(reads(later));
+    const setScope = jest.fn().mockRejectedValue(new Error('lost reply'));
+    await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} setScope={setScope} />);
+    await press('public');
+    await wait(1_000);
+    await fireEvent.press(await screen.findByTestId('plan-privacy-reread'));
+    expect(load).toHaveBeenCalledTimes(3);
+    expectOpen();
+    expect(screen.getByTestId('plan-privacy-set-p1-crew').props.accessibilityState.selected).toBe(false);
+    await wait(5_000);
+    expect(load).toHaveBeenCalledTimes(4);
+    expect(screen.getByTestId(`plan-privacy-set-p1-${later}`).props.accessibilityState.selected).toBe(true);
+    expect(screen.getByText(/current settings/)).toBeTruthy();
+    expect(setScope).toHaveBeenCalledTimes(1);
+  });
+
+  it('believes a retry made after the wait, when the check at its end failed too', async () => {
+    const offline = { state: 'unavailable', detail: 'offline' };
+    const load = jest.fn().mockResolvedValueOnce(own).mockResolvedValueOnce(own).mockResolvedValueOnce(offline).mockResolvedValue(own);
+    await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} setScope={jest.fn().mockResolvedValue(lost)} />);
+    await press('public');
+    await wait(5_000);
+    await fireEvent.press(screen.getByTestId('plan-privacy-reread'));
+    expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.crew);
+    await wait(60_000);
+    expect(load).toHaveBeenCalledTimes(4);
+  });
+
+  it.each(['public', 'private'] as const)('says "Saved" for a second choice only when the read after the wait agrees (then %s)', async later => {
+    const load = jest.fn().mockResolvedValueOnce(own).mockResolvedValueOnce(own).mockResolvedValue(reads(later));
+    const setScope = jest.fn().mockResolvedValueOnce(lost).mockResolvedValueOnce({ state: 'saved', scope: 'private' });
+    await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} setScope={setScope} />);
+    await press('public');
+    await press('private');
+    expectOpen();
+    await wait(5_000);
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL[later]);
+    expect(Boolean(screen.queryByTestId('plan-privacy-saved-p1'))).toBe(later === 'private');
+    expect(Boolean(screen.queryByTestId('plan-privacy-replaced-p1'))).toBe(later === 'public');
+    expect(screen.queryByText(/may still take effect/)).toBeNull();
+    expect(setScope).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['refused', { state: 'refused', status: 403, reason: 'NO', detail: 'No.' }, 'crew'],
+    ['lost too', lost, 'private'],
+  ])('keeps the first choice open when the second is %s', async (_name, second, readback) => {
+    const load = jest.fn().mockResolvedValueOnce(own).mockResolvedValue(own);
+    const setScope = jest.fn().mockResolvedValueOnce(lost).mockImplementationOnce(async () => { load.mockResolvedValue(reads(readback)); return second; });
+    await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} setScope={setScope} />);
+    await press('public');
+    await press('private');
+    expectOpen();
+    load.mockResolvedValue(reads('public'));
+    await wait(5_000);
+    expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.public);
+    expect(setScope).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not doubt a later choice once the lost one was seen to have taken effect', async () => {
+    const load = jest.fn().mockResolvedValueOnce(own).mockResolvedValue(reads('public'));
+    const setScope = jest.fn().mockResolvedValueOnce(lost).mockResolvedValueOnce({ state: 'saved', scope: 'private' });
+    await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} setScope={setScope} />);
+    await press('public');
+    await press('private');
+    expect(screen.getByTestId('plan-privacy-saved-p1')).toBeTruthy();
+    expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.private);
+    await wait(60_000);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['public', 'private'] as const)('a lost choice of the audience the plan already had is not taken as stored (then %s)', async later => {
+    const load = jest.fn().mockResolvedValue(reads('public'));
+    const setScope = jest.fn().mockResolvedValueOnce(lost).mockResolvedValueOnce({ state: 'saved', scope: 'private' });
+    await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} setScope={setScope} />);
+    await press('public');
+    expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.public);
+    await press('private');
+    expectOpen();
+    load.mockResolvedValue(reads(later));
+    await wait(5_000);
+    expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL[later]);
+    expect(Boolean(screen.queryByTestId('plan-privacy-saved-p1'))).toBe(later === 'private');
+    expect(setScope).toHaveBeenCalledTimes(2);
+  });
+
+  it('one read of an audience asked for twice does not prove that both choices were stored', async () => {
+    const load = jest.fn().mockResolvedValueOnce(own).mockResolvedValueOnce(own).mockResolvedValue(reads('public'));
+    const setScope = jest.fn().mockResolvedValueOnce(lost).mockResolvedValueOnce(lost).mockResolvedValueOnce({ state: 'saved', scope: 'private' });
+    await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} setScope={setScope} />);
+    await press('public');
+    await press('public');
+    expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.public);
+    await press('private');
+    expectOpen();
+    await wait(5_000);
+    expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.public);
+    expect(screen.queryByTestId('plan-privacy-saved-p1')).toBeNull();
+  });
+
+  it.each(['screen', 'account'])('a card opened again after the %s changed does not call an early read current', async kind => {
+    const load = jest.fn().mockResolvedValue(own);
+    const setScope = jest.fn().mockResolvedValue(lost);
+    const card = (viewer: string) => <TripPlanPrivacyCard tripId="t1" currentUserId={viewer} load={load} setScope={setScope} />;
+    const view = await render(card('me'));
+    await press('public');
+    if (kind === 'account') {
+      await view.rerender(card('other'));
+      expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.crew);
+      expect(screen.queryByText(/could not confirm/i)).toBeNull();
+      await view.rerender(card('me'));
+    } else {
+      await view.unmount();
+      await render(card('me'));
+    }
+    await wait(1_000);
+    expectOpen();
+    load.mockResolvedValue(reads('public'));
+    await wait(4_000);
+    expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.public);
+    expect(screen.queryByText(/could not confirm/i)).toBeNull();
+    expect(setScope).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['saved', { state: 'saved', scope: 'public' }], ['lost', lost]])('a card opened again before the reply reads again once it is %s', async (name, reply) => {
+    let answer!: (value: unknown) => void;
+    const load = jest.fn().mockResolvedValue(own);
+    const setScope = jest.fn(() => new Promise(resolve => { answer = resolve; }));
+    const card = <TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} setScope={setScope as never} />;
+    const view = await render(card);
+    await press('public');
+    await view.unmount();
+    await render(card);
+    await wait(20_000);
+    expectOpen();
+    load.mockResolvedValue(reads('public'));
+    await act(async () => answer(reply));
+    if (name === 'lost') { expectOpen(); await wait(5_000); }
+    expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.public);
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(setScope).toHaveBeenCalledTimes(1);
+  });
+
+  it('two open cards for one trip both wait, and both end on the later read', async () => {
+    const setScope = jest.fn().mockResolvedValue(lost);
+    const first = jest.fn().mockResolvedValue(own);
+    const second = jest.fn().mockResolvedValue(own);
+    await render(<>
+      <TripPlanPrivacyCard tripId="t1" currentUserId="me" load={first} setScope={setScope} />
+      <TripPlanPrivacyCard tripId="t1" currentUserId="me" load={second} setScope={setScope} />
+    </>);
+    const both = () => screen.getAllByTestId('plan-privacy-scope-p1').map(line => line.props.children[1]);
+    await fireEvent.press(screen.getAllByTestId('plan-privacy-set-p1-public')[0]);
+    expect(both()).toEqual(['not known', 'not known']);
+    first.mockResolvedValue(reads('public'));
+    second.mockResolvedValue(reads('public'));
+    await wait(5_000);
+    expect(both()).toEqual([PRIVACY_SCOPE_LABEL.public, PRIVACY_SCOPE_LABEL.public]);
+    const calls = [first.mock.calls.length, second.mock.calls.length];
+    await wait(60_000);
+    expect([first.mock.calls.length, second.mock.calls.length]).toEqual(calls);
+    expect(setScope).toHaveBeenCalledTimes(1);
+  });
+
+  it('a card opened again after the wait has no choice left to check', async () => {
+    const load = jest.fn().mockResolvedValue(own);
+    const card = <TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} setScope={jest.fn().mockResolvedValue(lost)} />;
+    const view = await render(card);
+    await press('public');
+    await view.unmount();
+    await wait(5_000);
+    await render(card);
+    await wait(60_000);
+    expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.crew);
+    expect(screen.queryByText(/could not confirm/i)).toBeNull();
+    expect(load).toHaveBeenCalledTimes(3);
+  });
 });
 
 it('does not launch a read for a previous viewer after a late write failure', async () => {
@@ -131,9 +321,9 @@ it('does not launch a read for a previous viewer after a late write failure', as
   const setScope = jest.fn().mockImplementation(() => new Promise(resolve => {
     finish = () => resolve({ state: 'unavailable', detail: 'offline' });
   }));
-  const view = await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} setScope={setScope} />);
+  const view = await render(<TripPlanPrivacyCard tripId="t-late" currentUserId="me" load={load} setScope={setScope} />);
   await fireEvent.press(await screen.findByTestId('plan-privacy-set-p1-public'));
-  await view.rerender(<TripPlanPrivacyCard tripId="t1" currentUserId="other" load={load} setScope={setScope} />);
+  await view.rerender(<TripPlanPrivacyCard tripId="t-late" currentUserId="other" load={load} setScope={setScope} />);
   await act(async () => finish());
   expect(load).toHaveBeenCalledTimes(2);
   expect(screen.queryByText(/could not confirm/i)).toBeNull();

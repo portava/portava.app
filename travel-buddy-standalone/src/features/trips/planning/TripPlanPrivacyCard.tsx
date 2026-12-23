@@ -14,8 +14,9 @@
  * refusal is shown with its message. A lost reply triggers a fresh read
  * because a write may already have succeeded. While that read does not show the
  * change, the write may still be running: the audience is "not known" until a
- * second read a few seconds later. A plan read that failed is said, not drawn
- * as a trip with no plans.
+ * read that starts a few seconds after the reply was lost. A retry, a later
+ * choice for the same plan or opening the card again does not shorten that
+ * wait. A plan read that failed is said, not drawn as a trip with no plans.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
@@ -39,27 +40,78 @@ interface Props {
   setScope?: typeof setPlanItemPrivacyScope;
 }
 
-/** `settling`: the reply was lost, and only the read straight after it has been made. */
-type Change = { scope: TripPlanPrivacyScope; result: ScopeWrite | 'pending'; settling?: boolean };
+type Change = { scope: TripPlanPrivacyScope; result: ScopeWrite | 'pending' };
 
 /** How long a write whose reply was lost gets before its scope is read once more. */
 const SETTLE_MS = 5_000;
 
-export function TripPlanPrivacyCard(props: Props) {
-  // A retry or a save can finish after a different viewer or trip takes over.
-  return <ViewerPlanPrivacy key={JSON.stringify([props.tripId, props.currentUserId])} {...props} />;
+/**
+ * A choice the server has not answered. `sending`: its card still waits for the
+ * reply. `lost`: no reply came, or its card has gone, so it may still take
+ * effect. `due`: it has had its time, and a read that starts now decides.
+ * `proves`: a read that shows its audience means it was stored. Not so when the
+ * plan already had that audience, or when another open choice asked for it too.
+ */
+type OpenChoice = { itemId: string; scope: TripPlanPrivacyScope; state: 'sending' | 'lost' | 'due'; proves: boolean };
+
+// Kept by viewer and trip outside the card: a write does not stop when its card closes.
+const NONE: OpenChoice[] = [];
+const openChoices = new Map<string, OpenChoice[]>();
+/** `choices`: the list changed. `due`: read again. `stale`: another card learned more, so forget what was read too. */
+type OpenCard = (news: 'choices' | 'due' | 'stale') => void;
+const openCards = new Map<string, Set<OpenCard>>();
+const openIn = (view: string) => openChoices.get(view) ?? NONE;
+
+function setOpenIn(view: string, choices: OpenChoice[], by?: OpenCard | null) {
+  if (choices.length) openChoices.set(view, choices);
+  else openChoices.delete(view);
+  openCards.get(view)?.forEach((card) => card(card === by ? 'choices' : 'stale'));
 }
 
-function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPlanScopes, setScope = setPlanItemPrivacyScope }: Props) {
+function choiceDue(view: string, choice: OpenChoice) {
+  if (!openIn(view).includes(choice)) return;
+  choice.state = 'due';
+  const cards = openCards.get(view);
+  if (cards) cards.forEach((card) => card('due'));
+  // With no card open, the next one reads after this anyway.
+  else setOpenIn(view, openIn(view).filter((c) => c !== choice));
+}
+
+function choiceLost(view: string, choice: OpenChoice) {
+  choice.state = 'lost';
+  setTimeout(() => choiceDue(view, choice), SETTLE_MS);
+  openCards.get(view)?.forEach((card) => card('choices'));
+}
+
+/** What is still open after a read: not what was due when it started, nor a choice it proves with no other one beside it. */
+function openAfterRead(choices: OpenChoice[], due: OpenChoice[], plans: OwnPlanItem[]): OpenChoice[] {
+  const left = choices.filter((c) => !due.includes(c));
+  return left.filter((c) => {
+    const shown = plans.find((p) => p.id === c.itemId)?.scope;
+    return c.state === 'sending' || !c.proves || left.some((o) => o.itemId === c.itemId && o.state !== 'sending' && o.scope !== shown);
+  });
+}
+
+export function TripPlanPrivacyCard(props: Props) {
+  // A retry or a save can finish after a different viewer or trip takes over.
+  const view = JSON.stringify([props.tripId, props.currentUserId]);
+  return <ViewerPlanPrivacy key={view} view={view} {...props} />;
+}
+
+function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = readOwnPlanScopes, setScope = setPlanItemPrivacyScope }: Props & { view: string }) {
   const [read, setRead] = useState<ApiRead<OwnPlanItem[]> | undefined>(undefined);
   const [changes, setChanges] = useState<Record<string, Change>>({});
+  const [open, setOpen] = useState(() => openIn(view));
 
   const mounted = React.useRef(false);
   React.useLayoutEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
-  const unconfirmed = Object.values(changes).some(({ result }) => result !== 'pending' && result.state === 'unavailable');
+    return () => {
+      mounted.current = false;
+      // Nobody waits for these replies any more.
+      for (const choice of openIn(view)) if (choice.state === 'sending') choice.state = 'lost';
+    };
+  }, [view]);
 
   const readScopes = useCallback(
     () => (loadPlans ? load(tripId, currentUserId, loadPlans) : load(tripId, currentUserId)),
@@ -68,29 +120,50 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
   // A manual retry and a refreshed shared loader compete for the same list.
   const beginRead = useLatestRead();
   const readsUnderWay = React.useRef(0);
+  const thisCard = React.useRef<OpenCard | null>(null);
   const reload = useCallback(() => {
     const current = beginRead();
     readsUnderWay.current += 1;
-    return readScopes().then(result => { if (current()) setRead(result); }, () => {
+    const due = openIn(view).filter((c) => c.state === 'due');
+    return readScopes().then(result => {
+      if (!current()) return;
+      setRead(result);
+      if (result.state !== 'ok') return;
+      const left = openAfterRead(openIn(view), due, result.data);
+      if (left.length < openIn(view).length) setOpenIn(view, left, thisCard.current);
+    }, () => {
       if (current()) setRead({ state: 'unavailable', detail: 'Please check your connection.' });
     }).finally(() => { readsUnderWay.current -= 1; });
-  }, [beginRead, readScopes]);
+  }, [view, beginRead, readScopes]);
   useEffect(() => { void reload(); }, [reload]);
 
-  const isSettling = (item: OwnPlanItem) => {
-    const change = changes[item.id];
-    return change?.settling === true && change.scope !== item.scope;
-  };
-  const settling = read?.state === 'ok' ? read.data.filter(isSettling).map((item) => item.id).join(',') : '';
-  const endSettling = useCallback((ids?: string[]) => setChanges((c) => Object.fromEntries(Object.entries(c).map(
-    ([id, change]) => [id, !ids || ids.includes(id) ? { ...change, settling: false } : change]))), []);
-  useEffect(() => {
-    if (!settling) return;
-    const timer = setTimeout(() => { void reload().then(() => endSettling(settling.split(','))); }, SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, [settling, reload, endSettling]);
+  React.useLayoutEffect(() => {
+    const card: OpenCard = (news) => {
+      // A copy, because a choice changes its state in place.
+      setOpen([...openIn(view)]);
+      if (news === 'stale') setRead(undefined);
+      if (news !== 'choices') void reload();
+    };
+    const cards = openCards.get(view) ?? new Set<OpenCard>();
+    openCards.set(view, cards.add(card));
+    thisCard.current = card;
+    setOpen(openIn(view));
+    return () => {
+      cards.delete(card);
+      if (cards.size === 0) openCards.delete(view);
+    };
+  }, [view, reload]);
 
-  const choose = useCallback(async (itemId: string, scope: TripPlanPrivacyScope) => {
+  const isSettling = (item: OwnPlanItem) => open.some((c) => c.itemId === item.id && c.state !== 'sending' && c.scope !== item.scope);
+  const settling = read?.state === 'ok' && read.data.some(isSettling);
+  const lastLost = Object.values(changes).some(({ result }) => result !== 'pending' && result.state === 'unavailable');
+  const unconfirmed = settling || lastLost;
+
+  const choose = useCallback(async (itemId: string, scope: TripPlanPrivacyScope, shown: TripPlanPrivacyScope | null) => {
+    const same = openIn(view).filter((c) => c.itemId === itemId && c.scope === scope);
+    for (const c of same) c.proves = false;
+    const choice: OpenChoice = { itemId, scope, state: 'sending', proves: shown !== null && shown !== scope && same.length === 0 };
+    openChoices.set(view, [...openIn(view), choice]);
     setChanges((c) => ({ ...c, [itemId]: { scope, result: 'pending' } }));
     let result: ScopeWrite;
     try {
@@ -98,8 +171,11 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
     } catch {
       result = { state: 'unavailable', detail: 'No reply received.' };
     }
+    if (result.state === 'unavailable') choiceLost(view, choice);
+    else if (mounted.current) setOpenIn(view, openIn(view).filter((c) => c !== choice), thisCard.current);
+    else choiceDue(view, choice);
     if (!mounted.current) return;
-    setChanges((c) => ({ ...c, [itemId]: { scope, result, settling: result.state === 'unavailable' } }));
+    setChanges((c) => ({ ...c, [itemId]: { scope, result } }));
     if (result.state === 'unavailable') {
       setRead(undefined);
       void reload();
@@ -111,7 +187,7 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
       // A read that left before this save may still bring the audience from before it.
       if (readsUnderWay.current > 0) void reload();
     }
-  }, [tripId, setScope, reload]);
+  }, [view, tripId, setScope, reload]);
 
   return (
     <View style={s.wrap} testID="trip-plan-privacy-card">
@@ -121,7 +197,7 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
           <Text style={s.title}>Who can see your plans</Text>
           {unconfirmed ? (
             <Text accessibilityRole="alert" style={[s.detail, { color: color.signalStrong }]}>
-              We could not confirm your change. {settling
+              {settling && !lastLost ? 'We could not confirm an earlier change.' : 'We could not confirm your change.'} {settling
                 ? 'It may still take effect. We are checking again.'
                 : read?.state === 'ok'
                 ? 'The current settings are shown below.'
@@ -135,7 +211,7 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
               <Text style={[s.detail, { color: color.signalStrong }]}>
                 Couldn&apos;t read this trip&apos;s plan — {read.state === 'off' ? 'not signed in' : read.detail}
               </Text>
-              <Pressable onPress={() => { endSettling(); setRead(undefined); void reload(); }} style={s.button} testID="plan-privacy-reread" accessibilityRole="button" accessibilityLabel="Read your plans again">
+              <Pressable onPress={() => { setRead(undefined); void reload(); }} style={s.button} testID="plan-privacy-reread" accessibilityRole="button" accessibilityLabel="Read your plans again">
                 <Text style={s.buttonText}>Try again</Text>
               </Pressable>
             </View>
@@ -146,6 +222,9 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
             const res = change && change.result !== 'pending' ? change.result : null;
             const pending = change?.result === 'pending';
             const known = isSettling(item) ? null : item.scope;
+            // An earlier choice may have been stored after the one that was saved.
+            const kept = res?.state === 'saved' && !isSettling(item)
+              && (item.scope === res.scope || (res.scope === null && item.scope === change.scope));
             return (
               <View key={item.id} style={s.item} testID={`plan-privacy-${item.id}`}>
                 <Text style={s.itemTitle} numberOfLines={1}>{item.title || 'Untitled plan'}</Text>
@@ -159,7 +238,7 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
                       <Pressable
                         key={scope}
                         disabled={pending}
-                        onPress={() => void choose(item.id, scope)}
+                        onPress={() => void choose(item.id, scope, item.scope)}
                         style={[s.button, on && s.buttonOn, pending && { opacity: 0.5 }]}
                         testID={`plan-privacy-set-${item.id}-${scope}`}
                         accessibilityRole="button"
@@ -172,8 +251,10 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
                   })}
                 </View>
                 {pending ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID={`plan-privacy-saving-${item.id}`} accessibilityLabel="Saving" /> : null}
-                {res?.state === 'saved' ? (
+                {kept ? (
                   <Text style={[s.detail, { color: color.success }]} testID={`plan-privacy-saved-${item.id}`}>Saved</Text>
+                ) : res?.state === 'saved' && known ? (
+                  <Text accessibilityRole="alert" style={s.detail} testID={`plan-privacy-replaced-${item.id}`}>Changed again after your choice</Text>
                 ) : res?.state === 'refused' ? (
                   <Text style={[s.detail, { color: color.signalStrong }]} testID={`plan-privacy-refused-${item.id}`}>Not changed — {res.detail}</Text>
                 ) : null}
