@@ -34,6 +34,7 @@ import { captureObservedOwnerSnapshot, currentAccountKey } from '../../../servic
 import { ANONYMOUS_VIEWER } from '../../../services/discoveryViewerScope.ts';
 import { NEED_HELP_EMERGENCY } from '../../../components/circle/needHelpCopy.ts';
 import { sendTypedMessage } from '../kinds/kindsApi.ts';
+import { alreadyThere } from '../kinds/otherShares.ts';
 import { EmergencyHelpSheet } from '../../../components/safeReturn/EmergencyHelpSheet.tsx';
 import { SafeReturnSetupSheet } from '../../../components/safeReturn/SafeReturnSetupSheet.tsx';
 import { endSafeReturnCheck, SAFE_RETURN_CHECKING, useSafeReturnSetup } from '../../../components/safeReturn/useSafeReturnSetup.ts';
@@ -152,7 +153,7 @@ function ConversationSafetyBar({
   const palette = useTelegraphPalette();
   const styles = useMemo(() => makeStyles(palette), [palette]);
   const [data, setData] = useState<SafetyModeResponse | null>(initialResponse);
-  /** `help`: a failed call for help, named again where the bar around it is gone. */
+  /** `help`: a call for help that failed, or that sent nothing new, named again where the bar around it is gone. */
   const [statusError, setStatusError] = useState<{ text: string; help: string | null } | null>(null);
   const [statusBusy, setStatusBusy] = useState(false);
   const generation = useRef(0);
@@ -222,15 +223,17 @@ function ConversationSafetyBar({
         }
         if (result.ok) {
           if (active.current && initialResponse === null) void load();
-          return;
+          if (!result.data.idempotentReplay) return;
         }
-        const unconfirmed = mayBeInChat(result);
+        // An earlier press had arrived after all: nothing was sent now, which must not look like a second call.
+        const arrived = result.ok ? alreadyThere(result.data.createdAt, kind === 'check_in' ? '"I\'m OK"' : '"I need help"') : null;
+        const unconfirmed = result.ok || mayBeInChat(result);
         // The words of a lost connection say nothing about the status, so an uncertain one has its own.
-        const message = unconfirmed ? STATUS_UNCONFIRMED : result.message ?? 'Your status was not sent.';
+        const message = arrived ?? (result.ok || unconfirmed ? STATUS_UNCONFIRMED : result.message ?? 'Your status was not sent.');
         if (unconfirmed && active.current) onUnconfirmed?.();
         const failed = {
           text: message,
-          help: kind !== 'need_help' ? null : unconfirmed
+          help: kind !== 'need_help' ? null : arrived ? `Your request for help was already in the conversation. ${arrived}` : unconfirmed
             ? 'We could not confirm your request for help. Check the conversation to see whether it was sent.'
             : 'Your request for help was not sent.',
         };
@@ -240,7 +243,8 @@ function ConversationSafetyBar({
         const inBar = here && visible.current;
         const byDialog = failed.help !== null && login !== null && (!inBar || covered.current || isTimerDialogOpen());
         if (byDialog) {
-          showAlert('Request for help', here ? failed.help! : unconfirmed
+          showAlert('Request for help', here ? failed.help! : arrived
+            ? 'Your request for help had already arrived in the earlier conversation, so nothing new was sent. Return there to send it once more.' : unconfirmed
             ? 'We could not confirm your request for help. Check the earlier conversation before sending it again.'
             : 'Your request for help was not sent. Return to the earlier conversation to try again.');
         }

@@ -523,3 +523,38 @@ it.each([[true, 1], [undefined, 0]] as const)('a lost answer is not called not s
   if (unconfirmed) expect(screen.queryByText(/not sent/i)).toBeNull();
   expect(onUnconfirmed).toHaveBeenCalledTimes(reads);
 });
+
+describe('a repeated status whose first try had arrived', () => {
+  const at = '2026-12-23T10:00:00Z';
+  const clock = new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const replayed = { ok: true, data: { id: 's1', msgType: 'safety', subtype: null, idempotentReplay: true, createdAt: at } } as const;
+
+  it('"I need help" says that the first one had arrived, and when, and the next press sends again', async () => {
+    mockedSend.mockResolvedValueOnce(replayed as never);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<SafetyModeBar threadId="t1" initialResponse={resp()} />);
+    await act(async () => { await fireEvent.press(screen.getByTestId('telegraph-safety-affordance-CURRENT_STATUS-help')); });
+    const told = String(screen.getByTestId('telegraph-safety-status-error').props.children);
+    expect(told).toMatch(/first one had arrived.*nothing new was sent now.*press "I need help" again/);
+    expect(told).toContain(clock);
+    expect(alert).not.toHaveBeenCalled();
+    await act(async () => { await fireEvent.press(screen.getByTestId('telegraph-safety-affordance-CURRENT_STATUS-help')); });
+    expect(mockedSend).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('telegraph-safety-status-error')).toBeNull();
+    alert.mockRestore();
+  });
+
+  it('is told in a dialog when the conversation is closed, and "I\'m OK" only in its bar', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    for (const which of ['help', 'ok']) {
+      let answer!: (value: never) => void;
+      mockedSend.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }) as never);
+      const view = await render(<SafetyModeBar threadId="t1" initialResponse={resp()} />);
+      await act(async () => { await fireEvent.press(screen.getByTestId(`telegraph-safety-affordance-CURRENT_STATUS-${which}`)); });
+      await view.unmount();
+      await act(async () => { answer(replayed as never); });
+    }
+    expect(alert.mock.calls.map((call) => call.slice(0, 2))).toEqual([['Request for help', expect.stringMatching(/already arrived.*nothing new was sent/)]]);
+    alert.mockRestore();
+  });
+});

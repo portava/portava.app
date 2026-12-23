@@ -1056,11 +1056,48 @@ describe('Telegraph quick states', () => {
     expect(new Set(ids()).size).toBe(1);
   });
 
-  it('another status in between does not make the repeated call for help a second one', async () => {
-    fetchMock.mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce(receipt('ARRIVED')).mockResolvedValueOnce(receipt('NEED_HELP'));
+  const safety = (kind: string) => ({ ok:true, status:201, json:async () => ({
+    id:'message',msgType:'safety',subtype:kind,threadId:'thread',kind:'SAFETY',senderId:'owner-a',
+  }) });
+  it.each([
+    ['"Arrived" in the panel', () => receipt('ARRIVED'), () => postQuickState('thread', 'ARRIVED')],
+    ['"I\'m OK" in the safety bar', () => safety('check_in'), () => sendTypedMessage('thread', 'SAFETY', {kind:'check_in',label:"I'm OK"})],
+  ])('a confirmed %s in between makes the next call for help a new one', async (_what, answer, say) => {
+    fetchMock.mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce(answer()).mockResolvedValueOnce(receipt('NEED_HELP'));
+    await help(); expect(await say()).toMatchObject({ok:true}); await help();
+    expect(new Set(ids()).size).toBe(3);
+  });
+
+  it('a call for help in the safety bar, too, is a new one after a confirmed status in the panel', async () => {
+    const call = () => sendTypedMessage('thread', 'SAFETY', {kind:'need_help',label:'I need help'});
+    fetchMock.mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce(receipt('ARRIVED')).mockResolvedValueOnce(safety('need_help'));
+    await call(); await postQuickState('thread', 'ARRIVED'); await call();
+    expect(new Set(ids()).size).toBe(3);
+  });
+
+  it.each([
+    ['was not sent', () => Promise.resolve(refuse(403, {error:'forbidden',message:'Not a member.'}))],
+    ['is not confirmed', () => Promise.reject(new Error('lost'))],
+  ])('a status in between that %s leaves the repeated call for help the same one', async (_what, answer) => {
+    fetchMock.mockRejectedValueOnce(new Error('lost')).mockImplementationOnce(answer).mockResolvedValueOnce(receipt('NEED_HELP'));
     await help(); await postQuickState('thread', 'ARRIVED'); await help();
     expect(ids()[2]).toBe(ids()[0]);
     expect(ids()[1]).not.toBe(ids()[0]);
+  });
+
+  it('a status pressed before the call for help, or in another chat, does not end it when it is confirmed', async () => {
+    const slow = deferred<unknown>();
+    fetchMock.mockReturnValueOnce(slow.promise).mockRejectedValueOnce(new Error('lost'))
+      .mockResolvedValueOnce({ ok:true, status:201, json:async () => ({ id:'m2',msgType:'coordination',subtype:'arrived',threadId:'other',kind:'COORDINATION',senderId:'owner-a' }) })
+      .mockResolvedValueOnce(receipt('NEED_HELP'));
+    const before = postQuickState('thread', 'ON_MY_WAY');
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await help();
+    slow.resolve(receipt('ON_MY_WAY'));
+    expect(await before).toMatchObject({ok:true});
+    expect(await postQuickState('other', 'ARRIVED')).toMatchObject({ok:true});
+    await help();
+    expect(ids()[3]).toBe(ids()[1]);
   });
 
   it('a status said again after a different one is a new message', async () => {

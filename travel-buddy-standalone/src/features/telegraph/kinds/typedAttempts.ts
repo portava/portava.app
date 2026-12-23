@@ -7,6 +7,8 @@ export interface TypedAttempt {
   readonly content: string;
   readonly at: number;
   readonly payload: unknown;
+  /** Its place among all presses, counted anew at every repetition. */
+  pressed: number;
   /** An earlier answer was lost, so the message may be in the chat. */
   unconfirmed?: true;
   /** While it waits for an answer: whether the person has pressed Cancel since. */
@@ -22,6 +24,7 @@ const SAME_TRY_MS = 30 * 60_000, SHORT_TRY_MS = 2 * 60_000;
 const tryFor = (kind: SendableKind, payload: unknown) =>
   kind === 'SAFETY' || (kind === 'LOCATION' && (payload as { expiresAt?: unknown } | null)?.expiresAt) ? SHORT_TRY_MS : SAME_TRY_MS;
 
+let presses = 0;
 let kept: { account: string | undefined; tries: Map<string, TypedAttempt> } | null = null;
 
 /**
@@ -42,19 +45,33 @@ function contentOf(payload: unknown, now: number): string {
  * waits for its answer is not joined: the person may still take that one back, and
  * this would delete what they send now.
  */
-export function typedAttempt(account: string | undefined, threadId: string, kind: SendableKind, payload: unknown, now = Date.now()): { attempt: TypedAttempt; payload: unknown; end: () => void } {
+export function typedAttempt(account: string | undefined, threadId: string, kind: SendableKind, payload: unknown, now = Date.now()): { attempt: TypedAttempt; payload: unknown; end: () => void; confirmed: () => void } {
   if (!kept || kept.account !== account) kept = { account, tries: new Map() };
   const { tries } = kept;
   const key = `${threadId} ${kind}`;
   const content = contentOf(payload, now);
   const before = tries.get(key);
   const same = before && !before.cancelled?.() && before.content === content && now - before.at < tryFor(kind, payload) ? before : null;
-  const attempt = same ?? { clientId: newClientEventId(), content, at: now, payload };
+  const attempt = same ?? { clientId: newClientEventId(), content, at: now, payload, pressed: 0 };
+  attempt.pressed = ++presses;
   tries.set(key, attempt);
+  const end = () => { if (tries.get(key) === attempt) tries.delete(key); };
   return {
     attempt,
     // The server compares a repetition with the message, so the note keeps the id of the first try.
     payload: same && kind === 'MEMORY_NOTE' ? same.payload : payload,
-    end: () => { if (tries.get(key) === attempt) tries.delete(key); },
+    end,
+    /**
+     * The chat has it. A status also ends every status of this chat pressed before it: "I need help" after a
+     * confirmed "I'm OK" or "Arrived" is a new call, not the repetition of one whose answer was lost before that.
+     */
+    confirmed: () => {
+      end();
+      if (kind !== 'SAFETY') return;
+      const chat = threadId.split(' ')[0];
+      for (const [other, before] of tries) {
+        if (other.startsWith(`${chat} `) && other.endsWith(' SAFETY') && before.pressed < attempt.pressed) tries.delete(other);
+      }
+    },
   };
 }

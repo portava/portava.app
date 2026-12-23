@@ -3,8 +3,10 @@
  *
  * One at a time, and the person is always told one of three things: it was sent, it was not
  * sent, or nobody can say. The text stays above the panel until it is dismissed or help is asked
- * for again. A dialog tells it where the text would be out of sight: another screen or sheet on
- * top, the conversation closed, or signed out. Another account is told nothing.
+ * for again. A dialog tells it too where the text would be out of sight: another screen or sheet
+ * on top, the conversation closed, or signed out. The panel does not know every sheet of the chat,
+ * so whatever is not known to be sent is always told by a dialog as well. An earlier call that had
+ * arrived after all is called that, never a new one. Another account is told nothing.
  */
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { useFocusEffect } from 'expo-router';
@@ -13,7 +15,8 @@ import { ANONYMOUS_VIEWER } from '../../../services/discoveryViewerScope.ts';
 import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
 import { useHostAlert } from '../../../components/circle/hostAlert.tsx';
 import { NEED_HELP_EMERGENCY } from '../../../components/circle/needHelpCopy.ts';
-import { postQuickState, type CoordinationResult } from './coordinationApi.ts';
+import { alreadyThere } from '../kinds/otherShares.ts';
+import { postQuickState, type CoordinationResult, type SentState } from './coordinationApi.ts';
 
 const TITLE = 'Request for help';
 const SENT = 'Your request for help was sent to the conversation. If you don’t hear back soon, contact someone you trust directly.';
@@ -41,7 +44,7 @@ export function useHelpRequest(threadId: string, isCovered: () => boolean, onUnc
     setAlerting(true);
     clearFailure();
     const account = currentAccountKey();
-    let result: CoordinationResult<{ id: string }>;
+    let result: CoordinationResult<SentState>;
     try {
       result = await postQuickState(threadId, 'NEED_HELP');
     } catch {
@@ -54,13 +57,14 @@ export function useHelpRequest(threadId: string, isCovered: () => boolean, onUnc
 
     const unconfirmed = !result.ok && result.unconfirmed === true;
     // The server's reason stays in its own conversation; the dialog can open over another one.
-    const [here, elsewhere] = result.ok ? [SENT, SENT] : unconfirmed ? [UNCONFIRMED, UNCONFIRMED] : [
-      `${result.message ?? 'Your request for help was not sent.'}\n\nYou can also contact someone you trust directly.`,
+    const sent = !result.ok ? null : result.data.idempotentReplay
+      ? `Your request for help was already in the conversation. ${alreadyThere(result.data.createdAt, '“Need help”')}` : SENT;
+    const [here, elsewhere] = sent ? [sent, sent] : unconfirmed ? [UNCONFIRMED, UNCONFIRMED] : [
+      `${(!result.ok && result.message) || 'Your request for help was not sent.'}\n\nYou can also contact someone you trust directly.`,
       'Your request for help was not sent. Go back to the conversation to try again, or contact someone you trust directly.',
     ];
-    if (!showFailure({ title: TITLE, body: `${here}\n\n${NEED_HELP_EMERGENCY}`, retry: false })) {
-      showAlert(TITLE, `${elsewhere}\n\n${NEED_HELP_EMERGENCY}`);
-    }
+    const shown = showFailure({ title: TITLE, body: `${here}\n\n${NEED_HELP_EMERGENCY}`, retry: false });
+    if (!shown || !result.ok) showAlert(TITLE, `${shown ? here : elsewhere}\n\n${NEED_HELP_EMERGENCY}`);
     if (unconfirmed && mounted.current) onUnconfirmed?.();
     return result.ok && mounted.current;
   }, [threadId, pending, setAlerting, clearFailure, showFailure, onUnconfirmed]);

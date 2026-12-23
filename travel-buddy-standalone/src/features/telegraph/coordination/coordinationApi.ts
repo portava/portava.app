@@ -162,13 +162,16 @@ export async function fetchCoordination(threadId: string): Promise<CoordinationR
   return call<CoordinationResponse>(`/api/threads/${threadId}/coordination`);
 }
 
+/** `idempotentReplay`: this very try had arrived before, at `createdAt`, and nothing was sent now. */
+export type SentState = { id: string; idempotentReplay?: boolean; createdAt?: string };
+
 // Goes the careful way of a safety status, because one of the states is a call
 // for help: see `sendState` below.
 export async function postQuickState(
   threadId: string,
   state: QuickState,
   extra?: { approximateLabel?: string | null; note?: string | null; objectId?: string | null },
-): Promise<CoordinationResult<{ id: string }>> {
+): Promise<CoordinationResult<SentState>> {
   return sendState(threadId, state, { state, ...(extra ?? {}) });
 }
 
@@ -338,25 +341,25 @@ export async function respondToAction(
 }
 
 /** The answers still waited for: whoever closes the chat, opens it and presses the same again meanwhile gets the first one. */
-const onTheWay = new WeakMap<TypedAttempt, Promise<CoordinationResult<{ id: string }>>>();
+const onTheWay = new WeakMap<TypedAttempt, Promise<CoordinationResult<SentState>>>();
 
 /**
  * One quick state: bound to the login that pressed, ten seconds at most, and either sent, not
  * sent (`message` says so, with the reason) or `unconfirmed`. The same state again after an
  * unclear answer carries the same `clientId`, and the server answers it with the first message.
- * A call for help keeps its own try, so another state sent in between does not make it a second call.
+ * A call for help keeps its own try, until another status of the person is confirmed in the chat: then it is a new call.
  */
-function sendState(threadId: string, state: QuickState, payload: { state: QuickState }): Promise<CoordinationResult<{ id: string }>> {
+function sendState(threadId: string, state: QuickState, payload: { state: QuickState }): Promise<CoordinationResult<SentState>> {
   const help = state === 'NEED_HELP', said = help ? 'Your request for help' : `“${quickStateLabel(state)}”`;
-  const { attempt, end } = typedAttempt(currentAccountKey(), `${threadId} ${help ? 'help' : 'state'}`, 'SAFETY', payload);
+  const { attempt, end, confirmed } = typedAttempt(currentAccountKey(), `${threadId} ${help ? 'help' : 'state'}`, 'SAFETY', payload);
   const waiting = onTheWay.get(attempt);
   if (waiting) return waiting;
   const { schema } = withCoordinationSchema({ kind: 'COORDINATION', payload });
-  const answer = (async (): Promise<CoordinationResult<{ id: string }>> => {
+  const answer = (async (): Promise<CoordinationResult<SentState>> => {
     const sent = await sendSafety(`/api/threads/${encodeURIComponent(threadId)}/coordination`, threadId, payload, attempt.clientId, () => true,
       { kind: 'COORDINATION', subtype: state.toLowerCase(), schema, said });
     if (sent.ok) {
-      end();
+      if (sent.data.deleted) end(); else confirmed();
       return sent.data.deleted ? { ok: false, error: 'removed', message: `${said} was sent here before and then removed from the chat, so nothing was sent now. To send it as a new message, press it again.` } : sent;
     }
     // A refused repetition says nothing about the try before it, whose answer was lost.

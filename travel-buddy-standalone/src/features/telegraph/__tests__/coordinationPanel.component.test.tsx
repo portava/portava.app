@@ -482,7 +482,8 @@ describe('a quick state tells what became of it', () => {
     await show({ onUnconfirmed });
     await fireEvent.press(chip('NEED_HELP'));
     expect(await screen.findByText(/Your request for help was not sent\. Not a member\.[^]*contact local emergency services/)).toBeTruthy();
-    expect(alert).not.toHaveBeenCalled();
+    // Also in a dialog: a sheet of the chat, which the panel does not know, can lie over the text.
+    expect(alert.mock.calls.map((call) => call.slice(0, 2))).toEqual([['Request for help', expect.stringMatching(/was not sent\. Not a member\.[^]*emergency services/)]]);
     expect(onUnconfirmed).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId('telegraph-help-request-emergency'));
     expect(screen.getByTestId('emergency-help-sheet')).toBeTruthy();
@@ -497,6 +498,8 @@ describe('a quick state tells what became of it', () => {
     await fireEvent.press(chip('NEED_HELP'));
     expect(await screen.findByText(UNCONFIRMED)).toBeTruthy();
     expect(screen.queryByText(/was not sent/)).toBeNull();
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert).toHaveBeenCalledWith('Request for help', expect.stringMatching(UNCONFIRMED));
     expect(onUnconfirmed).toHaveBeenCalledTimes(1);
     expect(onChanged).not.toHaveBeenCalled();
   });
@@ -512,8 +515,19 @@ describe('a quick state tells what became of it', () => {
     expect(screen.getByText('Asking for help…')).toBeTruthy();
     await answer({ ok: true, data: { id: 'm1' } });
     expect(screen.getByText(SENT)).toBeTruthy();
+    expect(alert).not.toHaveBeenCalled();
     expect(onChanged).toHaveBeenCalledTimes(1);
     expect(chip('NEED_HELP').props.accessibilityState).toEqual({ disabled: false, busy: false });
+  });
+
+  it('an earlier call that had arrived after all is called that, with its time, and not a new one', async () => {
+    const createdAt = '2026-12-23T10:00:00Z';
+    mockedQuick.mockResolvedValueOnce({ ok: true, data: { id: 'm1', idempotentReplay: true, createdAt } });
+    await show();
+    await fireEvent.press(chip('NEED_HELP'));
+    const told = await screen.findByText(/was already in the conversation\. The first one had arrived.*nothing new was sent now.*press “Need help” again[^]*emergency services/);
+    expect(JSON.stringify(told.props.children)).toContain(new Date(createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    expect(screen.queryByText(SENT)).toBeNull();
   });
 
   it('the outcome stays when the plan ends and the panel goes', async () => {

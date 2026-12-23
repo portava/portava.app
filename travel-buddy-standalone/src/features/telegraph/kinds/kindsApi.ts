@@ -148,7 +148,7 @@ export async function sendTypedMessage(
 const onTheWay = new WeakMap<TypedAttempt, Promise<KindsResult<SentTyped>>>();
 
 async function sendTry(
-  account: string | undefined, { attempt, payload: said, end }: ReturnType<typeof typedAttempt>,
+  account: string | undefined, { attempt, payload: said, end, confirmed }: ReturnType<typeof typedAttempt>,
   threadId: string, kind: SendableKind, payload: unknown, cancelled: () => boolean, asNew: boolean,
 ): Promise<KindsResult<SentTyped>> {
   attempt.cancelled = cancelled;
@@ -158,7 +158,7 @@ async function sendTry(
     body: { kind, payload: said, clientId: attempt.clientId }, mayLeave,
   }); if (attempt.cancelled === cancelled) delete attempt.cancelled; // answered
   if (sent.ok) {
-    end();
+    if (sent.data.deleted) end(); else confirmed();
     return sent.data.deleted ? { ok: false, error: 'removed', message: 'This was sent here before and then removed from the chat, so nothing was sent now. To send it as a new message, send it again.' } : sent;
   }
   if (sent.reason === 'share_over' && !asNew && currentAccountKey() === account) {
