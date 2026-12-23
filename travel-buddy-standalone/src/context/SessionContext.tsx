@@ -70,12 +70,31 @@ async function clearLegacySuggestions(): Promise<void> {
   }
 }
 
+/**
+ * Pending Safe Return share starts and route check-ins of a login that ended without signOut
+ * below: another sign-out, a rejected refresh token or an account switch. Never awaited.
+ */
+async function clearEndedLogin(userId: string, next: string | null): Promise<void> {
+  if (!next) {
+    // An event without an account can also be a refresh that failed. The SDK then
+    // answers with an error and keeps the saved login, so nothing has ended.
+    const { data, error } = await supabase.auth.getSession();
+    if (error || data.session?.user.id === userId) return;
+  }
+  await Promise.allSettled([forgetShareStarts(userId), clearPrivateAsyncKeys()]);
+}
+
 // AsyncStorage keys that may hold private entity data and must be wiped on logout.
 // Using lazy require to avoid circular-dependency issues and to preserve native-only import.
 const PRIVATE_ASYNC_KEYS = [
   // Pending checkpoint arrivals — may contain precise user coordinates.
   '@travel_buddy/pending_checkpoint_arrivals',
 ] as const;
+
+async function clearPrivateAsyncKeys(): Promise<void> {
+  const storage = sessionStorageAdapter();
+  await Promise.allSettled(PRIVATE_ASYNC_KEYS.map(key => storage.removeItem(key)));
+}
 
 // E2EE identity/device key material that must be wiped on logout so the next
 // account signing in on this device cannot inherit the previous user's crypto
@@ -179,8 +198,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       if (changed) {
         // Invalidate pending writes immediately; await storage erasure before
         // mounting the replacement account. A cleanup failure cannot prevent logout.
+        if (outgoingUserId) void clearEndedLogin(outgoingUserId, uid).catch(() => {});
         const outbox = outgoingUserId ? clearTelegraphOutboxForOwner(outgoingUserId) : Promise.resolve();
-        cleanup = Promise.allSettled([cleanup, clearLayoverOfflineStorage(), clearLegacySuggestions(), outbox]);
+        cleanup = Promise.allSettled([cleanup, clearLayoverOfflineStorage(), clearLegacySuggestions(), outbox,
+          // The queue names no account, so it must be gone before the next one reads it.
+          outgoingUserId && uid ? clearPrivateAsyncKeys() : undefined]);
       }
       if (cleanup) void cleanup.then(publish);
       else publish();
@@ -422,8 +444,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // Lazy-require keeps this from crashing on web (where AsyncStorage is
     // unavailable) — getStorage() in compass.ts does the same.
     try {
-      const AS = sessionStorageAdapter();
-      await Promise.allSettled([clearLegacySuggestions(), clearLayoverOfflineStorage(), ...PRIVATE_ASYNC_KEYS.map((k) => AS.removeItem(k))]);
+      await Promise.allSettled([clearLegacySuggestions(), clearLayoverOfflineStorage(), clearPrivateAsyncKeys()]);
     } catch {
       // Non-fatal — native module absent (e.g. web / test environment).
     }

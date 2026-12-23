@@ -68,7 +68,8 @@ function drop(ownerId: string, sessionId: string, contactId: string): Promise<vo
 }
 
 /**
- * At sign-out in the app, without a session ID: everything of this account goes. And when this phone
+ * At sign-out in the app, and when SessionContext hears that a login ended in another way, without a
+ * session ID: everything of this account goes. And when this phone
  * confirms the return, the arrival on the Safe Return card or a cancellation, for that session only.
  * A session that ends elsewhere, also by the layover's own airport check-in, clears nothing. What it
  * leaves is never used for another session.

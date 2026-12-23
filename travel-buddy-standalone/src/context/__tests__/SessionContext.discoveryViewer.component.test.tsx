@@ -194,6 +194,9 @@ describe('SessionProvider → Discovery viewer scope', () => {
 });
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
+import { AuthRetryableFetchError } from '@supabase/supabase-js';
+import { supabase } from '../../lib/supabase.ts';
 it.each(['user-y', null])('clears old Telegraph text on auth transition to %s', async next => {
   const ui = await mountProvider();
   await AsyncStorage.setItem('telegraph_suggestions_unopened', 'old text');
@@ -339,4 +342,95 @@ it('reconciles personal alerts at startup, switch, return and logout through the
     _setTestNotifier(null);
     disposeObservedOwnerSession();
   }
+});
+
+describe('pending Safe Return share starts and route check-ins when a login ends without signOut', () => {
+  const arrivals = '@travel_buddy/pending_checkpoint_arrivals';
+  const mine = 'safeReturn.start.user-x';
+  const anothers = 'safeReturn.start.other-user';
+  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+  beforeEach(async () => {
+    for (const key of [mine, anothers]) await SecureStore.setItemAsync(key, 'pending');
+    await AsyncStorage.setItem(arrivals, '["stop-1"]');
+  });
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    jest.mocked(supabase.auth.getSession).mockReset().mockResolvedValue({ data: { session: null }, error: null });
+    for (const key of [mine, anothers]) await SecureStore.deleteItemAsync(key);
+    await AsyncStorage.removeItem(arrivals);
+  });
+
+  it.each([null, 'user-y'])('forgets those of the outgoing account only, on a change to %s', async next => {
+    await mountProvider();
+    await act(async () => { mockAuthCallback!(next); });
+    await waitFor(async () => expect(await SecureStore.getItemAsync(mine)).toBeNull());
+    expect(await SecureStore.getItemAsync(anothers)).toBe('pending');
+    await waitFor(async () => expect(await AsyncStorage.getItem(arrivals)).toBeNull());
+  });
+
+  it('the next account is not shown before the queued check-ins are gone', async () => {
+    const ui = await mountProvider();
+    const remove = jest.mocked(AsyncStorage.removeItem).getMockImplementation()!;
+    let finish!: () => void;
+    jest.mocked(AsyncStorage.removeItem).mockImplementation(async (key, ...rest) => {
+      if (key === arrivals) await new Promise<void>(resolve => { finish = resolve; });
+      return remove(key, ...rest);
+    });
+    try {
+      await act(async () => { mockAuthCallback!('user-y'); });
+      await settle();
+      expect(ui.queryByText('user-y')).toBeNull();
+      jest.mocked(AsyncStorage.removeItem).mockImplementation(remove);
+      await act(async () => { finish(); });
+    } finally { jest.mocked(AsyncStorage.removeItem).mockImplementation(remove); }
+  });
+
+  it('keeps them through a token refresh and a new login of the same person', async () => {
+    await mountProvider();
+    await act(async () => { mockAuthCallback!('user-x', 'one'); });
+    await act(async () => { mockAuthCallback!('user-x', 'one'); });
+    await act(async () => { mockAuthCallback!('user-x', 'two'); });
+    await settle();
+    expect(await SecureStore.getItemAsync(mine)).toBe('pending');
+    expect(await AsyncStorage.getItem(arrivals)).toBe('["stop-1"]');
+  });
+
+  it('keeps them when a refresh fails and the saved login remains', async () => {
+    const ui = await mountProvider();
+    // The SDK answers this while the login is still saved. After a real end it answers without an error.
+    jest.mocked(supabase.auth.getSession).mockClear().mockResolvedValue({ data: { session: null }, error: new AuthRetryableFetchError('offline', 0) });
+    await act(async () => { mockAuthCallback!(null); });
+    await settle();
+    expect(supabase.auth.getSession).toHaveBeenCalled();
+    await act(async () => { mockAuthCallback!('user-x'); });
+    await waitFor(() => expect(ui.getByText('user-x')).toBeTruthy());
+    await settle();
+    expect(await SecureStore.getItemAsync(mine)).toBe('pending');
+    expect(await AsyncStorage.getItem(arrivals)).toBe('["stop-1"]');
+  });
+
+  it('keeps them when the same person is signed in again before the check answers', async () => {
+    await mountProvider();
+    jest.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session: observedOwnerSession('user-x', 'two') }, error: null });
+    await act(async () => { mockAuthCallback!(null); mockAuthCallback!('user-x', 'two'); });
+    await settle();
+    expect(await SecureStore.getItemAsync(mine)).toBe('pending');
+    expect(await AsyncStorage.getItem(arrivals)).toBe('["stop-1"]');
+  });
+
+  // Last in this file: a store that never answers also holds every later change of these records.
+  it.each(['fails', 'never answers'])('the next account is shown when the store %s', async how => {
+    const ui = await mountProvider();
+    const remove = SecureStore.deleteItemAsync;
+    let asked = false;
+    jest.spyOn(SecureStore, 'deleteItemAsync').mockImplementation(async (key, ...rest) => {
+      if (key !== mine) return remove(key, ...rest);
+      asked = true;
+      if (how === 'fails') throw new Error('locked');
+      return new Promise<void>(() => {});
+    });
+    await act(async () => { mockAuthCallback!('user-y'); });
+    await waitFor(() => expect(ui.getByText('user-y')).toBeTruthy());
+    expect(asked).toBe(true);
+  });
 });
