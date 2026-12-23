@@ -32,7 +32,9 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { appRoutes, routesInSource, routesOf } from "./helpers/appRoutes.js"; // first: it notes where routers are mounted
+import os from "node:os";
+import path from "node:path";
+import { appRoutes, routesOf } from "./helpers/appRoutes.js"; // first: it notes where routers are mounted
 import { Router } from "express";
 import { _setTestClient, _clearTestClient, requireUser } from "../lib/http.js";
 import { _markHotPathCacheableForTest } from "../lib/hotPathCache.js";
@@ -53,7 +55,7 @@ const SENSITIVE_FILES = [
   "verification", "blocks", "mutes", "restrict", "closeFriends", "circleAgeSettings", "admin", "trust-admin", "adminDeletionReconciliation",
 ];
 
-const TELLING = /pay|payout|refund|tip\b|earning|ledger|location|position|live-share|safe-return|safety|presence|check-?in|ghost|privacy|visibility|audience|consent|permission|opt-in|delet|remov|forget|reset|revoke|unsend|block|restrict|mute|suspend|passports|e2ee|public-key|meeting-point|regroup|\bmap\b|crew|nearby|leave|geofence|settings|link-circle|export|coordination|availab|(invite|share)-link|\/tags\b/i;
+const TELLING = /pay|payout|refund|tip\b|earning|ledger|location|position|live-share|safe-return|safety|presence|check-?in|check-?point|ghost|privacy|visibility|audience|consent|permission|opt-in|delet|remov|forget|reset|revoke|unsend|block|restrict|mute|suspend|passports|e2ee|public-key|meeting-point|regroup|\bmap\b|crew|nearby|leave|geofence|settings|link-circle|export|coordination|availab|(invite|share)-link|\/tags\b/i;
 
 /** The route or its router passes "current" itself: it needs no row, and a nested path could not have one. */
 const ASKS_ITSELF: readonly string[] = [
@@ -76,6 +78,11 @@ const ASKS_ITSELF: readonly string[] = [
   "GET /compass/why/:recommendationId",
   "POST /events/:id/menu-evidence",
   "POST /me/devices",
+  "POST /media/caption-translations/:assetId",
+  "POST /media/caption-translations/:assetId/draft/publish",
+  "PUT /media/captions/:assetId",
+  "POST /media/captions/:assetId/asr",
+  "POST /media/captions/:assetId/draft/publish",
   "GET /me/notification-preferences",
   "PUT /me/notification-preferences",
   "GET /me/notifications",
@@ -174,7 +181,6 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
     "GET /admin/moderation/reports/:reportId/content/:type/:id/removal",
     "POST /admin/rent-a-buddy/services/:serviceId/approve",
     "POST /admin/rent-a-buddy/services/:serviceId/disable",
-    "POST /admin/rent-buddy/beta-access/:id/revoke",
     "GET /admin/reports",
     "POST /admin/reports/:id/dismiss",
     "POST /admin/reports/:id/resolve",
@@ -267,17 +273,17 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
     "POST /threads/:threadId/coordination",
   ]],
   ["Stops or delays a Safe Return alarm: a refusal would let a false alarm go out", [
+    "POST /airport/sessions/:id/checkpoints",
     "POST /me/safe-return/sessions/:id/confirm",
     "POST /me/safe-return/sessions/:id/extend",
   ]],
   ["A signed-out phone removes only its own push registration with the registration-specific removal key (D38-1)", [
     "POST /devices/:id/unregister",
   ]],
-  ["Asks at once by itself (proven below)", ASKS_ITSELF],
-  ["Gives a consent together with the job, but its router asks before the route is matched, so a row here would do nothing", [
-    "POST /media/caption-translations/:assetId",
-    "POST /media/captions/:assetId/asr",
+  ["How far the caller is with their own way back to the gate, by their own taps", [
+    "GET /airport/sessions/:id/checkpoints",
   ]],
+  ["Asks at once by itself (proven below)", ASKS_ITSELF],
   ["Hands this browser the sign-in it already has, for media files; every file read checks it again", [
     "POST /media/file/session",
   ]],
@@ -472,7 +478,11 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
     "POST /airport/sessions/:id/crew",
     "POST /airport/sessions/:id/crew/:crewId/join",
     "POST /airport/sessions/:id/crew/plan",
-    "POST /airport/sessions/:id/discovery/:consentId/accept",
+  ]],
+  ["The switches that stop Buddy bookings: they must work while the sign-in service does not answer", [
+    "GET /admin/rent-buddy/global-controls",
+    "PATCH /admin/rent-buddy/global-controls",
+    "POST /admin/rent-buddy/rollout/cities/:id/pause",
   ]],
   ["The marketplace: search, offers, services and calendars; no money moves", [
     "GET /rent-a-buddy/products/studio",
@@ -633,7 +643,19 @@ const WRITES_VISIBILITY: Readonly<Record<string, string>> = {
 /** Where somebody is or was, and Safe Return. */
 const POSITIONS = ["circle_presence", "circle_checkins", "trip_crew_location_sessions", "trip_crew_location_events",
   "layover_crew_location_grants", "user_locations", "location_sessions", "location_snapshots", "user_location_state",
-  "locate_friends_positions", "trip_meeting_checkpoints", "trip_meeting_checkpoint_participants"];
+  "locate_friends_positions", "trip_meeting_checkpoints", "trip_meeting_checkpoint_participants",
+  // Who is looking for whom, who is at an airport and wants to be found, and who arrived, checked in or is near.
+  "locate_friends_members", "locate_friends_sessions", "layover_discovery_consents", "layover_presence", "route_stops",
+  "rab_approach_grants", "rab_approach", "trip_presence", "trip_presence_current", "trip_nearby_command", "rent_buddy_safety_checkins",
+  "event_attendee_states", "plan_checkins", "plan_geofences", "circle_meeting_points", "eta_coordination_grants", "nearby_consents", "nearby_proximity_observations"];
+/*
+ * LEFT OUT, because nobody learns from them where another person is now:
+ *   one's own only        layover_sessions (others see it through layover_presence and layover_discovery_consents),
+ *                         compass_live_sessions, map_personal_protected_places, devices.last_seen_at
+ *   chosen or published   the city of a profile, the places of plans, posts, stamps and visits (user_stamps,
+ *                         passport_stamps_gps, hidden_gem_visits, delayed_post_location_events)
+ *   without a person      intel_*, sensing and map_navigation_contributions
+ */
 const SAFE_RETURN = ["safe_return_sessions", "safe_return_live_shares", "safe_return_events"];
 
 /** Functions that name one of these tables and give nobody a position or a Safe Return. */
@@ -646,13 +668,14 @@ const SHOWS_NOTHING: Readonly<Record<string, string>> = {
   "conversationCapabilityPolicy.ts:resolveConversationCapabilities": "how precisely the caller shares, not where they are",
   "PresenceVerifier.ts:verifyPresence": "compares the caller's report with their own last positions",
   "GeoZoneService.ts:checkNearPrivateStay": "keeps a private stay out of the caller's new post",
-  "TripImpactState.ts:loadImpactState": "which plans a change would disturb",
+  "tripCompletionPresence.ts:readTripPresenceEvidence": "whether a trip really happened, for a stamp",
+  "tripCompletionPresence.ts:readTripPresenceEvidenceForPairs": "whether a trip really happened, for a stamp",
+  "tripCompletionPresence.ts:countEvidencedCompletedTrips": "how many trips really happened, for a stamp",
 };
 
 /** Handlers that come to one of these tables and stay ordinary. The ones in ORDINARY have their reason there. */
 const REACHES: Readonly<Record<string, string>> = {
   "POST /airport/sessions/:id/return-now": "goes back to the airport and tells the crew: it must not gain another way to fail",
-  "POST /airport/sessions/:id/checkpoints": "arriving closes the Safe Return: a refusal would let a false alarm go out",
   "POST /trips/:tripId/complete": "ends the trip, and with it the sharing",
   "GET /trips/:tripId/closeout": "ends the sharing of a trip that is over",
   "GET /compass/recommendations": "ideas; the health of the trip only holds some of them back",
@@ -668,17 +691,38 @@ const REACHES: Readonly<Record<string, string>> = {
   "POST /compass/live/check": "the caller's own city, for ideas",
   "GET /discovery": "the caller's own city, for ideas",
   "POST /telegraph/recommend": "the caller's own city, for ideas",
+  "POST /compass/sense/check": "one's own nudges; the crew's meeting points only decide when",
+  "POST /trips/:tripId/rescue": "a plan from bookings and transport; whose Safe Return is on is read with them and not given out",
+  "GET /passport/:userId/projection": "whether somebody is at an event or with their crew: the route itself asks at once, for a viewer who may have no sign-in (proven below)",
+  "POST /route-plans": "a new route, from places",
+  "GET /v1/trails/:id/live-intel": "what is reported about the stops of a trail; no person",
+  "GET /telegraph/threads/:threadId/header/:userId": "its variant of the passport leaves the live state out",
+  "GET /trips/:tripId/members/:userId/passport": "its variant of the passport leaves the live state out",
+  "GET /rent-a-buddy/buddies/:buddyId": "its variant of the passport leaves the live state out",
+  "GET /rent-a-buddy/bookings/:bookingId/safety-checkins": "one's own check-ins, without a position",
+  "POST /airport/sessions/:id/discovery/withdraw": "takes back one's own request",
+  "GET /events/:id": "of who attends, only the caller's own answer",
+  "POST /events/:id/reviews": "whether the caller was there, before they may review",
+  "POST /events/:id/complete": "closes the event; names nobody",
+  "GET /admin/rent-buddy/rollout/cities/:id/metrics": "how many check-ins per city; names nobody",
 };
+
+/** Registered routes whose handler helpers/routeReach.ts cannot read, and what they show. Better: teach it to. */
+const UNREAD_HANDLERS: Readonly<Record<string, string>> = {};
 
 const strict: string[] = Object.values(SENSITIVE_ROUTES).flat();
 const ordinary = ORDINARY.flatMap(([, routes]) => routes);
 
-/** Ordinary, and not each reviewed: its "about" says so. */
-const recorded: string[] = JSON.parse(fs.readFileSync(new URL("./fixtures/ordinaryRoutes.json", import.meta.url), "utf8")).routes;
+/** Ordinary, and most of them not read one by one: its "about" says so. */
+const { routes: recorded, opened }: { routes: string[]; opened: string[] } = JSON.parse(fs.readFileSync(new URL("./fixtures/ordinaryRoutes.json", import.meta.url), "utf8"));
 
 const running = appRoutes(app);
+const scan = handlersReaching(new Set([...POSITIONS, ...SAFE_RETURN]), new Set(Object.keys(SHOWS_NOTHING)));
 /** Routes of routers that exist only while a request is handled. */
-const hidden = routesInSource().filter(({ key }) => !running.some((r) => r.named === key)).map(({ key }) => ({ key, named: key, relative: false }));
+const left = new Map<string, number>();
+for (const { named } of running) left.set(named, (left.get(named) ?? 0) + 1);
+// By number, not by name: the same path may exist elsewhere in the app.
+const hidden = scan.handlers.filter((key) => { const n = left.get(key) ?? 0; left.set(key, n - 1); return n < 1; }).map((key) => ({ key, named: key, relative: false }));
 const all = [...running, ...hidden];
 const keys = new Set(all.map((r) => r.key));
 const address = (key: string) => key.slice(key.indexOf("/"));
@@ -734,9 +778,53 @@ describe("D32-1 — the list is complete", () => {
     assert.deepEqual(missing, []);
   });
 
+  /** Routes of `routes` that are registered more often than a handler was read for them. */
+  const unread = (routes: ReadonlyArray<{ key: string; named: string }>, handlers: readonly string[]) => {
+    const left = new Map<string, number>();
+    for (const h of handlers) left.set(h, (left.get(h) ?? 0) + 1);
+    return routes.filter(({ named }) => { const n = left.get(named) ?? 0; left.set(named, n - 1); return n < 1; }).map((r) => r.key);
+  };
+
+  it("the handler of every registered route was read, or the route is sensitive, or it is named with a reason", () => {
+    assert.ok(scan.handlers.length > 1900, `only ${scan.handlers.length} handlers found: the scan is broken`);
+    const missing = unread(running, scan.handlers);
+    assert.deepEqual(missing.filter((key) => !key.startsWith("DELETE ") && !strict.includes(key) && !UNREAD_HANDLERS[key]), []);
+    assert.deepEqual(Object.keys(UNREAD_HANDLERS).filter((key) => !missing.includes(key)), [], "no exception is stale");
+    // CONTROL: a route nobody could read is named, also when another one with the same path was read.
+    assert.deepEqual(unread([...running, { key: "GET /x", named: "GET /x" }, { key: "GET /y/me/blocks", named: "GET /me/blocks" }], scan.handlers), [...missing, "GET /x", "GET /y/me/blocks"]);
+  });
+
+  it("a route whose path the scan cannot read is named, also when it is built during a request", () => {
+    assert.deepEqual(scan.unnamed, []);
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "reach-"));
+    try {
+      fs.writeFileSync(path.join(root, "late.ts"), 'export function later(req, res, name) { const r = Router(); r.get(name(), (q, s) => s.end()); r.get("/known", (q, s) => s.end()); cache.get(name(), "x"); r(req, res); }');
+      assert.deepEqual(handlersReaching(new Set(), new Set(), root).unnamed, ["late.ts: GET name()"]);
+    } finally { fs.rmSync(root, { recursive: true }); }
+  });
+
+  it("the scan follows a whole module, a loop, a route() and a nested function (control)", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "reach-"));
+    try {
+      fs.writeFileSync(path.join(root, "store.ts"), `export const where = (db) => db.from("user_locations");\nexport const calm = (db) => db.from("places");\n`);
+      fs.writeFileSync(path.join(root, "routes.ts"), `import * as store from "./store.js";
+        const base = "/base";
+        router.get("/whole", () => store.where(db));
+        router.get("/calm", () => store.calm(db));
+        router.get("/passed-on", () => run(store));
+        for (const p of ["/one", "/two"]) router.post(p, () => store.where(db));
+        router.route(base + "/chained").get(() => store.calm(db)).put(() => store.where(db));
+        export function make(db) { const near = () => store.where(db); router.patch(\`\${base}/made\`, () => near()); }
+        router.get("/later", async () => { const { where } = await import("./store.js"); return where(db); });
+      `);
+      const found = handlersReaching(new Set(["user_locations"]), new Set(), root);
+      assert.deepEqual(found.handlers.sort(), ["GET /base/chained", "GET /calm", "GET /later", "GET /passed-on", "GET /whole", "PATCH /base/made", "POST /one", "POST /two", "PUT /base/chained"]);
+      assert.deepEqual(found.reached.map((r) => r.key).sort(), ["GET /later", "GET /passed-on", "GET /whole", "PATCH /base/made", "POST /one", "POST /two", "PUT /base/chained"]);
+    } finally { fs.rmSync(root, { recursive: true }); }
+  });
+
   it("every handler that can come to a position or a Safe Return is sensitive, or listed with a reason", () => {
-    const { handlers, reached } = handlersReaching(["routes", "server"], new Set([...POSITIONS, ...SAFE_RETURN]), new Set(Object.keys(SHOWS_NOTHING)));
-    assert.ok(handlers > 1900, `only ${handlers} handlers found: the scan is broken`);
+    const { reached, stopped } = scan;
     // CONTROL: straight, through two modules, through a registry of tools, and by a dynamic import.
     for (const key of ["GET /pulse/live", "GET /trips/:tripId/pulse", "POST /compass/ask", "DELETE /trips/:tripId/members/:userId"])
       assert.ok(reached.some((r) => r.key === key), `the scan does not see ${key}`);
@@ -746,6 +834,7 @@ describe("D32-1 — the list is complete", () => {
     assert.deepEqual(reached.flatMap((r) => unclassified(at(r.key)).filter((key) => !REACHES[key]).map((key) => `${r.file}: ${key} (${r.via.join(" > ")})`)), []);
     const seen = new Set(reached.flatMap((r) => at(r.key)));
     assert.deepEqual(Object.keys(REACHES).filter((key) => !seen.has(key)), [], "no exception is stale");
+    assert.deepEqual(Object.keys(SHOWS_NOTHING).filter((name) => !stopped.has(name)), [], "no stop is stale");
   });
 
   /** Written down somewhere, with a reason or without one. */
@@ -778,6 +867,7 @@ describe("D32-1 — the list is complete", () => {
 
   it("the recorded list is sorted, has no route that is gone, and none that is decided elsewhere", () => {
     assert.deepEqual(recorded, [...new Set(recorded)].sort());
+    assert.deepEqual(opened, recorded.filter((key) => opened.includes(key)), "what was read is part of the list, in its order");
     assert.deepEqual(recorded.filter((key) => !keys.has(key)), []);
     assert.deepEqual(recorded.filter((key) => key.startsWith("DELETE ") || strict.includes(key) || ordinary.includes(key) || WRITES_VISIBILITY[key] || REACHES[key]), []);
   });
@@ -827,9 +917,9 @@ describe("D32-1 — signing out takes effect on the next request", () => {
   const USER = "11111111-1111-4111-8111-111111111111";
   const token = `x.${Buffer.from(JSON.stringify({ sub: USER, exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url")}.x`;
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
-  let signedIn = true, asked = 0;
+  let signedIn = true, silent = false, asked = 0;
   const client: any = {
-    auth: { getUser: async () => { asked += 1; return signedIn ? { data: { user: { id: USER, app_metadata: {} } }, error: null }
+    auth: { getUser: async () => { asked += 1; if (silent) return { data: { user: null }, error: { name: "AuthRetryableFetchError", message: "fetch failed", status: 0 } }; return signedIn ? { data: { user: { id: USER, app_metadata: {} } }, error: null }
       : { data: { user: null }, error: { name: "AuthApiError", message: "Session not found", status: 403, code: "session_not_found" } }; } },
     // Every feature is on and no stop is engaged: some routes ask that before the sign-in.
     from: () => { let flag = ""; const q: any = new Proxy({}, { get: (_t, name) => name === "then"
@@ -843,12 +933,12 @@ describe("D32-1 — signing out takes effect on the next request", () => {
   before(async () => { _markHotPathCacheableForTest(client); api = await startRouter(composedRouter); });
   after(async () => { _clearTestClient(); await api.close(); });
 
-  /** Signed in and remembered on this instance, then signed out elsewhere. */
-  async function afterSignOut(key: string, base = api.base) {
+  /** Signed in and remembered on this instance, then signed out elsewhere, or the sign-in service gone silent. */
+  async function afterSignOut(key: string, base = api.base, thenSilent = false) {
     const [method, path] = key.split(" ") as [string, string];
-    signedIn = true; _setTestClient(client, true);
+    signedIn = true; silent = false; _setTestClient(client, true);
     assert.ok(await requireUser({ headers, method: "GET", log: { error() {} } } as any, {} as any));
-    signedIn = false; asked = 0;
+    signedIn = false; silent = thenSilent; asked = 0;
     const url = path.replace(/\{[^}]*\}/g, "").replace(/:\w+/g, "22222222-2222-4222-8222-222222222222");
     const upload = path.endsWith("/upload") ? { "content-type": "image/png" } : {}; // these read the raw body before the sign-in
     const reply = await fetch(base + url, { method, headers: { ...headers, ...upload }, ...(method === "GET" ? {} : { body: "{}" }), signal: AbortSignal.timeout(2000) })
@@ -892,9 +982,22 @@ describe("D32-1 — signing out takes effect on the next request", () => {
     assert.deepEqual(wrong, []);
   });
 
+  it("a passport, which says where somebody is now, asks at once and is still readable without a sign-in", async () => {
+    const key = "GET /passport/:userId/projection";
+    const ended = await afterSignOut(key);
+    assert.equal(ended.asked, 1);
+    const nobody = await fetch(api.base + "/passport/22222222-2222-4222-8222-222222222222/projection");
+    await nobody.text();
+    assert.equal(ended.status, nobody.status, "a session that ended is answered as nobody");
+    assert.notEqual(ended.status, 401);
+    assert.deepEqual(await afterSignOut(key, api.base, true), { status: 503, asked: 1 }, "no answer is not a sign-out");
+  });
+
   it("CONTROL: an ordinary route still answers from memory within its 30 seconds", async () => {
-    const got = await afterSignOut("GET /me/blocks");
-    assert.equal(got.asked, 0);
-    assert.notEqual(got.status, 401);
+    for (const key of ["GET /me/blocks", "GET /media/captions/:assetId", "GET /media/caption-translations/:assetId"]) {
+      const got = await afterSignOut(key);
+      assert.equal(got.asked, 0, key);
+      assert.notEqual(got.status, 401, key);
+    }
   });
 });

@@ -6,12 +6,16 @@
  * deliberate exit, which nothing opens again. So the chat is read first: whoever is evicted was there before.
  * Removed AND back between the two reads, the traveler was there before as well: only the row that was read is closed.
  *
+ * Two syncs at once may both see that somebody is missing. The first one adds them; the second one must leave that row as
+ * it is and still succeed.
+ *
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *   node --import tsx/esm --test src/test/tripChatSyncReopened.test.ts
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { syncTripChatMembers as fromLib } from "../lib/chatSync.js";
+import { syncTripChatMembers as fromLib, syncCircleChatMembers as circleFromLib } from "../lib/chatSync.js";
+import { subscribe } from "../lib/telegraphEvents.js";
 import { syncTripChatMembers as fromService } from "../services/groupChatSync.js";
 
 type Row = Record<string, any>;
@@ -111,6 +115,83 @@ describe("a trip chat sync that overlaps an acceptance", () => {
           assert.deepEqual(w.inChat(), [HOST, BEN], `removed after read ${removed}, back after read ${back}`);
         }
       }
+    });
+  }
+});
+
+/** The chat has only its host; Ben is missing. The first sync waits at its first write until `meanwhile` has run. */
+function missing(meanwhile: (chat: Row[]) => Promise<void>) {
+  const chat: Row[] = [{ thread_id: "thread", user_id: HOST, role: "admin", joined_at: "2026-11-01T00:00:00Z", left_at: null }];
+  const tables: Record<string, Row[]> = {
+    trips: [{ id: "trip", owner_id: HOST, title: "Porto", destination_city: "Porto" }],
+    profiles: [{ id: HOST, name: "Host", handle: "host" }],
+    message_threads: [{ id: "thread", trip_id: "trip", thread_type: "trip" }, { id: "thread", circle_owner_id: HOST, thread_type: "circle" }],
+    trip_members: [{ trip_id: "trip", user_id: BEN, role: "member", status: "accepted" }],
+    circle_memberships: [{ user_id: HOST, other_id: BEN }],
+    circle_invites: [{ owner_id: HOST, recipient_id: BEN, status: "accepted" }],
+    message_thread_members: chat,
+  };
+  let first = true;
+  const from = (table: string) => {
+    const tests: Array<(r: Row) => boolean> = [];
+    let patch: Row | null = null, adds: Row[] | null = null, options: Row = {};
+    const run = async () => {
+      if (adds) {
+        if (first) { first = false; await meanwhile(chat); }
+        const added: Row[] = [];
+        for (const row of adds) {
+          const there = chat.find((r) => r.thread_id === row.thread_id && r.user_id === row.user_id);
+          if (there && !options.onConflict) return { data: null, error: { code: "23505", message: "duplicate key" } };
+          if (there && options.ignoreDuplicates) continue;
+          if (there) Object.assign(there, row); else chat.push({ ...row });
+          added.push({ ...row });
+        }
+        return { data: added, error: null };
+      }
+      const rows = (tables[table] ?? []).filter((r) => tests.every((t) => t(r)));
+      if (patch) for (const r of rows) Object.assign(r, patch);
+      return { data: structuredClone(rows), error: null };
+    };
+    const q: any = {
+      select: () => q, limit: () => q, order: () => q,
+      update: (p: Row) => { patch = p; return q; },
+      insert: (r: Row | Row[]) => { adds = [r].flat(); return q; },
+      upsert: (r: Row | Row[], o: Row) => { adds = [r].flat(); options = o; return q; },
+      eq: (c: string, v: unknown) => { tests.push((r) => r[c] === v); return q; },
+      is: (c: string, v: unknown) => { tests.push((r) => r[c] === v); return q; },
+      in: (c: string, v: unknown[]) => { tests.push((r) => v.includes(r[c])); return q; },
+      maybeSingle: async () => ({ data: (await run()).data![0] ?? null, error: null }),
+      then: (done: any, failed: any) => run().then(done, failed),
+    };
+    return q;
+  };
+  return { sc: { from } as any, chat };
+}
+
+describe("two chat syncs that both saw somebody missing", () => {
+  for (const [name, sync] of [
+    ["lib/chatSync, trip", (sc: any) => fromLib("trip", sc)],
+    ["lib/chatSync, circle", (sc: any) => circleFromLib(HOST, sc)],
+    ["services/groupChatSync, trip", (sc: any) => fromService(sc, "trip")],
+  ] as const) {
+    it(`${name}: both succeed, the person is in the chat once and is announced once`, async () => {
+      const joined: unknown[] = [];
+      const stop = subscribe(HOST, (e: any) => { if (e.type === "member.joined") joined.push(e.payload.userId); });
+      let other: unknown = null;
+      const w = missing(async () => { other = await sync(w.sc); });
+      assert.equal(await sync(w.sc), "thread");
+      await new Promise((r) => setTimeout(r, 15)); // the announcements are not awaited
+      stop();
+      assert.equal(other, "thread");
+      assert.deepEqual(w.chat.map((r) => [r.user_id, r.left_at]), [[HOST, null], [BEN, null]]);
+      assert.deepEqual(joined, [BEN]);
+    });
+
+    it(`${name}: a row that appeared meanwhile is not changed, not even one that is closed again`, async () => {
+      const row = { thread_id: "thread", user_id: BEN, role: "admin", joined_at: "2026-12-02T00:00:00Z", left_at: "2026-12-03T00:00:00Z" };
+      const w = missing(async (chat) => { chat.push({ ...row }); });
+      assert.equal(await sync(w.sc), "thread");
+      assert.deepEqual(w.chat[1], row);
     });
   }
 });

@@ -32,7 +32,7 @@ async function fetchRecipientView(shareId: string, context: OwnedApiContext): Pr
     const data = await res.json().catch(() => null);
     const outcome = classifyRecipientResponse(res.status, data);
     if (outcome.kind !== 'ok') return {
-      ...outcome, temporary: res.status === 503 && data?.error === 'degraded_unavailable',
+      ...outcome, temporary: res.status === 503 && data?.error === 'degraded_unavailable' && data.shareEnded !== true,
     };
     const s = outcome.share;
     if (s.shareId !== shareId || typeof s.sharingUserName !== 'string' ||
@@ -85,7 +85,7 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
     setOutcome(result);
   }, []);
 
-  const load = useCallback(async (silent: boolean) => {
+  const load = useCallback(async (silent: boolean, last = false): Promise<void> => { // last: the time is over, only a newer share may still be named
     if (!open.current || pending.current) return;
     const owner = captureMessagingOwnerRequest();
     if (!owner) {
@@ -109,15 +109,15 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
       setRefreshFailed(true);
       return;
     }
-    if (result.kind !== 'ok') { retire(result); return; }
+    if (result.kind !== 'ok') { retire(result); return; } if (last) { retire(ended()); return; }
     setRefreshFailed(false);
     const now = Date.now();
     const { expiresAt, secondsRemaining } = result.share;
     // A delayed refresh cannot extend the time granted to the previous view.
-    if (deadline.current !== null && deadline.current <= now) { retire(ended()); return; }
+    if (deadline.current !== null && deadline.current <= now) { retire(null); return load(false, true); }
     deadline.current = expiresAt === null || secondsRemaining === null ? null
       : Math.min(Date.parse(expiresAt), started + secondsRemaining * 1000);
-    if (deadline.current !== null && deadline.current <= now) { retire(ended()); return; }
+    if (deadline.current !== null && deadline.current <= now) { retire(null); return load(false, true); }
     setSecs(deadline.current === null ? null : Math.ceil((deadline.current - now) / 1000));
     setRefreshing(false);
     setOutcome(result);
@@ -143,13 +143,13 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
     function tick() {
       if (deadline.current === null) return;
       const left = deadline.current - Date.now();
-      if (left <= 0) { retire(ended()); return; }
+      if (left <= 0) { retire(null); void load(false, true); return; }
       setSecs(Math.ceil(left / 1000));
       timer = setTimeout(tick, Math.min(left, 1000));
     }
     tick();
     return () => clearTimeout(timer);
-  }, [active, outcome, retire]);
+  }, [active, outcome, retire, load]);
 
   if (!outcome) {
     return (

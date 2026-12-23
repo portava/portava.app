@@ -58,12 +58,16 @@ export function isRevokedDeviceSession(user: Pick<User, "app_metadata"> | null |
 
 /**
  * End a revoked token's session in GoTrue (its refresh token stops working).
- * Best effort: the app_metadata entry refuses the session either way.
+ * Best effort: the app_metadata entry refuses the session either way, so the
+ * refusal waits for this no longer than for a sign-in check. Returns whether
+ * GoTrue confirmed it: silence and an error it answers with are not a success.
  */
-export async function endRevokedSession(client: SupabaseClient, token: string): Promise<void> {
+export async function endRevokedSession(client: SupabaseClient, token: string, deadline?: number): Promise<boolean> {
   try {
-    await (client as any).auth?.admin?.signOut?.(token, "local");
+    const answer = await withinSignInLimit<any>((client as any).auth?.admin?.signOut?.(token, "local"), null, deadline);
+    return !!answer && !answer.error;
   } catch {
-    /* the listed session id is what refuses this token; GoTrue's copy is belt and braces */
+    return false; // the listed session id is what refuses this token; GoTrue's copy is belt and braces
   }
 }
+import { withinSignInLimit } from "./signInCheckLimit.js";

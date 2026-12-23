@@ -373,6 +373,13 @@ describe("a grant that ends while the view is being read", () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
+/** A start that may have been stored: the traveler is sent to their live shares, and never told that sharing failed. */
+function assertUnconfirmed(r: Answer): void {
+  assert.deepEqual([r.status, r.body.error], [503, "degraded_unavailable"], r.text);
+  assert.equal(r.body.message, "We could not confirm that sharing started. It may be on, but your contact has not been told. " +
+    "Your earlier share may have ended too. Check your live shares.");
+}
+
 describe("starting a share", () => {
   beforeEach(() => { store.rows("safe_return_live_shares").length = 0; });
   const shares = () => store.rows("safe_return_live_shares");
@@ -410,6 +417,14 @@ describe("starting a share", () => {
       assertNothingPrivate(result.text);
     });
   }
+
+  it("a stored share that is not the reviewed one is unconfirmed, and nobody is notified", async () => {
+    const insertRow = store.insertRow.bind(store);
+    store.insertRow = (table, row) => insertRow(table, table === "safe_return_live_shares" ? { ...row, recipient_user_id: OTHER_CONTACT_USER } : row);
+    assertUnconfirmed(await reviewed(RECIPIENT));
+    assert.equal(shares().length, 1);
+    assert.equal(store.rows("notifications").length, 0);
+  });
 
   for (const status of ["pending", "active", "missed"]) {
     it(`CONTROL: a session that is ${status} can start one, and the recipient can open it`, async () => {
@@ -456,10 +471,9 @@ describe("starting a share", () => {
     assert.equal(shares().length, 0);
   });
 
-  it("a refused insert is reported, leaves no row and tells nobody", async () => {
+  it("an insert without an answer is unconfirmed, not failed; it leaves no row and tells nobody", async () => {
     store.fail(writing("safe_return_live_shares", "insert"));
-    const r = await app.startShare();
-    assert.equal(r.status, 500, r.text);
+    assertUnconfirmed(await app.startShare());
     assert.equal(shares().length, 0);
     assert.equal(store.rows("notifications").length, 0);
   });
@@ -548,7 +562,7 @@ describe("starting a share", () => {
     const r = await app.startShare();
     assert.deepEqual([r.status, r.body.error], [409, "conflict"], r.text);
     store.fail(writing("safe_return_live_shares", "insert"), { error: { code: "PT409", message: "something else" }, times: 1 });
-    assert.equal((await app.startShare()).status, 500, "CONTROL");
+    assertUnconfirmed(await app.startShare()); // CONTROL
     assert.deepEqual([shares().length, store.rows("notifications").length], [0, 0]);
   });
 
@@ -671,13 +685,59 @@ describe("D42-8: an old link while a newer share is open", () => {
     ["permission was withdrawn", () => { newer(); theContact().can_receive_live_location = false; }],
     ["the session is closed", () => { newer(); theSession().status = "safe"; }],
     ["one of them blocked the other", () => { newer(); store.rows("blocks").push({ blocker_id: SHARER, blocked_id: RECIPIENT }); }],
-    ["the second look fails", () => { newer(); store.fail((s) => s.table === "safe_return_live_shares" && s.filters.some((f) => f.col === "session_id")); }],
   ] as Array<[string, () => void]>) {
     it(`${name}: the usual text`, async () => {
       theShare().status = "stopped";
       change();
       const r = await app.view();
       assert.deepEqual([r.status, r.body.message, r.text.includes(OTHER_SHARE)], [404, "Live share is no longer active", false]);
+    });
+  }
+
+  const looksForNewer: Match = (s) => s.table === "safe_return_live_shares" && s.kind === "select" && s.filters.some((f) => f.col === "session_id");
+  const readsNewer: Match = (s) => s.table === "safe_return_live_shares" && s.kind === "select" && s.filters.some((f) => f.col === "id" && f.val === OTHER_SHARE);
+  for (const [name, unreadable, exists] of [
+    ["whether there is a newer share", looksForNewer, true],
+    ["whether there is a newer share, and there is none", looksForNewer, false],
+    ["whether the newer share admits them", readsNewer, true],
+  ] as Array<[string, Match, boolean]>) {
+    it(`cannot be read ${name}: the contact is asked to try again, everybody else gets the usual text`, async () => {
+      theShare().status = "stopped";
+      if (exists) newer();
+      store.fail(unreadable);
+      const r = await app.view();
+      assert.deepEqual([r.status, r.body], [503, { error: "degraded_unavailable", retryable: true, shareEnded: true,
+        message: "This live share could not be loaded. Please try again." }]);
+      for (const who of [STRANGER, SHARER, OTHER_CONTACT_USER]) {
+        const other = await app.view(who);
+        assert.deepEqual([other.status, other.body], [404, { error: "not_found", message: "Live share is no longer active" }]);
+      }
+      store.heal();
+      assert.deepEqual([(await app.view()).status, (await app.view()).body.newerShareId], [404, exists ? OTHER_SHARE : undefined]);
+    });
+  }
+
+  for (const [name, end, ended] of [
+    ["replaced", () => { theShare().status = "stopped"; }, "Live share has been stopped"],
+    ["past its end", () => { theShare().expires_at = iso(T0 - 1); }, "Live share has expired"],
+  ] as Array<[string, () => void, string]>) {
+    it(`${name} while it is being opened: the answer leads to the newer share as well`, async () => {
+      const during = async (change: () => void) => {
+        const gate = store.pause(readsArea);
+        const opening = app.view();
+        await gate.reached;
+        change();
+        gate.release();
+        return opening;
+      };
+      assert.equal((await during(end)).body.message, ended, "CONTROL: nothing newer");
+      Object.assign(theShare(), share());
+      const r = await during(() => { end(); newer(); });
+      assert.deepEqual([r.status, r.body], [404, { error: "not_found", message: NEWER, newerShareId: OTHER_SHARE }]);
+      Object.assign(theShare(), share());
+      const lost = await during(() => { end(); store.fail(looksForNewer); });
+      assert.deepEqual([lost.status, lost.body.shareEnded], [503, true]);
+      assertWithheld(lost);
     });
   }
 
@@ -704,12 +764,12 @@ describe("D42-8: a start whose reply was lost", () => {
   it("was not stored, or cannot be read back: the sharer is not told that it started, and nobody is notified", async () => {
     const before = shares().length;
     store.fail(writing("safe_return_live_shares", "insert"));
-    assert.equal((await app.startShare()).status, 500);
+    assertUnconfirmed(await app.startShare());
     assert.equal(shares().length, before);
     store.heal();
     store.fail(writing("safe_return_live_shares", "insert"), { afterCommit: true });
     store.fail((s) => s.table === "safe_return_live_shares" && s.filters.some((f) => f.col === "id"));
-    assert.equal((await app.startShare()).status, 500);
+    assertUnconfirmed(await app.startShare());
     assert.equal(store.rows("notifications").length, 0);
   });
 });
@@ -890,7 +950,7 @@ describe("the sender can recover stop controls on a different device", () => {
   it("a lost start acknowledgement can be recovered and stopped once without reissuing start", async () => {
     store.rows("safe_return_live_shares").length = 0;
     store.fail(writing("safe_return_live_shares","insert"), {afterCommit:true,times:1}); store.fail((q) => q.table === "safe_return_live_shares" && q.filters.some((f) => f.col === "id"), {times:3}); // nor can the server read it back
-    assert.equal((await app.startShare()).status,500);
+    assertUnconfirmed(await app.startShare());
     await app.restart();
     const r = await list();
     assert.equal(r.body.shares.length,1);

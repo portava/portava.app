@@ -361,3 +361,20 @@ test.each([
   await press(/Open Safe Return/);
   expect(await view.findByText(message)).toBeTruthy();
 });
+
+test.each(['the server cannot say whether it was stored', 'the reply is lost'])('a start is unconfirmed when %s: check the shares, never a second start', async why => {
+  rows=[];
+  start=()=>{
+    rows=[row()];
+    if (why === 'the reply is lost') throw new Error('Network request failed');
+    return response({error:'degraded_unavailable',retryable:true,message:'We could not confirm that sharing started.'},503);
+  };
+  await render(card());
+  await fireEvent.press(screen.getByText('Share Location'));
+  expect(await screen.findByText('with Trusted friend')).toBeTruthy();
+  expect(jest.mocked(Alert.alert).mock.calls.map(c=>[c[0],c[1]])).toEqual([['Sharing unconfirmed',
+    'Check your location shares before trying again. Sharing may already be active, and an earlier share to this contact may have ended. They may not have been told.']]);
+  expect(requests.filter(p=>p.endsWith('/start'))).toHaveLength(1);
+  await confirm();
+  expect(writeIds).toEqual(['a']);
+});

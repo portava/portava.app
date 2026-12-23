@@ -11,6 +11,9 @@
 -- The chat opens with the next new membership, with a new interval that starts inside that transaction. When that
 -- membership itself came from a reviewed return invitation, 4329 alone decides, as before. An older return invitation
 -- does not count: the traveler may have been removed since. Like 4329 this needs telegraph_history_bound_enabled.
+-- This file and that switch belong together. While the switch is off, somebody removed before they had a chat row stays
+-- out of the chat after their return as well: this file gives them a closed row, and only the switch opens it. Without
+-- this file the next chat sync would have added them.
 -- Turning that on later opens the chats that waited, from that moment on, also for somebody who has become the organizer
 -- meanwhile. An acceptance while it is off leaves its time on the closed chat row, because a membership that was turned
 -- back into an invitation keeps its old creation time and would look as if it had never been accepted again. That time

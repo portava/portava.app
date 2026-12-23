@@ -144,6 +144,10 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "GET /admin/suspicious-gps",
     "POST /admin/suspicious-gps/:id/resolve",
     // airport.ts
+    "GET /admin/airport/sessions",
+    "GET /airport/sessions/:id/discovery",
+    "POST /airport/sessions/:id/discovery/:consentId/accept", // from then on both see the other's city
+    "POST /airport/sessions/:id/discovery/requests", // offers one's own city, seen once the other accepts
     "GET /airport/sessions/:id/overview",
     "GET /airport/sessions/:id/presence",
     "PUT /airport/sessions/:id/presence/intents",
@@ -179,14 +183,20 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "PATCH /circle/settings",
     // compass.ts
     "POST /compass/ask",
+    "GET /compass/people/:userId/passport",
     // compassHome.ts
     "GET /compass/home",
+    // discoverySearch.ts
+    "GET /discovery/people/:userId/passport",
     // emergencyContacts.ts
     "GET /me/emergency-contacts",
     "POST /me/emergency-contacts",
     "PATCH /me/emergency-contacts/:id",
     // events.ts
+    "POST /events/:id/attendance/:userId",
+    "GET /events/:id/attendees",
     "POST /events/:id/checkin",
+    "POST /events/:id/noshow/:userId",
     // geofence.ts
     "GET /trips/:tripId/geofence",
     "POST /trips/:tripId/geofence",
@@ -236,6 +246,8 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "GET /nearby/reachable",
     // neighborhoods.ts
     "POST /trips/:tripId/location-check",
+    // passport.ts
+    "GET /passport/event-passport/:token",
     // posts.ts
     "POST /posts/:postId/location-event",
     "PATCH /posts/:postId/location-privacy",
@@ -246,6 +258,11 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "GET /rent-a-buddy/admin/bookings/:bookingId/sensitive",
     "POST /rent-a-buddy/bookings/:bookingId/approach",
     "POST /rent-a-buddy/bookings/:bookingId/rescue-meetup",
+    // routePlan.ts
+    "GET /route-plans/:id",
+    "GET /route-plans/:id/members",
+    "PATCH /route-plans/:id/stops/:stopId",
+    "GET /route-plans/for-trip/:tripId",
     // safeReturn.ts
     "GET /me/safe-return/contacts/:userId/passport",
     "GET /me/safe-return/history",
@@ -274,8 +291,10 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "GET /trips/:tripId/health",
     "GET /trips/:tripId/opportunities",
     "POST /trips/:tripId/opportunities/:experienceId/accept",
+    "POST /trips/:tripId/proposals/preview",
     "GET /trips/:tripId/pulse",
     "POST /trips/:tripId/replan",
+    "POST /trips/:tripId/simulate",
     "GET /trips/:tripId/telegraph-context",
     "GET /trips/:tripId/today",
     // telegraphCommands.ts
@@ -349,6 +368,8 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "GET /admin/deletion-receipts",
     "POST /admin/deletion-receipts/:id/close",
     "GET /admin/deletion-requests/:id/reconciliation",
+    // adminMedia.ts
+    "POST /admin/media/:id/moderate",
     // availability.ts
     "PATCH /me/availability-windows/:id",
     // blocks.ts
@@ -384,6 +405,7 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "POST /events/:id/share-link",
     // hiddenGems.ts
     "POST /admin/local-guides/:userId/status",
+    "PATCH /hidden-gems/:id",
     // highlights.ts
     "PUT /highlights/:id/projection-policy",
     // inputAssistance.ts
@@ -423,6 +445,7 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "POST /passport/event-share",
     "POST /passport/event-share/:eventId/revoke",
     "PATCH /passport/postcards/:id",
+    "PUT /passport/me/travel-dna",
     // passportStamps.ts
     "PATCH /me/passport/memories/:id",
     "PATCH /me/passport/stamps/:id",
@@ -464,6 +487,10 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     // rentABuddyMarketplace.ts
     "POST /rent-a-buddy/admin/users/:userId/force-full-in-app",
     "POST /rent-a-buddy/admin/users/:userId/force-public-meetup",
+    // rentABuddyRollout.ts
+    "POST /admin/rent-buddy/beta-access",
+    "PATCH /admin/rent-buddy/beta-access/:id",
+    "POST /admin/rent-buddy/beta-access/:id/revoke",
     // rentABuddySpec.ts
     "POST /rent-a-buddy/admin/buddies/:buddyId/approve",
     "POST /rent-a-buddy/admin/buddies/:buddyId/reject",
@@ -479,6 +506,7 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     // sharedMoments.ts
     "PATCH /shared-moments/:id",
     // stamps.ts
+    "PATCH /stamps/:userStampId/display",
     "PATCH /stamps/:userStampId/visibility",
     // tags.ts
     "GET /me/tag-permission",
@@ -488,6 +516,7 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     // telegraphForward.ts
     "PUT /threads/:threadId/messages/:messageId/content-capability",
     // trips-expansion.ts
+    "GET /trips/:tripId/documents/:docId",
     "PATCH /trips/:tripId/documents/:docId",
     "POST /trips/:tripId/invite-link",
     "GET /trips/:tripId/invite-links",

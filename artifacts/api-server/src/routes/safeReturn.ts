@@ -61,7 +61,7 @@ import {
 import {
   toPublicSession,
   toPublicContact,
-  requireSafeReturnRecipient,
+  requireSafeReturnRecipient, refuseEndedShare,
 } from "../services/safeReturn/SafeReturnPrivacyGuard";
 
 const router = Router();
@@ -946,11 +946,11 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
   );
 
   if (share === "refused") { sendError(res, "conflict", "This session or contact changed, so sharing did not start."); return; } if (!share) {
-    sendError(res, "db_error", "We could not confirm that sharing started. Check your live shares.", { exposeDetail: true }); return;
+    sendError(res, "degraded_unavailable", UNCONFIRMED_START); return; // no answer is not a refusal: the share may be stored
   }
   if (reviewed !== undefined && (share.sessionId !== session.id || share.userId !== user.id ||
       share.recipientContactId !== parsed.data.recipientContactId || share.recipientUserId !== reviewed)) {
-    sendError(res, "degraded_unavailable", "Could not verify the location share."); return;
+    sendError(res, "degraded_unavailable", UNCONFIRMED_START); return;
   }
   if (!await confirmStartedShare(db, req, res, share)) return; const recipientNotice = await noticeLiveShareRecipient(db, req, { shareId: share.id, sharerId: user.id, recipientUserId: share.recipientUserId, expiresAt: share.expiresAt ?? null });
   res.status(201).json({ recipientNotified: recipientNotice.notified, ...(recipientNotice.reason ? { recipientNoticeReason: recipientNotice.reason } : {}),
@@ -1028,7 +1028,7 @@ router.get(
       if (flag === "off") { sendError(res, "feature_disabled", "Live location sharing is not yet enabled"); return; }
     }
 
-    const { shareId } = (req as any).safeReturnRecipient as { shareId: string };
+    const { shareId, share } = (req as any).safeReturnRecipient as { shareId: string; share: any };
     const result = await getRecipientView(db, shareId, callerUserId);
 
     if ("error" in result) {
@@ -1041,8 +1041,8 @@ router.get(
         return;
       }
       if (result.error === "not_found") { sendError(res, "not_found", "Live share not found"); return; }
-      if (result.error === "expired")   { sendError(res, "not_found", "Live share has expired"); return; }
-      if (result.error === "stopped")   { sendError(res, "not_found", "Live share has been stopped"); return; }
+      if (result.error === "expired")   { await refuseEndedShare(res, db, share, callerUserId, "Live share has expired"); return; }
+      if (result.error === "stopped")   { await refuseEndedShare(res, db, share, callerUserId, "Live share has been stopped"); return; } // perhaps replaced since the gate read it
       if (result.error === "forbidden") { sendError(res, "forbidden", "You are not authorized to view this share"); return; }
     }
 
@@ -1371,7 +1371,7 @@ async function confirmStartedShare(db: any, req: any, res: any, share: { id: str
   if (!("error" in grant)) return true;
   if (grant.error === "unavailable") {
     req.log.warn({ shareId: share.id }, "safe-return live-share start: the share could not be read back; it stays open");
-    sendError(res, "degraded_unavailable", "We could not confirm that sharing started. It may be on, but your contact has not been told. Your earlier share may have ended too. Check your live shares.");
+    sendError(res, "degraded_unavailable", UNCONFIRMED_START);
     return false;
   }
   const stopped = await stopShareSettled(db, share.id, share.userId, share.sessionId);
@@ -1383,3 +1383,6 @@ async function confirmStartedShare(db: any, req: any, res: any, share: { id: str
   }
   return false;
 }
+
+/** What the traveller hears when a start may have been stored. It must not read as "sharing failed": they check, and never start blindly again. */
+const UNCONFIRMED_START = "We could not confirm that sharing started. It may be on, but your contact has not been told. Your earlier share may have ended too. Check your live shares.";

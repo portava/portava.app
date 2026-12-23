@@ -175,18 +175,18 @@ export async function syncTripChatMembers(
   for (const { user_id, role } of accepted) {
     const existing = currentById.get(user_id);
     if (!existing) {
-      const { error: insErr } = await sc.from('message_thread_members').insert({
+      const { data: added, error: insErr } = await sc.from('message_thread_members').upsert({ // another sync may have added them since
         thread_id: threadId,
         user_id,
         role,
         joined_at: now,
         left_at: null,
-      });
+      }, { onConflict: 'thread_id,user_id', ignoreDuplicates: true }).select('user_id'); // its row stays as it is
       if (insErr) {
         console.error(`syncTripChatMembers: member insert failed for trip ${tripId}: ${insErr.message}`);
         return null;
       }
-      void publishToThread(sc, threadId, {
+      if ((added ?? []).some((row) => row.user_id === user_id)) void publishToThread(sc, threadId, {
         type: 'member.joined',
         payload: { userId: user_id, source: 'trip_sync', tripId, joinedAt: now },
       });
@@ -342,19 +342,19 @@ export async function syncCircleChatMembers(
   for (const { user_id, role } of allAccepted.filter((m) => mayJoin.ids.has(m.user_id))) { // 4. Upsert them.
     const ex = currentById.get(user_id);
     if (!ex) {
-      const { error: insErr } = await sc.from('message_thread_members').insert({
+      const { data: added, error: insErr } = await sc.from('message_thread_members').upsert({ // another sync may have added them since
         thread_id: threadId,
         user_id,
         role,
         joined_at: now,
         left_at: null,
-      });
+      }, { onConflict: 'thread_id,user_id', ignoreDuplicates: true }).select('user_id'); // its row stays as it is
       if (insErr) {
         console.error(`syncCircleChatMembers: member insert failed for circle ${circleOwnerId}: ${insErr.message}`);
         return null;
       }
       // Telegraph §13.2 `member.joined` — see the trip branch above.
-      void publishToThread(sc, threadId, {
+      if ((added ?? []).some((row) => row.user_id === user_id)) void publishToThread(sc, threadId, {
         type: 'member.joined',
         payload: { userId: user_id, source: 'circle_sync', circleOwnerId, joinedAt: now },
       });

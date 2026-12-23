@@ -3,23 +3,29 @@
  * tables, through any chain of calls between the server's own modules.
  *
  * Read from the source, not run. A top-level declaration is one node, and every
- * identifier in it that is declared in the module or imported by name is an
- * edge, so a registry of functions reaches everything in it. It therefore says
- * "can reach", never "does": a caller lists the exceptions with their reason.
+ * identifier in it that is declared in the module or imported is an edge, so a
+ * registry of functions reaches everything in it. It therefore says "can
+ * reach", never "does": a caller lists the exceptions with their reason.
+ *
+ * NOT SEEN: what is passed to the function that makes a router, and what a SQL
+ * function reads (name the function among the tables).
  */
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 
 const SRC = path.resolve(import.meta.dirname, "../..");
-const VERBS = new Set(["get", "post", "put", "patch", "delete"]);
+const VERBS = new Set(["get", "post", "put", "patch", "delete", "all"]);
 
-interface Unit { uses: Set<string>; strings: Set<string> }
+type Edge = readonly [file: string, name: string];
+/** `edges`: what a dynamic import brings. `scope`: declarations around a handler that is not at the top level. */
+interface Unit { uses: Set<string>; strings: Set<string>; edges: Edge[]; scope?: Map<string, Unit> }
 interface Module {
   units: Map<string, Unit>;
-  imports: Map<string, [file: string, name: string]>;
+  imports: Map<string, Edge>;
   stars: string[];
   handlers: Array<{ key: string; unit: Unit }>;
+  unnamed: string[];
 }
 export interface Reach { file: string; key: string; via: string[] }
 
@@ -29,97 +35,219 @@ function resolveModule(from: string, spec: string): string | null {
   return [`${base}.ts`, path.join(base, "index.ts")].find((file) => fs.existsSync(file)) ?? null;
 }
 
+/** The expression without brackets, casts and await. */
+function bare(node: ts.Expression): ts.Expression {
+  return ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isAwaitExpression(node) || ts.isSatisfiesExpression(node) ? bare(node.expression) : node;
+}
+
+/** Every text `node` can stand for as the path of a route: a literal, a constant, or the turns of a loop over them. */
+function texts(node: ts.Expression): string[] {
+  const value = bare(node);
+  if (ts.isStringLiteralLike(value)) return [value.text];
+  if (ts.isArrayLiteralExpression(value)) return value.elements.flatMap(texts);
+  if (ts.isTemplateExpression(value)) return value.templateSpans.reduce(
+    (heads, span) => heads.flatMap((head) => texts(span.expression).map((mid) => head + mid + span.literal.text)), [value.head.text]);
+  if (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.PlusToken) return texts(value.left).flatMap((head) => texts(value.right).map((tail) => head + tail));
+  if (ts.isIdentifier(value)) return declared(value).flatMap(texts);
+  if (ts.isPropertyAccessExpression(value) && ts.isIdentifier(value.expression)) return declared(value.expression).flatMap((object) => {
+    const from = bare(object);
+    return ts.isObjectLiteralExpression(from) ? from.properties.flatMap((p) => ts.isPropertyAssignment(p) && p.name.getText() === value.name.text ? texts(p.initializer) : []) : [];
+  });
+  return [];
+}
+
+/** The values a name has where it is used: its initializer, or the elements its loop goes through. */
+function declared(name: ts.Identifier): ts.Expression[] {
+  for (let at: ts.Node = name; at; at = at.parent) {
+    if (ts.isForOfStatement(at) && ts.isVariableDeclarationList(at.initializer) && at.initializer.declarations[0]!.name.getText() === name.text) {
+      const over = bare(at.expression);
+      return (ts.isIdentifier(over) ? declared(over) : [over]).map(bare).flatMap((list) => ts.isArrayLiteralExpression(list) ? [...list.elements] : []);
+    }
+    if (!ts.isSourceFile(at) && !ts.isBlock(at)) continue;
+    for (const s of at.statements) if (ts.isVariableStatement(s))
+      for (const d of s.declarationList.declarations) if (d.name.getText() === name.text && d.initializer) return [d.initializer];
+  }
+  return [];
+}
+
+/** The path a call registers a handler for: x.get("/path", handler), or x.route("/path").get(handler). */
+function registered(call: ts.CallExpression): string[] {
+  if (!ts.isPropertyAccessExpression(call.expression) || !VERBS.has(call.expression.name.text)) return [];
+  let from: ts.Expression = call.expression.expression;
+  while (ts.isCallExpression(from) && ts.isPropertyAccessExpression(from.expression)) {
+    if (from.expression.name.text === "route" && from.arguments[0]) return texts(from.arguments[0]).filter((p) => p.startsWith("/"));
+    from = from.expression.expression;
+  }
+  return call.arguments.length > 1 ? texts(call.arguments[0]!).filter((p) => p.startsWith("/")) : [];
+}
+
+/** A handler given for a path that cannot be read. A cache's `get(key, fallback)` has no function as its last argument. */
+function unnamedRoute(call: ts.CallExpression): string | null {
+  if (!ts.isPropertyAccessExpression(call.expression) || !VERBS.has(call.expression.name.text) || registered(call).length) return null;
+  const [first, ...rest] = call.arguments, last = rest.at(-1) && bare(rest.at(-1)!);
+  if (!first || !last || !(ts.isArrowFunction(last) || ts.isFunctionExpression(last)) || texts(first).length) return null;
+  return `${call.expression.name.text.toUpperCase()} ${first.getText()}`;
+}
+
 function parse(file: string): Module {
   const source = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
-  const module: Module = { units: new Map(), imports: new Map(), stars: [], handlers: [] };
-  const names = (binding: ts.BindingName, target: string) => {
-    if (!ts.isObjectBindingPattern(binding)) return;
-    for (const e of binding.elements) if (ts.isIdentifier(e.name)) module.imports.set(e.name.text, [target, (e.propertyName ?? e.name).getText(source)]);
-  };
-  const read = (root: ts.Node): Unit => {
-    const unit: Unit = { uses: new Set(), strings: new Set() };
+  const module: Module = { units: new Map(), imports: new Map(), stars: [], handlers: [], unnamed: [] };
+  const read = (root: ts.Node, scope?: Map<string, Unit>): Unit => {
+    const unit: Unit = { uses: new Set(), strings: new Set(), edges: [], scope };
+    /** Names that hold a whole module inside this declaration. */
+    const spaces = new Map<string, string>();
+    /** What of `target` a binding takes: some names, or the module as one name. */
+    const bind = (binding: ts.BindingName, target: string) => {
+      if (ts.isIdentifier(binding)) spaces.set(binding.text, target);
+      else if (ts.isObjectBindingPattern(binding)) for (const e of binding.elements) unit.edges.push([target, e.dotDotDotToken ? "*" : (e.propertyName ?? e.name).getText(source)]);
+      else unit.edges.push([target, "*"]);
+    };
+    const load = (call: ts.CallExpression, target: string) => {
+      let node: ts.Node = call;
+      while (ts.isParenthesizedExpression(node.parent) || ts.isAwaitExpression(node.parent) || ts.isAsExpression(node.parent)) node = node.parent;
+      const to = node.parent;
+      if (ts.isVariableDeclaration(to)) return bind(to.name, target);
+      if (ts.isPropertyAccessExpression(to)) {
+        if (to.name.text !== "then" || !ts.isCallExpression(to.parent)) { unit.edges.push([target, to.name.text]); return; }
+        const next = to.parent.arguments[0];
+        if (next && (ts.isArrowFunction(next) || ts.isFunctionExpression(next)) && next.parameters[0]) return bind(next.parameters[0].name, target);
+      }
+      // const [{ a }, { b }] = await Promise.all([import("x"), import("y")])
+      if (ts.isArrayLiteralExpression(to)) {
+        let all: ts.Node = to.parent;
+        while (ts.isCallExpression(all) || ts.isAwaitExpression(all) || ts.isParenthesizedExpression(all)) all = all.parent;
+        const part = ts.isVariableDeclaration(all) && ts.isArrayBindingPattern(all.name) ? all.name.elements[to.elements.indexOf(node as ts.Expression)] : undefined;
+        if (part && ts.isBindingElement(part)) return bind(part.name, target);
+      }
+      unit.edges.push([target, "*"]);
+    };
     const visit = (node: ts.Node): void => {
       if (ts.isIdentifier(node)) unit.uses.add(node.text);
       else if (ts.isStringLiteralLike(node)) unit.strings.add(node.text);
       else if (ts.isTypeNode(node)) return;
-      else if (ts.isVariableDeclaration(node) && node.initializer) {
-        const load = ts.isAwaitExpression(node.initializer) ? node.initializer.expression : node.initializer;
-        if (ts.isCallExpression(load) && load.expression.kind === ts.SyntaxKind.ImportKeyword && ts.isStringLiteralLike(load.arguments[0]!)) {
-          const target = resolveModule(file, load.arguments[0].text);
-          if (target) names(node.name, target);
-        }
+      else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0])) {
+        const target = resolveModule(file, node.arguments[0].text);
+        if (target) load(node, target);
       }
       ts.forEachChild(node, visit);
     };
     visit(root);
+    /** x.name where x is a whole module: an edge to that name. x alone: to everything in it. */
+    const members = (node: ts.Node): void => {
+      if (ts.isTypeNode(node)) return;
+      if (ts.isIdentifier(node)) {
+        const target = spaces.get(node.text) ?? (module.imports.get(node.text)?.[1] === "*" ? module.imports.get(node.text)![0] : undefined);
+        const parent = node.parent;
+        if (target && !((ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent)) && parent.name === node) && !((ts.isVariableDeclaration(parent) || ts.isParameter(parent)) && parent.name === node))
+          unit.edges.push([target, ts.isPropertyAccessExpression(parent) ? parent.name.text : "*"]);
+      }
+      ts.forEachChild(node, members);
+    };
+    members(root);
     return unit;
   };
-  const handler = (statement: ts.Node): boolean => {
-    if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) return false;
-    const { expression: callee, arguments: args } = statement.expression;
-    if (!ts.isPropertyAccessExpression(callee) || !VERBS.has(callee.name.text) || !args[0]) return false;
-    const paths = ts.isArrayLiteralExpression(args[0]) ? [...args[0].elements] : [args[0]];
-    const literal = paths.filter(ts.isStringLiteralLike);
-    if (!literal.length) return false;
-    const unit = read(statement);
-    for (const p of literal) module.handlers.push({ key: `${callee.name.text.toUpperCase()} ${p.text}`, unit });
-    return true;
+  /** The declarations around a node inside functions, with what each name stands for. */
+  const around = (node: ts.Node): Map<string, Unit> | undefined => {
+    const scope = new Map<string, Unit>();
+    const put = (binding: ts.BindingName, unit: Unit): void => {
+      if (ts.isIdentifier(binding)) { if (!scope.has(binding.text)) scope.set(binding.text, unit); return; }
+      for (const e of binding.elements) if (ts.isBindingElement(e)) put(e.name, unit);
+    };
+    for (let at = node.parent; at && !ts.isSourceFile(at); at = at.parent) {
+      if (ts.isBlock(at)) for (const s of at.statements) {
+        if (ts.isVariableStatement(s)) for (const d of s.declarationList.declarations) put(d.name, read(d, scope));
+        else if ((ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s)) && s.name) put(s.name, read(s, scope));
+      }
+      if (ts.isFunctionLike(at)) for (const p of at.parameters) if (p.initializer) put(p.name, read(p.initializer, scope));
+    }
+    return scope.size ? scope : undefined;
   };
-  const statements = (list: readonly ts.Statement[]) => {
-    for (const s of list) {
-      if (ts.isImportDeclaration(s) && ts.isStringLiteral(s.moduleSpecifier)) {
-        const target = resolveModule(file, s.moduleSpecifier.text);
-        const bindings = s.importClause?.namedBindings;
-        if (!target || s.importClause?.isTypeOnly) continue;
-        if (s.importClause?.name) module.imports.set(s.importClause.name.text, [target, "default"]);
-        if (bindings && ts.isNamedImports(bindings)) for (const e of bindings.elements) module.imports.set(e.name.text, [target, (e.propertyName ?? e.name).text]);
-        if (bindings && ts.isNamespaceImport(bindings)) module.imports.set(bindings.name.text, [target, "*"]);
-      } else if (ts.isExportDeclaration(s) && s.moduleSpecifier && ts.isStringLiteral(s.moduleSpecifier)) {
-        const target = resolveModule(file, s.moduleSpecifier.text);
-        if (!target) continue;
-        if (!s.exportClause) module.stars.push(target);
-        else if (ts.isNamedExports(s.exportClause)) for (const e of s.exportClause.elements) module.imports.set(e.name.text, [target, (e.propertyName ?? e.name).text]);
-      } else if (handler(s)) continue;
-      else if ((ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s)) && s.name) {
-        module.units.set(s.name.text, read(s));
-        // A function that registers routes: its handlers are the statements in it.
-        if (ts.isFunctionDeclaration(s) && s.body) for (const inner of s.body.statements) handler(inner);
-      } else if (ts.isVariableStatement(s)) {
-        for (const d of s.declarationList.declarations) {
-          const unit = read(d);
-          if (ts.isIdentifier(d.name)) module.units.set(d.name.text, unit);
-        }
+  const handlers = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const paths = registered(node), unnamed = unnamedRoute(node);
+      if (unnamed) module.unnamed.push(unnamed);
+      if (paths.length) {
+        const scope = around(node);
+        const parts = node.arguments.map((a) => read(a, scope));
+        const unit: Unit = { uses: new Set(parts.flatMap((p) => [...p.uses])), strings: new Set(parts.flatMap((p) => [...p.strings])), edges: parts.flatMap((p) => p.edges), scope };
+        const verb = (node.expression as ts.PropertyAccessExpression).name.text.toUpperCase();
+        for (const p of paths) module.handlers.push({ key: `${verb} ${p}`, unit });
       }
     }
+    ts.forEachChild(node, handlers);
   };
-  statements(source.statements);
+  // First what is imported: a declaration may use a name that is imported below it.
+  for (const s of source.statements) {
+    if (ts.isImportDeclaration(s) && ts.isStringLiteral(s.moduleSpecifier)) {
+      const target = resolveModule(file, s.moduleSpecifier.text);
+      const bindings = s.importClause?.namedBindings;
+      if (!target || s.importClause?.isTypeOnly) continue;
+      if (s.importClause?.name) module.imports.set(s.importClause.name.text, [target, "default"]);
+      if (bindings && ts.isNamedImports(bindings)) for (const e of bindings.elements) module.imports.set(e.name.text, [target, (e.propertyName ?? e.name).text]);
+      if (bindings && ts.isNamespaceImport(bindings)) module.imports.set(bindings.name.text, [target, "*"]);
+    } else if (ts.isExportDeclaration(s) && s.moduleSpecifier && ts.isStringLiteral(s.moduleSpecifier)) {
+      const target = resolveModule(file, s.moduleSpecifier.text);
+      if (!target) continue;
+      if (!s.exportClause) module.stars.push(target);
+      else if (ts.isNamedExports(s.exportClause)) for (const e of s.exportClause.elements) module.imports.set(e.name.text, [target, (e.propertyName ?? e.name).text]);
+      else module.imports.set(s.exportClause.name.text, [target, "*"]);
+    }
+  }
+  const put = (binding: ts.BindingName, unit: Unit): void => {
+    if (ts.isIdentifier(binding)) module.units.set(binding.text, unit);
+    else for (const e of binding.elements) if (ts.isBindingElement(e)) put(e.name, unit);
+  };
+  for (const s of source.statements) {
+    if ((ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s)) && (s.name || s.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword))) {
+      const unit = read(s);
+      if (s.name) module.units.set(s.name.text, unit);
+      if (s.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword)) module.units.set("default", unit);
+    } else if (ts.isExportAssignment(s)) module.units.set("default", read(s.expression));
+    else if (ts.isExportDeclaration(s) && !s.moduleSpecifier && s.exportClause && ts.isNamedExports(s.exportClause)) {
+      for (const e of s.exportClause.elements) if (e.propertyName) module.units.set(e.name.text, read(e.propertyName));
+    } else if (ts.isVariableStatement(s)) for (const d of s.declarationList.declarations) put(d.name, read(d));
+  }
+  handlers(source);
   return module;
 }
 
-/** Every handler under `roots` that can reach a table of `tables`. `stop` names functions not to look into, as "file.ts:name". */
-export function handlersReaching(roots: readonly string[], tables: ReadonlySet<string>, stop: ReadonlySet<string> = new Set()): { handlers: number; reached: Reach[] } {
+/**
+ * Every handler of the server that can reach a table of `tables`, and the key of
+ * every handler that was read, once for each place it is registered at. `stop`
+ * names functions not to look into, as "file.ts:name".
+ */
+export function handlersReaching(tables: ReadonlySet<string>, stop: ReadonlySet<string> = new Set(), root = SRC): { handlers: string[]; reached: Reach[]; stopped: Set<string>; unnamed: string[] } {
   const modules = new Map<string, Module>();
   const get = (file: string) => { let m = modules.get(file); if (!m) modules.set(file, m = parse(file)); return m; };
   const label = (file: string, name: string) => `${path.basename(file)}:${name}`;
+  const stopped = new Set<string>();
 
   /** The shortest chain from a handler to a table, or null. */
   function search(file: string, unit: Unit): string[] | null {
     const queue: Array<{ file: string; unit: Unit; via: string[] }> = [{ file, unit, via: [] }];
-    const seen = new Set<string>();
+    const seen = new Set<Unit>();
     for (let at = queue.shift(); at; at = queue.shift()) {
       const table = [...at.unit.strings].find((s) => tables.has(s));
       if (table) return [...at.via, table];
-      for (const name of at.unit.uses) {
-        const target = lookup(at.file, name);
-        if (!target || seen.has(`${target.file}#${target.name}`)) continue;
-        seen.add(`${target.file}#${target.name}`);
-        if (stop.has(label(target.file, target.name))) continue;
-        queue.push({ file: target.file, unit: target.unit, via: [...at.via, label(target.file, target.name)] });
+      const targets = [
+        ...[...at.unit.uses].map((name) => { const near = at!.unit.scope?.get(name); return near ? { file: at!.file, name, unit: near } : lookup(at!.file, name); }),
+        ...at.unit.edges.flatMap(([from, name]) => name === "*" ? everything(from) : [lookup(from, name)]),
+      ];
+      for (const target of targets) {
+        if (!target || seen.has(target.unit)) continue;
+        seen.add(target.unit);
+        const name = label(target.file, target.name);
+        if (stop.has(name)) { stopped.add(name); continue; }
+        queue.push({ file: target.file, unit: target.unit, via: [...at.via, name] });
       }
     }
     return null;
   }
-  function lookup(file: string, name: string, depth = 0): { file: string; name: string; unit: Unit } | null {
+  type Found = { file: string; name: string; unit: Unit };
+  function everything(file: string): Found[] {
+    return [...get(file).units].map(([name, unit]) => ({ file, name, unit }));
+  }
+  function lookup(file: string, name: string, depth = 0): Found | null {
     const module = get(file);
     const own = module.units.get(name);
     if (own) return { file, name, unit: own };
@@ -130,14 +258,15 @@ export function handlersReaching(roots: readonly string[], tables: ReadonlySet<s
     return null;
   }
 
-  const files = roots.flatMap((root) => fs.readdirSync(path.join(SRC, root), { recursive: true, encoding: "utf8" })
-    .filter((name) => name.endsWith(".ts") && !name.includes("__tests__") && !name.endsWith(".test.ts")).map((name) => path.join(SRC, root, name)));
-  let handlers = 0;
+  const files = fs.readdirSync(root, { recursive: true, encoding: "utf8" })
+    .filter((name) => name.endsWith(".ts") && !name.endsWith(".d.ts") && !/^(test|scripts)\//.test(name) && !name.includes("__tests__") && !name.endsWith(".test.ts")).map((name) => path.join(root, name))
+    .filter((file) => /\.(get|post|put|patch|delete|all)\(/.test(fs.readFileSync(file, "utf8")));
+  const handlers: string[] = [];
   const reached: Reach[] = [];
   for (const file of files) for (const { key, unit } of get(file).handlers) {
-    handlers += 1;
+    handlers.push(key);
     const via = search(file, unit);
-    if (via) reached.push({ file: path.relative(SRC, file), key, via });
+    if (via) reached.push({ file: path.relative(root, file), key, via });
   }
-  return { handlers, reached };
+  return { handlers, reached, stopped, unnamed: files.flatMap((file) => get(file).unnamed.map((at) => `${path.relative(root, file)}: ${at}`)) };
 }

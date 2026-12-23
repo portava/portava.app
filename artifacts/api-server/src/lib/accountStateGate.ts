@@ -385,7 +385,7 @@ export async function optionalUserFromToken(
   // The auth service refusing the token AS BANNED is a confirmed restriction,
   // not an invalid token: anonymous would be the restriction not applying.
   if (isAuthUserBannedError(error)) throw new AccountRestrictedError(AUTH_BANNED_REFUSAL.reason, AUTH_BANNED_REFUSAL.message);
-  if (error || !data?.user) return null; if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token); return null; } // §30A.7 T401: a revoked device is anonymous here
+  if (error || !data?.user) return null; if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token, deadline); return null; } // §30A.7 T401: a revoked device is anonymous here
   return admitVerifiedOptionalUser(client, data.user as User, opts.log, "cached", deadline);
 }
 
@@ -441,7 +441,7 @@ export async function getGatedUser(
 ): Promise<{ data: { user: User | null }; error: any }> {
   const deadline = signInDeadline(); const { data, error } = await verifiedBearerUser(client, token, opts.freshness, false, deadline); // auth.getUser, remembered per lib/hotPathCache.ts (foot of this file)
   if (isAuthUserBannedError(error)) throw new AccountRestrictedError(AUTH_BANNED_REFUSAL.reason, AUTH_BANNED_REFUSAL.message);
-  if (error || !data?.user) return { data: { user: null }, error: error ?? null }; if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token); return { data: { user: null }, error: { message: REVOKED_DEVICE_MESSAGE, code: "session_not_found", status: 403, name: "AuthApiError" } }; } // §30A.7 T401 (a 4xx AuthApiError: routes/discovery.ts authServiceUnreachable reads a status-less error as an auth OUTAGE)
+  if (error || !data?.user) return { data: { user: null }, error: error ?? null }; if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token, deadline); return { data: { user: null }, error: { message: REVOKED_DEVICE_MESSAGE, code: "session_not_found", status: 403, name: "AuthApiError" } }; } // §30A.7 T401 (a 4xx AuthApiError: routes/discovery.ts authServiceUnreachable reads a status-less error as an auth OUTAGE)
   const user = await admitVerifiedOptionalUser(client, data.user as User, opts.log, opts.freshness, deadline);
   return { data: { user }, error: null };
 }
@@ -478,7 +478,7 @@ export async function requireUserFromToken(
     if (isAuthUserBannedError(error)) sendTokenRefusal(res, error);
     else if (!sendSignInUnchecked(res, error)) sendError(res, "unauthenticated", "Invalid token");
     return null;
-  } if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token); sendError(res, "unauthenticated", REVOKED_DEVICE_MESSAGE); return null; } // §30A.7 T401: a revoked device gets no stream
+  } if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token, deadline); sendError(res, "unauthenticated", REVOKED_DEVICE_MESSAGE); return null; } // §30A.7 T401: a revoked device gets no stream
   if (!(await enforceAccountState(req, res, client, data.user.id, freshness, deadline))) return null;
   return data.user as User;
 }
@@ -658,7 +658,7 @@ export async function resolveGateAccountRestriction(
   if (read === SIGN_IN_TIMEOUT) return {state:"unavailable", reason:"Sign-in check timed out"};
   if (cacheable && read.state === "ok" && read.restriction.kind === "none" && read.accountStatus === "active") {
     rememberAccountStateActive(userId, generation);
-  } else if (cacheable && freshness === "current") invalidateUserAuthCache(userId);
+  } else if (cacheable && freshness === "current" && read.state === "ok") invalidateUserAuthCache(userId); // an unreadable state is no finding: it forgets nobody
   return read;
 }
 

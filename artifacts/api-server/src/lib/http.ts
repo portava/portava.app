@@ -295,7 +295,7 @@ export async function requireUser(
   if (error || !data?.user) {
     if (!sendSignInUnchecked(res, error)) sendTokenRefusal(res, error); // 503 when sign-in could not be checked; else 401 — or 403 `account_restricted` when the auth service refuses the token as banned
     return null;
-  } if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token); sendError(res, "unauthenticated", REVOKED_DEVICE_MESSAGE); return null; } // §30A.7 T401: a revoked device's session (lib/deviceSessionGate.ts)
+  } if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token, deadline); sendError(res, "unauthenticated", REVOKED_DEVICE_MESSAGE); return null; } // §30A.7 T401: a revoked device's session (lib/deviceSessionGate.ts)
 
   // ── THE BAN GATE ─────────────────────────────────────────────────────────
   // A ban or suspension is a row in `user_account_states` (the one

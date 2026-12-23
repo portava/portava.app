@@ -1522,7 +1522,7 @@ router.get("/passport/:userId/projection", async (req, res) => {
   try {
     const targetId = await resolveProjectionUserId(sc, req.params.userId);
     if (!targetId) { sendError(res, "not_found", "User not found"); return; }
-    const viewerId = await getOptionalViewerId(sc, req);
+    const viewerId = await currentViewerId(sc, req); // D32-1: it says where somebody is now
     const projection = await buildPassportProjection(sc, targetId, viewerId);
     if (!projection) { sendError(res, "not_found", "User not found"); return; }
 
@@ -2070,3 +2070,20 @@ export function postcardForViewer(
   return { ...card, locationName: null };
 }
 import { readVerifiedBadgeField } from "../services/identityVerification/verifiedBadges.js"; // census-trust TV-2c
+
+/**
+ * getOptionalViewerId for an answer that says whether somebody is at an event,
+ * with their crew or exploring, and since when: the sign-in is checked now
+ * (D32-1). A session that ended gets what anybody gets without one; a check
+ * without an answer is 503, because it cannot tell the two apart.
+ */
+async function currentViewerId(sc: any, req: any): Promise<string | null> {
+  const token = extractBearerToken(req);
+  if (!token) return null;
+  let answer: Awaited<ReturnType<typeof getGatedUser>>;
+  try { answer = await getGatedUser(sc, token, { log: req.log, freshness: "current" }); }
+  catch (e) { rethrowAccountGateRefusal(e); throw new AccountStatusUnavailableError("sign-in check failed"); }
+  if (authServiceDidNotAnswer(answer.error)) throw new AccountStatusUnavailableError("sign-in service did not answer");
+  return answer.data.user?.id ?? null;
+}
+import { AccountStatusUnavailableError, authServiceDidNotAnswer, getGatedUser } from "../lib/accountStateGate.js";

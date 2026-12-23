@@ -6,7 +6,7 @@
  * and nothing is written.
  */
 import { tripOperationalProjectionsGate, refusalForGate } from "../policies/tripOperationalProjections.js";
-import { operationalState, type SafetySessionRow } from "../projections/TripSafetyProjection.js";
+import { projectTripSafety, type SafetySessionRow } from "../projections/TripSafetyProjection.js";
 import type { ImpactState, StatePlan, StateReservation, StateTransport, StateCommitment } from "./TripImpactPreview.js";
 import { withholdPrivatePlanItems, planScopeAdmitsCrew, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
@@ -78,9 +78,25 @@ export async function loadImpactState(sc: any, tripId: string, opts: { now?: Dat
   const commitmentRows = await read("trip_commitments", sc.from("trip_commitments").select("id, type, starts_at, required_arrival_at, flexibility").eq("trip_id", tripId));
   const commitments: StateCommitment[] = commitmentRows.map((c) => ({ id: String(c.id), type: String(c.type ?? ""), startsAt: c.starts_at ?? null, requiredArrivalAt: c.required_arrival_at ?? null, flexibility: c.flexibility ?? null, participantIds: crewIds }));
   const sessions = await read("safe_return_sessions", sc.from("safe_return_sessions").select("id, user_id, trip_id, status, escalation_level, timer_start_at, timer_end_at, notify_trip_crew_enabled, closed_at, updated_at").eq("trip_id", tripId).in("status", ["active", "missed"]));
-  const safeReturnActiveFor = (sessions as SafetySessionRow[]).filter((s) => { const st = operationalState(s, now.getTime()); return st === "RETURNING" || st === "NEEDS_HELP"; }).map((s) => String(s.user_id));
+  const { safeReturnActiveFor, safeReturnKnownOnlyTo } = safeReturnFor(tripId, opts.viewerId ?? "", crewIds, sessions as SafetySessionRow[], await read("trip_crew_location_preferences", sc.from("trip_crew_location_preferences").select("user_id, share_safe_return_status").eq("trip_id", tripId)), now);
   return {
     ok: true, unread, sourceTripVersion: typeof (trip as any).version === "number" ? (trip as any).version : null,
-    state: { plans, reservations, transport, commitments, safeReturnActiveFor, crewIds },
+    state: { plans, reservations, transport, commitments, safeReturnActiveFor, safeReturnKnownOnlyTo, crewIds },
   };
 }
+
+/**
+ * Whose Safe Return on this trip the viewer may know of, by the rule of the
+ * trip's safety page (projectTripSafety). Unreadable preferences count as not
+ * shared, and nothing says that a session was left out: with few participants
+ * that would name the person.
+ */
+function safeReturnFor(tripId: string, viewerId: string, crewIds: readonly string[], sessions: readonly SafetySessionRow[], prefs: readonly any[], now: Date) {
+  const sharePrefs = new Map<string, boolean>(prefs.map((p) => [String(p.user_id), p.share_safe_return_status === true]));
+  const knownTo = (reader: string) => [...new Set(projectTripSafety({ tripId, viewerId: reader, crewIds: new Set(crewIds), sessions, sharePrefs, now: now.getTime() }, liveEnvelope(null))
+    .members.filter((m) => m.state !== "ARRIVED").map((m) => m.userId))];
+  const crew = knownTo("");
+  const safeReturnActiveFor = knownTo(viewerId);
+  return { safeReturnActiveFor, safeReturnKnownOnlyTo: safeReturnActiveFor.filter((id) => !crew.includes(id)) };
+}
+import { liveEnvelope } from "../contracts/TripProjectionEnvelope.js";

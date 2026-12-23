@@ -4,6 +4,8 @@
  *
  *   no answer   4 seconds, then 503 and never 401; what comes later is neither
  *               remembered nor sent
+ *   a revoked   refused with 401 after 4 seconds at the latest, also when its
+ *   device      session cannot be ended at the sign-in service
  *   a refusal   the refused session's own checks in progress are not
  *               remembered; the checks of everybody else are
  *
@@ -14,6 +16,7 @@ import { describe, it, before, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { _setTestClient, _clearTestClient, optionalUser, requireUser } from "../lib/http.js";
 import { watchAccountRestriction } from "../lib/accountStateGate.js";
+import { REVOKED_DEVICE_MESSAGE, REVOKED_SESSIONS_METADATA_KEY, endRevokedSession } from "../lib/deviceSessionGate.js";
 import { _hotPathCacheContentsForTest, _markHotPathCacheableForTest, _resetHotPathCachesForTest, tokenCacheKey } from "../lib/hotPathCache.js";
 import { SIGN_IN_CHECK_LIMIT_MS, withinSignInLimit } from "../lib/signInCheckLimit.js";
 import { awaitLoggerTransportReady } from "./helpers/loggerTransportReady.js";
@@ -140,6 +143,54 @@ describe("a sign-in check has a time limit", () => {
       assert.equal(await waiting, "answer");
       assert.deepEqual(cleared, made);
     } finally { set.mock.restore(); clear.mock.restore(); }
+  });
+});
+
+describe("a revoked device, whose session is ended at the sign-in service as well", () => {
+  const token = jwt(ANNA, { session_id: SESSION });
+  const ending = (signOut?: () => unknown): any => ({ ...client, auth: { getUser: async () => ({ data: { user: { id: ANNA, app_metadata: { [REVOKED_SESSIONS_METADATA_KEY]: [SESSION] } } }, error: null }), admin: { signOut } } });
+
+  it("silence there delays the refusal by 4 seconds at most", async () => {
+    for (const strict of [false, true]) {
+      _setTestClient(ending(() => new Promise(() => {})), true);
+      const request = ask(token, strict);
+      mock.timers.tick(0); await settle();
+      mock.timers.tick(SIGN_IN_CHECK_LIMIT_MS - 1); await settle();
+      assert.deepEqual(request.written, []);
+      mock.timers.tick(1); await settle();
+      assert.equal(request.user, null);
+      assert.deepEqual(request.written.map((w: any) => [w.status, w.error, w.message]), [[401, "unauthenticated", REVOKED_DEVICE_MESSAGE]]);
+    }
+  });
+
+  it("a delayed identity read and a silent session close share the same four seconds", async () => {
+    const service = ending(() => new Promise(() => {}));
+    const answer = service.auth.getUser;
+    service.auth.getUser = async () => {
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      return answer();
+    };
+    _setTestClient(service, true);
+    const request = ask(token, true);
+    mock.timers.tick(0); await settle();
+    mock.timers.tick(3000); await settle();
+    mock.timers.tick(SIGN_IN_CHECK_LIMIT_MS - 3001); await settle();
+    assert.deepEqual(request.written, []);
+    mock.timers.tick(1); await settle();
+    assert.deepEqual(request.written.map((w: any) => w.status), [401]);
+  });
+
+  it("only a confirmed end counts as done", async () => {
+    const done = (signOut?: () => unknown) => endRevokedSession(ending(signOut), token);
+    assert.equal(await done(async () => ({ data: null, error: null })), true);
+    assert.equal(await done(async () => ({ data: null, error: { message: "unavailable", status: 503 } })), false);
+    assert.equal(await done(async () => { throw new Error("socket hang up"); }), false);
+    assert.equal(await done(), false);
+    let late!: (error: Error) => void;
+    const silent = done(() => new Promise((_, fail) => { late = fail; }));
+    mock.timers.tick(SIGN_IN_CHECK_LIMIT_MS);
+    assert.equal(await silent, false);
+    late(new Error("too late")); await settle(); // disturbs nobody
   });
 });
 

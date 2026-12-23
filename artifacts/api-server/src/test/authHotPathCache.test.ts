@@ -965,6 +965,16 @@ describe("D32-1 — a sensitive route checks now; an ordinary one keeps its 30 s
     assert.equal((await sensitive(token)).status, 403);
   });
 
+  it("an account state that cannot be read: 503, and it forgets nobody and discards no check in progress", async () => {
+    const { w } = setup();
+    const token = await warm(w);
+    const generation = authCacheGeneration();
+    w.profileError = { message: "canceling statement due to statement timeout", code: "57014" };
+    assert.equal((await sensitive(token)).status, 503);
+    assert.equal(authCacheGeneration(), generation);
+    assert.ok((await callRequireUser(token)).ok, "an ordinary route keeps its seconds");
+  });
+
   it("a successful check refreshes the memory: the next ordinary request asks nobody", async () => {
     const { w } = setup();
     const token = jwt({ exp: inSeconds(3600), session_id: SESSION });

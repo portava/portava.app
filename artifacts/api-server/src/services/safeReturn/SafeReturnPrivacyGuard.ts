@@ -226,24 +226,37 @@ import { readCurrentGrant } from "./SafeReturnLiveShareService.js";
  * A contact with an old link must not read "ended" as the end of sharing while a newer share to them is open.
  * `newerShareId` leads them to it, because the notice of the newer share may never have reached them. It tells them
  * nothing more: only a contact whom that share admits right now gets it.
+ *
+ * When it cannot be read whether there is a newer share, that contact is asked to try again: "ended" would be final.
+ * `shareEnded` tells the screen that this share itself is over, so the last area must not stay up as in an outage.
+ * Anybody else gets the usual answer, because nothing is read for them.
  */
-async function refuseEndedShare(res: Response, db: any, old: any, callerId: string, ended: string): Promise<void> {
+export async function refuseEndedShare(res: Response, db: any, old: any, callerId: string, ended: string): Promise<void> {
   const newerShareId = await newerShareFor(db, old, callerId);
+  if (newerShareId === UNREADABLE) {
+    res.status(503).json({ error: "degraded_unavailable", retryable: true, shareEnded: true,
+      message: "This live share could not be loaded. Please try again." });
+    return;
+  }
   if (!newerShareId) { sendError(res, "not_found", ended); return; }
   res.status(404).json({ error: "not_found", newerShareId,
     message: "A newer live share with you is open. Look for it in your notifications, or ask them to share again" });
 }
 
-async function newerShareFor(db: any, old: any, callerId: string): Promise<string | null> {
+async function newerShareFor(db: any, old: any, callerId: string): Promise<string | typeof UNREADABLE | null> {
   if (old.recipient_user_id !== callerId || !old.session_id) return null;
   try {
     const { data, error } = await db.from("safe_return_live_shares").select("id")
       .eq("session_id", old.session_id).eq("user_id", old.user_id)
       .eq("recipient_user_id", callerId).eq("status", "active")
       .order("started_at", { ascending: false }).limit(1).maybeSingle();
-    if (error || !data || data.id === old.id) return null;
-    return "error" in await readCurrentGrant(db, data.id, callerId) ? null : data.id;
+    if (error) return UNREADABLE;
+    if (!data || data.id === old.id) return null;
+    const grant = await readCurrentGrant(db, data.id, callerId);
+    return !("error" in grant) ? data.id : grant.error === "unavailable" ? UNREADABLE : null;
   } catch {
-    return null;
+    return UNREADABLE;
   }
 }
+
+const UNREADABLE = Symbol("could not read whether a newer share exists");

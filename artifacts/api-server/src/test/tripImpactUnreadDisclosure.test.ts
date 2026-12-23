@@ -136,3 +136,52 @@ describe("§54.1 a named unread, never a silent completion — every impact-stat
     assert.ok(replan.body.unread.includes("trip_plan_participants"));
   });
 });
+
+describe("whose Safe Return a preview may name: the rule of GET /trips/:tripId/safety", () => {
+  const BO = "22222222-2222-2222-2222-222222222222";
+  const change = { kind: "move_plan", targetId: "walk", startsAt: T("12:30"), endsAt: T("13:30") };
+  type Out = { safetyImplications: string[]; summary: string };
+  /** What the preview and the simulation tell the owner of the trip. */
+  async function told(session: Row | null, prefs: Row[] = [], errorOn: string[] = []): Promise<{ preview: Out; simulation: Out; unread: string[] }> {
+    const t = fixture();
+    t.safe_return_sessions = session ? [{ id: "sr1", trip_id: TRIP_ID, status: "active", escalation_level: 0, timer_start_at: null, timer_end_at: null, notify_trip_crew_enabled: false, closed_at: null, updated_at: null, ...session }] : [];
+    t.trip_plan_items[0]!.privacy_scope = "crew";
+    t.trip_crew_location_preferences = prefs.map((p) => ({ trip_id: TRIP_ID, ...p }));
+    const c = makeClient(t, errorOn);
+    _setTestClient(c as any, true); _setTestServiceClient(c as any);
+    const preview = await post("proposals/preview", { change }), simulation = await post("simulate", { change });
+    assert.deepEqual([preview.status, simulation.status], [200, 200], JSON.stringify([preview.body, simulation.body]));
+    assert.ok(preview.body.preview.affectedParticipants.includes(BO), "the change concerns the other person");
+    assert.deepEqual(preview.body.unread, simulation.body.unread);
+    return { preview: preview.body.preview, simulation: simulation.body.simulation.impact, unread: preview.body.unread };
+  }
+  const named = (id: string) => [`${id} has an active Safe Return session; a changed return time must reach it`];
+
+  it("a session that is not shared: neither the person nor that there is one", async () => {
+    const nobody = await told(null);
+    for (const session of [{ user_id: BO }, { user_id: BO, status: "missed" }, { user_id: BO, escalation_level: 2 }]) {
+      assert.deepEqual(await told(session), nobody);
+      assert.deepEqual(await told(session, [{ user_id: BO, share_safe_return_status: false }]), nobody);
+    }
+    assert.deepEqual([nobody.preview.safetyImplications, nobody.unread], [[], []]);
+  });
+
+  it("a session shared with the crew, by the standing choice or for this one, is told", async () => {
+    for (const out of [await told({ user_id: BO }, [{ user_id: BO, share_safe_return_status: true }]), await told({ user_id: BO, notify_trip_crew_enabled: true })]) {
+      assert.deepEqual([out.preview.safetyImplications, out.simulation.safetyImplications], [named(BO), named(BO)]);
+      assert.match(out.preview.summary, /1 safety implication/);
+    }
+  });
+
+  it("choices that cannot be read count as not shared, and are named as unread", async () => {
+    const out = await told({ user_id: BO }, [{ user_id: BO, share_safe_return_status: true }], ["trip_crew_location_preferences"]);
+    assert.deepEqual([out.preview.safetyImplications, out.unread], [[], ["trip_crew_location_preferences"]]);
+  });
+
+  it("one's own is told to oneself; the summary, which a proposal keeps for the crew, does not hint at it", async () => {
+    const own = await told({ user_id: OWNER_ID });
+    assert.deepEqual(own.preview.safetyImplications, named(OWNER_ID));
+    assert.equal(own.preview.summary, (await told(null)).preview.summary);
+    assert.match((await told({ user_id: OWNER_ID, notify_trip_crew_enabled: true })).preview.summary, /1 safety implication/);
+  });
+});

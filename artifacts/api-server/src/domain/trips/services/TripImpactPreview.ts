@@ -63,8 +63,8 @@ export interface ImpactState {
   reservations: StateReservation[];
   transport: StateTransport[];
   commitments: StateCommitment[];
-  /** Safe Return sessions active for participants, if any. */
-  safeReturnActiveFor: string[];
+  /** Whose Safe Return is active, as far as the reader may know. */
+  safeReturnActiveFor: string[]; safeReturnKnownOnlyTo?: string[]; // of these, the reader's own that is not shared with the crew
   crewIds: string[];
 }
 
@@ -199,7 +199,7 @@ export function previewImpact(change: ProposedChange, state: ImpactState, now: n
 
   const safety: string[] = [];
   for (const id of affectedParticipants) if (state.safeReturnActiveFor.includes(id)) safety.push(`${id} has an active Safe Return session; a changed return time must reach it`);
-  if (change.kind === "move_plan" && change.startsAt && /T(2[2-3]|0[0-4]):/.test(change.startsAt)) safety.push("the new slot is late at night; return logistics change");
+  if (change.kind === "move_plan" && change.startsAt && /T(2[2-3]|0[0-4]):/.test(change.startsAt)) safety.push("the new slot is late at night; return logistics change"); const forCrew = safety.length - affectedParticipants.filter((id) => state.safeReturnKnownOnlyTo?.includes(id)).length; // the summary is kept in proposals that the whole crew reads
 
   const affectsOthers = affectedParticipants.some((id) => id !== change.proposedBy);
   const sharedMutation = (target?.planScope ?? "ALL_CREW").toUpperCase() !== "SOLO" && affectsOthers;
@@ -213,7 +213,7 @@ export function previewImpact(change: ProposedChange, state: ImpactState, now: n
     `${affectedReservations.length} reservation(s), ${affectedTransport.length} transport segment(s), ${affectedParticipants.length} participant(s)`,
     conflicts.length > 0 ? `${conflicts.length} commitment conflict(s)` : "no commitment conflict",
     bookingsAtRisk.length > 0 ? `${bookingsAtRisk.length} booking(s) at risk — confirmation required` : null,
-    safety.length > 0 ? `${safety.length} safety implication(s)` : null,
+    forCrew > 0 ? `${forCrew} safety implication(s)` : null,
   ].filter(Boolean).join("; ");
 
   return {
