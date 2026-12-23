@@ -1013,6 +1013,7 @@ describe("a review, a reminder and an approval, across a block with the host", (
 });
 
 describe("the events on somebody's profile", () => {
+  const LATEST = "2026-11-02T00:00:00.000Z";
   const PATH = "/users/cam/events";
   /** Cam said yes to EVENT of Ana and to one of Dan, and has two of their own. */
   function profile(over: Parameters<typeof world>[0] = {}, change: Row = {}) {
@@ -1041,7 +1042,7 @@ describe("the events on somebody's profile", () => {
     const w = profile(), closed = Array.from({ length: 5 }, (_, i) => event(uuid(70 + i), { host_id: CAM, state: "cancelled", starts_at: at(20 + i) }));
     w.tables.event_rsvps = []; w.tables.event_attendees = []; w.tables.events!.push(...closed);
     const first = await ids(w, BEN, "?limit=1");
-    assert.deepEqual([first.ids, first.next], [[uuid(61)], at(2)]);
+    assert.deepEqual([first.ids, first.next], [[uuid(61)], `${at(2)}|${uuid(61)}`]);
     const second = await ids(w, BEN, `?limit=1&cursor=${encodeURIComponent(first.next)}`);
     assert.deepEqual([second.ids, second.next], [[uuid(62)], null]);
     assert.deepEqual((await ids(w, CAM, "?limit=9")).ids, [...closed.map((e) => e.id).reverse(), uuid(61), uuid(62)], "the host sees their own");
@@ -1070,6 +1071,52 @@ describe("the events on somebody's profile", () => {
       const r = await call(profile({ fail: (op) => op.table === "blocks" && op.n === n }), BEN, "GET", PATH);
       assert.deepEqual([r.status, r.body.error, r.body.message], [503, "degraded_unavailable", "We could not check which events you can see. Please try again."], String(n));
     }
+  });
+  /** Every page up to the last one. */
+  async function pages(w: World, list: string, limit: number, key: string, who = BEN) {
+    const all: string[][] = [], cursors: string[] = [];
+    for (let cursor = ""; all.length < 40;) {
+      const r = await call(w, who, "GET", `/users/cam/${list}?limit=${limit}${cursor && `&cursor=${encodeURIComponent(cursor)}`}`);
+      assert.equal(r.status, 200, r.text);
+      all.push(r.body.items.map((e: Row) => e[key]));
+      if (!r.body.nextCursor) return { all, cursors };
+      cursors.push(cursor = r.body.nextCursor);
+    }
+    throw new Error("it does not end");
+  }
+  it("events with the same start, and those without a date, are each on one page, the own and the others", async () => {
+    const w = hosting([{ starts_at: at(30) }, { starts_at: null }, { starts_at: at(30) }, { starts_at: null }, { starts_at: at(30) }]);
+    const others = [event(uuid(99), { starts_at: at(30) }), event(uuid(103), { starts_at: at(30), id: uuid(110) }), event(uuid(111), { starts_at: null })];
+    w.tables.event_rsvps = others.map((e) => ({ event_id: e.id, user_id: CAM, event: e, "event.visibility": "public", status: "going", created_at: JOINED }));
+    const order = [99, 100, 102, 104, 110, 61, 62, 101, 103, 111].map(uuid);
+    for (const limit of [1, 2, 3, 9]) for (const who of [BEN, CAM]) assert.deepEqual((await pages(w, "events", limit, "eventId", who)).all.flat(), order, `${limit} ${who}`);
+  });
+  it("somebody who goes to many events, most of them called off: none that is on is left out, whenever they said yes", async () => {
+    const w = hosting([]), many = Array.from({ length: 130 }, (_, i) => event(uuid(500 + i), { starts_at: at(200 - i), state: i % 4 ? "cancelled" : "open" }));
+    w.tables.event_rsvps = many.map((e, i) => ({ event_id: e.id, user_id: CAM, event: e, "event.visibility": "public", status: "going", created_at: at(-1000 + i) }));
+    assert.deepEqual((await pages(w, "events", 20, "eventId")).all.flat(), [...many.filter((e) => e.state === "open").map((e) => e.id), uuid(61), uuid(62)]);
+  });
+  it("posts, stamps and trips with the same time or day are each on one page", async () => {
+    const w = profile(), DAY = "2026-10-01", stamp = (awarded_at: string) => ({ user_id: CAM, stamp_type: "city", country: "PT", city: "Lisbon", awarded_at });
+    w.tables.passport_stamps = [JOINED, JOINED, LATEST, JOINED].map((when, i) => ({ id: uuid(10 + i), ...stamp(when) }));
+    w.tables.posts = [JOINED, JOINED, LATEST, JOINED].map((created_at, i) => ({ id: uuid(20 + i), author_id: CAM, content: "x", post_status: "published", status: "active", visibility: "public", deleted_at: null, created_at }));
+    w.tables.trips = [DAY, null, DAY, null, DAY].map((start_date, i) => ({ id: uuid(30 + i), owner_id: CAM, title: "T", visibility: "public", start_date, end_date: DAY }));
+    for (const limit of [1, 2, 3]) {
+      assert.deepEqual((await pages(w, "stamps", limit, "id")).all.flat(), [12, 10, 11, 13].map(uuid), `stamps ${limit}`);
+      assert.deepEqual((await pages(w, "posts", limit, "id")).all.flat(), [22, 20, 21, 23].map(uuid), `posts ${limit}`);
+      assert.deepEqual((await pages(w, "trips", limit, "id")).all.flat(), [31, 33, 30, 32, 34].map(uuid), `trips ${limit}`);
+    }
+    const old = await call(w, BEN, "GET", `/users/cam/stamps?cursor=${encodeURIComponent(LATEST)}`);
+    assert.deepEqual(old.body.items.map((e: Row) => e.id), [10, 11, 13].map(uuid), "the cursor of an older server goes on as before");
+  });
+  it("circles that somebody joined at the same time are each on one page, and the cursor does not name one that is hidden", async () => {
+    const w = profile(), [HIDDEN, EVE] = [uuid(800), uuid(801)];
+    w.tables.profiles!.push(...[HIDDEN, EVE].map((id) => ({ id, name: "N", handle: id, account_status: "active" })));
+    w.tables.circle_memberships = [DAN, HIDDEN, ANA, EVE].map((user_id) => ({ user_id, other_id: CAM, created_at: JOINED }));
+    w.block(HIDDEN, BEN);
+    const { all, cursors } = await pages(w, "circles", 1, "circleOwnerId");
+    assert.deepEqual(all, [[], [EVE], [ANA], [DAN]]);
+    for (const cursor of cursors) assert.doesNotMatch(`${cursor} ${Buffer.from(cursor, "base64url").toString("latin1")}`, /-2222-4222-|-1111-4111-|2026-/);
   });
   it("somebody who is not signed in sees what is on and has no limit", async () => {
     for (const [change, seen] of [[{}, ALL], [{ state: "cancelled" }, REST], [{ age_min: 21 }, REST], [{ verified_only: true }, REST]] as Array<[Row, string[]]>) {

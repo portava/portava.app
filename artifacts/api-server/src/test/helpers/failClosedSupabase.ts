@@ -203,7 +203,7 @@ export function makeFailClosedClient(spec: FakeClientSpec): any {
       let countMode: string | null = null;
       let headOnly = false;
       let limitN: number | null = null;
-      let orderCol: string | null = null;
+      const orders: Array<{ col: string; asc: boolean }> = [];
       let orderAsc = true;
       let writeKind: "insert" | "update" | "upsert" | "delete" | null = null;
       /** Set when a write verb was handed `{ count: … }` — see settleWrite. */
@@ -223,11 +223,11 @@ export function makeFailClosedClient(spec: FakeClientSpec): any {
         let out = (rows[table] ?? []).filter((r) =>
           filters.every((f) => (f.op === "__or" ? (f.val as (row: Record<string, any>) => boolean)(r) : applyOp(readColumn(r, f.col), f.op, f.val))),
         );
-        if (orderCol) {
+        for (const { col, asc } of [...orders].reverse()) { // the first one asked for decides, as in a database
           out = [...out].sort((a, b) => {
-            const av = a[orderCol!], bv = b[orderCol!];
+            const av = a[col], bv = b[col];
             if (av === bv) return 0;
-            return (av > bv ? 1 : -1) * (orderAsc ? 1 : -1);
+            return (av > bv ? 1 : -1) * (asc ? 1 : -1);
           });
         }
         if (limitN != null) out = out.slice(0, limitN);
@@ -343,7 +343,7 @@ export function makeFailClosedClient(spec: FakeClientSpec): any {
         filter(col: string, op: string, val: unknown) { filters.push({ col, op, val }); return builder; },
         or(expr?: string) { if (spec.evaluateOr && typeof expr === "string") filters.push({ col: "", op: "__or", val: orPredicate(`or(${expr})`) }); return builder; },
         order(col: string, opts?: { ascending?: boolean }) {
-          orderCol = col; orderAsc = opts?.ascending !== false; return builder;
+          orders.push({ col, asc: opts?.ascending !== false }); return builder;
         },
         range() { return builder; },
         limit(n: number) { limitN = n; return builder; },

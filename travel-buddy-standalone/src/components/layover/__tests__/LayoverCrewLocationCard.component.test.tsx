@@ -422,7 +422,7 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
       expect(out).toEqual({ ok: false, reason: 'unreachable', message: 'Portava did not answer, so this may or may not have been saved. Please try again.' });
   });
 
-  // CB125: the phone's clock is wrong; the server's answers are right.
+  // the phone's clock is wrong; the server's answers are right.
   it('15j. a phone clock that runs ahead does not take my own Stop away while the server returns the share', async () => {
     const { calls, last } = await mount(() => crewBody({ mine: { ...mine(), endsAt: inMs(-30 * 60_000) }, crewmates: [mate({ endsAt: inMs(-30 * 60_000) })] }));
     expect(screen.queryByTestId('layover-crew-location-share-open')).toBeNull();
@@ -487,7 +487,7 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
   const press = async (id: string) => { await fireEvent.press(screen.getByTestId(id)); await later(0); };
   const notice = () => screen.queryByTestId('layover-crew-location-notice')?.props.children;
 
-  it('15n. a Stop whose answer was lost: the next answered read says how it went (CB126)', async () => {
+  it('15n. a Stop whose answer was lost: the next answered read says how it went', async () => {
     const state = { mine: mine() as unknown, down: false };
     await lostChanges(state);
     state.down = true;
@@ -502,7 +502,7 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
     expect(screen.getByTestId('layover-crew-location-share-open')).toBeTruthy();
   });
 
-  it('15o. a share whose answer was lost: not saved is said, saved is shown and the form closes (CB126)', async () => {
+  it('15o. a share whose answer was lost: not saved is said, saved is shown and the form closes', async () => {
     const state = { mine: null as unknown };
     await lostChanges(state);
     await press('layover-crew-location-share-open');
@@ -523,7 +523,7 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
     expect(screen.queryByTestId('layover-crew-location-sheet')).toBeNull();
   });
 
-  it('15p. the exact switch whose answer was lost: gone when it was saved, said when it was not (CB126)', async () => {
+  it('15p. the exact switch whose answer was lost: gone when it was saved, said when it was not', async () => {
     const state = { mine: null, enabled: false };
     await lostChanges(state);
     const turnOn = async () => { await fireEvent(screen.getByTestId('layover-crew-location-precise-switch'), 'valueChange', true); await later(0); };
@@ -536,7 +536,7 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
     expect(notice()).toBeUndefined();
   });
 
-  it('15q. a read does not take away a refusal, and without a sign-in the card uses its own words (CB126, CB127)', async () => {
+  it('15q. a read does not take away a refusal, and without a sign-in the card uses its own words', async () => {
     setDiscoveryViewerFromSession('me');
     try {
       let refuse = { status: 409, body: { error: 'conflict', reason: 'x', message: 'Refused for a reason.' } };
@@ -1485,7 +1485,24 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
       expect(await stored('slow-7')).toEqual(record);
     });
 
-    it.each([['at once', 0], ['after six minutes', 6 * 60_000]])('15gt. a record that is read %s keeps its Stop for as long as that share can run, although the server says "off"', async (_when, ms) => {
+    it('15gw. a record that the storage never hands over goes with an answered Stop, once no request can arrive any more', async () => {
+      const state: State = { mine: running() };
+      failing(state);
+      await closeApp(await show('slow-8'));
+      expect(await stored('slow-8')).not.toBeNull();
+      Object.assign(state, { mine: null, says: 'off' });
+      await slowStorage(null, async () => {
+        const view = await show('slow-8');
+        await later(2_000);
+        await press('layover-crew-location-stop');
+        await later(FIVE + CREW_LOCATION_LATE_READ_MS + 2_000);
+        expect(stopShown()).toBe(false);
+        await closeApp(view);
+      });
+      expect(await stored('slow-8')).toBeNull();
+    });
+
+    it.each([['at once', 0], ['after ten seconds', 10_000], ['after six minutes', 6 * 60_000]])('15gt. a record that is read %s keeps its Stop for as long as that share can run, although the server says "off"', async (_when, ms) => {
       const state: State = { mine: running() }, id = `slow-5-${ms}`;
       failing(state);
       await closeApp(await show(id));
@@ -1493,7 +1510,7 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
       await slowStorage(ms, async () => {
         await show(id);
         for (let at = 0; at < FIVE + 30_000; at += 30_000) await later(30_000); // in steps: the card starts its timers between them
-        expect(stopShown()).toBe(ms === 0);
+        expect(stopShown()).toBe(ms < FIVE);
         await later(30_000);
         await later(CREW_LOCATION_LATE_READ_MS);
         expect(may()).toBeTruthy();

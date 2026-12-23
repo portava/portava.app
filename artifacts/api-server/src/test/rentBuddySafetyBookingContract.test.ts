@@ -772,6 +772,15 @@ describe("N who is told of an alert without a booking", () => {
       assert.equal((await tell()).complete, true);
       assert.deepEqual([told(), events()[0]!.booking_id], [[CARL], ADA_IS_ON]);
     });
+    it("when only the search for the meeting fails, the others are told at once, and it is searched for again", async () => {
+      const { tellAdministrators } = await import("../services/notifications/buddySafetyAlertNotifier.js"), fails = { data: null, error: { code: "57014", message: "canceling statement" } };
+      const half = { ...client, from: (table: string) => { const q = from(table), select = q.select; q.select = (c: string, how: any) => { if (table === "rent_buddy_bookings" && /confirmed_at/.test(c)) q.then = (ok: any, no: any) => Promise.resolve(fails).then(ok, no); return select(c, how); }; return q; } };
+      alert({ metadata: { about: { session: "unreadable" } } });
+      assert.equal((await tellAdministrators(half, ALERT, quiet)).complete, false);
+      assert.deepEqual([told(), events()[0]!.booking_id], [[CARL], null]);
+      assert.equal((await tell()).complete, true);
+      assert.deepEqual([told(), events()[0]!.booking_id], [[CARL], ADA_IS_ON]);
+    });
     it("while no booking of the person can be read, nobody is told that it may be about them", async () => {
       alert({ metadata: { about: { session: "unreadable" } } }); unreadable.add("rent_buddy_bookings");
       assert.equal((await tell()).complete, false);

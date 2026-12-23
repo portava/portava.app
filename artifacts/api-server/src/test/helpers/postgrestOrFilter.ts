@@ -57,7 +57,7 @@ type Pred = (row: Record<string, any>) => boolean;
 
 /** One `column.op.value` leaf. */
 function leaf(term: string): Pred {
-  const m = /^([A-Za-z0-9_]+)\.([a-z]+)\.([\s\S]*)$/.exec(term.trim());
+  const m = /^([A-Za-z0-9_]+)\.([a-z]+)\.([\s\S]*)$/.exec(term.trim()); if (m?.[2] === "not") { const is = leaf(`${m[1]}.${m[3]}`); return (r) => !is(r); }
   if (!m) throw new Error(`postgrestOrFilter: cannot parse term ${JSON.stringify(term)}`);
   const [, col, op, rawVal] = m;
   const val = coerce(rawVal);

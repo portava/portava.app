@@ -427,7 +427,7 @@ describe("L294 — an unreadable sharing-preferences read is said as one", () =>
 });
 
 describe("a phone whose clock is wrong", () => {
-  it("CB125: the read says how many seconds each share has left, so a phone's wrong clock does not matter", async () => {
+  it("the read says how many seconds each share has left, so a phone's wrong clock does not matter", async () => {
     stage({ grants: [grantRow("a", { expires_at: iso(Date.now() + 50 * MIN) }), grantRow("b", { expires_at: iso(Date.now() + 20 * MIN) })] });
     const { body } = await call(TOKENS.b, "GET", loc(SESS.b));
     for (const [share, minutes] of [[body.mine, 20], [body.crewmates[0], 50]] as const) {
@@ -1091,6 +1091,14 @@ describe("what could not be read ends nobody's share", () => {
       assert.deepEqual((await call(TOKENS.b, "GET", loc(SESS.b))).body.crewmates.map((c: any) => c.label), ["Old town"]);
       assert.equal((await call(TOKENS.a, "GET", loc(SESS.a))).body.mine.label, "Old town");
     }
+  });
+
+  it("the word that somebody left the airport ends no share", async () => {
+    const { tables } = stage({ grants: both() });
+    on(tables);
+    tables.layover_checkpoints = [report("a", { checkpoint_type: "LANDSIDE_EXIT", observed_at: iso(Date.now()) })];
+    const before = kept(tables), { body } = await call(TOKENS.b, "GET", loc(SESS.b));
+    assert.deepEqual([body.crewmates.map((c: any) => c.label), body.crewmatesWithheld, kept(tables)], [["Night market"], null, before]);
   });
 
   it("when the reports cannot be read after leaving again, the share is withheld and not removed", async () => {
