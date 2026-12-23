@@ -740,13 +740,13 @@ router.post("/stories/:id/reply", asyncHandler(async (req, res) => {
 
   const { data, error } = await client
     .from("story_replies")
-    .insert({ story_id: id, user_id: user.id, message: parsed.data.message })
-    .select("id, story_id, user_id, message, created_at")
+    .insert({ story_id: id, user_id: user.id, message: "Private reply" }) // CB123: never the words. The chat has them, perhaps encrypted, and nothing reads them here.
+    .select("id, story_id, user_id, created_at")
     .single();
 
   if (error) { req.log.error({ err: error }, "Failed to insert story reply"); sendError(res, "db_error", error.message); return; }
 
-  res.status(201).json(data);
+  res.status(201).json({ ...data, message: parsed.data.message }); // installed apps go on to the chat only when their own text comes back
 }));
 
 // ── GET /stories/:id/viewers — owner-only viewer list ────────────────────────

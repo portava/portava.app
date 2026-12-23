@@ -5,6 +5,7 @@ import { getMemory } from '../../../src/services/memories.ts';
 import MemoryDetailScreen from '../[id].tsx';
 import { bumpSocialVersion } from '../../../src/hooks/useSocialVersion.ts';
 import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { accountShareAttempts } from '../../../src/features/telegraph/sharing/shareAttempts.ts';
 import { seedObservedOwnerSession, disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerSession, observedOwnerAccessToken } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
 
 jest.mock('expo-router', () => ({
@@ -299,6 +300,7 @@ describe('Memory social actions in the detail session', () => {
     gate = () => allowed();
     send = () => reply(receipt(), 201);
     isE2ee = false;
+    accountShareAttempts('another account'); // the tries of an earlier test are forgotten
     read = url => {
       if (url.endsWith(gatePath)) return gate();
       if (url.endsWith('/api/me/threads')) return inbox();
@@ -374,7 +376,7 @@ describe('Memory social actions in the detail session', () => {
     await sendNote();
     expect(sent()).toHaveLength(1);
     const call = jest.mocked(global.fetch).mock.calls.find(([url]) => String(url).endsWith(sendPath));
-    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ objectType: 'MEMORY', objectId: first, caption: 'hello' });
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ objectType: 'MEMORY', objectId: first, caption: 'hello', clientId: expect.stringMatching(/^[A-Za-z0-9._:-]{8,64}$/) });
     if (mode === 'correct') expect(Alert.alert).toHaveBeenCalledWith('Shared', expect.anything());
     else {
       expect(Alert.alert).not.toHaveBeenCalledWith('Shared', expect.anything());
@@ -391,6 +393,125 @@ describe('Memory social actions in the detail session', () => {
     await fireEvent.press(screen.getByTestId('dismiss-sheet'));
     await act(async () => finish(reply(receipt(), 201)));
     expect(Alert.alert).not.toHaveBeenCalled();
+  });
+  describe('a share that is on its way when the sheet disappears (CB124)', () => {
+    const LOST = ['Sharing unconfirmed', 'Check the chat before trying again.'];
+    const SHARED = ['Shared', 'Memory shared to Current crew.'];
+    const NOTHING_SENT = ['Could not send', 'Nothing was sent. Please try again.'];
+    const refusal = () => ({ ok: false, status: 403, json: async () => ({ error: 'forbidden', message: 'You cannot message this user' }) });
+    const lost = () => Promise.reject(new TypeError('Network request failed'));
+    const stored = () => reply(receipt(), 201);
+    const said = () => jest.mocked(Alert.alert).mock.calls.map(call => call.slice(0, 2));
+    const ids = () => jest.mocked(global.fetch).mock.calls.filter(([url]) => String(url).endsWith(sendPath)).map(([, init]) => JSON.parse(String(init?.body)).clientId);
+    let background: () => void;
+    let finish: (value: unknown) => void;
+    beforeEach(() => {
+      const listeners = new Set<(state: any) => void>();
+      jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => { listeners.add(listener); return { remove: () => { listeners.delete(listener); } } as any; });
+      background = () => { [...listeners].forEach(listener => listener('background')); };
+      send = () => new Promise(resolve => { finish = resolve; });
+    });
+    const ways: Record<string, () => unknown> = {
+      'the person closes it': () => fireEvent.press(screen.getByTestId('dismiss-sheet')),
+      'the app goes to the background': () => act(async () => { background(); }),
+      'a mute completes': () => act(async () => { invalidateDiscoveryCaches(); }),
+      'the screen is left': () => screen.unmount(),
+    };
+    async function shareThen(way: string) {
+      await open();
+      await sendNote();
+      expect(sent()).toHaveLength(1);
+      await ways[way]!();
+      expect(screen.queryByPlaceholderText('Add a note (optional)')).toBeNull();
+      expect(Alert.alert).not.toHaveBeenCalled();
+    }
+
+    it.each(Object.keys(ways).flatMap(way => [[way, 'a refusal', refusal, ['Could not send', 'You cannot message this user']], [way, 'a lost answer', lost, LOST]] as const))(
+      '%s: %s is told exactly once', async (way, _name, result, words) => {
+        await shareThen(way);
+        await act(async () => finish(result()));
+        await waitFor(() => expect(said()).toEqual([words]));
+      });
+
+    it.each(Object.keys(ways))('%s: a success is told, unless the person closed the sheet', async way => {
+      await shareThen(way);
+      await act(async () => finish(stored()));
+      await act(async () => {});
+      expect(said()).toEqual(way === 'the person closes it' ? [] : [SHARED]);
+    });
+
+    it.each([['a refusal', refusal], ['a lost answer', lost], ['a success', stored]] as const)('somebody who signs in meanwhile is not told of %s', async (_name, result) => {
+      await open();
+      await sendNote();
+      await act(async () => {
+        mockUser = them;
+        setDiscoveryViewerFromSession(them);
+        mockToken = observedOwnerAccessToken(them, 'two');
+        emitObservedAuthEvent('SIGNED_IN', observedOwnerSession(them, 'two'));
+      });
+      await act(async () => finish(result()));
+      await act(async () => {});
+      expect(Alert.alert).not.toHaveBeenCalled();
+    });
+
+    it('another try after a lost answer carries the same id, also from a new sheet and a new screen', async () => {
+      send = lost;
+      await open();
+      await sendNote();
+      await waitFor(() => expect(said()).toEqual([LOST]));
+      await fireEvent.press(screen.getByTestId('memory-share-open')); // the answer closed the sheet
+      await sendNote();
+      await waitFor(() => expect(said()).toHaveLength(2));
+      await screen.unmount();
+      send = stored;
+      await open();
+      await sendNote();
+      await waitFor(() => expect(said()).toEqual([LOST, LOST, SHARED]));
+      await fireEvent.press(screen.getByTestId('memory-share-open'));
+      await sendNote();
+      await waitFor(() => expect(said()).toHaveLength(4));
+      const [one, two, three, afterConfirmed] = ids();
+      expect([two, three]).toEqual([one, one]);
+      expect(afterConfirmed).not.toBe(one); // the message was confirmed, so this is another one
+    });
+
+    it.each(['the app goes to the background', 'a mute completes'])('%s before anything was sent: that is told, and nothing is sent', async way => {
+      let allow!: (value: unknown) => void;
+      await open();
+      await screen.findByTestId('memory-share-thread-' + chat);
+      gate = () => new Promise(resolve => { allow = resolve; });
+      await sendNote();
+      await ways[way]!();
+      await act(async () => allow(allowed()));
+      await waitFor(() => expect(said()).toEqual([NOTHING_SENT]));
+      expect(sent()).toHaveLength(0);
+    });
+
+    it('an encrypted chat: a link that was sent is told after a mute, but not after the person closed the sheet', async () => {
+      isE2ee = true;
+      let arrive!: () => void;
+      for (const way of ['a mute completes', 'the person closes it']) {
+        mockSendMessage.mockImplementationOnce(() => new Promise(resolve => { arrive = () => resolve({ ok: true, data: { id: 'm1' } }); }));
+        await open();
+        await sendNote();
+        await waitFor(() => expect(arrive).toBeDefined());
+        await ways[way]!();
+        await act(async () => arrive());
+        await act(async () => {});
+        expect(said()).toEqual([['Shared', 'Memory link shared to Current crew.']]);
+        await screen.unmount();
+      }
+    });
+  });
+  it.each([['no message', null], ['only the key exchange', { body: 'x', subtype: 'e2ee_welcome' }]])('asks the server about a new 1:1 chat that the list calls unencrypted (%s)', async (_name, last) => {
+    const usual = read;
+    read = url => url.endsWith('/api/me/threads') ? reply({ threads: [{ id: chat, title: 'Current crew', threadType: 'direct', otherMembers: [], status: 'active', isE2ee: false, lastMessagePreview: last }] })
+      : url.endsWith('/capabilities') ? reply({ capabilities: {}, conversation: { isE2ee: true } }) : usual(url);
+    await open();
+    await sendNote();
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('Shared', 'Memory link shared to Current crew.'));
+    expect(sent()).toHaveLength(0);
+    expect(mockSendMessage.mock.calls.map(([, , options]) => options)).toEqual([expect.objectContaining({ isE2ee: true })]);
   });
   it('does not create a duplicate during a slow permission check or send after dismissal', async () => {
     await open();

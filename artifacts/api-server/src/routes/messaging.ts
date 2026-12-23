@@ -426,7 +426,7 @@ router.post('/users/:userId/open-thread', async (req, res) => {
   // Phase 4 permission engine gate — primary authorization check (fail-closed)
   try {
     const msgPerms = await resolveInteractionPermissions(sc, user.id, recipientId);
-    if (!msgPerms.canMessage) {
+    if (!msgPerms.canMessage) { const existing = await chatDespiteMessageSetting(sc, req.log, msgPerms, user.id, recipientId); if (existing) { res.status(200).json({ threadId: existing, created: false }); return; }
       if (msgPerms.canSendMessageRequest) {
         sendError(res, 'forbidden', 'This user requires a message request first. Use POST /api/users/:userId/message-request.');
       } else {
@@ -4655,4 +4655,36 @@ async function leaveWithoutTripExitMarker(sc: any, threadId: string, userId: str
   const { error } = await sc.from('message_thread_members').update({ left_at: at })
     .eq('thread_id', threadId).eq('user_id', userId).is('left_at', null);
   return error;
+}
+
+/**
+ * The conversation two people already have, when only the other person's
+ * direct-message setting stands in the way. That setting is about new chats: the
+ * send route does not ask about it, so both can still write in the old one.
+ *
+ * Null keeps the refusal: for a block, a restriction on the caller, an ended
+ * account or a private profile, when somebody has left the chat, and when any of
+ * it cannot be read. Reads only. Nothing is created and nobody is put back.
+ */
+async function chatDespiteMessageSetting(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>, log: DedupeLogger,
+  perms: Awaited<ReturnType<typeof resolveInteractionPermissions>>, viewerId: string, otherId: string,
+): Promise<string | null> {
+  // The engine answers a block, an ended account and a private profile before it
+  // reads the setting, with canViewProfile false. canMention is false only for a suspended caller.
+  if (!perms.canViewProfile || !perms.canMention || perms.safetyWarnings.includes('viewer_messaging_restricted')) return null;
+  try {
+    const found = await findDirectThreadBetween(sc, viewerId, otherId, log);
+    if ('undecided' in found || !found.threadId) return null;
+    const { data, error } = await sc.from('message_thread_members').select('user_id, left_at').eq('thread_id', found.threadId).limit(3);
+    if (error) {
+      log.error({ err: error, threadId: found.threadId }, 'open-thread: cannot read who is still in the existing chat; the refusal stands');
+      return null;
+    }
+    const present = (id: string) => (data ?? []).some((row) => row.user_id === id && row.left_at == null);
+    return present(viewerId) && present(otherId) ? found.threadId : null;
+  } catch (err) {
+    log.error({ err }, 'open-thread: the lookup of an existing chat failed; the refusal stands');
+    return null;
+  }
 }

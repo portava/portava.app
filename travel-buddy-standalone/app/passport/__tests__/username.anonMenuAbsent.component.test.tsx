@@ -141,6 +141,12 @@ jest.mock('../../../src/hooks/useBottomInset', () => ({
   usePlainBottomInset: () => 0,
 }));
 
+// NOTE: intentionally exhaustive — the server's projection; null offers no action, as before it has loaded.
+let mockProjection: unknown = null;
+jest.mock('../../../src/hooks/usePassportProjection.ts', () => ({
+  usePassportProjection: () => ({ data: mockProjection, loading: false, error: null }),
+}));
+
 // ── Lib ───────────────────────────────────────────────────────────────────────
 // NOTE: intentionally exhaustive — re-exports from context files pulling Zustand.
 jest.mock('../../../src/lib/availabilityChip', () => ({
@@ -159,7 +165,8 @@ const Null = () => null;
 
 // NOTE: intentional stub — not under test; pulls heavy SVG / native-image deps.
 jest.mock('../../../src/components/passport/PassportIdentityCard', () => ({
-  PassportIdentityCard: Null,
+  PassportIdentityCard: ({ onMessagePress }: { onMessagePress?: () => void }) => onMessagePress
+    ? require('react').createElement(require('react-native').Pressable, { testID: 'message', onPress: onMessagePress }) : null,
   PassportStatsRow:     Null,
 }));
 
@@ -447,5 +454,45 @@ describe('Public passport menu — focus return and refused actions', () => {
     await act(async () => { await confirm(); });
     expect(blockUser).toHaveBeenCalledTimes(1);
     expect(router.back).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Public passport screen: Message, when no chat can be opened', () => {
+  const { openDirectThread } = jest.requireMock('../../../src/services/messaging');
+  const { router } = jest.requireMock('expo-router');
+  let alert: jest.SpyInstance;
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockUsePublicPassport.mockReturnValue(BASE_PASSPORT_STATE);
+    mockUseSession.mockReturnValue({ isAuthed: true, userId: 'viewer-user-99' });
+    mockProjection = { actions: { can_message: true } };
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  });
+  afterEach(() => { mockProjection = null; alert.mockRestore(); });
+
+  const no = { ok: false, data: null, errorKind: 'forbidden', refused: true };
+  const OLD_CHAT = ' If you already have a chat with them, use that one.';
+  // The words of the share sheets (chatNotOpened.ts).
+  it.each([
+    ['a message request comes first', { ...no, message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' },
+      'This person takes a message request before a new chat, so nothing was sent. You can send one from their profile.' + OLD_CHAT],
+    ['every other no', { ...no, message: 'Cannot message this user' }, "You can't start a new chat with this person, so nothing was sent." + OLD_CHAT],
+    ['CONTROL: a failure that can pass', { ok: false, data: null, errorKind: 'network_unreachable' }, 'Could not open a chat with this person. Please try again.'],
+  ])('%s: the words say what is possible', async (_name, result, words) => {
+    openDirectThread.mockResolvedValueOnce(result);
+    await render(<PassportDeepLinkScreen />);
+    await fireEvent.press(screen.getByTestId('message'));
+    await act(async () => {});
+    expect(alert.mock.calls).toEqual([["Couldn't start conversation", words]]);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: a chat that opens is opened, also an old one', async () => {
+    openDirectThread.mockResolvedValueOnce({ ok: true, data: { threadId: 'dm', created: false } });
+    await render(<PassportDeepLinkScreen />);
+    await fireEvent.press(screen.getByTestId('message'));
+    await act(async () => {});
+    expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/messages\/dm\?/));
+    expect(alert).not.toHaveBeenCalled();
   });
 });

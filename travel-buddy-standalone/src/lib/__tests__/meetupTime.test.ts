@@ -9,14 +9,14 @@
  */
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { URL } from 'node:url';
-import { meetupWallDate, meetupWallTime } from '../meetupTime.ts';
 import {
-  afterShowing, changedParts, meetupEditForm, meetupPatch, overwrittenParts,
+  meetupMoment, meetupWallDate, meetupWallTime, meetupZone, showClock, showMeetupDay, showMeetupDayTime, showMeetupTime,
+} from '../meetupTime.ts';
+import {
+  afterShowing, changedParts, meetupEditForm, meetupPatch, needsDate, overwrittenParts,
 } from '../meetupEditForm.ts';
 import { deriveMeetupDates } from '../../services/calendarUtils.ts';
-import { addMeetupToCalendar, _setTestCalendarDeps } from '../../services/calendar.ts';
+import { addMeetupToCalendar, readMeetupZone, readTripZones, _setTestCalendarDeps, type TripReaders } from '../../services/calendar.ts';
 import type { MeetupDetail } from '../../services/meetups.ts';
 
 const ownZone = process.env.TZ;
@@ -58,7 +58,15 @@ for (const zone of ['UTC', 'Asia/Ho_Chi_Minh', 'America/Los_Angeles', 'Asia/Kath
       assert.deepEqual(changedParts(again, chosen), []);
     });
 
-    inZone('the calendar entry is at that hour on this phone', async () => {
+    inZone('is shown as written', () => {
+      const at = '2031-05-10T19:30:00+00:00';
+      const day = new Date(2031, 4, 10).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+      const clock = new Date(2031, 4, 10, 19, 30).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      assert.deepEqual([showMeetupDay(at), showMeetupTime(at), showMeetupDayTime(at)], [day, clock, `${day} · ${clock}`]);
+      assert.deepEqual([showMeetupDay('soon'), showMeetupTime(null), showMeetupDayTime(undefined)], ['', '', '']);
+    });
+
+    inZone('without a known zone the calendar entry is at that hour on this phone', async () => {
       const row = meetup({ startsAt: '2031-05-10T19:30:00+00:00', endsAt: '2031-05-10T22:00:00+00:00' });
       const start = new Date(2031, 4, 10, 19, 30).getTime();
       const end = new Date(2031, 4, 10, 22, 0).getTime();
@@ -108,10 +116,141 @@ describe('afterShowing: changes are measured against what the person was shown',
   });
 });
 
-it('the meetup card in a chat reads the start through this helper too', () => {
-  // The chat screen has no component test, so its one formatter of a meetup's time is pinned in the source.
-  const screen = readFileSync(new URL('../../../app/messages/[id].tsx', import.meta.url), 'utf8');
-  const body = /function fmtDateTime\(iso: string\): string \{([\s\S]*?)\n\}/.exec(screen)?.[1] ?? '';
-  assert.match(body, /const d = meetupWallDate\(iso\) \?\? new Date\(iso\);/);
-  assert.equal(screen.match(/new Date\((fetchedStartsAt|payload\.confirmedTime)/), null);
+// 14 March 2027, 02:30 does not exist in Los Angeles: the clocks go from 02:00 to 03:00.
+describe('on a phone whose own clocks skip that hour', () => {
+  const skipped = '2027-03-14T02:30:00+00:00';
+  const inLA = (name: string, body: () => void) => it(name, () => { process.env.TZ = 'America/Los_Angeles'; body(); });
+
+  inLA('CONTROL: this phone cannot hold that hour', () => {
+    assert.equal(new Date(2027, 2, 14, 2, 30).getHours(), 3);
+  });
+
+  inLA('it is still shown as 02:30 on that day', () => {
+    assert.match(showMeetupDayTime(skipped), /14.*\b0?2:30/);
+    assert.match(showMeetupTime(skipped, 'numeric'), /^0?2:30/);
+    assert.match(showClock('02:30'), /^0?2:30/);
+    assert.match(showClock('19:30:00', 'numeric'), /7:30|19:30/);
+  });
+
+  inLA('the edit form opens on it, sees no change, and keeps the hour on another day', () => {
+    const opened = meetupEditForm(meetup({ startsAt: skipped }));
+    assert.deepEqual(at(opened), [2, 14, 2, 30]);
+    const otherDay = { ...opened, date: new Date(2027, 2, 15, 12) };
+    assert.equal(meetupPatch(otherDay, changedParts(opened, otherDay)).startsAt, '2027-03-15T02:30:00');
+    assert.deepEqual(changedParts(opened, { ...opened, title: 'Late dinner' }), ['title']);
+    assert.equal(meetupPatch(opened, ['when']).startsAt, '2027-03-14T02:30:00');
+  });
+
+  inLA('a meetup elsewhere at that hour has its own moment', () => {
+    assert.equal(meetupMoment(skipped, 'Asia/Ho_Chi_Minh')?.toISOString(), '2027-03-13T19:30:00.000Z');
+    assert.equal(meetupMoment(skipped, 'America/Los_Angeles')?.getTime(), meetupMoment(skipped)?.getTime());
+  });
+});
+
+describe('the moment of a meetup is in its own zone', () => {
+  const row = meetup({ tripId: 't1', startsAt: '2031-05-10T19:00:00+00:00' });
+  const inLA = (name: string, body: () => void | Promise<void>) => it(name, () => { process.env.TZ = 'America/Los_Angeles'; return body(); });
+  const entry = async (zone: string | null, m = row) => {
+    const entries: any[] = [];
+    _setTestCalendarDeps({ platform: 'ios', calendarModule: {
+      EntityTypes: { EVENT: 'event' },
+      requestCalendarPermissionsAsync: async () => ({ status: 'granted' }),
+      getCalendarsAsync: async () => [{ id: 'c', allowsModifications: true, isPrimary: true }],
+      createEventAsync: async (_id, event) => { entries.push(event); return 'e'; },
+    } });
+    try { await addMeetupToCalendar(m, zone); } finally { _setTestCalendarDeps(null); }
+    const [e] = entries;
+    return [e.startDate.toISOString(), e.endDate.toISOString(), e.timeZone, e.endTimeZone];
+  };
+
+  inLA('a dinner in Da Nang added in Los Angeles is an entry in Da Nang', async () => {
+    const zone = 'Asia/Ho_Chi_Minh';
+    assert.deepEqual(await entry(zone), ['2031-05-10T12:00:00.000Z', '2031-05-10T13:00:00.000Z', zone, zone]);
+    const late = meetup({ ...row, endsAt: '2031-05-10T22:00:00+00:00' });
+    assert.equal((await entry(zone, late))[1], '2031-05-10T15:00:00.000Z');
+    assert.equal(deriveMeetupDates(late, zone).endDate.toISOString(), '2031-05-10T15:00:00.000Z');
+  });
+
+  inLA("without a zone, or with one this phone does not know, it is in the phone's", async () => {
+    for (const zone of [null, 'Mars/Olympus_Mons']) {
+      assert.deepEqual(await entry(zone), ['2031-05-11T02:00:00.000Z', '2031-05-11T03:00:00.000Z', 'America/Los_Angeles', 'America/Los_Angeles']);
+    }
+  });
+
+  it('an hour the clocks repeat is the first of the two', () => {
+    assert.equal(meetupMoment('2026-11-01T01:30:00+00:00', 'America/New_York')?.toISOString(), '2026-11-01T05:30:00.000Z');
+  });
+
+  inLA('what is written is the meetup as it is once the phone allowed it, or nothing', async () => {
+    const entries: any[] = [];
+    let now: MeetupDetail | null = row;
+    let later: MeetupDetail | null = meetup({ ...row, title: 'Late dinner' });
+    _setTestCalendarDeps({ platform: 'ios', calendarModule: {
+      EntityTypes: { EVENT: 'event' },
+      requestCalendarPermissionsAsync: async () => { now = later; return { status: 'granted' }; },
+      getCalendarsAsync: async () => [{ id: 'c', allowsModifications: true, isPrimary: true }],
+      createEventAsync: async (_id, event) => { entries.push(event); return 'e'; },
+    } });
+    try {
+      assert.deepEqual(await addMeetupToCalendar(row, 'Asia/Ho_Chi_Minh', () => now), { ok: true, eventId: 'e' });
+      now = row;
+      later = null;
+      assert.deepEqual(await addMeetupToCalendar(row, 'Asia/Ho_Chi_Minh', () => now), { ok: false, reason: 'changed' });
+    } finally { _setTestCalendarDeps(null); }
+    assert.deepEqual(entries.map((e) => e.title), ['Late dinner']);
+  });
+
+  const stage = (timezone: string, startsAt: string | null, endsAt: string | null, state = 'planned') => ({ timezone, startsAt, endsAt, state });
+  const bangkok = stage('Asia/Bangkok', '2031-05-01T00:00:00Z', '2031-05-08T00:00:00Z');
+  const tokyo = stage('Asia/Tokyo', '2031-05-08T00:00:00Z', '2031-05-20T00:00:00Z');
+
+  it('the stage the trip is in at that hour names the zone, else the trip', () => {
+    assert.equal(meetupZone(row.startsAt, 'Asia/Bangkok', [bangkok, tokyo]), 'Asia/Tokyo');
+    assert.equal(meetupZone('2031-06-01T19:00:00+00:00', 'Asia/Bangkok', [bangkok, tokyo]), 'Asia/Bangkok');
+    assert.equal(meetupZone(row.startsAt, 'Asia/Bangkok', [{ ...tokyo, state: 'cancelled' }]), 'Asia/Bangkok');
+  });
+
+  it('a stage without a start or an end that may cover the hour, in another zone: not known', () => {
+    const zoneWith = (...stages: ReturnType<typeof stage>[]) => meetupZone(row.startsAt, 'Asia/Bangkok', stages);
+    for (const [from, to] of [[null, null], ['2031-05-08T00:00:00Z', null], [null, '2031-05-20T00:00:00Z']]) {
+      assert.equal(zoneWith(stage('Asia/Seoul', from, to)), null);
+      assert.equal(zoneWith(stage('Asia/Seoul', from, to, 'cancelled')), 'Asia/Bangkok');
+      assert.equal(zoneWith(stage('Asia/Ho_Chi_Minh', from, to)), 'Asia/Bangkok', 'the same moment in either zone');
+      assert.equal(zoneWith(stage('Asia/Seoul', from, to), tokyo), 'Asia/Tokyo', 'a stage that does cover it says so');
+    }
+    // It ended before the hour, or starts after it.
+    assert.equal(zoneWith(stage('Asia/Seoul', null, '2031-05-09T00:00:00Z'), stage('Asia/Seoul', '2031-05-12T00:00:00Z', null)), 'Asia/Bangkok');
+  });
+
+  it('two stages in different zones at that hour, no zone or an unusable one: not known', () => {
+    assert.equal(meetupZone(row.startsAt, 'Asia/Bangkok', [tokyo, stage('Asia/Ho_Chi_Minh', '2031-05-10T00:00:00Z', '2031-05-11T00:00:00Z')]), null);
+    for (const zone of [null, undefined, '', 'Vietnam time']) assert.equal(meetupZone(row.startsAt, zone), null);
+  });
+
+  it('is read from the trip the meetup belongs to; a failed read is "not known"', async () => {
+    const asked: string[] = [];
+    const read = async (id: string) => { asked.push(id); return { zone: 'Asia/Bangkok', stages: [tokyo] }; };
+    assert.equal(await readMeetupZone(row, read), 'Asia/Tokyo');
+    assert.equal(await readMeetupZone(meetup({ ...row, tripId: null }), read), null);
+    assert.deepEqual(asked, ['t1']);
+    assert.equal(await readMeetupZone(row, async () => { throw new Error('offline'); }), null);
+  });
+
+  it("stages that could not be read are not a trip without stages: not known, rather than the trip's zone", async () => {
+    const zoneWhen = (fetchTripStructure: TripReaders['fetchTripStructure']) =>
+      readMeetupZone(row, (id) => readTripZones(id, async () => ({ getTrip: async () => ({ timezone: 'Asia/Bangkok' }), fetchTripStructure })));
+    assert.equal(await zoneWhen(async () => ({ state: 'ok', structure: { stages: [tokyo] } })), 'Asia/Tokyo');
+    assert.equal(await zoneWhen(async () => ({ state: 'ok', structure: { stages: [] } })), 'Asia/Bangkok');
+    assert.equal(await zoneWhen(async () => ({ state: 'off' })), 'Asia/Bangkok');
+    assert.equal(await zoneWhen(async () => ({ state: 'unavailable' })), null);
+    assert.equal(await zoneWhen(async () => { throw new Error('timeout'); }), null);
+  });
+});
+
+it('an exact time without a date is not a form that can be saved', () => {
+  const evening = meetupEditForm(meetup({ timeBlock: 'evening' }));
+  const exactTime = new Date(2031, 0, 1, 19, 30);
+  assert.equal(needsDate(evening), false);
+  assert.equal(needsDate({ ...evening, exactTime }), true);
+  assert.equal(needsDate({ ...evening, exactTime, date: new Date(2031, 4, 10) }), false);
 });

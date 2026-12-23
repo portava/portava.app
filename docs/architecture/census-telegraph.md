@@ -4439,7 +4439,7 @@ that this lane does not hold.
 
 1. **The object-share route spans `memories`, a private-by-default domain.** It is
    declared PRIVATE_SOURCE in
-   `artifacts/api-server/src/domain/telegraph/policies/shareAuthorizationPolicy.ts:302#TELEGRAPH_DYNAMIC_SHARE_PRODUCERS`
+   `artifacts/api-server/src/domain/telegraph/policies/shareAuthorizationPolicy.ts:304#TELEGRAPH_DYNAMIC_SHARE_PRODUCERS`
    with a note that it does NOT call `authorizeTelegraphShare`; its real gate is
    the per-object loader refusing a memory the viewer cannot already see. Wiring
    the policy in would refuse EVERY memory share, because no derivative grant
@@ -14745,7 +14745,7 @@ text below states the final head; 93.8 states what changed and why.
 - `artifacts/api-server/src/routes/telegraphMemory.ts:340#const hostCounts = Boolean(plan.creator_id) && (!hostRow || isGoing(hostRow));`:
   the people are every `going`/`maybe` invitee, plus the host when the host has NO invite row or a `going`/`maybe` one.
   A host who RSVP'd `declined` to their own plan is not counted. The app offers the creator that choice: the RSVP card is
-  gated only on `!isCancelled && isAuthed` (`travel-buddy-standalone/app/meetup/[id].tsx:789#!isCancelled && isAuthed`).
+  gated only on `!isCancelled && isAuthed` (`travel-buddy-standalone/app/meetup/[id].tsx:820#!isCancelled && isAuthed`).
   The viewer counts only when they were on the plan.
 - **No block filter** (lead ruling LR-B58-6). The count is the audience `GET /meetups/:id` already shows, unfiltered
   (§89.7: the meetup routes read no `blocks`), so the recap adds no new signal. Q-RH1 (93.4) is the owner's.

@@ -169,8 +169,26 @@ export function reachableAudiences(tripId: string | null | undefined): readonly 
   return tripId ? ['crew', 'friends'] : ['friends'];
 }
 
-/** The audience selected when the sheet opens: the subject's own default where it can be reached, else friends. */
-export function preselectedAudience(target: MeetTarget, offered: readonly ReachableMeetAudience[]): ReachableMeetAudience {
+/**
+ * The trip whose crew a meeting point on this subject can go to. A meeting point
+ * and a trip pin belong to a trip of their own, which need not be the one on the
+ * map: their title and place are that crew's, so they never go to another. Null
+ * when the subject does not say which trip it is.
+ */
+export function meetTripId(target: MeetTarget, mapTripId: string | null | undefined): string | null {
+  if (target.kind !== 'object' || !['meeting_point', 'trip_stop'].includes(target.object.kind)) return mapTripId || null;
+  const tripId = (target.object.payload as { tripId?: unknown } | null | undefined)?.tripId;
+  if (typeof tripId === 'string' && tripId) return tripId;
+  // projectTrip names a trip pin `trip:<id>` and leaves the trip out of its payload.
+  return /^trip:(.+)$/.exec(target.object.id)?.[1] ?? null;
+}
+
+/**
+ * The audience selected when the sheet opens: the subject's own default where it
+ * can be reached, else friends. Null, so that the person chooses, when it is a
+ * crew that cannot be reached: friends are not a smaller version of a crew.
+ */
+export function preselectedAudience(target: MeetTarget, offered: readonly ReachableMeetAudience[]): ReachableMeetAudience | null {
   const wanted = defaultAudienceFor(target);
-  return offered.find((a) => a === wanted) ?? 'friends';
+  return offered.find((a) => a === wanted) ?? (wanted === 'crew' ? null : 'friends');
 }

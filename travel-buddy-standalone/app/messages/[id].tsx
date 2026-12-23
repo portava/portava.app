@@ -85,7 +85,7 @@ import { headerSubtitle } from '../../src/features/telegraph/header/headerAxes.t
 import { primaryIdentityText } from '../../src/lib/displayIdentity.ts';
 import { useConversationHeader } from '../../src/features/telegraph/header/useConversationHeader.ts';
 import { ComposerPlusMenu } from '../../src/features/telegraph/composer/ComposerPlusMenu.tsx'; import { VoiceRecorderSheet } from '../../src/features/telegraph/voice/VoiceRecorderSheet.tsx'; // one line: census-telegraph cites this file at :253, :270, :844, :869, :1624, :1831, :1947, :1958, :2089, :2094, :2114, :2172, :2227, :2269 and :2376.
-import { TypedComposePrompt, type TypedComposeKind } from '../../src/features/telegraph/composer/TypedComposePrompt.tsx'; import { MeetAtActionBar } from '../../src/platform/input-assistance/social/MeetAtActionBar.tsx'; import type { TelegraphLocationDraft } from '../../src/platform/input-assistance/social/telegraphMeetAt.ts'; import { confirmShareObject } from '../../src/platform/input-assistance/social/confirmShareObject.ts'; // §54 GII-F10; G303 share_entity; one line: this file is cited by line
+import { TypedComposePrompt, type TypedComposeKind } from '../../src/features/telegraph/composer/TypedComposePrompt.tsx'; import { MeetAtActionBar } from '../../src/platform/input-assistance/social/MeetAtActionBar.tsx'; import type { TelegraphLocationDraft } from '../../src/platform/input-assistance/social/telegraphMeetAt.ts'; import { confirmShareObject } from '../../src/platform/input-assistance/social/confirmShareObject.ts'; import { newShareAttempts } from '../../src/features/telegraph/sharing/shareAttempts.ts'; // §54 GII-F10; G303 share_entity; one line: this file is cited by line
 import { sendTypedMessage, type SendableKind } from '../../src/features/telegraph/kinds/kindsApi.ts';
 import { TelegraphRecommendationCard } from '../../src/components/TelegraphRecommendationCard';
 import { loadOwnedTripChoices, type PortavaTripIntent, type OwnedTripChoice } from '../../src/features/telegraph/composer/portavaTripPickerApi.ts';
@@ -123,7 +123,7 @@ import { RentABuddyThreadHeader } from '../../src/components/rentabuddy/BookingT
 import { MessageEntrance, useMessageEntranceGate } from '../../src/components/MessageEntrance';
 import { BookingMilestoneMessage } from '../../src/components/rentabuddy/BookingMilestoneMessage'; import { latestBookingTransitionKey } from '../../src/features/telegraph/booking/bookingTransition.ts'; // census-telegraph T320
 import { E2EE_VERIFICATION_UI_ENABLED, E2EE_CLAIM_UI_ENABLED } from '../../src/lib/e2ee/verificationGate';
-import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts'; import { meetupWallDate } from '../../src/lib/meetupTime.ts';
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts'; import { showClock, showMeetupDay, showMeetupTime } from '../../src/lib/meetupTime.ts';
 
 /** "YYYY-MM-DD" or full ISO → "Fri Jun 27" */
 function fmtDate(isoDate: string): string {
@@ -133,9 +133,9 @@ function fmtDate(isoDate: string): string {
 
 /** A meetup's stored start → "Fri Jun 27 · 7:00 PM", the hour that was chosen whatever the phone's zone (lib/meetupTime.ts) */
 function fmtDateTime(iso: string): string {
-  const d = meetupWallDate(iso) ?? new Date(iso);
-  const datePart = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  const timePart = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const datePart = showMeetupDay(iso);
+  if (!datePart) return ''; // not a date: no time row, rather than "Invalid Date"
+  const timePart = showMeetupTime(iso, 'numeric');
   return `${datePart} · ${timePart}`;
 }
 
@@ -379,10 +379,10 @@ const makeSheetStyles = (p: TelegraphPalette) => StyleSheet.create({ // census T
 function fmtTimeOption(opt: MeetupTimeOption): string {
   const datePart = fmtDate(opt.proposedDate);
   if (opt.proposedTime) {
-    const [h, m] = opt.proposedTime.split(':').map(Number);
-    const d = new Date();
-    d.setHours(h, m, 0, 0);
-    const timePart = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    // As proposed, whatever the phone's clocks do today: on the day they go
+    // forward, an hour set on today's date would be shown one hour later.
+    // (lib/meetupTime.ts)
+    const timePart = showClock(opt.proposedTime, 'numeric');
     return `${datePart} · ${timePart}`;
   }
   if (opt.timeBlock) {
@@ -507,7 +507,7 @@ function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine: boole
   const [creator, setCreator] = useState<MeetupCreator | null | undefined>(undefined);
   // Live meetup fields used to enrich card display beyond what's in the stored payload
   const [fetchedStartsAt, setFetchedStartsAt] = useState<string | null>(null);
-  const [fetchedApproxDate, setFetchedApproxDate] = useState<string | null>(null); const [fetchedLive, setFetchedLive] = useState<{ title: string; locationName: string | null } | null>(null); // census-telegraph T448: the meetup as it is NOW, read through its own authorized route
+  const [fetchedApproxDate, setFetchedApproxDate] = useState<string | null>(null); const [fetchedLive, setFetchedLive] = useState<{ title: string; locationName: string | null; timeBlock: string | null } | null>(null); // census-telegraph T448: the meetup as it is NOW, read through its own authorized route
   const [fetchedTimeOptions, setFetchedTimeOptions] = useState<MeetupTimeOption[]>([]);
   const [goingAttendees, setGoingAttendees] = useState<AttendeePreview[]>([]);
   const [totalGoing, setTotalGoing] = useState(0);
@@ -522,7 +522,7 @@ function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine: boole
         setMyRsvp(res.data.myRsvp ?? null);
         setIsCancelled(res.data.status === 'cancelled');
         setCreator(res.data.creator ?? null);
-        setFetchedStartsAt(res.data.startsAt ?? null); setFetchedLive({ title: res.data.title, locationName: res.data.locationName ?? null });
+        setFetchedStartsAt(res.data.startsAt ?? null); setFetchedLive({ title: res.data.title, locationName: res.data.locationName ?? null, timeBlock: res.data.timeBlock ?? null });
         setFetchedApproxDate(res.data.approximateDate ?? null);
         setFetchedTimeOptions(res.data.timeOptions ?? []);
         setGoingAttendees(res.data.goingAttendees ?? []);
@@ -539,7 +539,7 @@ function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine: boole
         setMyRsvp(res.data.myRsvp ?? null);
         setIsCancelled(res.data.status === 'cancelled');
         setCreator(res.data.creator ?? null);
-        setFetchedStartsAt(res.data.startsAt ?? null); setFetchedLive({ title: res.data.title, locationName: res.data.locationName ?? null });
+        setFetchedStartsAt(res.data.startsAt ?? null); setFetchedLive({ title: res.data.title, locationName: res.data.locationName ?? null, timeBlock: res.data.timeBlock ?? null });
         setFetchedApproxDate(res.data.approximateDate ?? null);
         setFetchedTimeOptions(res.data.timeOptions ?? []);
         setGoingAttendees(res.data.goingAttendees ?? []);
@@ -596,10 +596,10 @@ function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine: boole
 
   const isConfirmed = payload.isConfirmed ?? false;
   // Fallback chain for the date/time row:
-  //   confirmed  → confirmedTime (payload) → fetchedStartsAt → date-only fallback
+  //   confirmed  → the meetup as read: its start, else its day; until it was read, the message's confirmedTime
   //   unconfirmed → fetchedStartsAt → earliest time-poll slot (with exact time if proposedTime set)
-  //               → approximateDate + block label → null
-  const approxDateStr = payload.approximateDate ?? fetchedApproxDate;
+  //               → the day and time of day of the meetup as read; until it was read, the message's → null
+  const [approxDateStr, timeBlock] = fetchedLive ? [fetchedApproxDate, fetchedLive.timeBlock] : [payload.approximateDate, payload.timeBlock];
   const dateOnlyFallback = approxDateStr ? fmtDate(approxDateStr) : null;
 
   let pendingWhen: string | null = null;
@@ -612,14 +612,14 @@ function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine: boole
     const firstLabel = fmtTimeOption(sorted[0]);
     pendingWhen = sorted.length > 1 ? `${firstLabel} +${sorted.length - 1} more` : firstLabel;
   } else if (approxDateStr) {
-    pendingWhen = `${fmtDate(approxDateStr)}${payload.timeBlock ? ` · ${BLOCK_SHORT[payload.timeBlock] ?? payload.timeBlock}` : ''}`;
+    pendingWhen = `${fmtDate(approxDateStr)}${timeBlock ? ` · ${BLOCK_SHORT[timeBlock] ?? timeBlock}` : ''}`;
   }
 
   const when = isConfirmed
-    ? (payload.confirmedTime
-        ? fmtDateTime(payload.confirmedTime)
-        : fetchedStartsAt
-          ? fmtDateTime(fetchedStartsAt)
+    ? (fetchedLive
+        ? (fetchedStartsAt ? fmtDateTime(fetchedStartsAt) : fetchedApproxDate ? fmtDate(fetchedApproxDate) : null)
+        : payload.confirmedTime
+          ? fmtDateTime(payload.confirmedTime)
           : dateOnlyFallback)
     : pendingWhen;
   const showRsvpButtons = isAuthed && !isCancelled;
@@ -1285,7 +1285,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const { id, muted } = params;
   const insets = useSafeAreaInsets();
   const telegraphHeader = useConversationHeader(id);
-  const activeRoute = useRef(false);
+  const activeRoute = useRef(false); const [eventShares] = useState(newShareAttempts); // CB122: a repeated share of an event keeps its id while this chat is open
   useFocusEffect(useCallback(() => {
     activeRoute.current = true;
     return () => { activeRoute.current = false; };
@@ -2534,7 +2534,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         }}
       />
 
-      <MeetAtActionBar draft={input} onPick={(d) => { setLocationDraft(d); setTypedCompose('LOCATION'); }} onShareObject={id ? (o, label) => confirmShareObject(id, o, label) : undefined} /><View style={[styles.compose, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+      <MeetAtActionBar draft={input} onPick={(d) => { setLocationDraft(d); setTypedCompose('LOCATION'); }} onShareObject={id ? (o, label) => confirmShareObject(id, o, label, eventShares) : undefined} /><View style={[styles.compose, { paddingBottom: Math.max(insets.bottom, 8) }]}>
         {/* Media attachment button */}
         <Pressable
           style={styles.composeIconBtn}

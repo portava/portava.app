@@ -28,12 +28,13 @@ import { useSession } from '../../src/context/SessionContext';
 import { usePlanPicker } from '../../src/components/PlanPickerController';
 import { RichText } from '../../src/components/RichText';
 import { color, space, radius, type as t, shadow, avatar } from '../../src/theme/tokens';
-import { addMeetupToCalendar } from '../../src/services/calendar';
+import { addMeetupToCalendar, phoneZone, readMeetupZone } from '../../src/services/calendar';
 import { ageRefusalPresentation } from '../../src/lib/ageRefusal';
 import {
-  afterShowing, changedParts, meetupEditForm, meetupPatch, overwrittenParts,
+  DATE_NEEDED, afterShowing, changedParts, meetupEditForm, meetupPatch, needsDate, overwrittenParts,
   type MeetupEditForm, type MeetupEditPart,
-} from '../../src/lib/meetupEditForm.ts'; import { meetupWallDate, meetupWallTime } from '../../src/lib/meetupTime.ts';
+} from '../../src/lib/meetupEditForm.ts';
+import { meetupWallTime, showClock, showMeetupDay, showMeetupDayTime } from '../../src/lib/meetupTime.ts';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
 
@@ -46,34 +47,13 @@ const BLOCK_OPTIONS: { key: TimeBlock; label: string }[] = [
   { key: 'late',      label: 'Late' },
 ];
 
-function relDate(iso: string | null | undefined): string {
-  return meetupWallDate(iso)?.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) ?? '';
-}
-
-function relDateTime(iso: string | null | undefined): string {
-  const d = meetupWallDate(iso);
-  if (!d) return '';
-  const datePart = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  const timePart = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return `${datePart} · ${timePart}`;
-}
-
 const BLOCK_LABELS: Record<string, string> = {
   morning: 'Morning (8–12)', afternoon: 'Afternoon (12–17)',
   evening: 'Evening (17–22)', late: 'Late night (22+)',
 };
 
-function formatProposedTime(timeStr: string): string {
-  const parts = timeStr.split(':');
-  const h = parseInt(parts[0] ?? '0', 10);
-  const m = parseInt(parts[1] ?? '0', 10);
-  const d = new Date();
-  d.setHours(h, m, 0, 0);
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
-
 function timeOptionPill(opt: import('../../src/services/meetups').MeetupTimeOption): string {
-  if (opt.proposedTime) return formatProposedTime(opt.proposedTime);
+  if (opt.proposedTime) return showClock(opt.proposedTime);
   if (opt.timeBlock) return BLOCK_LABELS[opt.timeBlock] ?? opt.timeBlock;
   return 'Time TBD';
 }
@@ -86,11 +66,15 @@ function describePart(m: MeetupDetail, part: MeetupEditPart): string {
     case 'description': return `Description: ${m.description || 'none'}`;
     case 'when': {
       const block = m.timeBlock ? BLOCK_LABELS[m.timeBlock] ?? m.timeBlock : '';
-      return `Time: ${m.startsAt ? relDateTime(m.startsAt) : [relDate(m.approximateDate), block].filter(Boolean).join(' · ') || 'none'}`;
+      return `Time: ${m.startsAt ? showMeetupDayTime(m.startsAt) : [showMeetupDay(m.approximateDate), block].filter(Boolean).join(' · ') || 'none'}`;
     }
     case 'age':         return `Age limit: ${m.ageLimitEnabled ? m.ageLimitLabel ?? 'on' : 'none'}`;
   }
 }
+
+/** Two answers with the same key make the same calendar entry, however the server writes the hour. */
+const calendarKey = (m: MeetupDetail) =>
+  [m.id, m.tripId, m.status, meetupWallTime(m.startsAt), meetupWallTime(m.endsAt)].join('|');
 
 const STATUS_COLORS: Record<string, { bg: string; fg: string }> = {
   active:    { bg: '#E0F2FE', fg: '#0369A1' },
@@ -109,9 +93,9 @@ function ConfirmedTimeBanner({ meetup }: { meetup: MeetupDetail }) {
   if (meetup.status !== 'confirmed') return null;
 
   const dateTime = meetup.startsAt
-    ? relDateTime(meetup.startsAt)
+    ? showMeetupDayTime(meetup.startsAt)
     : meetup.approximateDate
-      ? `${relDate(meetup.approximateDate)}${meetup.timeBlock ? ` · ${BLOCK_LABELS[meetup.timeBlock] ?? meetup.timeBlock}` : ''}`
+      ? `${showMeetupDay(meetup.approximateDate)}${meetup.timeBlock ? ` · ${BLOCK_LABELS[meetup.timeBlock] ?? meetup.timeBlock}` : ''}`
       : null;
 
   return (
@@ -212,6 +196,12 @@ export default function MeetupScreen() {
   const [calendarAdded, setCalendarAdded] = useState(false);
   const [calendarActioning, setCalendarActioning] = useState(false);
   const [showCalendarDenied, setShowCalendarDenied] = useState(false);
+  const [calendarZone, setCalendarZone] = useState<string | null>(null);
+  /** What this screen shows now. Adding waits for the zone, a question and the phone's permission, and the meetup can change meanwhile. */
+  const shown = useRef({ id, meetup });
+  shown.current = { id, meetup };
+  /** Counts the times this screen was left: an entry begun before that is not written, and asks nothing over another screen. */
+  const visit = useRef(0);
   const toastOpacity = useRef(new Animated.Value(0)).current;
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -293,6 +283,11 @@ export default function MeetupScreen() {
     };
     const parts = changedParts(opened, form);
     if (parts.length === 0) { setEditing(false); return; }
+    if (needsDate(form)) { // the hint under the time says it too
+      if (Platform.OS === 'web') window.alert?.(DATE_NEEDED); // Alert.alert is empty in react-native-web
+      else Alert.alert('Choose a date', DATE_NEEDED);
+      return;
+    }
 
     setActioning('edit');
     const now = await getMeetup(id);
@@ -359,7 +354,7 @@ export default function MeetupScreen() {
     setMeetup((prev) => prev ? fresh : prev);
   }, [id]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => { load(); return () => { visit.current += 1; }; }, [load]));
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next: AppStateStatus) => {
@@ -445,12 +440,47 @@ export default function MeetupScreen() {
 
   async function handleAddToCalendar() {
     if (!meetup || calendarActioning || calendarAdded) return;
+    await prepareCalendarEntry(visit.current);
+  }
+
+  /** Whether `m` is still what the calendar should say, for a person who is still here. */
+  const stillHolds = (m: MeetupDetail, here: number) =>
+    visit.current === here && !!shown.current.meetup && calendarKey(shown.current.meetup) === calendarKey(m);
+
+  /** Always for the meetup as it is now; `again` when it changed since the tap. */
+  async function prepareCalendarEntry(here: number, again = false): Promise<void> {
+    const m = shown.current.meetup;
+    if (!m || visit.current !== here) { setCalendarActioning(false); return; }
+    if (m.status !== 'confirmed' || !m.startsAt) {
+      setCalendarActioning(false);
+      Alert.alert('Not added to your calendar', m.status === 'cancelled' ? 'This meetup was cancelled.' : 'This meetup no longer has a confirmed time.');
+      return;
+    }
+    setCalendarActioning(true); // the meetup carries no zone; its trip may, and reading it takes a moment
+    const zone = await readMeetupZone(m);
+    if (!stillHolds(m, here)) return prepareCalendarEntry(here, true);
+    if (zone) return addToCalendar(m, zone, here);
+
+    setCalendarActioning(false);
+    const now = again ? `This meetup is now on ${showMeetupDayTime(m.startsAt)}. ` : '';
+    Alert.alert('Time zone not known', `${now}We don't know the time zone of this meetup. The entry will use this phone's current one (${phoneZone()}), so its hour will be wrong if the meetup is in another time zone.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Add anyway', onPress: () => { void (stillHolds(m, here) ? addToCalendar(m, null, here) : prepareCalendarEntry(here, true)); } },
+    ]);
+  }
+
+  async function addToCalendar(m: MeetupDetail, zone: string | null, here: number): Promise<void> {
     setCalendarActioning(true);
-    const result = await addMeetupToCalendar(meetup);
+    setCalendarZone(zone);
+    const result = await addMeetupToCalendar(m, zone, () => (stillHolds(m, here) ? shown.current.meetup : null));
+    if (!result.ok && result.reason === 'changed') return prepareCalendarEntry(here, true);
     setCalendarActioning(false);
     if (result.ok) {
+      if (shown.current.id !== id) return; // another meetup is on this screen by now
       setCalendarAdded(true);
       showToast();
+    } else if (visit.current !== here) {
+      return;
     } else if (result.reason === 'denied') {
       setShowCalendarDenied(true);
     } else {
@@ -593,10 +623,11 @@ export default function MeetupScreen() {
               <DatePickerField
                 mode="time"
                 value={editExactTime}
-                onChange={(t) => { setEditExactTime(t); setEditTimeBlock(null); }}
+                onChange={setEditExactTime}
                 onClear={() => setEditExactTime(null)}
                 placeholder="Pick a time"
               />
+              {editExactTime && !editDate ? <Text style={s.dateNeeded}>{DATE_NEEDED}</Text> : null}
               <Text style={s.editLabel}>
                 {editExactTime ? 'Time of day (overridden by exact time above)' : 'Time of day (optional)'}
               </Text>
@@ -733,9 +764,9 @@ export default function MeetupScreen() {
                 <CalendarClock size={14} color={color.mute} />
                 <Text style={s.metaText}>
                   {meetup.startsAt
-                    ? relDateTime(meetup.startsAt)
+                    ? showMeetupDayTime(meetup.startsAt)
                     : meetup.approximateDate
-                    ? `${relDate(meetup.approximateDate)}${meetup.timeBlock ? ` · ${BLOCK_LABELS[meetup.timeBlock] ?? meetup.timeBlock}` : ''}`
+                    ? `${showMeetupDay(meetup.approximateDate)}${meetup.timeBlock ? ` · ${BLOCK_LABELS[meetup.timeBlock] ?? meetup.timeBlock}` : ''}`
                     // Time-of-day was chosen but no calendar date — still show it
                     // honestly instead of falling through to "No date set".
                     : `${BLOCK_LABELS[meetup.timeBlock!] ?? meetup.timeBlock} · date TBD`
@@ -826,7 +857,7 @@ export default function MeetupScreen() {
             <View style={s.optionCard}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <CalendarClock size={14} color={color.signal} />
-                <Text style={s.optionDate}>{relDate(meetup.timeOptions[0].proposedDate)}</Text>
+                <Text style={s.optionDate}>{showMeetupDay(meetup.timeOptions[0].proposedDate)}</Text>
                 <Text style={s.optionBlock}>{timeOptionPill(meetup.timeOptions[0])}</Text>
               </View>
               {meetup.timeOptions[0].label ? <Text style={s.optionLabel}>{meetup.timeOptions[0].label}</Text> : null}
@@ -855,7 +886,7 @@ export default function MeetupScreen() {
                 <View style={{ flex: 1 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                     {opt.confirmed && <Trophy size={13} color="#16A34A" />}
-                    <Text style={s.optionDate}>{relDate(opt.proposedDate)}</Text>
+                    <Text style={s.optionDate}>{showMeetupDay(opt.proposedDate)}</Text>
                     <Text style={s.optionBlock}>{timeOptionPill(opt)}</Text>
                   </View>
                   {opt.label ? <Text style={s.optionLabel}>{opt.label}</Text> : null}
@@ -874,7 +905,7 @@ export default function MeetupScreen() {
                       return (
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={`Vote ${v} for ${relDate(opt.proposedDate)}, ${timeOptionPill(opt)}`}
+                          accessibilityLabel={`Vote ${v} for ${showMeetupDay(opt.proposedDate)}, ${timeOptionPill(opt)}`}
                           accessibilityState={{ busy: Boolean(actioning === `vote_${opt.id}_${v}`), selected: isActive }}
                           key={v}
                           style={[s.voteBtn, { backgroundColor: isActive ? color.signal : bgMap[v] }]}
@@ -962,7 +993,7 @@ export default function MeetupScreen() {
       {/* Success toast */}
       <Animated.View style={[s.toast, { opacity: toastOpacity }]} pointerEvents="none">
         <Check size={14} color="#fff" />
-        <Text style={s.toastText}>Added to your calendar</Text>
+        <Text style={s.toastText}>Added to your calendar{calendarZone ? ` (${calendarZone.replace(/_/g, ' ')} time)` : ''}</Text>
       </Animated.View>
 
       {/* Permission-denied bottom sheet */}
@@ -1014,6 +1045,7 @@ const s = StyleSheet.create({
   blockBtnActive: { backgroundColor: color.signal, borderColor: color.signal },
   blockBtnText:   { ...t.small, fontWeight: '700', color: color.ink },
   blockBtnTextActive: { color: color.onInk },
+  dateNeeded:     { ...t.small, color: '#DC2626', marginTop: 4 },
   clearTimeText:  { ...t.small, color: color.signal, fontWeight: '700', textAlign: 'right', marginTop: 2 },
   editLabelRow:   { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   ageLimitRow:    { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: space.sm },

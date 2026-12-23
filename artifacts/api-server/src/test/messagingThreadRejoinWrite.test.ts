@@ -375,3 +375,92 @@ describe('same membership evidence for direct open and accept', () => {
     });
   }
 });
+
+/**
+ * The direct-message setting is about NEW chats. Two people who already have one
+ * (a message request that was accepted, say) can still write in it, so opening it
+ * hands it over. Every other refusal stays a refusal, and nothing is written.
+ */
+describe('open-thread and a chat that is older than the direct-message setting', () => {
+  const open = `/api/users/${BOB}/open-thread`;
+  const NOW = '2026-01-01T00:00:00.000Z';
+  const REQUEST_FIRST = /message request first/, NO = /Cannot message this user/;
+  /** Both are in the chat; Bob takes direct messages from friends only, and Alice is none. */
+  function setting(message_privacy = 'friends') {
+    db.message_thread_members.forEach((m) => { m.left_at = null; });
+    db.user_message_settings = [{ user_id: BOB, message_privacy, allow_message_requests: true }];
+  }
+  async function ask(client: any = makeClient({ authUserId: ALICE })) {
+    const before = JSON.stringify(db);
+    _setTestClient(client, true);
+    const reply = await callApi('POST', open);
+    assert.equal(rejoinAttempts, 0, 'nobody is put back into a chat');
+    assert.equal(JSON.stringify(db), before, 'nothing is created or changed');
+    return reply;
+  }
+  async function refused(words: RegExp, client?: any) {
+    const reply = await ask(client);
+    assert.equal(reply.status, 403, JSON.stringify(reply.body));
+    assert.match(reply.body.message, words);
+    assert.equal(reply.body.threadId, undefined);
+  }
+
+  for (const privacy of ['friends', 'no_one']) {
+    it(`hands the chat over when Bob's setting is "${privacy}"`, async () => {
+      setting(privacy);
+      const reply = await ask();
+      assert.equal(reply.status, 200, JSON.stringify(reply.body));
+      assert.deepEqual(reply.body, { threadId: THREAD, created: false });
+    });
+  }
+
+  it('CONTROL: without a chat the refusal is as before', async () => {
+    setting(); db.message_threads = []; db.message_thread_members = [];
+    await refused(REQUEST_FIRST);
+    setting('no_one');
+    await refused(NO);
+  });
+
+  for (const [name, who] of [['the caller', ALICE], ['the other person', BOB]] as const) {
+    it(`a chat that ${name} has left is not reopened`, async () => {
+      setting(); db.message_thread_members.find((m) => m.user_id === who).left_at = NOW;
+      await refused(REQUEST_FIRST);
+    });
+  }
+
+  it('a trip chat with the same two people is not their chat', async () => {
+    setting(); db.message_threads[0].thread_type = 'trip';
+    await refused(REQUEST_FIRST);
+  });
+
+  const others: Array<[string, () => void]> = [
+    ['a block by Bob', () => { db.blocks = [{ blocker_id: BOB, blocked_id: ALICE }]; }],
+    ['a block by the caller', () => { db.blocks = [{ blocker_id: ALICE, blocked_id: BOB }]; }],
+    ['a messaging restriction on the caller', () => { db.trust_restrictions = [{ id: 'r', user_id: ALICE, restriction_type: 'messaging', expires_at: null, lifted_at: null, is_active: true, created_at: NOW }]; }],
+    ['a suspended caller', () => { db.user_account_states = [{ user_id: ALICE, state: 'suspended', expires_at: null }]; }],
+    ['an ended account', () => { db.user_account_states = [{ user_id: BOB, state: 'deleted', expires_at: null }]; }],
+    ['a banned account', () => { db.user_account_states = [{ user_id: BOB, state: 'banned', expires_at: null }]; }],
+    ['a private profile', () => { db.user_privacy_settings = [{ user_id: BOB, profile_visibility: 'private' }]; }],
+  ];
+  for (const privacy of ['everyone', 'friends']) for (const [name, arrange] of others) {
+    it(`${name} keeps the refusal, also with the setting "${privacy}"`, async () => {
+      setting(privacy); arrange();
+      await refused(NO);
+    });
+  }
+
+  for (const [read, name] of [[1, 'the lookup'], [4, 'who is still in the chat']] as const) for (const how of ['answers with an error', 'throws'] as const) {
+    it(`the refusal stands when reading ${name} ${how}`, async () => {
+      setting();
+      const client = makeClient({ authUserId: ALICE });
+      let reads = 0;
+      await refused(REQUEST_FIRST, { ...client, from(table: string) {
+        const query = client.from(table);
+        if (table !== 'message_thread_members' || ++reads !== read) return query;
+        query.then = (resolve: any, reject: any) => (how === 'throws' ? Promise.reject(new Error('lost')) : Promise.resolve({ data: null, error: { message: 'read error' } })).then(resolve, reject);
+        return query;
+      } });
+      assert.ok(reads >= read, `fixture check: read ${read} of the members was reached (${reads})`);
+    });
+  }
+});

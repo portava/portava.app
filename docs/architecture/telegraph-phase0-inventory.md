@@ -219,13 +219,14 @@ Processing and EXIF policy: `src/lib/mediaProcessing.ts`. Access: `src/lib/media
 
 `msg_type`: `booking_card`, `card`, `circle_status_card`, `gif`, `highlight_reply`, `media`, `system`, `text`, `voice`
 
-`subtype` (static literals): `call_ended`, `call_started`, `compass_card`, `discovery_card`, `e2ee_welcome`, `event_context_card`, `hidden_gem`, `layover_suggestion`, `live_reference`, `meetup`, `meetup_cancelled`, `meetup_confirmed`, `post_card`, `rent_buddy_completed`, `rent_buddy_pending_confirmation`
+`subtype` (static literals): `call_ended`, `call_started`, `compass_card`, `discovery_card`, `e2ee_welcome`, `event_context_card`, `hidden_gem`, `layover_suggestion`, `live_reference`, `meetup`, `meetup_cancelled`, `meetup_confirmed`, `post_card`, `rent_buddy_cancelled`, `rent_buddy_completed`, `rent_buddy_pending_confirmation`
 
-30 site(s) COMPUTE a message type rather than writing a literal, so no
+31 site(s) COMPUTE a message type rather than writing a literal, so no
 fixed enumeration of `subtype` is complete. They are declared in
 `src/domain/telegraph/policies/shareAuthorizationPolicy.ts` and re-derived by
 `check:telegraph-share-producers`:
 
+- `artifacts/api-server/src/services/telegraph/shareIdentity.ts` — `` subtype: row.subtype `` (parser / passthrough, writes no message)
 - `artifacts/api-server/src/routes/groupChat.ts` — `` subtype: m.subtype ?? null `` (parser / passthrough, writes no message)
 - `travel-buddy-standalone/src/features/telegraph/outbox/pendingMessages.ts` — `` subtype: entry.display.subtype `` (parser / passthrough, writes no message)
 - `travel-buddy-standalone/src/hooks/useGroupChat.ts` — `` subtype: failed.subtype ?? undefined `` (parser / passthrough, writes no message)

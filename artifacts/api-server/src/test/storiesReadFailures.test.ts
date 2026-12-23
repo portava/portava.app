@@ -551,6 +551,24 @@ describe("Private audience data stays with the Story owner", () => {
     } finally { await app.close(); }
   });
 
+  // CB123: an installed app still sends the words here, before it knows whether the chat is encrypted.
+  it("stores a fixed text for a reply and answers with the text that was sent", async () => {
+    const app = await startApp();
+    try {
+      const path = "/api/stories/" + S_CREW + "/reply", words = "Meet me at the old pier";
+      const reply = await call(app,"POST",path,U.ACC,{message:words});
+      assert.equal(reply.status,201);
+      assert.ok(reply.body.id);
+      assert.deepEqual([reply.body.story_id,reply.body.user_id,reply.body.message],[S_CREW,U.ACC,words]);
+      assert.deepEqual(app.tables.story_replies.map(r => [r.story_id,r.user_id,r.message]),[[S_CREW,U.ACC,"Private reply"]]);
+      assert.ok(!JSON.stringify([app.tables,app.errors]).includes("old pier"));
+      for (const message of ["", "x".repeat(1001), 7, undefined]) {
+        assert.equal((await call(app,"POST",path,U.ACC,{message})).status,400);
+      }
+      assert.equal(app.tables.story_replies.length,1);
+    } finally { await app.close(); }
+  });
+
   it("keeps a readable story available without claiming a failed view write succeeded", async () => {
     const app = await startApp({failTables:new Set(["story_views"])});
     try {

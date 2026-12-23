@@ -71,16 +71,17 @@ jest.mock('../../../src/components/RichText', () => ({
 // ── DateTimePickerField ───────────────────────────────────────────────────────
 // NOTE: a press stands in for the native picker, which has no test renderer.
 jest.mock('../../../src/components/DateTimePickerField', () => ({
-  DatePickerField: ({ mode, onChange }: any) => {
+  DatePickerField: ({ mode, onChange, onClear }: any) => {
     const { Text } = require('react-native');
-    return mode === 'time' ? <Text onPress={() => onChange(new Date(2031, 0, 1, 19, 30))}>pick 19:30</Text> : null;
+    if (mode !== 'time') return <Text onPress={() => onChange(new Date(2031, 4, 12))}>pick 12 May</Text>;
+    return <><Text onPress={() => onChange(new Date(2031, 0, 1, 19, 30))}>pick 19:30</Text><Text onPress={onClear}>clear time</Text></>;
   },
 }));
 
 // ── Calendar service ──────────────────────────────────────────────────────────
-// NOTE: intentional stub — not under test here.
+// NOTE: exhaustive for this screen — each case sets the zone and what the calendar answers.
 jest.mock('../../../src/services/calendar', () => ({
-  addMeetupToCalendar: jest.fn().mockResolvedValue({ ok: false }),
+  addMeetupToCalendar: jest.fn(), readMeetupZone: jest.fn(), phoneZone: () => 'America/Los_Angeles',
 }));
 
 // NOTE: exhaustive for this screen — each case sets what the server answers.
@@ -96,12 +97,15 @@ jest.mock('../../../src/components/meetups/MeetupInviteMoreCard.tsx', () => {
 });
 
 import { getMeetup, rsvpMeetup, updateMeetup, voteTimeOption } from '../../../src/services/meetups';
+import { addMeetupToCalendar, readMeetupZone } from '../../../src/services/calendar';
 import MeetupScreen from '../[id].tsx';
 
 const mockGet = getMeetup as jest.Mock;
 const mockRsvp = rsvpMeetup as jest.Mock;
 const mockVote = voteTimeOption as jest.Mock;
 const mockUpdate = updateMeetup as jest.Mock;
+const mockAddToCalendar = addMeetupToCalendar as jest.Mock;
+const mockZone = readMeetupZone as jest.Mock;
 
 const option = (id: string, yes: number) => ({
   id, proposedDate: '2031-05-01', proposedTime: null, timeBlock: 'morning', label: null, confirmed: false,
@@ -140,7 +144,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  for (const mock of [mockGet, mockRsvp, mockVote, mockUpdate]) mock.mockReset();
+  for (const mock of [mockGet, mockRsvp, mockVote, mockUpdate, mockAddToCalendar, mockZone]) mock.mockReset();
   alert.mockRestore();
   if (realState) Object.defineProperty(AppState, 'currentState', realState);
 });
@@ -356,5 +360,186 @@ describe('the hour is the one the people chose, wherever the phone is', () => {
     await press(screen.getByText('Add to Trip Plan'));
     const { confirmedTime } = mockOpenPicker.mock.calls[0][0];
     expect(new Date(confirmedTime).getTime()).toBe(new Date(2031, 4, 10, 19, 30).getTime());
+  });
+});
+
+describe('an exact time needs a date', () => {
+  const evening = { approximateDate: null, timeBlock: 'evening' };
+  const needed = /saved together with its date/;
+
+  it('Save sends nothing, asks for the date and keeps the form; clearing the time brings the time of day back', async () => {
+    await open(evening);
+    await press(screen.getByText('Edit'));
+    expect(screen.queryByText(needed)).toBeNull();
+    await press(screen.getByText('pick 19:30'));
+    expect(screen.getByText(needed)).toBeTruthy();
+    await press(screen.getByLabelText('Save'));
+    expect(alert).toHaveBeenCalledWith('Choose a date', expect.stringMatching(needed));
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Save')).toBeTruthy();
+    await press(screen.getByText('clear time'));
+    expect(screen.getByRole('button', { name: 'Evening' }).props.accessibilityState).toMatchObject({ selected: true });
+    await press(screen.getByLabelText('Save'));
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(screen.getByText('Evening (17–22) · date TBD')).toBeTruthy();
+  });
+
+  it('with the date chosen as well it is saved', async () => {
+    await open(evening);
+    await press(screen.getByText('Edit'));
+    await press(screen.getByText('pick 19:30'));
+    await press(screen.getByText('pick 12 May'));
+    await press(screen.getByLabelText('Save'));
+    expect(mockUpdate.mock.calls).toEqual([['m1', { approximateDate: '2031-05-12', timeBlock: null, startsAt: '2031-05-12T19:30:00' }]]);
+  });
+
+  it('on web the browser says it, because Alert is empty there', async () => {
+    const os = jest.replaceProperty(Platform, 'OS', 'web');
+    const real = window.alert;
+    window.alert = jest.fn();
+    try {
+      await open(evening);
+      await press(screen.getByText('Edit'));
+      await press(screen.getByText('pick 19:30'));
+      await press(screen.getByLabelText('Save'));
+      expect(window.alert).toHaveBeenCalledWith(expect.stringMatching(needed));
+      expect(mockUpdate).not.toHaveBeenCalled();
+    } finally { window.alert = real; os.restore(); }
+  });
+});
+
+// 14 March 2027, 02:30 does not exist in Los Angeles, where this phone is.
+describe("an hour this phone's clocks skip", () => {
+  const held = { status: 'confirmed', startsAt: '2027-03-14T02:30:00+00:00', timeBlock: null };
+
+  it('is shown, and stays when only the day is changed', async () => {
+    await open(held);
+    expect(screen.getAllByText(/14.*\b0?2:30/)).toHaveLength(2);
+    await press(screen.getByText('Edit'));
+    await press(screen.getByText('pick 12 May'));
+    await press(screen.getByLabelText('Save'));
+    expect(mockUpdate.mock.calls).toEqual([['m1', { approximateDate: '2031-05-12', timeBlock: null, startsAt: '2031-05-12T02:30:00' }]]);
+  });
+});
+
+describe('Add to Calendar', () => {
+  const held = { status: 'confirmed', startsAt: '2031-05-10T19:00:00+00:00' };
+  const add = () => press(screen.getByText('Add to Calendar'));
+
+  it("uses the meetup's zone when it is known, and names it", async () => {
+    mockZone.mockResolvedValue('Asia/Ho_Chi_Minh');
+    mockAddToCalendar.mockResolvedValue({ ok: true, eventId: 'e' });
+    await open(held);
+    await add();
+    expect(mockZone.mock.calls[0][0]).toMatchObject({ tripId: 't1', startsAt: held.startsAt });
+    expect(mockAddToCalendar.mock.calls).toEqual([[expect.objectContaining({ id: 'm1' }), 'Asia/Ho_Chi_Minh', expect.any(Function)]]);
+    expect(alert).not.toHaveBeenCalled();
+    expect(screen.getByText('Added to your calendar (Asia/Ho Chi Minh time)')).toBeTruthy();
+  });
+
+  it("when it is not known, says before adding that this phone's zone is used", async () => {
+    mockZone.mockResolvedValue(null);
+    mockAddToCalendar.mockResolvedValue({ ok: true, eventId: 'e' });
+    await open(held);
+    await add();
+    expect(mockAddToCalendar).not.toHaveBeenCalled();
+    expect(alert.mock.calls[0][1]).toContain("this phone's current one (America/Los_Angeles)");
+    // Cancelled: nothing was added, and it can be asked again.
+    await add();
+    expect(alert).toHaveBeenCalledTimes(2);
+    await act(async () => { alert.mock.calls[1][2].find((b: any) => b.text === 'Add anyway').onPress(); });
+    expect(mockAddToCalendar.mock.calls).toEqual([[expect.objectContaining({ id: 'm1' }), null, expect.any(Function)]]);
+    expect(screen.getByText('Added ✓')).toBeTruthy();
+  });
+
+  describe('when the meetup changes before the entry is written', () => {
+    const ZONE = 'Asia/Ho_Chi_Minh';
+    const later = { ...held, startsAt: '2031-05-10T20:00:00+00:00' };
+    const pollFinds = async (over: Record<string, unknown>) => { mockGet.mockResolvedValue(answer(over)); await poll(); };
+    const addAnyway = () => act(async () => { alert.mock.calls.at(-1)![2].find((b: any) => b.text === 'Add anyway').onPress(); });
+    /** The real service's contract: what `current` answers is what gets written. */
+    let written: any[];
+    beforeEach(() => {
+      written = [];
+      mockAddToCalendar.mockImplementation(async (_m, _zone, current) => {
+        const now = current();
+        if (!now) return { ok: false, reason: 'changed' };
+        written.push(now.startsAt);
+        return { ok: true, eventId: 'e' };
+      });
+    });
+
+    it('while its zone is read: the zone is read again and the new hour is added', async () => {
+      const zone = deferred<string | null>();
+      mockZone.mockReturnValueOnce(zone.promise).mockResolvedValue(ZONE);
+      await open(held);
+      await add();
+      await pollFinds(later);
+      await act(async () => { zone.resolve(ZONE); });
+      expect(mockZone.mock.calls.map(([m]) => m.startsAt)).toEqual([held.startsAt, later.startsAt]);
+      expect(mockAddToCalendar.mock.calls.map(([m]) => m.startsAt)).toEqual([later.startsAt]);
+      expect(written).toEqual([later.startsAt]);
+    });
+
+    it('while the question is open: it is asked again with the new time, and that is added', async () => {
+      mockZone.mockResolvedValue(null);
+      await open(held);
+      await add();
+      expect(alert.mock.calls[0][1]).not.toContain('is now on');
+      await pollFinds(later);
+      await addAnyway();
+      expect(written).toEqual([]);
+      expect(alert).toHaveBeenCalledTimes(2);
+      expect(alert.mock.calls[1][1]).toMatch(/is now on .*10 · 0?8:00/);
+      await addAnyway();
+      expect(written).toEqual([later.startsAt]);
+      expect(screen.getByText('Added ✓')).toBeTruthy();
+    });
+
+    it("while the phone asks for permission: the old hour is not written, the new one is", async () => {
+      mockZone.mockResolvedValue(ZONE);
+      const permission = deferred<void>();
+      const service = mockAddToCalendar.getMockImplementation()!;
+      mockAddToCalendar.mockImplementationOnce(async (...args) => { await permission.promise; return service(...args); });
+      await open(held);
+      await add();
+      await pollFinds(later);
+      await act(async () => { permission.resolve(); });
+      expect(written).toEqual([later.startsAt]);
+    });
+
+    it.each([
+      ['cancelled', { ...held, status: 'cancelled' }, 'This meetup was cancelled.'],
+      ['without an hour', { ...held, startsAt: null }, 'This meetup no longer has a confirmed time.'],
+    ])('%s: nothing is added, and the person is told', async (_name, over, says) => {
+      mockZone.mockResolvedValue(null);
+      await open(held);
+      await add();
+      await pollFinds(over);
+      await addAnyway();
+      expect(mockAddToCalendar).not.toHaveBeenCalled();
+      expect(alert).toHaveBeenLastCalledWith('Not added to your calendar', says);
+    });
+
+    it('another title or the same hour written differently is no reason to ask again', async () => {
+      mockZone.mockResolvedValue(null);
+      await open(held);
+      await add();
+      await pollFinds({ ...held, title: 'Dinner', startsAt: '2031-05-10T19:00:00Z' });
+      await addAnyway();
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(written).toEqual(['2031-05-10T19:00:00Z']);
+    });
+
+    it('the screen was left: no question over another screen, and nothing is added', async () => {
+      const zone = deferred<string | null>();
+      mockZone.mockReturnValueOnce(zone.promise);
+      await open(held);
+      await add();
+      await cleanup();
+      await act(async () => { zone.resolve(null); });
+      expect(alert).not.toHaveBeenCalled();
+      expect(mockAddToCalendar).not.toHaveBeenCalled();
+    });
   });
 });

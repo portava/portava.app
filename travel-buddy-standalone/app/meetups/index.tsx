@@ -17,7 +17,10 @@ import {
   ArrowLeft, CalendarClock, MapPin, Plus, CalendarX, Inbox,
 } from 'lucide-react-native';
 import { getMyMeetups, type MeetupListItem, type MeetupStatus, type RsvpStatus } from '../../src/services/meetups';
-import { localTodayKey } from '../../src/utils/localDate'; import { meetupWallDate } from '../../src/lib/meetupTime.ts';
+import { localTodayKey } from '../../src/utils/localDate';
+import { meetupMoment, showMeetupDayTime, usableZone } from '../../src/lib/meetupTime.ts';
+import { todayIn } from '../../src/platform/input-assistance/paste/itineraryTimes.ts';
+import { listMyTrips } from '../../src/services/trips.ts';
 import { MeetupCreationSheet } from '../../src/components/MeetupCreationSheet';
 import { RsvpBar } from '../../src/components/RsvpBar';
 import { useSession } from '../../src/context/SessionContext';
@@ -29,12 +32,8 @@ import { LayoverSessionProvider } from '../../src/context/LayoverSessionContext'
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function formatDate(m: MeetupListItem): string {
-  const d = meetupWallDate(m.startsAt);
-  if (d) {
-    const datePart = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-    const timePart = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    return `${datePart} · ${timePart}`;
-  }
+  const start = showMeetupDayTime(m.startsAt);
+  if (start) return start;
   if (m.approximateDate) {
     return new Date(m.approximateDate + 'T12:00:00').toLocaleDateString(undefined, {
       weekday: 'short', month: 'short', day: 'numeric',
@@ -43,12 +42,14 @@ function formatDate(m: MeetupListItem): string {
   return 'Date TBD';
 }
 
-function isUpcoming(m: MeetupListItem): boolean {
+/** `zone` is the meetup's own, when its trip has one; otherwise the phone's decides. */
+function isUpcoming(m: MeetupListItem, zone: string | null): boolean {
   if (m.status === 'cancelled') return false;
-  const start = meetupWallDate(m.startsAt); if (start) return start >= new Date();
+  const start = meetupMoment(m.startsAt, zone);
+  if (start) return start >= new Date();
   // Compare the local approximateDate against the LOCAL today, not UTC — at a
   // positive offset a meetup dated today was falling into "Past".
-  if (m.approximateDate) return m.approximateDate >= localTodayKey();
+  if (m.approximateDate) return m.approximateDate >= (todayIn(zone, new Date()) ?? localTodayKey());
   return true; // no date = assume upcoming
 }
 
@@ -65,6 +66,26 @@ const RSVP_BADGE: Record<string, { label: string; bg: string; fg: string }> = {
   declined: { label: "Can't go ❌", bg: '#FEE2E2', fg: '#DC2626' },
   pending:  { label: 'Invited',     bg: color.haze, fg: color.mute },
 };
+
+// ── The two answers ───────────────────────────────────────────────────────────
+
+/** What each request last answered; null until it has answered once. */
+interface Halves { upcoming: MeetupListItem[] | null; past: MeetupListItem[] | null }
+
+/** Both halves as one list. `first` is read first, so that an older copy of a row in the other half does not win. */
+function mergeHalves(halves: Halves, first: keyof Halves): MeetupListItem[] {
+  const other = first === 'upcoming' ? 'past' : 'upcoming';
+  const byId = new Map<string, MeetupListItem>();
+  for (const m of [...(halves[first] ?? []), ...(halves[other] ?? [])]) if (!byId.has(m.id)) byId.set(m.id, m);
+  return [...byId.values()];
+}
+
+/** What the list lacks after a refusal, in words. */
+function refusalNotice(refused: (keyof Halves)[], before: Halves): string {
+  if (refused.length === 2) return 'This list may be out of date.';
+  const half = refused[0] === 'past' ? 'past' : 'upcoming';
+  return before[half] ? `The ${half} meetups may be out of date.` : `Some ${half} meetups could not be loaded.`;
+}
 
 // ── MeetupRow ─────────────────────────────────────────────────────────────────
 
@@ -150,11 +171,15 @@ function MeetupsScreenInner() {
   const bottomInset = useLayoverAwareBottomInset();
   const { isAuthed, configured } = useSession();
 
-  const [meetups, setMeetups] = useState<MeetupListItem[]>([]);
+  const [halves, setHalves] = useState<Halves>({ upcoming: null, past: null });
+  const [freshHalf, setFreshHalf] = useState<keyof Halves>('upcoming');
+  const [notice, setNotice] = useState('');
+  const [tripZones, setTripZones] = useState<ReadonlyMap<string, string>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const lastLoadedAt = useRef(0);
+  const halvesRef = useRef(halves);
 
   const load = useCallback(async () => {
     if (!configured || !isAuthed) { setLoading(false); return; }
@@ -164,23 +189,30 @@ function MeetupsScreenInner() {
       getMyMeetups('upcoming'),
       getMyMeetups('past'),
     ]);
-    // Half an answer is not the list: what was loaded before stays, and it is not marked as fresh.
-    const refused = !upRes.ok ? upRes : !pastRes.ok ? pastRes : null;
+    // What answered is shown. For a refused half the rows loaded before stay, the
+    // screen says which half that is, and the list does not count as loaded.
+    const before = halvesRef.current;
+    const now: Halves = {
+      upcoming: upRes.ok ? upRes.data?.meetups ?? [] : before.upcoming,
+      past:     pastRes.ok ? pastRes.data?.meetups ?? [] : before.past,
+    };
+    halvesRef.current = now;
+    setHalves(now);
+    setFreshHalf(upRes.ok ? 'upcoming' : 'past');
+    const refused = [upRes, pastRes].find((r) => !r.ok);
     if (refused) {
+      setNotice(refusalNotice([...(upRes.ok ? [] : ['upcoming' as const]), ...(pastRes.ok ? [] : ['past' as const])], before));
       setError(refused.message ?? 'Failed to load meetups');
     } else {
-      const upcoming = upRes.data?.meetups ?? [];
-      const past     = pastRes.data?.meetups ?? [];
-      // Merge and deduplicate by id
-      const seen = new Set<string>();
-      const all: MeetupListItem[] = [];
-      for (const m of [...upcoming, ...past]) {
-        if (!seen.has(m.id)) { seen.add(m.id); all.push(m); }
-      }
-      setMeetups(all);
       lastLoadedAt.current = Date.now();
     }
     setLoading(false);
+
+    // The meetups do not carry a time zone; the trips they belong to do. The
+    // list does not wait for it, and without it the phone's zone decides.
+    if (![...(now.upcoming ?? []), ...(now.past ?? [])].some((m) => m.tripId && (m.startsAt || m.approximateDate))) return;
+    const trips = await listMyTrips().catch(() => null);
+    if (trips) setTripZones(new Map(trips.flatMap((trip) => { const zone = usableZone(trip.timezone); return zone ? [[trip.id, zone] as const] : []; })));
   }, [configured, isAuthed]);
 
   useFocusEffect(useCallback(() => {
@@ -189,8 +221,10 @@ function MeetupsScreenInner() {
     }
   }, [load]));
 
-  const upcoming = meetups.filter(isUpcoming);
-  const past     = meetups.filter((m) => !isUpcoming(m));
+  const meetups  = mergeHalves(halves, freshHalf);
+  const comes    = (m: MeetupListItem) => isUpcoming(m, (m.tripId && tripZones.get(m.tripId)) || null);
+  const upcoming = meetups.filter(comes);
+  const past     = meetups.filter((m) => !comes(m));
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -244,7 +278,7 @@ function MeetupsScreenInner() {
         >
           {error ? (
             <View style={styles.staleNotice}>
-              <Text style={styles.staleText}>{`This list may be out of date. ${error}`}</Text>
+              <Text style={styles.staleText}>{`${notice} ${error}`}</Text>
               <Pressable accessibilityRole="button" onPress={load} style={styles.retryBtn}>
                 <Text style={styles.retryText}>Retry</Text>
               </Pressable>

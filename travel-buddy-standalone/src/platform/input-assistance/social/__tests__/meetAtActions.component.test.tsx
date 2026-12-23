@@ -179,6 +179,7 @@ test('current Place: the DEVICE decides eligibility, and a place it cannot name 
 
 test('the Telegraph screen mounts the bar with this exact wiring (source fence)', () => {
   const src = readFileSync(join(__dirname, '../../../../../app/messages/[id].tsx'), 'utf8');
-  expect(src).toMatch(/<MeetAtActionBar draft=\{input\} onPick=\{\(d\) => \{ setLocationDraft\(d\); setTypedCompose\('LOCATION'\); \}\} onShareObject=\{id \? \(o, label\) => confirmShareObject\(id, o, label\) : undefined\} \/>/); // census G303
+  expect(src).toMatch(/<MeetAtActionBar draft=\{input\} onPick=\{\(d\) => \{ setLocationDraft\(d\); setTypedCompose\('LOCATION'\); \}\} onShareObject=\{id \? \(o, label\) => confirmShareObject\(id, o, label, eventShares\) : undefined\} \/>/); // census G303
+  expect(src).toMatch(/const \[eventShares\] = useState\(newShareAttempts\);/); // CB122: one set of tries for as long as the chat is open
   expect(src).toMatch(/kind=\{typedCompose\} initialLocation=\{locationDraft\}/);
 });

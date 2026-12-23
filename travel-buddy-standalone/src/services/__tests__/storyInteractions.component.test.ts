@@ -208,7 +208,7 @@ describe('sendStoryReply', () => {
     mockOpen.mockResolvedValue({ ok: false, data: null, errorKind: 'forbidden', refused: true, message: 'Cannot message this user' });
     const r = await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' });
     // The app's own words, the same for every "no": they do not say that somebody was blocked.
-    expect(r).toEqual({ ok: false, message: "You can't send direct messages to this person, so nothing was sent." });
+    expect(r).toEqual({ ok: false, message: "You can't start a new chat with this person, so nothing was sent. If you already have a chat with them, use that one." });
     expect(mockSend).not.toHaveBeenCalled();
   });
 
@@ -216,7 +216,7 @@ describe('sendStoryReply', () => {
     responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: GATE } });
     mockOpen.mockResolvedValue({ ok: false, data: null, errorKind: 'forbidden', refused: true, message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
     const r = await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' });
-    expect(r).toEqual({ ok: false, message: 'This person takes a message request before a chat, so nothing was sent. You can send one from their profile.' });
+    expect(r).toEqual({ ok: false, message: 'This person takes a message request before a new chat, so nothing was sent. You can send one from their profile. If you already have a chat with them, use that one.' });
   });
 
   it.each([['the connection failed', { errorKind: 'network_unreachable' }], ['the database failed', { errorKind: 'db_error', message: 'relation "x" does not exist' }]])(

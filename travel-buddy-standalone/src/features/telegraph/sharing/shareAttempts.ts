@@ -1,13 +1,23 @@
-/** One try of a share: the id every repetition carries, and whether an earlier answer was lost. */
-export interface ShareAttempt { readonly clientId: string; unconfirmed: boolean }
+/** One try of a share: the id every repetition carries, and what is known about it. */
+export interface ShareAttempt {
+  readonly clientId: string;
+  /** An earlier answer was lost, so the message may be there. */
+  unconfirmed: boolean;
+  /** The server said that the message is there. */
+  confirmed?: boolean;
+  /** On its way; kept by a caller that has no lock of its own. */
+  sending?: boolean;
+}
 
 /**
- * The tries of ONE opening of a share sheet. The same chat, item and note keep
- * their id, so a server that knows it answers a repetition with the message the
- * first try wrote. Another opening is another share, also of the same item.
+ * The tries of ONE opening of a share sheet, or of one open chat. The same chat,
+ * item and note keep their id until the server confirms the message, so a server
+ * that knows the id answers a repetition with the message the first try wrote.
+ * A share after that, or from another opening, is another share.
  */
 export interface ShareAttempts {
   of(threadId: string, objectType: string, objectId: string, note: string | null): ShareAttempt;
+  confirm(attempt: ShareAttempt): void;
 }
 
 export function newShareAttempts(): ShareAttempts {
@@ -21,5 +31,20 @@ export function newShareAttempts(): ShareAttempts {
       tries.set(key, attempt);
       return attempt;
     },
+    confirm(attempt) {
+      attempt.confirmed = true;
+      for (const [key, known] of tries) if (known === attempt) tries.delete(key);
+    },
   };
+}
+
+let kept: { account: string | undefined; attempts: ShareAttempts } | null = null;
+
+/**
+ * For a sheet that disappears with its screen after a mute or in the background:
+ * the tries outlive it, until another account shares.
+ */
+export function accountShareAttempts(account: string | undefined): ShareAttempts {
+  if (kept?.account !== account || !kept) kept = { account, attempts: newShareAttempts() };
+  return kept.attempts;
 }

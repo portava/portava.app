@@ -34,7 +34,7 @@ import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { getMyThreads, openDirectThread } from '../services/messaging.ts';
 import type { ThreadSummary } from '../services/messaging.ts';
 import { sendSharedCard } from '../features/telegraph/sharing/sendSharedCard.ts'; import { tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts'; import { encryptedShareText } from '../features/telegraph/sharing/encryptedShareText.ts'; import { chatShareRef } from '../features/telegraph/sharing/shareApi.ts'; import { useShareOpening } from '../features/telegraph/sharing/useShareOpening.ts';
-import { chatNotOpened } from '../features/telegraph/sharing/chatNotOpened.ts'; import { listedEncryption } from '../features/telegraph/sharing/listedEncryption.ts';
+import { chatNotOpened, hasListedChat } from '../features/telegraph/sharing/chatNotOpened.ts'; import { listedEncryption } from '../features/telegraph/sharing/listedEncryption.ts';
 import { searchUsers } from '../services/follows.ts';
 import type { TravelerSearchResult } from '../services/follows.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
@@ -263,7 +263,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         return;
       }
       if (!threadRes.ok || !threadRes.data) {
-        Alert.alert('Could not send', chatNotOpened(threadRes));
+        Alert.alert('Could not send', chatNotOpened(threadRes, { inList: hasListedChat(threads, user.id) }));
         return;
       }
       const threadId = threadRes.data.threadId;

@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, MoreVertical } from 'lucide-react-native';
 import { getPublicShowcase, type ShowcaseStamp } from '../../src/services/stampShowcase';
 import { blockUser } from '../../src/services/blocks';
-import { openDirectThread } from '../../src/services/messaging';
+import { openDirectThread } from '../../src/services/messaging'; import { chatNotOpened } from '../../src/features/telegraph/sharing/chatNotOpened.ts';
 import { submitReport, type ReportReason } from '../../src/services/reports'; import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
 import { useSession } from '../../src/context/SessionContext';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
@@ -207,7 +207,7 @@ function PassportDocumentScreenInner() {
         });
         router.push(`/messages/${res.data.threadId}?${params.toString()}` as any);
       } else {
-        Alert.alert("Couldn't start conversation", 'Please try again.');
+        Alert.alert("Couldn't start conversation", chatNotOpened(res));
       }
     } finally {
       setMessageStarting(false);

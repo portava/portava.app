@@ -3,7 +3,7 @@ import { captureObservedOwnerSnapshot, currentAccountKey } from '../../../servic
 import { E2eeSendBlockedError } from '../../../lib/e2ee/threadCrypto.ts';
 import { fetchConversationProjection } from '../conversation/conversationProjection.ts';
 import { shareObjectIntoThread } from './shareApi.ts';
-import type { MediaShareRef } from './canonicalMediaLink.ts';
+import type { ShareRef } from './shareApi.ts';
 import { newShareAttempts, type ShareAttempts } from './shareAttempts.ts';
 import { CARD_REFUSED, CARD_REFUSED_MESSAGE, CARD_REFUSED_TITLE, tellRefusalMyself } from '../outbox/refusedCard.ts';
 
@@ -106,20 +106,20 @@ export async function sendSharedCard(
 }
 
 /**
- * A post or video as a typed reference. It goes straight to the server and is
+ * A post, a video, an event or a memory as a typed reference. It goes straight to the server and is
  * never stored here. When the answer is lost the message may be in the chat, so
  * that is said, and a repetition carries the same id: a server that knows it
  * writes no second message, and an older one is the reason to look first.
  */
 export async function sendSharedReference(
-  threadId: string, { objectType, objectId }: MediaShareRef, note: string | null, attempts: ShareAttempts = newShareAttempts(),
+  threadId: string, { objectType, objectId }: Pick<ShareRef, 'objectType' | 'objectId'>, note: string | null, attempts: ShareAttempts = newShareAttempts(),
 ): Promise<SharedCardSend> {
   const account = currentAccountKey();
   // As above: a mute that completes meanwhile must not make a stored share look like a failed one.
   const owner = captureObservedOwnerSnapshot({ loginOnly: true });
   const attempt = attempts.of(threadId, objectType, objectId, note);
   const sent = await shareObjectIntoThread(threadId, objectType, objectId, note, { ...(owner ? { owner } : {}), clientId: attempt.clientId });
-  if (currentAccountKey() !== account) return { state: 'ended' };
+  if (sent.ok) attempts.confirm(attempt); if (currentAccountKey() !== account) return { state: 'ended' };
   if (sent.ok) return { state: 'sent' };
   // A refused repetition says nothing about the first try, whose answer was lost.
   if (sent.unconfirmed) attempt.unconfirmed = true;

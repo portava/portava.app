@@ -255,6 +255,8 @@ export const TELEGRAPH_SHARE_PRODUCERS: readonly ShareProducerDeclaration[] = [
     authorizedBy: null, note: "Meetup lifecycle notice." },
   { literal: "meetup_cancelled", column: "subtype", family: "AUDIENCE_SCOPED", sourceDomain: "meetups",
     authorizedBy: null, note: "Meetup lifecycle notice." },
+  { literal: "rent_buddy_cancelled", column: "subtype", family: "AUDIENCE_SCOPED", sourceDomain: "rent_a_buddy", authorizedBy: null,
+    note: "The reviewed cancellation worker sends a cancellation milestone only to the booking's own thread. It omits the reason and uses the notice identity on retries." },
   { literal: "call_started", column: "subtype", family: "OPERATIONAL", sourceDomain: null, authorizedBy: null,
     note: "Call receipt written by the signaling layer when a call begins." },
   { literal: "call_ended", column: "subtype", family: "OPERATIONAL", sourceDomain: null, authorizedBy: null,
@@ -300,6 +302,9 @@ export interface DynamicShareProducer {
 }
 
 export const TELEGRAPH_DYNAMIC_SHARE_PRODUCERS: readonly DynamicShareProducer[] = [
+  { file: "artifacts/api-server/src/services/telegraph/shareIdentity.ts", produces: [],
+    expression: "subtype: row.subtype", family: "OPERATIONAL", sourceDomain: null, writesMessages: false,
+    note: "Returns a stored share's existing subtype to the sender after matching the original message. Replaying the response writes no message." },
   { file: "artifacts/api-server/src/routes/groupChat.ts", produces: [],
     expression: "subtype: m.subtype ?? null", family: "OPERATIONAL", sourceDomain: null, writesMessages: false,
     note: "Projects an existing authorized message's subtype into the sender response; does not create a new message family." },

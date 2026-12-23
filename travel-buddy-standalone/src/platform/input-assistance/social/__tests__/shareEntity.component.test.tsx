@@ -12,7 +12,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { MeetAtActionBar } from '../MeetAtActionBar.tsx';
 import { confirmShareObject, sharedObjectName } from '../confirmShareObject.ts';
-import { TELEGRAPH_COMPOSER_CAPABILITIES, parseMeetAtCandidates } from '../telegraphMeetAt.ts';
+import { newShareAttempts } from '../../../../features/telegraph/sharing/shareAttempts.ts'; import { TELEGRAPH_COMPOSER_CAPABILITIES, parseMeetAtCandidates } from '../telegraphMeetAt.ts';
 
 // NOTE: exhaustive — the real token helper reaches the Supabase client.
 jest.mock('../../../../services/apiToken.ts', () => ({ freshToken: async () => 'tok' }));
@@ -61,24 +61,25 @@ test('SE3. no share target on the screen → no event chip (never a dead chip)',
 
 test('SE4. the confirm: Cancel sends nothing; Share sends the event through the §5 route; a failure is said', async () => {
   const alert = jest.fn();
-  const share = jest.fn(async () => ({ ok: true as const, data: { id: 'm', msgType: 'portava_object', subtype: 'EVENT' } }));
-  confirmShareObject('thread-1', { objectType: 'EVENT', objectId: 'ev-lantern' }, 'Share Event: Lantern Festival', { alert, share } as any);
+  const send = jest.fn(async () => ({ state: 'sent' as const }));
+  const attempts = newShareAttempts();
+  confirmShareObject('thread-1', { objectType: 'EVENT', objectId: 'ev-lantern' }, 'Share Event: Lantern Festival', attempts, { alert, send } as any);
   expect(alert).toHaveBeenCalledTimes(1);
   expect(alert.mock.calls[0][1]).toContain('Lantern Festival');
   const buttons = alert.mock.calls[0][2] as Array<{ text: string; onPress?: () => void }>;
-  expect(share).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
   // V-IN F4 — MUTATION: a Cancel that shares → RED.
   buttons.find((b) => b.text === 'Cancel')!.onPress?.();
   await new Promise((r) => setTimeout(r, 0));
-  expect(share).not.toHaveBeenCalled();
-  // MUTATION: send before the confirm → `share` is called above → RED.
+  expect(send).not.toHaveBeenCalled();
+  // MUTATION: send before the confirm → `send` is called above → RED.
   buttons.find((b) => b.text === 'Share')!.onPress!();
-  expect(share).toHaveBeenCalledWith('thread-1', 'EVENT', 'ev-lantern', null);
-  const failing = jest.fn(async () => ({ ok: false as const, error: 'forbidden' }));
+  expect(send).toHaveBeenCalledWith('thread-1', { objectType: 'EVENT', objectId: 'ev-lantern' }, null, attempts);
+  const failing = jest.fn(async () => ({ state: 'failed' as const, title: 'Could not send', message: 'Something went wrong. Please try again.' }));
   const alert2 = jest.fn();
-  confirmShareObject('thread-1', { objectType: 'EVENT', objectId: 'ev-lantern' }, 'Share Event: Lantern Festival', { alert: alert2, share: failing } as any);
+  confirmShareObject('thread-1', { objectType: 'EVENT', objectId: 'ev-lantern' }, 'Share Event: Lantern Festival', newShareAttempts(), { alert: alert2, send: failing } as any);
   (alert2.mock.calls[0][2] as any[]).find((b) => b.text === 'Share').onPress();
   await new Promise((r) => setTimeout(r, 0));
-  expect(alert2).toHaveBeenLastCalledWith('Couldn’t share', expect.any(String));
+  expect(alert2).toHaveBeenLastCalledWith('Could not send', 'Something went wrong. Please try again.');
   expect(sharedObjectName('Share Event: Lantern Festival')).toBe('Lantern Festival');
 });

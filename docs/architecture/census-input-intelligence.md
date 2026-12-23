@@ -7955,7 +7955,7 @@ The composer declares the type
 (`travel-buddy-standalone/src/platform/input-assistance/social/telegraphMeetAt.ts:35#actionTypes: ['set_structured_value', 'share_entity'],`),
 the bar hands the event to the screen, and the screen asks the sender to confirm before sending
 (`travel-buddy-standalone/src/platform/input-assistance/social/confirmShareObject.ts:24#export function confirmShareObject(`,
-`travel-buddy-standalone/app/messages/[id].tsx:2537#onShareObject={id ? (o, label) => confirmShareObject(id, o, label) : undefined}`).
+`travel-buddy-standalone/app/messages/[id].tsx:2537#onShareObject={id ? (o, label) => confirmShareObject(id, o, label, eventShares) : undefined}`).
 Kept to the input side: the Telegraph screen gained one prop, nothing else.
 
 Proof: `artifacts/api-server/src/test/inputAssistanceTelegraphShareEntity.test.ts:146#it("'meet at the lantern festival'`

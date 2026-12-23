@@ -185,7 +185,34 @@ describe('no chat with the person may be opened', () => {
 
   it.each(both)('%s: a block reads like every other no', async (sheet) => {
     const words = await refused(sheet, answer({ error: 'forbidden', message: 'Cannot open this conversation' }, 403));
-    expect(words).toBe("You can't send direct messages to this person, so nothing was sent.");
+    // Not "no direct messages": an old chat that is not in the list may still be open to both.
+    expect(words).toBe("You can't start a new chat with this person, so nothing was sent. If you already have a chat with them, use that one.");
+  });
+
+  const listed = (over: object = {}) => ({ ...chat({ body: 'hello', subtype: null }), title: null, otherMembers: [{ id: 'bob', name: 'Bob', handle: 'bob', avatarUrl: null }], ...over });
+
+  it.each(both.flatMap(([sheet]) => [[sheet, REQUEST_FIRST], [sheet, 'Cannot message this user']] as [Sheet, string][]))(
+    '%s: a chat with the person that is in the list is named as the way (%s), and it works', async (sheet, message) => {
+      routes['/api/me/threads'] = () => answer({ threads: [listed()] });
+      const words = await refused(sheet, answer({ error: 'forbidden', message }, 403));
+      expect(words).toMatch(/^Nothing was sent\. You already have a chat with this person: choose it in the list\./);
+      expect(words).not.toMatch(/request|can't/i);
+      await type('');
+      await fireEvent.press(await screen.findByText('Bob'));
+      pressSend(sheet);
+      await times(2);
+      expect(said()[1]![0]).toBe('Sent!');
+      expect(sent()).toHaveLength(1);
+    });
+
+  it.each(both.flatMap(([sheet]) => [
+    [sheet, 'a group with that person', { threadType: 'group' }],
+    [sheet, "an event's chat", { title: 'Beach day' }],
+    [sheet, 'a chat with somebody else', { otherMembers: [{ id: 'eve', name: 'Eve', handle: 'eve', avatarUrl: null }] }],
+  ] as [Sheet, string, object][]))('CONTROL: %s: %s is not the chat with that person', async (sheet, _name, over) => {
+    routes['/api/me/threads'] = () => answer({ threads: [listed(over)] });
+    const words = await refused(sheet, answer({ error: 'forbidden', message: REQUEST_FIRST }, 403));
+    expect(words).toContain('You can send one from their profile. If you already have a chat with them, use that one.');
   });
 
   it.each(both)('CONTROL: %s: a server that could not check is worth another try', async (sheet) => {

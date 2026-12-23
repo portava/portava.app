@@ -21,24 +21,18 @@ import {
   getMyMeetupInvites, rsvpMeetup, type MeetupInvite, type RsvpStatus,
 } from '../../src/services/meetups.ts';
 import { splitMeetupInbox } from '../../src/lib/meetupInvites.ts';
-import { meetupWallDate } from '../../src/lib/meetupTime.ts';
+import { showMeetupDay, showMeetupTime } from '../../src/lib/meetupTime.ts';
 import { Avatar } from '../../src/components/ui.tsx';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens.ts';
 
 const BLOCK_LABEL: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', late: 'Late' };
 
 function whenLine(m: NonNullable<MeetupInvite['meetup']>): string {
-  const d = meetupWallDate(m.startsAt);
-  if (d) {
-    return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
-      + ' · ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  }
+  const start = showMeetupDay(m.startsAt);
+  if (start) return `${start} · ${showMeetupTime(m.startsAt)}`;
   const block = m.timeBlock ? BLOCK_LABEL[m.timeBlock] ?? m.timeBlock : null;
-  if (m.approximateDate) {
-    const d = new Date(`${m.approximateDate}T12:00:00`);
-    const day = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-    return block ? `${day} · ${block}` : day;
-  }
+  const day = showMeetupDay(m.approximateDate);
+  if (day) return block ? `${day} · ${block}` : day;
   return block ? `${block} · time being voted on` : 'Time being voted on';
 }
 

@@ -14,7 +14,10 @@ import {
   MEET_REFUSAL_TEXT,
   defaultAudienceFor,
   mayNameSubject,
+  meetTripId,
+  preselectedAudience,
   proposeMeetHere,
+  reachableAudiences,
   type MeetTarget,
 } from '../meetHereModel.ts';
 import {
@@ -172,6 +175,35 @@ describe('default audience', () => {
 
   test('a dropped pin defaults to friends', () => {
     assert.equal(defaultAudienceFor({ kind: 'coordinate', lat: 1, lng: 2 }), 'friends');
+  });
+});
+
+describe('whose crew', () => {
+  const on = (kind: MapObject['kind'], over: Partial<MapObject> = {}): MeetTarget =>
+    ({ kind: 'object', object: obj({ kind, privacyClass: 'place_level', ...over }) });
+  const opened = (target: MeetTarget, mapTrip: string | null) => {
+    const trip = meetTripId(target, mapTrip);
+    return [trip, preselectedAudience(target, reachableAudiences(trip))];
+  };
+
+  test('a meeting point and a trip pin go to their own trip, whatever trip the map shows', () => {
+    const subjects = [on('meeting_point', { payload: { tripId: 't2' } }), on('trip_stop', { id: 'trip:t2' })];
+    for (const subject of subjects) for (const mapTrip of [null, 't1', 't2']) assert.deepEqual(opened(subject, mapTrip), ['t2', 'crew']);
+  });
+
+  test('one that does not say its trip selects nobody, and never the crew of the map', () => {
+    for (const mapTrip of [null, 't1']) assert.deepEqual(opened(on('meeting_point', { id: 'meeting_point:1' }), mapTrip), [null, null]);
+  });
+
+  test('a crew member is of the trip on the map; without one nobody is selected', () => {
+    assert.deepEqual(opened(on('crew_member'), 't1'), ['t1', 'crew']);
+    assert.deepEqual(opened(on('crew_member'), null), [null, null]);
+  });
+
+  test('everything else keeps friends', () => {
+    for (const subject of [on('event'), on('buddy_zone'), on('hidden_gem'), { kind: 'coordinate', lat: 1, lng: 2 } as MeetTarget]) {
+      assert.deepEqual(opened(subject, 't1'), ['t1', 'friends']);
+    }
   });
 });
 

@@ -24,9 +24,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MapPin, Users, X as XIcon } from 'lucide-react-native';
 import { mapChrome } from '../../theme/mapChrome.ts';
 import { space, radius, type as t } from '../../theme/tokens.ts';
+import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import { createMeetup, type MeetupVisibility } from '../../services/meetups.ts';
 import {
   MEET_REFUSAL_TEXT,
+  meetTripId,
   preselectedAudience,
   proposeMeetHere,
   reachableAudiences,
@@ -62,7 +64,7 @@ const RUNG_NOTE: Partial<Record<PrivacyClass, string>> = {
 export interface MeetHereSheetProps {
   /** What the user chose to meet at. `null` renders nothing. */
   target: MeetTarget | null;
-  /** The trip the map is showing. Its crew can be offered only when there is one. */
+  /** The trip the map is showing. A subject of another trip goes to that trip's crew instead (meetTripId). */
   tripId?: string | null;
   /** Where the user asked from, so a refusal can say which surface hit it. */
   surface?: 'action_rail' | 'long_press' | 'place_sheet';
@@ -140,11 +142,13 @@ export function MeetHereSheet({
   }
 
   const { proposal } = decision;
-  const offered = reachableAudiences(tripId);
+  const crewTripId = meetTripId(target, tripId);
+  const offered = reachableAudiences(crewTripId);
   const audience = chosen && offered.includes(chosen) ? chosen : preselectedAudience(target, offered);
   const effectiveTitle = title.trim() || proposal.title;
 
   const submit = async () => {
+    if (!audience) return;
     setBusy(true);
     setError(null);
     const res = await createMeetup({
@@ -153,7 +157,7 @@ export function MeetHereSheet({
       // coordinate pair, at a rung the subject permits.
       locationName: proposal.title,
       visibility: AUDIENCE_VISIBILITY[audience],
-      ...(audience === 'crew' && tripId ? { tripId } : {}),
+      ...(audience === 'crew' && crewTripId ? { tripId: crewTripId } : {}),
     }).catch(() => null);
     // Closed, or opened on something else, while the answer was on its way.
     const stillOpen = latestTarget.current === target;
@@ -163,14 +167,19 @@ export function MeetHereSheet({
       if (stillOpen) setError(res?.message ?? 'Could not create the meeting point.');
       return;
     }
+    const meetupId = (res.data as { id?: string } | null)?.id ?? null;
     onCreated?.({
-      meetupId: (res.data as { id?: string } | null)?.id ?? null,
+      meetupId,
       audience,
       // The rung it ACTUALLY published at.
       sharedAs: proposal.sharedAs,
       inviteeCount: 0,
     });
-    if (stillOpen) onClose();
+    if (!stillOpen) return;
+    // A crew gets a card in its chat. Friends get nothing, and no list shows it
+    // to them: they hear of it only when they are invited, on the meetup itself.
+    if (audience === 'friends') closeThenNavigate(onClose, meetupId ? `/meetup/${meetupId}` : '/meetups');
+    else onClose();
   };
 
   return (
@@ -215,6 +224,13 @@ export function MeetHereSheet({
         ))}
       </View>
 
+      <Text style={styles.note}>
+        {audience === null ? 'Choose who may see this meeting point.'
+          : audience === 'friends' ? 'Your friends are not told yet. You choose whom to invite on the next screen.'
+            : crewTripId === tripId ? 'The crew gets a card in the trip chat.'
+              : 'Goes to the crew of the trip this place belongs to, in that trip’s chat.'}
+      </Text>
+
       {/* The disclosure, stated before the user commits — §23. */}
       {RUNG_NOTE[proposal.sharedAs] ? (
         <Text style={styles.note}>{RUNG_NOTE[proposal.sharedAs]}</Text>
@@ -224,9 +240,10 @@ export function MeetHereSheet({
 
       <Pressable
         onPress={() => void submit()}
-        disabled={busy}
-        style={[styles.primary, busy && styles.primaryDisabled]}
+        disabled={busy || !audience}
+        style={[styles.primary, (busy || !audience) && styles.primaryDisabled]}
         accessibilityRole="button"
+        accessibilityState={{ disabled: busy || !audience, busy }}
         accessibilityLabel="Create the meeting point"
       >
         {busy ? <ActivityIndicator size="small" color="#fff" /> : (

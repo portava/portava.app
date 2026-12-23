@@ -12,7 +12,7 @@
  * store a moment nobody chose. The age limit is one part for the server as well.
  */
 import type { MeetupDetail, TimeBlock, updateMeetup } from '../services/meetups.ts';
-import { meetupWallDate } from './meetupTime.ts';
+import { meetupWallTime, meetupWallUtc } from './meetupTime.ts';
 
 export type MeetupPatch = Parameters<typeof updateMeetup>[1];
 
@@ -20,7 +20,9 @@ export interface MeetupEditForm {
   title: string;
   location: string;
   description: string;
+  /** Local noon of the day: only the day counts. */
   date: Date | null;
+  /** Only its hour and minute count, never its day: on some day the phone's clocks may skip that hour. */
   exactTime: Date | null;
   timeBlock: TimeBlock | null;
   ageLimitEnabled: boolean;
@@ -33,13 +35,14 @@ export type MeetupEditPart = (typeof MEETUP_EDIT_PARTS)[number];
 
 /** The form as it opens on this meetup. A confirmed time moves startsAt and leaves approximateDate behind, so startsAt names the day. */
 export function meetupEditForm(m: MeetupDetail): MeetupEditForm {
-  const start = meetupWallDate(m.startsAt);
+  const start = meetupWallUtc(m.startsAt);
+  const day = meetupWallTime(m.startsAt)?.slice(0, 10) ?? m.approximateDate;
   return {
     title:       m.title,
     location:    m.locationName ?? '',
     description: m.description ?? '',
-    date:            start ?? (m.approximateDate ? new Date(m.approximateDate + 'T12:00:00') : null),
-    exactTime:       start,
+    date:            day ? new Date(day + 'T12:00:00') : null,
+    exactTime:       start && new Date(2000, 0, 1, start.getUTCHours(), start.getUTCMinutes()),
     timeBlock:       start ? null : (m.timeBlock ?? null),
     ageLimitEnabled: m.ageLimitEnabled ?? false,
     minAge:          m.minAge != null ? String(m.minAge) : '',
@@ -87,7 +90,14 @@ export function afterShowing(opened: MeetupEditForm, now: MeetupEditForm, parts:
   return { ...opened, ...Object.fromEntries(shown) };
 }
 
-/** The request body for those parts, and nothing else. */
+/** An hour is stored only together with its day. Sent without one it was dropped, and the time of day with it. */
+export function needsDate(form: MeetupEditForm): boolean {
+  return form.exactTime !== null && form.date === null;
+}
+
+export const DATE_NEEDED = 'An exact time is saved together with its date. Choose a date, or clear the time.';
+
+/** The request body for those parts, and nothing else. Not for a form that needsDate. */
 export function meetupPatch(form: MeetupEditForm, parts: MeetupEditPart[]): MeetupPatch {
   const patch: MeetupPatch = {};
   if (parts.includes('title')) patch.title = form.title.trim();

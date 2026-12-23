@@ -19,7 +19,7 @@ import { PortavaSheet } from '../../../components/ui/PortavaSheet.tsx';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { prepareMemoryShare, type MemoryShareReference } from '../../../services/memorySocial.ts';
 import { getMyThreads, type ThreadSummary } from '../../../services/messaging.ts';
-import { shareObjectIntoThread } from '../../telegraph/sharing/shareApi.ts'; import { CHAT_NOT_CHECKED, chatIsEncrypted, sendSharedCard } from '../../telegraph/sharing/sendSharedCard.ts'; import { tellNotSent } from '../../telegraph/sharing/tellNotSent.ts';
+import { CHAT_NOT_CHECKED, chatIsEncrypted, sendSharedCard, sendSharedReference } from '../../telegraph/sharing/sendSharedCard.ts'; import { tellNotSent } from '../../telegraph/sharing/tellNotSent.ts'; import { listedEncryption } from '../../telegraph/sharing/listedEncryption.ts'; import { accountShareAttempts } from '../../telegraph/sharing/shareAttempts.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
 import { canonicalUrl } from '../../../constants/canonicalUrl.ts';
 
 type Phase =
@@ -44,6 +44,8 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
   const showing = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const current = useRef<Phase | null>(null);
+  /** Set by the person alone. A mute, the background or a new screen also takes the sheet away, but nobody wished for that. */
+  const dismissed = useRef(false);
 
   const retire = useCallback(() => {
     showing.current = false;
@@ -53,6 +55,10 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
   const close = () => {
     retire();
     onClose();
+  };
+  const dismiss = () => {
+    dismissed.current = true;
+    close();
   };
   const load = useCallback(async () => {
     if (!showing.current || sending.current || !access.isCurrent()) return;
@@ -107,10 +113,15 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
     if (thread ? !phase.threads?.includes(thread) : !phase.share.public) return;
     sending.current = true;
     setSendingTo(thread?.id ?? 'link');
+    const account = currentAccountKey();
+    /** Nothing has left the phone. That is said unless the person took the share back, or is no longer the one using the phone. */
+    const stoppedBeforeSending = () => {
+      if (thread && !dismissed.current && currentAccountKey() === account) Alert.alert('Could not send', 'Nothing was sent. Please try again.');
+    };
     try {
       // A previously public Memory may have been narrowed while the sheet was open.
       const gate = await prepareMemoryShare(memoryId, session);
-      if (!session.isCurrent()) return;
+      if (!session.isCurrent()) { stoppedBeforeSending(); return; }
       if (!gate.ok || gate.share.public !== phase.share.public) {
         current.current = null;
         setNote('');
@@ -123,8 +134,8 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
         return;
       }
       // The share route reads what it is given, so an encrypted chat gets an encrypted link or nothing.
-      const encrypted = await chatIsEncrypted(thread.id, thread.isE2ee);
-      if (!session.isCurrent()) return;
+      const encrypted = await chatIsEncrypted(thread.id, listedEncryption(thread));
+      if (!session.isCurrent()) { stoppedBeforeSending(); return; }
       if (encrypted === null) {
         Alert.alert(CHAT_NOT_CHECKED.title, CHAT_NOT_CHECKED.message);
         return;
@@ -136,21 +147,19 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
         }
         const link = [note.trim(), canonicalUrl(gate.share.deepLink)].filter(Boolean).join('\n');
         const sent = await sendSharedCard(thread.id, link, {}, { encrypted });
-        if (session.isCurrent() && (sent.state === 'sent' || sent.state === 'waiting')) {
-          close();
-          if (sent.state === 'sent') Alert.alert('Shared', `Memory link shared to ${threadLabel(thread)}.`);
-        }
+        if (session.isCurrent() && (sent.state === 'sent' || sent.state === 'waiting')) close();
         if (sent.state !== 'sent') tellNotSent(sent, thread.id); // also after the sheet was closed
+        else if (!dismissed.current) Alert.alert('Shared', `Memory link shared to ${threadLabel(thread)}.`);
         return;
       }
-      const result = await shareObjectIntoThread(thread.id, 'MEMORY', memoryId, note.trim() || null, {
-        owner: detailSession(session), signal: session.signal, isCurrent: session.isCurrent,
-      });
-      if (!session.isCurrent()) return;
-      close();
-      if (result.ok) Alert.alert('Shared', `Memory shared to ${threadLabel(thread)}.`);
-      else if (result.unconfirmed) Alert.alert('Sharing unconfirmed', 'Check the chat before trying again.');
-      else Alert.alert('Could not send', result.message ?? 'Nothing was sent. Please try again.');
+      detailSession(session); // throws when the login is not the one this sheet was opened with
+      // From here on only the login ends it (CB124). The sheet can be gone when the answer is in, and
+      // another try from a new one must carry the same id, so the tries are kept outside of it.
+      const sent = await sendSharedReference(thread.id, { objectType: 'MEMORY', objectId: memoryId }, note.trim() || null, accountShareAttempts(account));
+      if (session.isCurrent()) close();
+      if (sent.state === 'unconfirmed') tellNotSent({ ...sent, title: 'Sharing unconfirmed', message: 'Check the chat before trying again.' }, thread.id);
+      else if (sent.state !== 'sent') tellNotSent(sent, thread.id);
+      else if (!dismissed.current) Alert.alert('Shared', `Memory shared to ${threadLabel(thread)}.`);
     } catch {
       if (session.isCurrent()) Alert.alert('Could not open sharing', 'Please try again.');
     } finally {
@@ -160,7 +169,7 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
   }
 
   return (
-    <PortavaSheet visible onClose={close} avoidKeyboard accessibilityLabel="Share memory" testID="memory-share-sheet">
+    <PortavaSheet visible onClose={dismiss} avoidKeyboard accessibilityLabel="Share memory" testID="memory-share-sheet">
       <Text style={s.title}>Share memory</Text>
       {phase.kind === 'loading' ? (
         <ActivityIndicator color={color.signal} style={s.pad} />

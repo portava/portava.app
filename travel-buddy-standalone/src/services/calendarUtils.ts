@@ -5,7 +5,7 @@
  * and tested in any JavaScript environment (Node.js, Jest, node:test).
  */
 
-import { meetupWallDate } from '../lib/meetupTime.ts';
+import { meetupMoment } from '../lib/meetupTime.ts';
 
 export interface MeetupDateInput {
   startsAt: string | null;
@@ -23,17 +23,18 @@ export interface DerivedMeetupDates {
  * Derives startDate and endDate from a meetup record.
  *
  * Rules (mirrors the logic in addMeetupToCalendar):
- *   - startDate = startsAt's day and hour in the phone's zone (lib/meetupTime.ts), null when absent.
+ *   - startDate = startsAt's day and hour in the meetup's zone, or the phone's when that
+ *                 is not known (lib/meetupTime.ts), null when absent.
  *   - endDate   = endsAt read the same way when it is present,
  *                 startDate + 1 hour  when endsAt is absent but startDate is present,
  *                 Date(0)             when startDate is also absent (sentinel; caller
  *                 never uses endDate in that case because it checks startDate first).
  */
-export function deriveMeetupDates(meetup: MeetupDateInput): DerivedMeetupDates {
-  const startDate = meetupWallDate(meetup.startsAt);
+export function deriveMeetupDates(meetup: MeetupDateInput, zone?: string | null): DerivedMeetupDates {
+  const startDate = meetupMoment(meetup.startsAt, zone);
   if (!startDate) {
     return { startDate: null, endDate: new Date(0) };
   }
-  const endDate = meetupWallDate(meetup.endsAt) ?? new Date(startDate.getTime() + 60 * 60 * 1000);
+  const endDate = meetupMoment(meetup.endsAt, zone) ?? new Date(startDate.getTime() + 60 * 60 * 1000);
   return { startDate, endDate };
 }

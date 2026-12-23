@@ -83,6 +83,10 @@ jest.mock('../../../src/context/SessionContext', () => ({
 // NOTE: exhaustive for this screen — each case sets what each half answers.
 jest.mock('../../../src/services/meetups', () => ({ getMyMeetups: jest.fn() }));
 
+// ── Trips service ─────────────────────────────────────────────────────────────
+// NOTE: exhaustive for this screen — it asks the trips for their time zones only.
+jest.mock('../../../src/services/trips.ts', () => ({ listMyTrips: jest.fn() }));
+
 // ── usePosts constant ─────────────────────────────────────────────────────────
 // NOTE: intentional stub — only the FEED_FOCUS_TTL_MS constant is consumed.
 jest.mock('../../../src/hooks/usePosts', () => ({
@@ -104,8 +108,10 @@ jest.mock('../../../src/components/RsvpBar', () => ({
 
 import MeetupsScreen from '../index.tsx';
 import { getMyMeetups } from '../../../src/services/meetups';
+import { listMyTrips } from '../../../src/services/trips.ts';
 
 const mockGet = getMyMeetups as jest.Mock;
+const mockTrips = listMyTrips as jest.Mock;
 const REFUSED = { ok: false, data: null, message: 'We could not load your meetups right now' };
 const rows = (...ids: string[]) => ({
   ok: true,
@@ -120,7 +126,7 @@ function answers(upcoming: unknown, past: unknown) {
 const press = async (el: any) => { await act(async () => { fireEvent.press(el); }); };
 async function open() { await render(<MeetupsScreen />); await act(async () => {}); }
 
-afterEach(() => { cleanup(); jest.clearAllMocks(); });
+afterEach(async () => { await cleanup(); jest.clearAllMocks(); mockTrips.mockReset(); });
 
 describe('Meetups list — one of the two answers is refused', () => {
   it.each([
@@ -137,11 +143,46 @@ describe('Meetups list — one of the two answers is refused', () => {
     expect(screen.queryByText(REFUSED.message)).toBeNull();
   });
 
-  it('the half that did answer is not shown as the whole list', async () => {
-    answers(REFUSED, rows('Old lunch'));
+  it.each([
+    ['past', rows('Coffee'), REFUSED, 'Coffee'],
+    ['upcoming', REFUSED, rows('Old lunch'), 'Old lunch'],
+  ])('on first opening the %s half is refused: the other is shown, and what is missing is named', async (half, upcoming, past, shown) => {
+    answers(upcoming, past);
     await open();
+    expect(screen.getByText(shown)).toBeTruthy();
+    expect(screen.getByText(`Some ${half} meetups could not be loaded. ${REFUSED.message}`)).toBeTruthy();
+    answers(rows('Coffee'), rows('Old lunch'));
+    await press(screen.getByText('Retry'));
+    expect(screen.getByText('Coffee')).toBeTruthy();
+    expect(screen.getByText('Old lunch')).toBeTruthy();
+    expect(screen.queryByText(new RegExp(REFUSED.message))).toBeNull();
+  });
+
+  it('the half that answers on a refresh is taken over; the refused one keeps its rows, and loses to a newer copy', async () => {
+    answers(rows('Coffee', 'Swim'), rows('Old lunch'));
+    await open();
+    const moved = rows('Swim', 'Museum');
+    moved.data.meetups[0].status = 'cancelled';
+    answers(REFUSED, moved);
+    await press(screen.getByText('Create'));
+    await press(screen.getByText('finish creating'));
+    expect(screen.getByText('Coffee')).toBeTruthy();
+    expect(screen.getByText('Museum')).toBeTruthy();
     expect(screen.queryByText('Old lunch')).toBeNull();
-    expect(screen.getByText(REFUSED.message)).toBeTruthy();
+    expect(screen.getAllByText('Swim')).toHaveLength(1);
+    expect(screen.getByText('Cancelled')).toBeTruthy();
+    expect(screen.getByText(`The upcoming meetups may be out of date. ${REFUSED.message}`)).toBeTruthy();
+  });
+
+  it('both halves refused after a load: the whole list stays', async () => {
+    answers(rows('Coffee'), rows('Old lunch'));
+    await open();
+    answers(REFUSED, REFUSED);
+    await press(screen.getByText('Create'));
+    await press(screen.getByText('finish creating'));
+    expect(screen.getByText('Coffee')).toBeTruthy();
+    expect(screen.getByText('Old lunch')).toBeTruthy();
+    expect(screen.getByText(`This list may be out of date. ${REFUSED.message}`)).toBeTruthy();
   });
 
   it('a refused refresh keeps the list that was loaded, says so, and offers Retry', async () => {
@@ -199,5 +240,60 @@ describe('Meetups list — the hour is the one the people chose', () => {
     await open();
     const order = screen.getAllByText(/^(Upcoming|In an hour|Past|An hour ago)$/).map((n) => n.props.children);
     expect(order).toEqual(['Upcoming', 'In an hour', 'Past', 'An hour ago']);
+  });
+
+  // 19:00 in Da Nang on 10 May is 05:00 in Los Angeles, where this phone is.
+  describe('a meetup of a trip in another time zone', () => {
+    /** Only the date is set: the timers stay real, for the renderer. */
+    const clockAt = (now: string) => jest.useFakeTimers({ now: new Date(now), doNotFake: [
+      'nextTick', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval',
+      'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'hrtime',
+    ] });
+    const dinner = () => {
+      const answer = list({ Dinner: '2031-05-10T19:00:00+00:00' });
+      (answer.data.meetups[0] as any).tripId = 't1';
+      return answer;
+    };
+    const sectionAt = async (now: string) => {
+      clockAt(now);
+      try {
+        answers(dinner(), rows());
+        await open();
+        return screen.getByText(/^(Upcoming|Past)$/).props.children;
+      } finally { await cleanup(); jest.useRealTimers(); }
+    };
+
+    it("is past once its hour has come there, not on this phone's clock", async () => {
+      mockTrips.mockResolvedValue([{ id: 't1', timezone: 'Asia/Ho_Chi_Minh' }]);
+      expect(await sectionAt('2031-05-10T11:59:00Z')).toBe('Upcoming');
+      expect(await sectionAt('2031-05-10T12:01:00Z')).toBe('Past');
+    });
+
+    it.each([
+      ['has no zone', () => Promise.resolve([{ id: 't1', timezone: null }])],
+      ['cannot be read', () => Promise.reject(new Error('offline'))],
+    ])("the trip %s: this phone's clock decides", async (_what, answer) => {
+      mockTrips.mockImplementation(answer);
+      expect(await sectionAt('2031-05-10T12:01:00Z')).toBe('Upcoming');
+      expect(await sectionAt('2031-05-11T02:01:00Z')).toBe('Past');
+    });
+
+    it('a day without an hour ends with that day there', async () => {
+      const day = rows('Beach');
+      Object.assign(day.data.meetups[0], { approximateDate: '2031-05-10', tripId: 't1' });
+      mockTrips.mockResolvedValue([{ id: 't1', timezone: 'Asia/Ho_Chi_Minh' }]);
+      clockAt('2031-05-10T18:00:00Z');
+      try {
+        answers(day, rows());
+        await open();
+        expect(screen.getByText('Past')).toBeTruthy();
+      } finally { await cleanup(); jest.useRealTimers(); }
+    });
+
+    it('no trip in the list: the trips are not asked', async () => {
+      answers(list({ Dinner: '2031-05-10T19:00:00+00:00' }), rows());
+      await open();
+      expect(mockTrips).not.toHaveBeenCalled();
+    });
   });
 });

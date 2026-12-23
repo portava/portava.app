@@ -1,0 +1,123 @@
+/**
+ * CB122 — an event shared from the message field, and the answer is lost.
+ *
+ * The message may be in the chat, so it is not called a failure, and the next try
+ * carries the same id. The confirm, the share client and the request are the real
+ * ones; only the network, the account and the dialog are synthetic.
+ */
+import { Alert } from 'react-native';
+import { act, waitFor } from '@testing-library/react-native';
+import { disposeObservedOwnerSession, seedObservedOwnerSession, observedOwnerAccessToken } from '../../../../services/__tests__/observedOwnerSessionFixture.ts';
+import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../../../services/discoveryViewerScope.ts';
+
+// NOTE: intentionally exhaustive — exercise the real observer against a controlled SDK.
+jest.mock('../../../../lib/supabase.ts', () => require('../../../../services/__tests__/observedAuthStub.ts'));
+let mockToken = '';
+jest.mock('../../../../services/apiToken.ts', () => ({ ...jest.requireActual('../../../../services/apiToken.ts'), freshToken: async () => mockToken }));
+
+import { confirmShareObject } from '../confirmShareObject.ts';
+import { newShareAttempts, type ShareAttempts } from '../../../../features/telegraph/sharing/shareAttempts.ts';
+
+const EVENT = { objectType: 'EVENT' as const, objectId: 'ev-lantern' };
+const LOOK = ['Not confirmed', 'We could not confirm it. Look in the chat before sending again.'];
+const lost = () => { throw new TypeError('Network request failed'); };
+const answer = (status: number, json: unknown) => () => ({ ok: status < 300, status, json: async () => json });
+const stored = answer(201, { id: 'm1' });
+const originalOrigin = process.env.EXPO_PUBLIC_API_BASE_URL;
+const originalFetch = global.fetch;
+let answers: (() => unknown)[];
+let bodies: Record<string, unknown>[];
+let alert: jest.SpyInstance;
+/** Of the chat that is open. */
+let attempts: ShareAttempts;
+
+beforeEach(() => {
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
+  mockToken = observedOwnerAccessToken('me', 's');
+  setDiscoveryViewerFromSession('me'); seedObservedOwnerSession('me', 's');
+  answers = []; bodies = []; attempts = newShareAttempts();
+  global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+    expect(url).toBe('https://api.test/api/threads/chat/share');
+    bodies.push(JSON.parse(String(init.body)));
+    return answers.shift()!();
+  }) as unknown as typeof fetch;
+  alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+});
+afterEach(() => {
+  alert.mockRestore(); global.fetch = originalFetch;
+  disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null);
+  if (originalOrigin === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL; else process.env.EXPO_PUBLIC_API_BASE_URL = originalOrigin;
+});
+
+/** Everything that was said, without the question itself. */
+const said = () => alert.mock.calls.filter(([title]) => title !== 'Share this event?').map((call) => call.slice(0, 2));
+/** A tap on the chip; returns the Share button of its question. */
+function tap(): () => void {
+  confirmShareObject('chat', EVENT, 'Share Event: Lantern Festival', attempts);
+  return alert.mock.calls.at(-1)![2].find((button: { text: string }) => button.text === 'Share').onPress;
+}
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+async function share() { tap()(); await settle(); }
+
+it('a lost answer is not called a failure, and the next try carries the same id', async () => {
+  answers = [lost, stored];
+  await share();
+  expect(said()).toEqual([LOOK]);
+  expect(JSON.stringify(said())).not.toMatch(/was not shared|try again/i);
+  await share();
+  expect(said()).toEqual([LOOK]);
+  expect(bodies[0]).toEqual({ ...EVENT, caption: null, clientId: expect.stringMatching(/^[A-Za-z0-9._:-]{8,64}$/) });
+  expect(bodies[1]).toEqual(bodies[0]);
+});
+
+it('a share after a confirmed one is a new message', async () => {
+  answers = [lost, stored, stored];
+  await share(); await share(); await share();
+  expect(bodies).toHaveLength(3);
+  expect(bodies[1]!.clientId).toBe(bodies[0]!.clientId);
+  expect(bodies[2]!.clientId).not.toBe(bodies[0]!.clientId);
+});
+
+it.each(['while the first is on its way', 'after the first has arrived'])('two quick taps make one message; the second question is answered %s', async (when) => {
+  let finish!: () => void;
+  answers = [() => new Promise((resolve) => { finish = () => resolve(stored()); }), stored];
+  const [first, second] = [tap(), tap()];
+  first();
+  await waitFor(() => expect(finish).toBeDefined());
+  if (when === 'while the first is on its way') second();
+  await act(async () => { finish(); });
+  await settle();
+  if (when !== 'while the first is on its way') second();
+  await settle();
+  expect(bodies).toHaveLength(1);
+  expect(said()).toEqual([]);
+});
+
+it('a mute that completes meanwhile does not make a stored share look like a failed one', async () => {
+  let finish!: () => void;
+  answers = [() => new Promise((resolve) => { finish = () => resolve(stored()); })];
+  tap()();
+  await waitFor(() => expect(finish).toBeDefined());
+  await act(async () => { invalidateDiscoveryCaches(); finish(); });
+  await settle();
+  expect(said()).toEqual([]);
+});
+
+it('somebody who signs in meanwhile is told nothing', async () => {
+  let fail!: () => void;
+  answers = [() => new Promise((_resolve, reject) => { fail = () => reject(new TypeError('Network request failed')); })];
+  tap()();
+  await waitFor(() => expect(fail).toBeDefined());
+  await act(async () => { setDiscoveryViewerFromSession('other'); seedObservedOwnerSession('other', 't'); fail(); });
+  await settle();
+  expect(said()).toEqual([]);
+});
+
+it.each([
+  ['with the reason of the server', answer(403, { error: 'forbidden', message: 'You cannot share this object' }), ['Could not send', 'You cannot share this object']],
+  ['that was made before anything was written', answer(503, { error: 'degraded_unavailable' }), ['Could not send', 'Something went wrong. Please try again.']],
+])('CONTROL: a definite refusal %s is one', async (_name, result, words) => {
+  answers = [result];
+  await share();
+  expect(said()).toEqual([words]);
+});
