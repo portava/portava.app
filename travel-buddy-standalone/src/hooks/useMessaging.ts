@@ -837,7 +837,7 @@ export function useLanguageSettings() {
 // ── Pending request poll ──────────────────────────────────────────────────────
 
 // The stream can discover the same revocation after a poll already cleared
-// the request. Only an explicit retry or a new session should resume reads.
+// the request. Recheck on foreground, stream resume, retry or a new session.
 // A missing request or a temporary outage is not a refused session.
 function requestRefused(result: { ok: boolean; errorKind?: string | null }) {
   return !result.ok && (result.errorKind === 'unauthenticated' || result.errorKind === 'forbidden');

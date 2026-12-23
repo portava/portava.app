@@ -2848,8 +2848,8 @@ check loosened, one map call site reverted — each reddened the suite; all rest
 - Client: `travel-buddy-standalone/src/services/circle.ts:475#export async function postNeedHelp(`;
   the button's handler `travel-buddy-standalone/src/components/circle/CheckInActions.tsx:74#async function alertHost(login: MessagingOwnerRequest) {`,
   offered to a member beside **Open Safe Return**
-  (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:140#{ text: 'Alert the host', onPress: () => { void alertHost(login); }, style: 'destructive' },`).
-  A host is offered Safe Return only (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:118#if (isHost) {`)
+  (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:149#{ text: 'Alert the host', onPress: () => { void alertHost(login); }, style: 'destructive' },`).
+  A host is offered Safe Return only (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:127#if (isHost) {`)
   — the alert would reach nobody but themselves. The screen passes the role in:
   `travel-buddy-standalone/app/circle-presence.tsx:441#isHost={isHostParam}`.
 - A confirmed refusal (including a recognized 429 or 403) shows **Alert not sent**. A timeout or uncertain outcome shows **Alert status unknown**. An acknowledgement shows **Alerting your host**.

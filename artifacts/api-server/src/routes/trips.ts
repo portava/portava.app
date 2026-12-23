@@ -2690,6 +2690,9 @@ async function writeTimeline(client: SupabaseClient, tripId: string,
   for (const row of changes) {
     const result = await move(row.id, row.before, row.after, row.stamp);
     if (result !== "ok") {
+      // The last write may have committed before its reply was lost. Only
+      // undo it if both our stamp and our requested position are still there.
+      if (result === "failed") await move(row.id, row.after, row.before, stamp);
       let restored = true;
       for (const prior of applied.reverse()) {
         if (await move(prior.id, prior.after, prior.before, stamp) !== "ok") restored = false;

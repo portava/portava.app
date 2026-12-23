@@ -60,6 +60,7 @@ interface Trip   { id: string; owner_id: string; plan_edit_permission?: string;
                    start_date?: string | null; end_date?: string | null }
 
 interface State {
+  afterPlanUpdate?: () => void;
   beforePlanUpdate?: () => string | undefined;
   users:           Record<string, { id: string } | null>;
   trips:           Trip[];
@@ -203,6 +204,7 @@ function makeFakeClient(state: State) {
       if (failure) return { data: null, error: { message: failure } };
       const changed = getSource().filter((row: any) => filters.every(f => f(row)));
       for (const row of changed) Object.assign(row, _updatePayload);
+      if (table === "trip_plan_items") state.afterPlanUpdate?.();
       return { data: _selectCols ? changed : null, error: null };
     }
 
@@ -992,13 +994,16 @@ describe("the plan-item PATCH's flag-off twin is held to §3.3: refused arrows, 
 });
 
 describe("Timeline manual order", () => {
-  for (const scenario of ["failure", "throw", "conflict", "restore race"]) {
+  for (const scenario of ["failure", "throw", "lost reply", "conflict", "restore race"]) {
     it("timeline compensates earlier writes on " + scenario, async () => {
       const s = stateWithThreeItems({ [ALICE_ID]: "owner" });
       s.trip_plan_items.forEach((row, i) => { row.sort_order = i; });
       let writes = 0;
+      s.afterPlanUpdate = () => {
+        if (scenario === "lost reply" && writes === 2) throw new Error("committed but reply lost");
+      };
       s.beforePlanUpdate = () => {
-        if (++writes !== 2) return;
+        if (++writes !== 2 || scenario === "lost reply") return;
         if (scenario === "throw") throw new Error("interrupted");
         if (scenario === "conflict") { s.trip_plan_items[0].sort_order = 8; return; }
         if (scenario === "restore race") s.trip_plan_items[2].updated_at = "2026-12-20T01:00:00Z";
@@ -1010,7 +1015,7 @@ describe("Timeline manual order", () => {
           orderedItemIds: [ITEM_ID_3, ITEM_ID_1, ITEM_ID_2], timeline: true,
         });
         assert.equal(result.status, scenario === "conflict" ? 409 : 503);
-        assert.equal(writes, 3);
+        assert.equal(writes, scenario === "conflict" ? 3 : 4);
         assert.deepEqual(s.trip_plan_items.map(row => row.sort_order),
           [scenario === "conflict" ? 8 : 0, 1, scenario === "restore race" ? 0 : 2]);
       } finally { await close(); }

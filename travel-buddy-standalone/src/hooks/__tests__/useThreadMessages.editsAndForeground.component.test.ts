@@ -421,13 +421,17 @@ describe('outgoing request after a refusal', () => {
       expect(result.current.pending).toBeNull();
       expect(result.current.error).toBeTruthy();
       expect(mockGetOutgoing).toHaveBeenCalledTimes(2);
-      for (const type of ['access.revoked', 'stream.resumed', 'request.cancelled']) await emit(type);
-      await act(async () => { await jest.advanceTimersByTimeAsync(14_000); });
+      for (const type of ['access.revoked', 'request.cancelled']) await emit(type);
       expect(mockGetOutgoing).toHaveBeenCalledTimes(2);
+      await emit('stream.resumed');
+      expect(mockGetOutgoing).toHaveBeenCalledTimes(3);
+      expect(result.current.pending).toBeNull();
+      await act(async () => { await jest.advanceTimersByTimeAsync(14_000); });
+      expect(mockGetOutgoing).toHaveBeenCalledTimes(3);
       mockGetOutgoing.mockResolvedValueOnce({ ok: true, data: { pending: false, requestId: null } });
       await act(async () => { await result.current.reload(); });
       expect(result.current.pending).toBe(false);
-      expect(mockGetOutgoing).toHaveBeenCalledTimes(3);
+      expect(mockGetOutgoing).toHaveBeenCalledTimes(4);
     } finally { jest.useRealTimers(); }
   });
   it('still retries a temporary failure when the stream resumes', async () => {

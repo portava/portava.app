@@ -72,11 +72,20 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
   // broadcast to members. A refusal is shown as a refusal, never as "sent".
   const alertPending = React.useRef(false);
   async function alertHost(login: MessagingOwnerRequest) {
-    if (alertPending.current || !login.isCurrent()) return;
+    if (alertPending.current) return;
+    if (!login.isCurrent()) {
+      showNeedHelpFailure(null, { reason: 'login_changed' });
+      return;
+    }
     alertPending.current = true;
     setAlerting(true);
     try {
-      const res = await postNeedHelp(contextType, contextId, undefined, login);
+      // A token lookup may invalidate its own request after timeout. Keep
+      // the dialog bound to the original login across independent attempts.
+      let valid = true;
+      const res = await postNeedHelp(contextType, contextId, undefined, {
+        ...login, isCurrent: () => valid && login.isCurrent(), invalidate: () => { valid = false; },
+      });
       if (!login.isCurrent()) return;
       if (res.ok) {
         onHostAlerted?.();
