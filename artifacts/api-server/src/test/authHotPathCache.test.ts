@@ -1020,6 +1020,40 @@ describe("D32-1 — a sensitive route checks now; an ordinary one keeps its 30 s
     }
   });
 
+  it("a silent sign-in check refuses at four seconds and never caches a late answer", async t => {
+    t.mock.timers.enable({apis:["Date","setTimeout"],now:Date.now()});
+    const {client,w} = setup();
+    const token = jwt({exp:inSeconds(3600)});
+    let finish!: (v:unknown) => void;
+    client.auth.getUser = () => new Promise(resolve => {finish = resolve;});
+    const pending = sensitive(token);
+    t.mock.timers.tick(4000);
+    const result = await pending;
+    assert.deepEqual([result.status, result.body.reason], [503,"sign_in_unchecked"]);
+    finish({data:{user:w.user},error:null});
+    await Promise.resolve();
+    assert.deepEqual(_hotPathCacheContentsForTest().tokenKeys, []);
+    assert.equal(w.gateReads,0);
+  });
+
+  it("account state uses only the time left after token verification", async t => {
+    t.mock.timers.enable({apis:["Date","setTimeout"],now:Date.now()});
+    const {client,w} = setup();
+    const token = jwt({exp:inSeconds(3600)});
+    client.auth.getUser = async () => {
+      t.mock.timers.tick(3500);
+      return {data:{user:w.user},error:null};
+    };
+    const never = new Promise(() => {});
+    const query:any = new Proxy({}, {get:(_,key) => key === "then" ? never.then.bind(never) : () => query});
+    client.from = () => query;
+    const pending = sensitive(token);
+    for (let i=0;i<20;i++) await Promise.resolve();
+    t.mock.timers.tick(500);
+    const result = await pending;
+    assert.deepEqual([result.ok,result.status], [false,503]);
+  });
+
   it("only positive evidence counts as no answer", () => {
     for (const error of [...OUTAGES, { status: 500 }, { status: 408 }, { name: "AuthUnknownError" }]) assert.equal(authServiceDidNotAnswer(error), true, JSON.stringify(error));
     for (const error of [null, undefined, { message: "invalid JWT" }, { status: 401 }, { status: 403 }, { name: "AuthSessionMissingError", status: 400 }, { code: "user_banned", status: 500 }])

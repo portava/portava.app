@@ -97,6 +97,13 @@ describe("watchStreamSession", () => {
     });
   }
 
+  it("two checks that never settle drop the stream without claiming sign-out", async () => {
+    answer = new Promise(() => {});
+    const s = watch();
+    for (let i = 0; i < 6 && !s.ended.length; i++) await s.period();
+    assert.deepEqual([s.ended,asked], [["drop"],2]);
+  });
+
   it("a good answer in between starts the count again", async () => {
     const s = watch();
     for (const next of [SILENT, OK, SILENT, OK]) { answer = next; const target = asked + 1; while (asked < target) await s.period(); }
