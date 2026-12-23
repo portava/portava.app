@@ -873,10 +873,18 @@ nothing has to run for that. Hence "no longer on the outing".
 
 Open, and said plainly:
 
-- No database has run the draft yet. The nine cases run only on GitHub.
-- The trigger for a PAIRED request (`trail_mixed_recoveries.stopped_for`) is
-  written but not exercised: the test world has no pair. The three reasons are
-  tested through the one writer it calls.
+- The draft has run on GitHub only (PostgreSQL 16). Run 51223212671: the first
+  nine cases passed. Run 51241690636: those nine and the two cases of a
+  withdrawal hold passed; the case of a PAIRED request failed in its own setup
+  and was corrected, and has not passed anywhere yet.
+- Review N79, for the release: the draft creates the trigger for a paired
+  request only when `trail_mixed_recoveries.stopped_for` exists, and SKIPS it
+  silently otherwise. Installed before the paired expiry change, everything
+  installs without an error and nobody in a paired request is ever told that
+  it stopped. The numbered migration has to come after the paired expiry
+  migration, stop with an error when the column is missing, and check at its
+  end that all three triggers exist; its regression test installs the notices
+  without the column and expects the error. Numbering and order are Codex's.
 - A request without a payment carries no stored reason, and a refused worker
   ends it the same way as a removed coordinator (review N71). The draft says
   "not sent in time" only when the 15 minutes are over and no worker held the

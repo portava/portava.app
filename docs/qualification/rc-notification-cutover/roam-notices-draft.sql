@@ -9,6 +9,12 @@
 -- It installs ON TOP of Codex's rehearsal fixtures, which it does not change:
 --   src/test/db/fixtures/bookingRoamExpiryRehearsal.sql    (roam_core_jobs.enqueued_at, roam_end_unsubmitted)
 --   src/test/db/fixtures/bookingPairedExpiryRehearsal.sql  (trail_mixed_recoveries.stopped_for), where present
+-- ORDER MATTERS (review N79): the trigger for a paired request is created only
+-- when trail_mixed_recoveries.stopped_for exists, and is SKIPPED WITHOUT AN ERROR
+-- otherwise. Installed before the paired expiry change, nobody in a paired
+-- request is ever told that it stopped. The numbered migration must come after
+-- that change, raise when the column is missing, and check that all three
+-- triggers exist.
 -- Migrations 4253, 4257 and 4391 are not edited: the reader is patched in place,
 -- the way 4391 patches its functions, and the patch refuses to install when the
 -- text it expects is not there.
