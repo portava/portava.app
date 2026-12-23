@@ -522,6 +522,41 @@ describe('a report, an early end and a flag', () => {
     expect(mockBack).toHaveBeenCalledTimes(1);
   });
 
+  it.each<[string, () => Promise<void>, number]>([
+    ['a report', () => submit('Report traveller', 'Refused to pay agreed amount', 'Submit report'), 200],
+    ['a report that failed', () => submit('Report traveller', 'Refused to pay agreed amount', 'Submit report'), 500],
+    ['an end', () => submit('End booking early', 'I feel unsafe', 'End booking now'), 200],
+    ['an end that was refused', () => submit('End booking early', 'I feel unsafe', 'End booking now'), 409],
+    ['a cash flag', async () => { await pick('Flag unpaid cash balance'); await choose('Flag it'); }, 200],
+    ['a report of an extra guest', async () => { await pick('Flag unapproved extra guest'); await choose('Flag it'); }, 200],
+  ])('%s that is answered after the login changed: another account reads nothing of it, a person who is signed out how to get help', async (_, act_, status) => {
+    for (const next of ['somebody-else', null]) {
+      setDiscoveryViewerFromSession('me');
+      let done!: (r: unknown) => void;
+      answer = () => new Promise((resolve) => { done = resolve; });
+      await open([running()]);
+      await act_();
+      const told = alerts().length;
+      await act(async () => { setDiscoveryViewerFromSession(next); });
+      await act(async () => { done(reply(status, status === 200 ? { ok: true } : { error: status === 409 ? 'invalid_transition' : 'db_error' })); await jest.advanceTimersByTimeAsync(0); });
+      await pass(0);
+      expect(alerts().slice(told).map((a) => a[0])).toEqual(next ? [] : ['You are signed out']);
+      await screen.unmount();
+    }
+  });
+
+  it('the login changes while a refused end is read again: another account reads nothing of it', async () => {
+    await open([running()]);
+    let done!: (r: unknown) => void;
+    answer = () => { read = () => new Promise((resolve) => { done = resolve; }); return reply(409, { error: 'invalid_transition' }); };
+    await submit('End booking early', 'I feel unsafe', 'End booking now');
+    const told = alerts().length;
+    await act(async () => { setDiscoveryViewerFromSession('somebody-else'); });
+    await act(async () => { done(reply(200, buddyRequestsAnswer([over()], Date.now()))); await jest.advanceTimersByTimeAsync(0); });
+    await pass(0);
+    expect(alerts().slice(told)).toEqual([]);
+  });
+
   it('after a cash flag the session is still the one of now', async () => {
     await open([running()]);
     answer = () => { rows = [{ ...rows[0]!, status: 'disputed' }]; return reply(200, { ok: true, disputed: true }); };

@@ -107,6 +107,27 @@ it('the traveller reads that the session is over and can send the report again',
   expect(mockReplace).toHaveBeenCalledTimes(1);
 });
 
+const UNCLEAR: Answer = [503, { error: 'degraded_unavailable' }];
+it('a report whose second try has no clear answer: both pages say that the session is over', async () => {
+  exits = [LOST, UNCLEAR];
+  await render(<RentABuddyActive />);
+  await pass(0);
+  await act(async () => { fireEvent.press(screen.getByTestId('active-emergency-phrase')); await jest.advanceTimersByTimeAsync(0); });
+  await act(async () => { fireEvent.press(screen.getByTestId('phrase-option-end_booking')); await jest.advanceTimersByTimeAsync(1500); });
+  expect(alerts().at(-1)!.slice(0, 2)).toEqual(['Session ended, report unconfirmed', expect.stringMatching(/session is over\. We could not confirm whether/)]);
+  expect(alerts().at(-1)![2].map((b) => b.text)).toEqual(['Not now', 'Call emergency services', 'Send it again']);
+  await screen.unmount();
+
+  exits = [LOST, UNCLEAR];
+  await render(<BuddySafetyTools />);
+  await pass(0);
+  await fireEvent.press(screen.getByLabelText('End booking early'));
+  await fireEvent.press(screen.getByText('I feel unsafe'));
+  await act(async () => { fireEvent.press(screen.getByText('End booking now')); await jest.advanceTimersByTimeAsync(1500); });
+  expect(alerts().at(-1)!.slice(0, 2)).toEqual(['Booking ended, report unconfirmed', expect.stringMatching(/session is over\. We could not confirm whether/)]);
+  expect(alerts().at(-1)![2].map((b) => b.text)).toEqual(['Not now', 'Send it again']);
+});
+
 it('the Buddy reads the same, and the second try carries the same words', async () => {
   exits = [LOST, LOST, STORED];
   await render(<BuddySafetyTools />);
@@ -171,6 +192,29 @@ it('keeps a confirmed exit when the report retry has no clear answer', async () 
   await pass(1500);
   expect(await result).toEqual({ok:false, error:'exit_report_unconfirmed'});
   expect(reasons).toHaveLength(2);
+});
+
+it('sends nothing when the login changed before the request could go out', async () => {
+  const [sent, answered] = [jest.fn(), global.fetch];
+  global.fetch = ((...a: Parameters<typeof fetch>) => { sent(a[0]); return answered(...a); }) as never;
+  for (const send of [() => feelUnsafe('bk-1'), () => triggerEmergencyPhrase('bk-1'), () => endBookingEarly('bk-1', 'unsafe_behavior')]) {
+    mockCurrent.mockReturnValue(true);
+    const result = send();
+    mockCurrent.mockReturnValue(false); // the token is still being fetched
+    await pass(2000);
+    expect(await result).toMatchObject({ ok: false, error: 'unauthenticated' });
+  }
+  expect(sent).not.toHaveBeenCalled();
+});
+
+it('the end of a session is answered for after fifteen seconds, half the time of another change, and is not said to have failed', async () => {
+  global.fetch = (() => new Promise(() => {})) as never;
+  const settled = jest.fn();
+  void endBookingEarly('bk-1', 'unsafe_behavior').then(settled);
+  await pass(14_900);
+  expect(settled).not.toHaveBeenCalled();
+  await pass(100);
+  expect(settled).toHaveBeenCalledWith(expect.objectContaining({ ok: false, error: 'no_answer' }));
 });
 
 it('does not send a report from a replacement account', async () => {
@@ -239,6 +283,25 @@ describe('the emergency phrase and "I feel unsafe" of the traveller', () => {
       expect(screen.queryByText('Are you okay?')).toBeNull();
       expect(alerts().slice(told).map((a) => a.slice(0, 2))).toEqual(next ? [] : [['You are signed out', 'If you are in danger, call local emergency services now.']]);
       if (!next) expect(alerts().at(-1)![2].map((b) => b.text)).toContain('Call emergency services');
+      await screen.unmount();
+    }
+  });
+
+  it.each([['end_booking', 200], ['end_booking', 409], ['end_booking', 500], ['contact_support', 200], ['contact_support', 500]] as const)('the choice %s, answered with %i after the login changed: another account reads nothing of it and stays where it is', async (option, status) => {
+    const server = global.fetch;
+    for (const next of ['somebody-else', null]) {
+      global.fetch = server;
+      setDiscoveryViewerFromSession('me');
+      await start('phrase', async () => reply(200, { prompt: 'Are you okay?', options: [{ id: option, label: 'Choose' }] }));
+      let done!: (r: unknown) => void;
+      global.fetch = (() => new Promise((resolve) => { done = resolve; })) as never;
+      await act(async () => { fireEvent.press(screen.getByTestId(`phrase-option-${option}`)); await jest.advanceTimersByTimeAsync(1); });
+      const told = alerts().length;
+      await act(async () => { setDiscoveryViewerFromSession(next); });
+      await act(async () => { done(reply(status, status === 200 ? { ok: true } : { error: status === 409 ? 'invalid_transition' : 'db_error' })); });
+      await pass(1);
+      expect(alerts().slice(told).map((a) => a[0])).toEqual(next ? [] : ['You are signed out']);
+      expect(mockReplace).not.toHaveBeenCalled();
       await screen.unmount();
     }
   });
@@ -375,6 +438,48 @@ describe('the alert of the traveller, whatever the screen shows', () => {
     await act(async () => { alerts().at(-1)![2].find((b) => b.text === 'Send it')!.onPress!(); });
     await pass(1);
     expect(posts.at(-1)).toEqual(['/safety/alert', expect.objectContaining({ bookingId: 'bk-2', guessed: false })]);
+  });
+
+  it('another meeting can still be named after the session was ended, whether its report is with the safety team or not', async () => {
+    for (const ends of [[reply(200, { ok: true })], [reply(500, { error: 'report_not_stored' }), reply(500, { error: 'report_not_stored' })], [reply(500, { error: 'report_not_stored' }), reply(503, { error: 'degraded_unavailable' })]]) {
+      const queue = [...ends];
+      await start(async () => reply(200, { booking: BOOKING }), (p) => (p.endsWith('end-early') ? queue.shift() : reply(200, { ok: true, about: { ...NAMES, others: [EVE] } })));
+      await press(); await pass(1_500);
+      expect(queue).toEqual([]);
+      expect(alerts().at(-1)!.slice(0, 2)).toEqual(['The session has ended', expect.stringMatching(/^Our safety team has your alert\. It names your session with Bo on .* If you are in danger, call local emergency services now\.$/)]);
+      expect(alerts().at(-1)![2].map((b) => b.text)).toEqual(['OK', 'It is about another one', 'Call emergency services']);
+      await screen.unmount();
+    }
+  });
+
+  it.each([200, 403, 409])('the end after an alert, answered with %i after the login changed: another account reads nothing of it, a person who is signed out how to get help', async (status) => {
+    for (const next of ['somebody-else', null]) {
+      setDiscoveryViewerFromSession('me');
+      let done!: (r: unknown) => void;
+      await start(async () => reply(200, { booking: BOOKING }), (p) => (p.endsWith('end-early') ? new Promise((resolve) => { done = resolve; }) : reply(200, { ok: true, about: NAMES })));
+      await press();
+      const told = alerts().length;
+      await act(async () => { setDiscoveryViewerFromSession(next); });
+      await act(async () => { done(reply(status, status === 200 ? { ok: true } : { error: status === 409 ? 'invalid_transition' : 'forbidden' })); });
+      await pass(1);
+      expect(alerts().slice(told).map((a) => a[0])).toEqual(next ? [] : ['You are signed out']);
+      await screen.unmount();
+    }
+  });
+
+  it('the login changes while an end that was refused is read again: another account reads nothing of it', async () => {
+    let again: ((r: unknown) => void) | undefined, refused = false;
+    await start(() => (refused ? new Promise((resolve) => { again = resolve; }) : Promise.resolve(reply(200, { booking: BOOKING }))), (p) => {
+      if (!p.endsWith('end-early')) return reply(200, { ok: true, about: NAMES });
+      refused = true; return reply(409, { error: 'invalid_transition' });
+    });
+    await press(); await pass(1);
+    expect(again).toBeDefined();
+    const told = alerts().length;
+    await act(async () => { setDiscoveryViewerFromSession('somebody-else'); });
+    await act(async () => { again!(reply(200, { booking: { ...BOOKING, status: 'completed' } })); });
+    await pass(1);
+    expect(alerts().slice(told)).toEqual([]);
   });
 
   it('a session that was started after the screen read it can be ended from the answer to the alert', async () => {

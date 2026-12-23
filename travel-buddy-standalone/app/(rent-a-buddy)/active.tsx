@@ -364,13 +364,13 @@ export default function RentABuddyActive() {
 
   /** The server refused to end it: read it again, and say what is true. `told`: the news of an alert, which this dialog can push away, so it is said again. */
   const sayWhyNotEnded = async (told?: Told | null) => {
-    const { title, text, cancel } = whyNotEnded((await load())?.status);
+    const account = currentAccountKey(), { title, text, cancel } = whyNotEnded((await load())?.status); if (loginEnded(account)) return;
     Alert.alert(title, `${told ? `${told.said} ` : ''}${text} ${DANGER}`, [{ text: 'OK' }, ...(told?.another.length ? told.another : cancel ? [{ text: 'Open the booking', onPress: () => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } }) }] : []), callForHelp]);
   };
 
   /** Ends the session after an alert, and says what became of it. `told`: the news of the alert, which this dialog can push away, so it is said again. */
   const endAfterAlert = async (told?: Told | null) => {
-    const res = await endBookingEarly(bookingId, 'unsafe_behavior').catch(() => ({ ok: false as const, error: 'no_answer' }));
+    const account = currentAccountKey(), res = await endBookingEarly(bookingId, 'unsafe_behavior').catch(() => ({ ok: false as const, error: 'no_answer' })); if (loginEnded(account)) return;
     // Over, or over without this second report: the alert says why.
     if (res.ok || res.error === 'report_not_stored' || res.error === 'exit_report_unconfirmed') { Alert.alert('The session has ended', `${told ? `${told.said} ` : ''}${DANGER}`, [{ text: 'OK' }, ...(told?.another ?? []), callForHelp]); void load(); return; }
     if (res.error === 'invalid_transition') { await sayWhyNotEnded(told); return; }
@@ -381,7 +381,7 @@ export default function RentABuddyActive() {
     setPhrasePrompt(null);
     if (id === 'ok') { await recordCheckIn('check_ok', "Glad you're okay. Recorded privately."); return; }
     if (id === 'end_booking') {
-      const r = await endBookingEarly(bookingId, 'emergency_phrase');
+      const account = currentAccountKey(), r = await endBookingEarly(bookingId, 'emergency_phrase'); if (loginEnded(account)) return;
       if (r.ok) {
         Alert.alert('Session ended', 'The session has been ended and our safety team can see why.');
         router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } });
@@ -399,7 +399,7 @@ export default function RentABuddyActive() {
       return;
     }
     if (id === 'contact_support') {
-      const r = await reportBooking(bookingId, { reason: 'safety_concern' });
+      const account = currentAccountKey(), r = await reportBooking(bookingId, { reason: 'safety_concern' }); if (loginEnded(account)) return;
       Alert.alert(
         r.ok ? 'Support contacted' : noReply(r) ? 'No reply yet' : 'Could not reach support',
         r.ok ? 'Our safety team will review this session.' : `${noReply(r) ? 'Your report may or may not have arrived. ' : ''}Please call emergency services if you are in danger.`,

@@ -15,7 +15,7 @@ import {
   type AlertAbout, type BuddyBooking, bookingErrorCopy
 } from '../../../src/services/rentABuddy';
 import { describeSafetyBooking, hasBegun, pickSafetyBooking, rankSafetyBookings, whyNotEnded, type NamedBooking as Named, type SafetyChoice } from '../../../src/services/rentABuddySafetyBooking'; import { changeNotice } from '../../../src/services/rentABuddyBookingErrors'; import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
-import { alertChanged, alertCount, alertStarted, useEmergencyAlerts } from '../../../src/components/rentabuddy/emergencyAlerts'; import { ANOTHER, DANGER, EmergencyStrip, NOT_SURE, askAfterEarlier, askOther, callForHelp, fromAnswer, sendAlert, waitingAlerts } from '../../../src/components/rentabuddy/SafetyAlertPanel'; import { currentAccountKey } from '../../../src/services/observedOwnerSnapshot';
+import { alertChanged, alertCount, alertStarted, useEmergencyAlerts } from '../../../src/components/rentabuddy/emergencyAlerts'; import { ANOTHER, DANGER, EmergencyStrip, NOT_SURE, askAfterEarlier, askOther, callForHelp, fromAnswer, loginEnded, sendAlert, waitingAlerts } from '../../../src/components/rentabuddy/SafetyAlertPanel'; import { currentAccountKey } from '../../../src/services/observedOwnerSnapshot';
 
 const REPORT_AGAIN = 'Portava did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm.';
 
@@ -274,7 +274,7 @@ export default function BuddySafetyTools() {
   }
 
   const handleReport = (reason: string, detail: string) => { setReportOpen(null); return sendAbout(reportOpen ?? showNow(), 'Sending your report…', async (found) => {
-    const res = await reportBooking(found.booking.id, { reason, details: detail || undefined });
+    const account = currentAccountKey(), res = await reportBooking(found.booking.id, { reason, details: detail || undefined }); if (loginEnded(account)) return; // nothing of this is told to another account
     if (res.ok) {
       Alert.alert('Report submitted', `Thank you for reporting. Our safety team will review it. It is about ${describeSafetyBooking(found)}.`);
     } else {
@@ -293,14 +293,14 @@ export default function BuddySafetyTools() {
       ]);
       return;
     }
-    const res = await endBookingEarly(found.booking.id, detail ? `${reason}: ${detail}` : reason);
+    const account = currentAccountKey(), res = await endBookingEarly(found.booking.id, detail ? `${reason}: ${detail}` : reason); if (loginEnded(account)) return;
     if (res.ok) {
       Alert.alert(
         'Booking ended early',
         `${found.booking.travelerName ? `Your session with ${found.booking.travelerName}` : 'The booking'} has been ended and your note recorded. No penalties apply when safety is the reason.`,
         [{ text: 'OK', onPress: leave }],
       );
-    } else if (res.error === 'invalid_transition') { const read = (await readActive()) !== undefined, { title, text, cancel } = whyNotEnded(read ? lastRead.current?.bookings.find((b) => b.id === found.booking.id)?.status ?? '' : undefined); // refused: read again, and say what is true
+    } else if (res.error === 'invalid_transition') { const read = (await readActive()) !== undefined; if (loginEnded(account)) return; const { title, text, cancel } = whyNotEnded(read ? lastRead.current?.bookings.find((b) => b.id === found.booking.id)?.status ?? '' : undefined); // refused: read again, and say what is true
       Alert.alert(title, `${text} ${DANGER}`, [{ text: 'OK' }, ...(cancel ? [{ text: 'Open the booking', onPress: () => openBooking(found) }] : []), callForHelp]);
     } else if (res.error === 'report_not_stored' || res.error === 'exit_report_unconfirmed') { Alert.alert(res.error === 'exit_report_unconfirmed' ? 'Booking ended, report unconfirmed' : 'Booking ended, report not sent', bookingErrorCopy(res.error), [{ text: 'Not now', style: 'cancel', onPress: leave }, { text: 'Send it again', onPress: () => { void during('Ending the booking…', () => endNow(found, reason, detail)); } }]); } else {
       Alert.alert(...changeNotice(res, 'Could not end booking', 'Please try again.', `Portava did not answer, so the booking may or may not have ended. You can end it again. ${DANGER}`));
@@ -329,7 +329,7 @@ export default function BuddySafetyTools() {
           text: 'Flag it',
           style: 'destructive',
           onPress: () => sendAbout(shown, 'Flagging the unpaid balance…', async (found) => {
-            const res = await confirmCashBalance(found.booking.id, false); void readActive(); // it is a dispute now, and still the session of now
+            const account = currentAccountKey(), res = await confirmCashBalance(found.booking.id, false); if (loginEnded(account)) return; void readActive(); // it is a dispute now, and still the session of now
             if (res.ok && res.data?.disputed === false) {
               Alert.alert('Saved, but no dispute opened', 'Your answer is saved. It did not open a dispute. Open the booking to see its status.');
             } else if (res.ok) {
@@ -353,7 +353,7 @@ export default function BuddySafetyTools() {
         {
           text: 'Flag it',
           onPress: () => sendAbout(shown, 'Reporting the extra guest…', async (found) => {
-            const res = await reportBooking(found.booking.id, { reason: 'Unapproved extra guest', details: 'Flagged from Safety Tools.' });
+            const account = currentAccountKey(), res = await reportBooking(found.booking.id, { reason: 'Unapproved extra guest', details: 'Flagged from Safety Tools.' }); if (loginEnded(account)) return;
             if (res.ok) {
               Alert.alert('Flagged', `The unapproved guest has been reported. It is about ${describeSafetyBooking(found)}.`);
             } else {
