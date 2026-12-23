@@ -137,7 +137,7 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
     // Confirmed: nothing is left to do, and the notice goes (review N69).
     assert.deepEqual(await seenBy(s), { booker: [], guest: [], outsider: [] });
     // Review N72: the host moves the meeting. The group must confirm again, for the meeting; the notice about the hosts stays away.
-    const move = await s.hostAction("move", { meeting: "North gate", meetUntil: new Date(Date.now() + 64 * 60_000).toISOString() });
+    const move = await s.hostAction("move", { meeting: "North gate", meetUntil: new Date(Date.now() + 64 * 60_000).toISOString(), checkpoint: await hosts.checkpoint() }); // review N78: the outing is past checkpoint 1 by now
     assert.equal(move.outcome, "moved", JSON.stringify(move));
     assert.equal(await w.root.one<string>("SELECT state FROM public.roam_parties WHERE outing_id=$1 AND request_id=$2", [s.outing, s.link]), "reconfirm");
     assert.deepEqual(await seenBy(s), { booker: [], guest: [], outsider: [] });

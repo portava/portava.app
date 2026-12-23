@@ -880,6 +880,10 @@ Open, and said plainly:
   job; every other case gets the neutral "Request not completed", which names
   no reason and does not claim that nothing was requested. The exact repair is
   Codex's: `roam_end_unsubmitted` is told why and passes it on.
+- If the coordinator is removed after the 15 minutes but before a worker looks
+  at the job, the sender reads "not sent in time, send it again", although the
+  members' approvals are needed again. It goes away when Codex passes the
+  reason.
 - A job that ends as `fenced` tells nobody (review N76).
 - No rollback script. A rollback removes, in this order: the rows with the six
   new topics, the three triggers, their functions and `roam_notify_stopped`,
