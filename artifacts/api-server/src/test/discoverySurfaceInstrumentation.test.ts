@@ -107,6 +107,7 @@ function gemRow(n: number, overrides: Record<string, any> = {}): Record<string, 
 
 function makeClient(opts: {
   gems?:  any[];
+  tables?: Record<string, any[]>;
   flags?: Record<string, boolean>;
 } = {}) {
   const inserts: Array<{ table: string; rows: any[] }> = [];
@@ -117,6 +118,7 @@ function makeClient(opts: {
     blocks:      [],
     rank_events: [],
     events:      [],
+    ...opts.tables,
   };
 
   function flagBuilder() {
@@ -461,3 +463,60 @@ for (const path of ["/hidden-gems/nearby", "/map/search", "/map/projection"]) {
     }
   });
 }
+
+describe("Discovery count audience", () => {
+  async function count(authorization?: string, tables: Record<string, any[]> = {}) {
+    const {default: router, _injectTestCacheEntry, _clearTestCacheEntry} = await import("../routes/discovery.js");
+    const handler = router.stack.find(l => l.route?.path === "/discovery/counts")?.route?.stack[0]?.handle;
+    assert.ok(handler);
+    const f = makeClient({tables:{discovery_places:[{
+      id:"90000000-0000-4000-a000-000000000123",name:"Diner",city:"Audience",status:"active",
+      submitted_by:BOB_ID,primary_category:"food",place_type:"restaurant",source:"traveler",
+    }],...tables}});
+    const keys = ["places","food","nightlife","activities","events","beaches","transport"].map(cat => "audience:"+cat+":10");
+    for (const key of keys) _injectTestCacheEntry(key,[]);
+    _setTestClient(f.client,true);
+    const req = {method:"GET",headers:authorization ? {authorization} : {},
+      query:{destination:"Audience",lat:String(LAT),lng:String(LNG)},log:{warn(){},info(){},error(){}}};
+    const headers: Record<string,string> = {};
+    let status=200, body:any;
+    const res = {
+      set(k:string,v:string){headers[k.toLowerCase()]=v;return this;},
+      vary(k:string){headers.vary=k;return this;},
+      status(n:number){status=n;return this;},json(b:unknown){body=b;return this;},
+    };
+    try {
+      await handler(req as unknown as express.Request,res as unknown as express.Response,() => assert.fail("unexpected fallthrough"));
+      assert.equal(f.serveRows().length,0);
+      return {headers,status,body};
+    } finally {
+      for (const key of keys) _clearTestCacheEntry(key);
+      _setTestClient(null as any,false);
+    }
+  }
+
+  it("applies either block direction and mutes on warm provider reads", async () => {
+    const bearer = "Bearer alice-token";
+    assert.equal((await count(bearer)).body.counts.food,1);
+    const exclusions: Record<string,any[]>[] = [
+      {blocks:[{blocker_id:ALICE_ID,blocked_id:BOB_ID}]},
+      {blocks:[{blocker_id:BOB_ID,blocked_id:ALICE_ID}]},
+      {user_mutes:[{muter_id:ALICE_ID,muted_id:BOB_ID}]},
+    ];
+    for (const tables of exclusions) assert.equal((await count(bearer,tables)).body.counts.food,0);
+  });
+  it("does not share viewer counts or fall back to guest numbers on invalid credentials", async () => {
+    assert.equal((await count("Bearer invalid")).status,401);
+    const viewer = await count("Bearer alice-token");
+    assert.equal(viewer.headers["cache-control"],"private, no-store");
+    const guest = await count();
+    assert.equal(guest.body.counts.food,1);
+    assert.equal(guest.headers.vary,"Authorization");
+    assert.equal(guest.headers["cache-control"],"public, max-age=300");
+  });
+  it("refuses unknown exclusion lists without inventing zero counts", async () => {
+    const failure = await count("Bearer alice-token",{blocks:[{}]});
+    assert.equal(failure.body.refusal.coverage,"nothing");
+    assert.deepEqual(failure.body.counts,{});
+  });
+});

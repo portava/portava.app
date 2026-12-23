@@ -2434,8 +2434,8 @@ function decodeOffset(cursor: string): number {
  * and fans out to all categories in parallel — using the per-category in-memory
  * cache wherever possible.
  *
- * Replaces the 7 parallel /api/discovery requests that the client used to fire
- * to populate category-tab badges.
+ * Viewer exclusions apply here too. Context and age filters still require
+ * the individual /api/discovery reads used by the category tabs.
  *
  * Query params:
  *   destination  string  (required)
@@ -2459,7 +2459,11 @@ router.get("/discovery/counts", async (req, res) => {
       ? { lat: latParam, lng: lngParam }
       : null;
 
-  // Resolve coords — one geocode call with full dedup, or skip if supplied.
+  const signed = req.headers.authorization !== undefined;
+  const excluded = await countExclusions(req, res, destination);
+  if (!excluded) return;
+
+  // Only the provider rows are shared across viewers.
   const geo: GeocodeOutcome = clientCoords ? { ok: true, coords: { ...clientCoords, display: destination } } : await geocodeOutcome(destination);
   if (!geo.ok) { sendGeocodeRefusal(res, geo.err, "GET /discovery/counts", { counts: {}, destination, cached: false }); return; }
   const coords = geo.coords;
@@ -2478,11 +2482,7 @@ router.get("/discovery/counts", async (req, res) => {
         const warm = hit && isFresh(hit) ? hit.places : undefined;
         const [osmPlaces, dbPlaces] = await Promise.all([
           warm ?? queryOverpassDeduped(coords.lat, coords.lng, radiusM, cat),
-          // /discovery/counts resolves no caller, so there is no block
-          // relationship to apply. A count can therefore include a row a
-          // signed-in viewer would not be shown; this route returns totals,
-          // never place content.
-          queryDbPlaces(destination, cat, coords.lat, coords.lng, new Set<string>()),
+          queryDbPlaces(destination, cat, coords.lat, coords.lng, excluded),
         ]);
         // D11: `null` is "discovery_places could not be read", not "no rows". A
         // count taken over the OSM half alone is not a smaller number, it is a
@@ -2534,7 +2534,7 @@ router.get("/discovery/counts", async (req, res) => {
       return;
     }
 
-    res.set("Cache-Control", "public, max-age=300"); // 5-minute browser/CDN cache
+    if (!signed) res.set("Cache-Control", "public, max-age=300");
     res.json({ counts, destination, cached: true });
   } catch (err) {
     req.log.error({ err }, "discovery/counts failed");
@@ -4686,4 +4686,21 @@ export async function readCompassPlace(userId: string, id: string, excluded: Set
   if (visible.failedSources.length) return undefined;
   const row = visible.places.find(place => place.id === "db/" + id);
   return row ? toPublic(row) : null;
+}
+
+async function countExclusions(
+  req: import("express").Request, res: import("express").Response, destination: string,
+): Promise<Set<string> | null> {
+  res.vary("Authorization");
+  if (req.headers.authorization === undefined) return new Set();
+  res.set("Cache-Control", "private, no-store");
+  const auth = await requireUser(req, res);
+  if (!auth) return null;
+  const { client, user } = auth;
+  const excluded = await withMutedAuthors(client, user.id, await fetchBlockedSet(client, user.id));
+  if (excluded === null) {
+    sendDiscoveryRefusal(res, { counts: {}, destination, cached: false },
+      discoveryRefusal("transient_db", "category_counts_failed", "GET /discovery/counts", "nothing", [...COUNTABLE_CATS]));
+  }
+  return excluded;
 }
