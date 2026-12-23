@@ -2,9 +2,8 @@
  * D38-1 (47-item check; owner decision of 2026-12-22): no push to a phone whose sign-in has ended.
  *
  * lib/pushSessionGate.ts against a stand-in database that keeps rows and applies the filters the code sends, so a
- * removal that names the wrong row removes nothing here either. The readers that use the gate are asked through
- * their own exported functions (lib/pushRetrySafety.ts); the router and a queued retry are asked in
- * notificationDispatchRefusal.test.ts and pushRetryQueue.test.ts.
+ * wrong filter finds the wrong rows here too. The shared send function (lib/pushWithRetry.ts) and a queued retry's
+ * address check are asked here; the router in notificationDispatchRefusal.test.ts.
  *
  * No database has run this. The two columns and the function come with a draft that has no migration number yet
  * (docs/qualification/rc-notification-cutover/d38-1-ended-session-draft.sql).
@@ -12,8 +11,9 @@
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { endedSessionAddresses, endedSessionAddressesOf, recordRegisteringSession, _resetPushSessionGate } from "../lib/pushSessionGate.js";
-import { currentPushAddresses, deviceAddressesOf, everyPushAddressOf } from "../lib/pushRetrySafety.js";
+import { endedSessionAddresses, endedSessionAddressesOf, registeringSessionColumns, sessionColumnsAbsent, _resetPushSessionGate } from "../lib/pushSessionGate.js";
+import { sendPushWithRetry } from "../lib/pushWithRetry.js";
+import { _setTestFetch } from "../lib/push.js";
 import { registeredDestinations } from "../lib/pushRetryQueue.js";
 
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -87,26 +87,41 @@ const device = (id: string, token: string, session: string | null, extra: Row = 
 const tokens = (w: World) => (w.tables.notification_devices ?? []).map((d) => d.push_token);
 
 beforeEach(() => _resetPushSessionGate());
+/** The person's device addresses that are not left out, in row order. */
+const kept = async (w: World): Promise<unknown[]> => { const gone = await endedSessionAddressesOf(w.db, USER); return tokens(w).filter((t) => !gone.has(t as string)); };
+/** Send through sendPushWithRetry with the provider counted; answers the addresses it was asked to send to. */
+async function sent(w: World, recipients: Array<{ userId: string; tokens: string[] }>): Promise<string[]> {
+  const to: string[] = [];
+  _setTestFetch((async (_url: unknown, init: { body: string }) => {
+    const messages = JSON.parse(init.body) as Array<{ to: string }>; to.push(...messages.map((m) => m.to));
+    return { ok: true, status: 200, json: async () => ({ data: messages.map(() => ({ status: "ok", id: "t" })) }) };
+  }) as unknown as typeof fetch);
+  try { await sendPushWithRetry(w.db, recipients, { title: "t", body: "b" }, { priority: "urgent" }); } finally { _setTestFetch(null); }
+  return to.sort();
+}
 
-describe("a phone whose sign-in has ended is left out and its registration removed (D38-1)", () => {
+describe("a phone whose sign-in has ended is left out, and nothing is removed (D38-1)", () => {
   it("the reproduction: the phone's session ended and its address stayed; only the tablet is an address now", async () => {
     const w = world([device("d1", PHONE, S_PHONE), device("d2", TABLET, S_TABLET)], PHONE);
     w.ended.add(S_PHONE);
-    assert.deepEqual(await currentPushAddresses(w.db, USER), [TABLET]);
-    assert.deepEqual(tokens(w), [TABLET], "the ended phone's row is removed");
-    assert.deepEqual([w.tables.profiles![0]!.expo_push_token, w.tables.rent_buddy_profiles![0]!.expo_push_token], [null, null], "and so are the copies of its address");
-    // The control: with both sessions alive both phones are addresses, and nothing is removed.
+    assert.deepEqual(await kept(w), [TABLET]);
+    // Skipped, not deleted: the next registration from that phone renews the row in place.
+    assert.deepEqual([tokens(w), w.tables.profiles![0]!.expo_push_token], [[PHONE, TABLET], PHONE]);
+    assert.equal(w.log.some((l) => l.startsWith("delete ") || l.startsWith("update ")), false, w.log.join(" | "));
+    // The control: with both sessions alive both phones are addresses.
     const alive = world([device("d1", PHONE, S_PHONE), device("d2", TABLET, S_TABLET)], PHONE);
-    assert.deepEqual((await currentPushAddresses(alive.db, USER)).sort(), [PHONE, TABLET].sort());
-    assert.equal(alive.log.some((l) => l.startsWith("delete ") || l.startsWith("update ")), false, alive.log.join(" | "));
+    assert.deepEqual(await kept(alive), [PHONE, TABLET]);
   });
 
-  it("the profile's copy of the ended phone's address is left out even when the removal fails", async () => {
-    const w = world([device("d1", PHONE, S_PHONE), device("d2", TABLET, S_TABLET)], PHONE);
-    w.ended.add(S_PHONE); w.fail.remove = true;
-    assert.deepEqual(await everyPushAddressOf(w.db, USER, PHONE), [TABLET]);
-    assert.deepEqual((await deviceAddressesOf(w.db, [USER]))?.get(USER), [TABLET]);
-    assert.equal(tokens(w).includes(PHONE), true, "the row is still there: the next look tries again");
+  it("a sender that read only the profile's copy is stopped at the shared send function, by account and address", async () => {
+    // The world answers every flag and preference read with nothing; `urgent` goes out whatever the preferences say.
+    const w = world([device("d1", PHONE, S_PHONE), device("d2", TABLET, S_TABLET, { user_id: OTHER })], PHONE);
+    w.tables.feature_flags = [{ flag: "push_notifications_enabled", enabled: true }];
+    w.ended.add(S_PHONE);
+    // The same address under another account is not that account's ended phone.
+    assert.deepEqual(await sent(w, [{ userId: USER, tokens: [PHONE] }, { userId: OTHER, tokens: [TABLET] }]), [TABLET]);
+    w.ended.clear();
+    assert.deepEqual(await sent(w, [{ userId: USER, tokens: [PHONE] }, { userId: OTHER, tokens: [TABLET] }]), [PHONE, TABLET].sort());
   });
 
   it("a retry queued before the sign-out keeps only the tablet of the addresses it stored", async () => {
@@ -130,7 +145,7 @@ describe("what is not known is kept (D38-1)", () => {
   it("a registration without a session is never judged, and the function is not asked", async () => {
     const w = world([device("d1", PHONE, null)]);
     w.ended.add(S_PHONE);
-    assert.deepEqual(await currentPushAddresses(w.db, USER), [PHONE]);
+    assert.deepEqual(await kept(w), [PHONE]);
     assert.equal(w.log.some((l) => l.startsWith("rpc ")), false);
   });
 
@@ -138,43 +153,30 @@ describe("what is not known is kept (D38-1)", () => {
     // The older server's upsert wrote a new last_used_at and left both session columns.
     const w = world([device("d1", PHONE, S_PHONE, { last_used_at: "2026-12-22T11:00:00.000Z" })]);
     w.ended.add(S_PHONE);
-    assert.deepEqual(await currentPushAddresses(w.db, USER), [PHONE]);
+    assert.deepEqual(await kept(w), [PHONE]);
     assert.deepEqual([w.log.some((l) => l.startsWith("rpc ")), tokens(w)], [false, [PHONE]]);
   });
 
   it("the same instant written with another offset is the same registration", async () => {
     const w = world([device("d1", PHONE, S_PHONE, { last_used_at: "2026-12-22T10:00:00+00:00" })]);
     w.ended.add(S_PHONE);
-    assert.deepEqual(await currentPushAddresses(w.db, USER), []);
-  });
-
-  it("a registration renewed between the read and the removal stays: it belongs to a later sign-in", async () => {
-    const w = world([device("d1", PHONE, S_PHONE)]);
-    w.ended.add(S_PHONE);
-    const rpc = w.db.rpc.bind(w.db);
-    (w.db as unknown as { rpc: unknown }).rpc = async (n: string, a: never) => {
-      const out = await rpc(n, a);
-      Object.assign(w.tables.notification_devices![0]!, { last_used_at: "2026-12-22T12:00:00.000Z", auth_session_id: S_TABLET, auth_session_at: "2026-12-22T12:00:00.000Z" });
-      return out;
-    };
-    await endedSessionAddressesOf(w.db, USER);
-    assert.deepEqual(tokens(w), [PHONE]);
+    assert.deepEqual(await kept(w), []);
   });
 });
 
 describe("a database without the draft changes nothing, and a failed check holds nothing back (D38-1)", () => {
   it("columns missing: every address stays, and the next call within the minute does not ask again", async () => {
     const w = world([device("d1", PHONE, S_PHONE)]); w.fail.columns = true; w.ended.add(S_PHONE);
-    assert.deepEqual(await currentPushAddresses(w.db, USER), [PHONE]);
+    assert.deepEqual(await kept(w), [PHONE]);
     const asked = w.log.filter((l) => l.includes("auth_session_id")).length;
-    assert.deepEqual(await currentPushAddresses(w.db, USER), [PHONE]);
+    assert.deepEqual(await kept(w), [PHONE]);
     assert.deepEqual([asked, w.log.filter((l) => l.includes("auth_session_id")).length], [1, 1], w.log.join(" | "));
   });
 
   it("function missing: every address stays, nothing is removed, and it is remembered", async () => {
     const w = world([device("d1", PHONE, S_PHONE)]); w.fail.fn = "missing"; w.ended.add(S_PHONE);
-    assert.deepEqual(await currentPushAddresses(w.db, USER), [PHONE]);
-    assert.deepEqual(await currentPushAddresses(w.db, USER), [PHONE]);
+    assert.deepEqual(await kept(w), [PHONE]);
+    assert.deepEqual(await kept(w), [PHONE]);
     assert.deepEqual([w.log.filter((l) => l.startsWith("rpc ")).length, tokens(w)], [1, [PHONE]]);
   });
 
@@ -190,30 +192,21 @@ describe("a database without the draft changes nothing, and a failed check holds
   }
 });
 
-describe("a registration records the session that made it (D38-1)", () => {
+describe("a registration writes its session with its address (D38-1)", () => {
   const jwt = (claims: Row) => `h.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.s`;
 
-  it("writes the token's session and the registration's own instant on that row only", async () => {
-    const w = world([device("d1", PHONE, null), device("d2", TABLET, null)]);
-    assert.equal(await recordRegisteringSession(w.db, USER, "d1", jwt({ session_id: S_PHONE.toUpperCase() }), AT), "recorded");
-    assert.deepEqual(w.tables.notification_devices!.map((d) => [d.auth_session_id, d.auth_session_at]), [[S_PHONE, AT], [null, null]]);
+  it("the token's session and the registration's own instant go into the same write", () => {
+    assert.deepEqual(registeringSessionColumns(jwt({ session_id: S_PHONE.toUpperCase() }), AT), { auth_session_id: S_PHONE, auth_session_at: AT });
   });
 
-  it("a token without the claim empties what an earlier registration recorded", async () => {
-    const w = world([device("d1", PHONE, S_PHONE)]);
-    assert.equal(await recordRegisteringSession(w.db, USER, "d1", jwt({ sub: USER }), AT), "no_session");
-    assert.deepEqual([w.tables.notification_devices![0]!.auth_session_id, w.tables.notification_devices![0]!.auth_session_at], [null, null]);
+  it("a token without the claim writes both empty, so an id from an earlier registration does not speak for this one", () => {
+    for (const token of [jwt({ sub: USER }), "not-a-token", null]) assert.deepEqual(registeringSessionColumns(token, AT), { auth_session_id: null, auth_session_at: null });
   });
 
-  it("a row that a later registration has renewed is not written", async () => {
-    const w = world([device("d1", PHONE, S_TABLET, { last_used_at: "2026-12-22T12:00:00.000Z", auth_session_at: "2026-12-22T12:00:00.000Z" })]);
-    await recordRegisteringSession(w.db, USER, "d1", jwt({ session_id: S_PHONE }), AT);
-    assert.equal(w.tables.notification_devices![0]!.auth_session_id, S_TABLET);
-  });
-
-  it("a database without the columns is left alone and the registration is not failed", async () => {
-    const w = world([device("d1", PHONE, null)]);
-    (w.db as unknown as { from: unknown }).from = () => ({ update: () => ({ eq: () => ({ eq: () => ({ eq: async () => ({ error: { code: "PGRST204", message: "Could not find the 'auth_session_id' column" } }) }) }) }) });
-    assert.equal(await recordRegisteringSession(w.db, USER, "d1", jwt({ session_id: S_PHONE }), AT), "column_absent");
+  it("only a missing column makes the registration repeat without the session", () => {
+    assert.equal(sessionColumnsAbsent({ code: "PGRST204", message: "Could not find the 'auth_session_id' column of 'notification_devices' in the schema cache" }), true);
+    assert.equal(sessionColumnsAbsent({ code: "42703", message: 'column "auth_session_id" does not exist' }), true);
+    assert.equal(sessionColumnsAbsent({ code: "57014", message: "canceling statement due to statement timeout" }), false);
+    assert.equal(sessionColumnsAbsent(null), false);
   });
 });

@@ -12,7 +12,10 @@
  * So a registration records the Auth session that made it
  * (`notification_devices.auth_session_id`), and before addresses are used the
  * database is asked which of those sessions no longer exist
- * (`auth_sessions_ended`). Their registrations are left out and removed.
+ * (`auth_sessions_ended`; a session listed in the account's
+ * `revoked_device_sessions` counts as ended there too). Their addresses are
+ * left out. The registration row is NOT removed: the next registration from
+ * that phone renews it in place (review by Chat 08, condition 2).
  *
  * WHAT IS NOT KNOWN IS KEPT. A registration is only judged when it names a
  * session AND `auth_session_at` equals the row's `last_used_at`. A server from
@@ -58,7 +61,7 @@ const sameInstant = (a: unknown, b: unknown): boolean =>
 
 /**
  * The push addresses of these people whose registering session has ended, by person. Never throws.
- * The registrations found are removed, with the copies of their address on the person's own profile rows.
+ * Nothing is removed or changed: the answer is "this account, this address, not now".
  */
 export async function endedSessionAddresses(db: SupabaseClient, userIds: string[]): Promise<Map<string, Set<string>>> {
   const out = new Map<string, Set<string>>();
@@ -90,8 +93,8 @@ export async function endedSessionAddresses(db: SupabaseClient, userIds: string[
       if (!ended.has(String(row.auth_session_id).toLowerCase())) continue;
       const user = row.user_id as string; const token = row.push_token as string;
       out.set(user, (out.get(user) ?? new Set()).add(token));
-      await removeEndedRegistration(db, row);
     }
+    if (out.size) logger.info({ people: out.size }, "push: left out the address of a phone whose sign-in has ended");
     return out;
   } catch (err) {
     logger.warn({ err }, "push: the ended-session check threw; ended sessions are not left out");
@@ -105,47 +108,13 @@ export async function endedSessionAddressesOf(db: SupabaseClient, userId: string
 }
 
 /**
- * Remove a registration whose session ended, as DELETE /me/devices/:id does: the person's own copies first, then the
- * row, and the row only as it was read (a registration renewed in between belongs to a later sign-in). Each step is
- * best effort; the caller leaves the address out either way, and the next look tries again.
+ * The session columns for a registration's own upsert, so that address and session are written together (condition 2).
+ * With no session id in the token both are null: an id left by an earlier registration must not speak for this one.
  */
-async function removeEndedRegistration(db: SupabaseClient, row: SessionRow): Promise<void> {
-  const user = row.user_id as string; const token = row.push_token as string;
-  try {
-    const profile = await db.from("profiles").update({ expo_push_token: null }).eq("id", user).in("expo_push_token", [token]);
-    const buddy = await db.from("rent_buddy_profiles").update({ expo_push_token: null }).eq("user_id", user).in("expo_push_token", [token]);
-    const removed = await db.from("notification_devices").delete()
-      .eq("id", row.id as string).eq("user_id", user).eq("push_token", token)
-      .eq("auth_session_id", row.auth_session_id as string).eq("last_used_at", row.last_used_at as string);
-    const failed = profile.error ?? buddy.error ?? removed.error;
-    if (failed) logger.warn({ err: failed, userId: user }, "push: a registration of an ended session could not be removed; it is left out and tried again");
-    else logger.info({ userId: user }, "push: removed the registration of a phone whose session has ended");
-  } catch (err) {
-    logger.warn({ err, userId: user }, "push: removing a registration of an ended session threw; it is left out and tried again");
-  }
+export function registeringSessionColumns(accessToken: string | null, registeredAt: string): { auth_session_id: string | null; auth_session_at: string | null } {
+  const session = sessionIdFromAccessToken(accessToken);
+  return { auth_session_id: session, auth_session_at: session ? registeredAt : null };
 }
 
-/**
- * Record on a just-registered row which Auth session registered it. `registeredAt` is the `last_used_at` the same
- * registration wrote. Never fails the registration; a database without the columns is left alone.
- */
-export async function recordRegisteringSession(
-  db: SupabaseClient, userId: string, deviceRowId: string | null | undefined, accessToken: string | null, registeredAt: string,
-  log?: { warn?: (o: unknown, m: string) => void },
-): Promise<"recorded" | "no_session" | "column_absent" | "failed"> {
-  const session = sessionIdFromAccessToken(accessToken);
-  if (!deviceRowId) return "no_session";
-  try {
-    // With no session id in the token the columns are emptied: an id left by an earlier registration must not speak for this one.
-    const { error } = await db.from("notification_devices")
-      .update({ auth_session_id: session, auth_session_at: session ? registeredAt : null })
-      .eq("id", deviceRowId).eq("user_id", userId).eq("last_used_at", registeredAt);
-    if (!error) return session ? "recorded" : "no_session";
-    if (isMissingColumnError(error)) return "column_absent";
-    log?.warn?.({ err: error, userId }, "push: the registering session could not be recorded; this phone is not left out when that session ends");
-    return "failed";
-  } catch (err) {
-    log?.warn?.({ err, userId }, "push: recording the registering session threw");
-    return "failed";
-  }
-}
+/** True when a registration upsert failed only because this database has no session columns yet: the caller repeats it without them. */
+export function sessionColumnsAbsent(error: unknown): boolean { return isMissingColumnError(error); }

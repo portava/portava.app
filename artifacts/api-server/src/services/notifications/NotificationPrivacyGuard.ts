@@ -132,7 +132,7 @@ export class NotificationPrivacyGuard {
    *
    * A suppressed notification is recoverable; a leaked location is not.
    */
-  private async ghostModeOf(userId: string, category: string): Promise<'ghost' | 'visible' | 'unreadable'> {
+  private async ghostModeOf(userId: string, category: string): Promise<'hidden' | 'visible' | 'unreadable'> {
     try {
       const { data, error } = await this.db
         .from('location_preferences')
@@ -149,7 +149,7 @@ export class NotificationPrivacyGuard {
       // unreadable read holds them): whether a hidden sender's safety alert is held back is not decided, and a safety
       // exemption is not removed without a decision.
       if (category === 'safe_return') return 'visible';
-      return resolveInvisibleMode({ prefs: data as InvisibleModeInputs['prefs'], prefsError: null }).invisible ? 'ghost' : 'visible';
+      return resolveInvisibleMode({ prefs: data as InvisibleModeInputs['prefs'], prefsError: null }).invisible ? 'hidden' : 'visible';
     } catch (err) {
       logger.error('PrivacyGuard: ghost-mode read threw; treating as GHOST and suppressing');
       return 'unreadable';

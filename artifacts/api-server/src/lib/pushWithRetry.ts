@@ -14,6 +14,7 @@ import { addressIsGone, sendPushNotification, type PushPayload, type PushResult 
 import { PushRetryQueue, pushIsBacked, pushTtlSeconds, pushWantedNow } from "./pushRetryQueue.js";
 import { clearDeadTokens } from "./pushTokenCleanup.js";
 import { isFlagEnabled } from "./featureFlags.js";
+import { endedSessionAddresses } from "./pushSessionGate.js";
 
 // ── Test seam ──────────────────────────────────────────────────────────────────
 // Allows unit tests to replace clearDeadTokens with a mock (e.g. one that
@@ -91,6 +92,10 @@ export async function sendPushWithRetry(
     }
     if (declined > 0) logger.info({ declined }, "push: not sent to recipients who have this push off, its category muted, or their quiet time now");
     if (unreadable > 0) logger.warn({ unreadable }, "push: preferences unreadable — not sent to those recipients rather than assuming consent");
+    // D38-1 (owner, 2026-12-22): not to a phone whose sign-in has ended. Asked here because every sender that reads only
+    // the profile's copy of an address passes this function. Account AND address; what is not known to have ended is sent.
+    const ended = await endedSessionAddresses(db, list.map((r) => r.userId));
+    for (const r of list) { const gone = ended.get(r.userId); if (gone) r.tokens = r.tokens.filter((t) => !gone.has(t)); }
     for (let i = list.length - 1; i >= 0; i--) if (list[i]!.tokens.length === 0) list.splice(i, 1);
     if (list.length === 0) return { sent: 0, errors: [] };
   }

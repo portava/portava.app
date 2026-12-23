@@ -422,11 +422,10 @@ describe("D38-1 through route(): a phone whose sign-in has ended is not sent to 
     return { error, sentTo: sentTo.sort(), log: w.log };
   };
 
-  it("only the tablet receives the push, and the phone's registration is removed", async () => {
+  it("only the tablet receives the push, also not through the profile's copy, and no registration is removed", async () => {
     const out = await send([S_PHONE]);
     assert.deepEqual([out.error, out.sentTo], ["", [TABLET]], out.log.join(" | "));
-    assert.ok(out.log.some((l) => l.startsWith("delete notification_devices") && l.includes("eq(id:d1)")), out.log.join(" | "));
-    assert.equal(out.log.some((l) => l.startsWith("delete notification_devices") && l.includes("eq(id:d2)")), false);
+    assert.equal(out.log.some((l) => l.startsWith("delete notification_devices")), false, out.log.join(" | "));
   });
 
   it("the control: with both sessions alive both receive it, and without the function in the database nothing changes", async () => {
@@ -438,6 +437,40 @@ describe("D38-1 through route(): a phone whose sign-in has ended is not sent to 
   it("both sessions ended: nothing is sent", async () => {
     const out = await send([S_PHONE, S_TABLET]);
     assert.deepEqual(out.sentTo, [], out.log.join(" | "));
+  });
+});
+
+describe("N34: a sender is hidden by a block in either direction and by the privacy rule, and by nothing called ghost", () => {
+  const blocksDb = (rows: Array<{ blocker_id: string; blocked_id: string }>) => ({
+    from: (table: string) => {
+      const tests: Array<(r: Row) => boolean> = [];
+      const q: Record<string, unknown> = {
+        select: () => q, eq: (c: string, v: unknown) => { tests.push((r) => r[c] === v); return q; }, in: (c: string, v: unknown[]) => { tests.push((r) => v.includes(r[c])); return q; },
+        then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: table === "blocks" ? rows.filter((r) => tests.every((t) => t(r))) : [], error: null }).then(ok),
+      };
+      return q;
+    },
+  }) as unknown as SupabaseClient;
+
+  it("the audience check refuses when the recipient blocked the sender, when the sender blocked the recipient, and allows with no block", async () => {
+    const { noticeAudienceAllowed } = await import("../services/notifications/noticeAudience.js");
+    const ask = (rows: Array<{ blocker_id: string; blocked_id: string }>) =>
+      noticeAudienceAllowed(blocksDb(rows), { userId: USER, actorId: null, category: "location", sourceType: null, sourceId: null }, { senderId: SENDER }, { account: false });
+    assert.equal(await ask([{ blocker_id: USER, blocked_id: SENDER }]), false);
+    assert.equal(await ask([{ blocker_id: SENDER, blocked_id: USER }]), false);
+    assert.equal(await ask([{ blocker_id: SENDER, blocked_id: "someone-else" }]), true);
+    assert.equal(await ask([]), true);
+  });
+
+  it("the privacy rule is about the sender only: a recipient who is hidden still receives, and the guard's source names no ghost value", async () => {
+    const { NotificationPrivacyGuard } = await import("../services/notifications/NotificationPrivacyGuard.js");
+    // No senderId: the recipient's own location setting is never asked.
+    const f = fake({ rowsOf: { location_preferences: [{ location_mode: "off" }] } });
+    const out = await new NotificationPrivacyGuard(f.db).sanitise("t", "b", { recipientId: USER, category: "location", eventType: "location.arrived_destination" });
+    assert.deepEqual([out.blocked, f.log.includes("select location_preferences")], [false, false]);
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync(new URL("../services/notifications/NotificationPrivacyGuard.ts", import.meta.url), "utf8");
+    assert.equal(/===\s*['"]ghost['"]|['"]ghost['"]\s*[:?)]/.test(source), false, "no condition compares with, or answers, a ghost value");
   });
 });
 

@@ -863,40 +863,54 @@ retry; nothing was added there.
 - Tests: `notificationDispatchRefusal.test.ts` (N34, and the N23 and N32
   cases now use the stored value `off` on a location notice),
   `notifications.test.ts`.
+- No condition in the server source compares with or answers a `ghost`
+  value any more (the only remaining uses of the word are the stored reason
+  names above, a log line a test pins, and the trip crew's own Ghost Mode
+  column `ghost_mode_enabled`, which is a different, stored setting).
+  Blocks are tested in both directions through the audience check.
 
-**D38-1, server.** `lib/pushSessionGate.ts`. A registration records the Auth
-session that made it. Before addresses are used, the database is asked which
-of those sessions have ended; their addresses are left out, and the
-registration is removed with the copies of its address on the person's own
-`profiles` and `rent_buddy_profiles` rows, so that the senders that read only
-the profile's copy stop as well.
+**D38-1, server.** `lib/pushSessionGate.ts`. A registration writes the Auth
+session that makes it, in the same upsert as the address. Before addresses
+are used, the database is asked which of those sessions have ended; their
+addresses are left out for that account. Nothing is removed: the next
+registration from that phone renews the row (reviewer's condition 2).
 
-- Where it is asked: the router's first send, a queued retry
-  (`registeredDestinations`, so a retry queued before sign-out is covered),
-  a safety retry's fresh addresses (`currentPushAddresses`), the waitlist
-  offer and withdrawal pushes (`deviceAddressesOf`, `everyPushAddressOf`) and
-  the Need Help reach estimate.
+- Where it is asked: the shared send function `sendPushWithRetry` (every
+  sender that reads only the profile's copy of an address passes it), the
+  router's first send, a queued retry directly before it sends
+  (`registeredDestinations`, so a retry queued before sign-out is covered and
+  a safety retry too), the stamp milestone push that calls the provider
+  itself (`StampAwardEngine.ts`), and the Need Help reach estimate. The match
+  is account AND address.
+- A session listed in the account's `revoked_device_sessions` counts as
+  ended; the function in the draft reads that.
 - NEEDS A MIGRATION that this branch does not contain: two columns on
   `notification_devices` and one function that reads `auth.sessions`. Draft
   without a number: `d38-1-ended-session-draft.sql` in this folder. Codex
   numbers it. Without it the code finds the columns or the function missing,
-  remembers that for a minute and changes nothing.
+  remembers that for a minute and changes nothing; the registration repeats
+  its upsert without the session columns.
+- The draft refuses to install where `auth.sessions` is missing. The
+  repository's local auth stub has no such table, so the database jobs need
+  it added to the stub (Codex's file) before the reviewer's case S1 can run.
 - Mixed versions: a server from before this change renews `last_used_at` and
   leaves the session columns. The session id is therefore only believed while
   `auth_session_at` equals `last_used_at`. Rows without a session are kept.
   So during a cutover or after a rollback no live phone is dropped, and a
   phone registered only by old servers is not protected.
-- OPEN, not decided: when the check fails for another reason (a timeout),
-  nothing is left out and it is logged. The other side would hold every push,
-  a help request included, while the check is unreadable.
-- Not covered: a sender that reads only the profile's copy, for a person
-  whose phones the router or a retry has not looked at since the session
-  ended. The first look removes the copy.
+- Unknown is not ended (reviewer's condition 3): no session, no column, no
+  function or a failed read all send as today, and a failed read is logged.
+- When every address of a safety alert is left out, the existing paths for
+  "no destination" apply (the router's no-address record, the retry's end
+  without a destination). No new alarm was added.
+- Rollback: drop the function, then the columns; the code keeps working.
+  Account deletion already removes the rows by user. The data-export register
+  needs a line for the two columns (not written here).
 - Cost: one more read per address lookup, and one function call when a
   registration names a session.
-- Tests: `pushSessionGate.test.ts` (15). The database case the reviewer
-  named (S1, end the phone's session, expect only the tablet) is not written:
-  it needs the migration in the chain.
+- Tests: `pushSessionGate.test.ts` (14), three through `route()` in
+  `notificationDispatchRefusal.test.ts`. The database case S1 is not written:
+  it needs the migration in the chain and `auth.sessions` in the stub.
 
 **D38-1, app.** `travel-buddy-standalone/src/services/pushTokenService.ts`,
 `src/hooks/usePushToken.ts`. The registration (device id and removal key) is
