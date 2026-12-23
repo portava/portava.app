@@ -822,6 +822,30 @@ describe("BRING_FORWARD_SAVED — one save never decides over the others", () =>
     app = await startApp();
   });
 
+  it("a place the person has a Memory of is not offered again, on whichever side of a merge the Memory and the save stand", async () => {
+    const cases: Array<[string, string[], string, Record<string, unknown>, boolean]> = [
+      ["the save was merged into the place of the Memory", [A], B, {}, true],
+      ["the place of the Memory was merged into the save", [B], A, {}, true],
+      ["the same, by way of another place", [B], C, {}, true],
+      ["both are saved, the older id first", [A, B], A, {}, true],
+      ["both are saved, the newer id first", [B, A], A, {}, true],
+      ["CONTROL: a deleted Memory", [B], A, { state: "deleted" }, false],
+      ["CONTROL: somebody else's Memory", [A], B, { owner_id: FRIEND }, false],
+    ];
+    for (const [name, saved, remembered, extra, been] of cases) {
+      app = await startApp({ mutate: (s) => {
+        s.places.push(place(C, { status: "duplicate", merged_into_place_id: A }), place(A, { status: "duplicate", merged_into_place_id: B }), place(B, {}));
+        s.memories.push(memory("10000000-0000-4000-8000-0000000000a1", { place_id: remembered, trip_id: null, ...extra }));
+        s.trip_saved_places = saved.map((id) => save(`db/${id}`, "Stall"));
+      } });
+      const r = await get(app, path, OWNER);
+      assert.equal(r.status, 200, `${name}: ${JSON.stringify(r.body)}`);
+      assert.deepEqual(listed(r), been ? { items: [], left: [["Stall", "ALREADY_EXPERIENCED"]] } : { items: [B], left: [] }, name);
+      await app.close();
+    }
+    app = await startApp();
+  });
+
   it("a community place saved under several of its ids is left behind once; other unknown places each keep their line", async () => {
     app = await startApp({ mutate: (s) => {
       s.discovery_places = [{ id: A, canonical_location_id: null }];

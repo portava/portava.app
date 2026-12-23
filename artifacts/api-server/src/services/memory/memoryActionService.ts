@@ -960,6 +960,37 @@ export async function compileBringForward(
     await Promise.all(toFollow.slice(i, i + CHAINS_AT_ONCE).map(async (id) => { chains.set(id, await followMergeChain(sc, places.get(id)!)); }));
   }
 
+  // A Memory can name the same place by an id the catalog has merged into it, or by the one a save was merged into.
+  const nowIs = new Map<string, string>(); // an id of a place → the place it is now
+  for (const chain of chains.values()) if (chain.ok) nowIs.set(String(chain.row.id), String(chain.row.id));
+  for (let hop = 0, into = [...nowIs.keys()]; into.length > 0 && hop < H17_MAX_MERGE_HOPS; hop++) {
+    const found: string[] = [];
+    for (let i = 0; i < into.length; i += PLACES_PER_READ) {
+      const merged = await readAllByIdKeyset(() => sc.from("places").select("id, merged_into_place_id").in("merged_into_place_id", into.slice(i, i + PLACES_PER_READ)));
+      if (!merged.ok) {
+        log.error({ err: merged.error, tripId }, "memory actions: places read failed — which places were merged into a saved one is unknown");
+        return { ok: false, table: "places" };
+      }
+      for (const p of merged.rows as Array<{ id: string; merged_into_place_id: string }>) {
+        if (nowIs.has(String(p.id))) continue;
+        nowIs.set(String(p.id), nowIs.get(String(p.merged_into_place_id))!);
+        found.push(String(p.id));
+      }
+    }
+    into = found;
+  }
+  const asked = new Set(catalogIds);
+  const others = [...nowIs.keys()].filter((id) => !asked.has(id));
+  for (let i = 0; i < others.length; i += PLACES_PER_READ) {
+    const { data, error } = await sc.from("memories").select("place_id").eq("owner_id", viewerId).neq("state", "deleted").in("place_id", others.slice(i, i + PLACES_PER_READ));
+    if (error) {
+      log.error({ err: error, tripId }, "memory actions: memories read failed for the merged ids of saved places");
+      return { ok: false, table: "memories" };
+    }
+    for (const m of ((data as Array<{ place_id: string | null }> | null) ?? [])) if (m.place_id) experienced.add(String(m.place_id));
+  }
+  for (const id of [...experienced]) if (nowIs.has(id)) experienced.add(nowIs.get(id)!);
+
   const items: BroughtForward[] = [];
   const leftBehind: LeftBehind[] = [];
   const judged = new Set<string>();
@@ -976,7 +1007,13 @@ export async function compileBringForward(
     if (!id || !places.has(id)) { leaveUncatalogued(r); continue; }
     if (judged.has(id)) continue; // the same place, saved under another of its ids
     judged.add(id);
-    if (experienced.has(id)) { leftBehind.push({ placeName: r.place_name, reason: "ALREADY_EXPERIENCED" }); continue; }
+    if (experienced.has(id)) {
+      const now = nowIs.get(id) ?? id;
+      if (now !== id && judged.has(now)) continue; // saved twice, under an id the catalog has merged into the other
+      judged.add(now);
+      leftBehind.push({ placeName: r.place_name, reason: "ALREADY_EXPERIENCED" });
+      continue;
+    }
     const chain = chains.get(id);
     if (!chain || (!chain.ok && !chain.gone)) return { ok: false, table: "places" };
     // The catalog has no place to give for this one save. Why is not said, and the others go on.
