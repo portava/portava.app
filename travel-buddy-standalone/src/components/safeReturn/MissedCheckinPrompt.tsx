@@ -10,11 +10,12 @@
  * Level 3: Open Emergency Help sheet.
  */
 import React, { useState } from 'react';
-import { Alert, View, Text, Modal, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, Modal, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { Shield, Clock, AlertCircle } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { confirmSafe, extendTimer, type SafeReturnSession } from '../../services/safeReturn.ts';
-import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { showAlert } from '../../lib/showAlert.ts';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { useOneAtATime } from '../../hooks/useOneAtATime.ts';
 import { EmergencyHelpSheet } from './EmergencyHelpSheet.tsx';
@@ -39,7 +40,8 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
   const [showEmergency, setShowEmergency] = useState(false);
 
   const once = useOneAtATime();
-  const [owner] = useState(captureMessagingOwnerRequest);
+  // A failed token refresh makes Discovery anonymous, not the person: only a real sign-out refuses the answer.
+  const [owner] = useState(() => captureMessagingOwnerRequest() ?? captureMessagingLogin());
   const generation = React.useRef(0);
   React.useLayoutEffect(() => {
     setLoading(null);
@@ -48,7 +50,7 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
 
   const submit = (action: 'safe' | 'extend') => once(async () => {
     if (!owner?.isCurrent()) {
-      Alert.alert('Sign in required', 'Reopen Safe Return to check your timer.');
+      showAlert('Sign in required', 'Reopen Safe Return to check your timer.');
       return;
     }
     const ticket = generation.current;
@@ -64,7 +66,7 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
         onDismiss();
         return;
       }
-      Alert.alert('Timer update not confirmed', 'Check Safe Return before trying again. Your contacts may still be alerted.');
+      showAlert('Timer update not confirmed', 'Check Safe Return before trying again. Your contacts may still be alerted.');
     } finally {
       if (isCurrent()) setLoading(null);
     }

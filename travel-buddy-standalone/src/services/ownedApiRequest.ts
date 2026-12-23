@@ -63,7 +63,7 @@ export async function fetchOwnedApi(path: string, options: OwnedApiContext & { m
     }
     let token: Awaited<ReturnType<typeof messagingOwnerToken>> | undefined;
     try {
-      token = await bounded(() => messagingOwnerToken(owner!));
+      token = await bounded(() => messagingOwnerToken(owner!, { keepWithoutToken: true }));
     } finally {
       if (started !== undefined) {
         try {

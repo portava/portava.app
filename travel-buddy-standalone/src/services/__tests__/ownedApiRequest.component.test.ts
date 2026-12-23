@@ -46,6 +46,22 @@ for (const name of ['account', 'session'] as const) {
     expect(await result).toBeNull(); expect(fetchMock).not.toHaveBeenCalled();
   });
 }
+it('a token that cannot be had ends this request only, and one of another login ends the owner too', async () => {
+  const owner = captureMessagingOwnerRequest()!;
+  const send = () => fetchOwnedApi('/api/route-plans', { owner, method: 'POST', body: {} });
+  for (const none of [async () => ({ data: { session: null } }), async () => { throw new Error('offline'); }]) {
+    sdk(none);
+    expect(requestNotSent(await send().catch(error => error))).toBe(true);
+    expect(owner.isCurrent()).toBe(true);
+  }
+  sdk(); expect((await send()).ok).toBe(true); expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  const other = observedOwnerAccessToken('owner-b', 'session-b');
+  sdk(async () => ({ data: { session: { access_token: other, expires_at: Math.floor(Date.now() / 1000) + 3600 } } }));
+  expect(requestNotSent(await send().catch(error => error))).toBe(true);
+  expect(owner.isCurrent()).toBe(false); expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
 it.each(['block', 'leave'])('stops a conversation %s if login changes during token lookup', async action => {
   const pending = deferred<unknown>();
   sdk(() => pending.promise);

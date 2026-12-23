@@ -89,14 +89,19 @@ export function assertMessagingOwnerRequest(request: MessagingOwnerRequest): voi
   if (!request.isCurrent()) throw new Error('The signed-in messaging session changed.');
 }
 
-export async function messagingOwnerToken(request: MessagingOwnerRequest): Promise<string | null> {
+/**
+ * With `keepWithoutToken`, only a token of another login ends the request. A token that could not be obtained, such as
+ * on a weak connection, leaves it current, so that the screen that asked can say so and try again.
+ */
+export async function messagingOwnerToken(request: MessagingOwnerRequest, options?: { keepWithoutToken?: boolean }): Promise<string | null> {
   if (!request.isCurrent()) return null;
+  let token: string | null | undefined;
   try {
-    const token = await freshToken();
+    token = await freshToken();
     if (request.isCurrent() && token && viewerKeyForToken(token) === `u:${request.ownerId}`
       && tokenSessionId(token) === request.sessionId) return token;
   } catch {}
-  request.invalidate();
+  if (token || !options?.keepWithoutToken) request.invalidate();
   return null;
 }
 
