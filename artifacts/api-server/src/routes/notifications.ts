@@ -32,7 +32,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { requireUser, sendError, safeSecretEquals } from "../lib/http.js";
 import { getGatedUser, isAccountGateRefusal, watchAccountRestriction } from "../lib/accountStateGate.js";
-import { bearerToken } from "../lib/deviceRevocation.js"; import { pushRemovalKey, removeRegistrationByKey } from "../lib/pushDeviceRemoval.js";
+import { bearerToken } from "../lib/deviceRevocation.js"; import { recordRegisteringSession } from "../lib/pushSessionGate.js"; import { pushRemovalKey, removeRegistrationByKey } from "../lib/pushDeviceRemoval.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
@@ -398,7 +398,7 @@ router.post('/me/devices', async (req, res) => {
     }
   }
 
-  await linkPushTokenToDevice(sc, user.id, (data as any).id, presentedDeviceId(req.headers as unknown as Record<string, unknown>), (req as any).log); await recordPushDeviceCapabilities(sc, user.id, (data as any).id, parsed.data.capabilities); res.status(201).json({ ok: true, deviceId: (data as any).id, removalKey: pushRemovalKey({ id: (data as any).id, user_id: user.id, last_used_at: registeredAt }) ?? undefined }); // §30A.7 T401: revoking that device drops this token
+  await linkPushTokenToDevice(sc, user.id, (data as any).id, presentedDeviceId(req.headers as unknown as Record<string, unknown>), (req as any).log); await recordPushDeviceCapabilities(sc, user.id, (data as any).id, parsed.data.capabilities); await recordRegisteringSession(sc, user.id, (data as any).id, bearerToken(req.headers.authorization), registeredAt, (req as any).log); res.status(201).json({ ok: true, deviceId: (data as any).id, removalKey: pushRemovalKey({ id: (data as any).id, user_id: user.id, last_used_at: registeredAt }) ?? undefined }); // §30A.7 T401: revoking that device drops this token
 });
 
 /** DELETE /me/devices/:id */

@@ -26,7 +26,7 @@ import {
   ALL_CLEAR_SINCE, BUDDY_ALERT_NOT_OPEN, CHECKED_IN_SINCE, EVENT_NO_LONGER_STANDS, GATE_REFUSES_NOW, HELP_REQUEST_SINCE, LEFT_CONVERSATION, MUTED_CONVERSATION,
   RetryCheckUnreadable, alertNoLongerTrue, conversationNoLongerWantsIt, eventNoLongerStands, gateRefusesNow, currentPushAddresses, leftTheConversation, safeReturnTextNow, type RetryNotice,
 } from "./pushRetrySafety.js";
-import { noticeAudienceAllowed } from "../services/notifications/noticeAudience.js";
+import { noticeAudienceAllowed } from "../services/notifications/noticeAudience.js"; import { endedSessionAddressesOf } from "./pushSessionGate.js";
 import { noticeEventTime } from "./noticeEventTime.js";
 import { readDueReceipts, reportOwedReceiptAlarms } from "./pushReceipts.js";
 
@@ -616,11 +616,11 @@ export function providerWaitTooLong(
  * A reassignment can briefly leave rows for both users. A truncated result
  * could hide such a row, so treat it like an unavailable registry.
  */
-async function registeredDestinations(db: SupabaseClient, recipient: string, queued: string[]): Promise<string[]> {
+export async function registeredDestinations(db: SupabaseClient, recipient: string, queued: string[]): Promise<string[]> {
   if (!Array.isArray(queued) || !recipient || queued.some(t => typeof t !== "string" || !t)) return [];
   const original = [...new Set(queued)];
-  const owners = await registeredTokenOwners(db, original);
-  return original.filter(t => owners.get(t) === recipient);
+  const owners = await registeredTokenOwners(db, original); const ended = await endedSessionAddressesOf(db, recipient); // D38-1: a retry queued before sign-out
+  return original.filter(t => owners.get(t) === recipient && !ended.has(t));
 }
 
 export async function registeredTokenOwners(db: SupabaseClient, original: string[]): Promise<Map<string, string>> {

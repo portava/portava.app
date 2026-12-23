@@ -7,7 +7,7 @@
  * worker then puts the row back without sending and without using an attempt.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger } from "./logger.js";
+import { logger } from "./logger.js"; import { endedSessionAddresses, endedSessionAddressesOf } from "./pushSessionGate.js";
 
 /** A read that failed before anything was sent. The row goes back without using up an attempt. */
 export class RetryCheckUnreadable extends Error {}
@@ -41,8 +41,8 @@ export async function currentPushAddresses(db: SupabaseClient, userId: string): 
   const found = devices.data.map((d: { push_token?: unknown }) => d.push_token);
   // As in the router: the legacy copy only matters when the device rows gave nothing.
   if (profile.error && found.length === 0) throw new RetryCheckUnreadable("push retry: profile address unreadable");
-  found.push((profile.data as { expo_push_token?: unknown } | null)?.expo_push_token);
-  return [...new Set(found.filter((t): t is string => typeof t === "string" && t.length > 0))];
+  found.push((profile.data as { expo_push_token?: unknown } | null)?.expo_push_token); const ended = await endedSessionAddressesOf(db, userId); // D38-1: not to a phone whose sign-in has ended
+  return [...new Set(found.filter((t): t is string => typeof t === "string" && t.length > 0 && !ended.has(t)))];
 }
 
 /**
@@ -60,15 +60,15 @@ export async function deviceAddressesOf(db: SupabaseClient, userIds: string[]): 
       if (typeof d.user_id !== "string" || typeof d.push_token !== "string" || !d.push_token) continue;
       out.set(d.user_id, [...new Set([...(out.get(d.user_id) ?? []), d.push_token])]);
     }
-    return out;
+    for (const [user, gone] of await endedSessionAddresses(db, [...out.keys()])) out.set(user, (out.get(user) ?? []).filter((t) => !gone.has(t))); return out; // D38-1
   } catch { return null; }
 }
 
 /** One person's device rows plus the profile's copy the caller has read. An unreadable registry is logged and leaves that copy; a caller that checks who owns an address (the offer push) then sends nothing, because that check reads the registry too. */
 export async function everyPushAddressOf(db: SupabaseClient, userId: string, profileCopy: unknown): Promise<string[]> {
   const devices = await deviceAddressesOf(db, [userId]);
-  if (!devices) logger.warn({ userId }, "push: device registry unreadable, only the profile's push address is used");
-  return [...new Set([...(devices?.get(userId) ?? []), profileCopy].filter((t): t is string => typeof t === "string" && t.length > 0))];
+  if (!devices) logger.warn({ userId }, "push: device registry unreadable, only the profile's push address is used"); const ended = await endedSessionAddressesOf(db, userId); // D38-1: the profile's copy may be the ended phone's address
+  return [...new Set([...(devices?.get(userId) ?? []), profileCopy].filter((t): t is string => typeof t === "string" && t.length > 0 && !ended.has(t)))];
 }
 
 /** The help request itself (SAFETY_ALERT_EVENT in safetyNotifications.ts; a test pins that they agree). The ALL CLEAR is a different event. */

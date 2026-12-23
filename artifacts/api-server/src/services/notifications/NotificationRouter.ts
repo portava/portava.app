@@ -14,7 +14,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { addressIsGone, isExpoPushAddress, pushEvidence, retryClassFor, sendPushNotification } from "../../lib/push.js";
-import { PushRetryQueue, takePushClaim, type StartedDispatch, acceptedAddresses, noticeEventAt, noticePushExpired, noticePushTtlSeconds, providerWaitTooLong, LOST_ALERT_RECORD, REFUSED_AUDIENCE, SINGLE_ATTEMPT, SINGLE_ATTEMPT_KIND, TOO_OLD, WAIT_TOO_LONG } from "../../lib/pushRetryQueue.js"; import { noticeAudienceAllowed } from "./noticeAudience.js";
+import { PushRetryQueue, takePushClaim, type StartedDispatch, acceptedAddresses, noticeEventAt, noticePushExpired, noticePushTtlSeconds, providerWaitTooLong, LOST_ALERT_RECORD, REFUSED_AUDIENCE, SINGLE_ATTEMPT, SINGLE_ATTEMPT_KIND, TOO_OLD, WAIT_TOO_LONG } from "../../lib/pushRetryQueue.js"; import { noticeAudienceAllowed } from "./noticeAudience.js"; import { endedSessionAddressesOf } from "../../lib/pushSessionGate.js";
 import { isFlagEnabled, readFlagState } from "../../lib/featureFlags.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
 import { NotificationPrivacyGuard } from "./NotificationPrivacyGuard.js";
@@ -337,7 +337,7 @@ export class NotificationRouter {
         .from('profiles')
         .select('expo_push_token')
         .eq('id', userId)
-        .maybeSingle();
+        .maybeSingle(); const endedSessions = deferred ? new Set<string>() : await endedSessionAddressesOf(this.db, userId); // D38-1: not to a phone whose sign-in has ended
 
       // Deduped: the legacy profiles.expo_push_token was populated from the same
       // Expo token that later landed in devices.push_token, so for most users
@@ -348,7 +348,7 @@ export class NotificationRouter {
           [
             ...((devices ?? []) as any[]).map((d: any) => d.push_token as string),
             (profile as any)?.expo_push_token ?? null,
-          ].filter(Boolean),
+          ].filter((t) => Boolean(t) && !endedSessions.has(t)),
         ),
       ];
 

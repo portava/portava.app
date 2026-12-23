@@ -393,3 +393,51 @@ describe("corrections after the review of bbb94fcaa (N38, N39, N43)", () => {
     assert.deepEqual([unread.attempts.length, unread.claim.gone ?? false], [0, false], unread.log.join(" | "));
   });
 });
+
+describe("D38-1 through route(): a phone whose sign-in has ended is not sent to (owner decision of 2026-12-22)", () => {
+  const PHONE = "ExponentPushToken[signed-out-phone]"; const TABLET = "ExponentPushToken[tablet]";
+  const S_PHONE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"; const S_TABLET = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const at = "2026-12-22T10:00:00.000Z";
+  const send = async (ended: string[], fn: "there" | "missing" = "there") => {
+    const { _resetPushSessionGate } = await import("../lib/pushSessionGate.js");
+    _resetPushSessionGate();
+    const devices = (where: string): Row[] => where.includes("auth_session_id")
+      ? [{ id: "d1", user_id: USER, push_token: PHONE, last_used_at: at, auth_session_id: S_PHONE, auth_session_at: at },
+         { id: "d2", user_id: USER, push_token: TABLET, last_used_at: at, auth_session_id: S_TABLET, auth_session_at: at }]
+      : [{ push_token: PHONE }, { push_token: TABLET }];
+    // The profile's copy is the signed-out phone's address, as it is when that phone registered last.
+    const w = world({ claim: "gone", rows: { notification_devices: devices, profiles: { expo_push_token: PHONE }, feature_flags: flags(false), notifications: stored() } });
+    (w.db as unknown as { rpc: unknown }).rpc = async (name: string, args: { p_session_ids: string[] }) => name !== "auth_sessions_ended" ? { data: null, error: null }
+      : fn === "missing" ? { data: null, error: { code: "PGRST202", message: "Could not find the function public.auth_sessions_ended" } }
+      : { data: args.p_session_ids.filter((sid) => ended.includes(sid)), error: null };
+    const sentTo: string[] = [];
+    _setTestFetch((async (_url: unknown, init: { body: string }) => {
+      const messages = JSON.parse(init.body) as Array<{ to: string }>;
+      sentTo.push(...messages.map((m) => m.to));
+      return { ok: true, status: 200, json: async () => ({ data: messages.map(() => ({ status: "ok", id: "t-1" })) }) };
+    }) as unknown as typeof fetch);
+    _setTestRetryAudience(async () => true);
+    const error = await routed(w, notice({}));
+    _resetPushSessionGate();
+    return { error, sentTo: sentTo.sort(), log: w.log };
+  };
+
+  it("only the tablet receives the push, and the phone's registration is removed", async () => {
+    const out = await send([S_PHONE]);
+    assert.deepEqual([out.error, out.sentTo], ["", [TABLET]], out.log.join(" | "));
+    assert.ok(out.log.some((l) => l.startsWith("delete notification_devices") && l.includes("eq(id:d1)")), out.log.join(" | "));
+    assert.equal(out.log.some((l) => l.startsWith("delete notification_devices") && l.includes("eq(id:d2)")), false);
+  });
+
+  it("the control: with both sessions alive both receive it, and without the function in the database nothing changes", async () => {
+    assert.deepEqual((await send([])).sentTo, [PHONE, TABLET].sort());
+    const old = await send([S_PHONE], "missing");
+    assert.deepEqual([old.sentTo, old.log.some((l) => l.startsWith("delete notification_devices"))], [[PHONE, TABLET].sort(), false]);
+  });
+
+  it("both sessions ended: nothing is sent", async () => {
+    const out = await send([S_PHONE, S_TABLET]);
+    assert.deepEqual(out.sentTo, [], out.log.join(" | "));
+  });
+});
+

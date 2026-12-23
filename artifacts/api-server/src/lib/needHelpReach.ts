@@ -16,7 +16,7 @@
  * NOT checked: the Compass gate (asking it writes a decision record), and what the provider
  * answers afterwards. "stored" therefore means "a push can be sent", not "a push arrived".
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { endedSessionAddressesOf } from "./pushSessionGate.js";
 import { readFlagState } from "./featureFlags.js";
 import { isExpoPushAddress } from "./push.js";
 import { NotificationPreferenceService } from "../services/notifications/NotificationPreferenceService.js";
@@ -42,11 +42,11 @@ export async function needHelpReach(sc: SupabaseClient, hostId: string): Promise
     const wanted = prefService.filterChannels(["push"], prefs, categoryPrefs.find((c) => c.category === ALERT.category), ALERT.priority, ALERT.category);
     if (!wanted.includes("push")) return "unreachable";
 
-    const { data: devices, error: devicesErr } = await sc.from("notification_devices").select("push_token").eq("user_id", hostId);
+    const { data: devices, error: devicesErr } = await sc.from("notification_devices").select("push_token").eq("user_id", hostId); const ended = await endedSessionAddressesOf(sc, hostId); // D38-1: a phone whose sign-in has ended does not make the host reachable
     const addresses = [
       ...((devices ?? []) as Array<{ push_token?: unknown }>).map((d) => d.push_token),
       (profile as { expo_push_token?: unknown } | null)?.expo_push_token,
-    ];
+    ].filter((t) => typeof t !== "string" || !ended.has(t));
     if (addresses.some(isExpoPushAddress)) return pushSwitch === "on" && !profileErr ? "stored" : "uncertain";
     return devicesErr || profileErr || pushSwitch !== "on" ? "uncertain" : "unreachable";
   } catch {
