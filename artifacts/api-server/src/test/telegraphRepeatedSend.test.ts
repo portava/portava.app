@@ -329,3 +329,82 @@ it("a repeated photo spends none of the sender's allowance", async () => {
   for (let i = 0; i <= most; i += 1) assert.ok((await photo()(KEY)).status < 300);
   assert.equal(db.messages!.length, 1);
 });
+
+it("a photo that is in the chat with other words is refused with its reason, and as a new message it goes out", async () => {
+  const db = store();
+  await photo()(KEY);
+  const r = await photo({ body: "Look here" })(KEY);
+  assert.deepEqual([r.status, r.body.error, r.body.reason], [409, "conflict", "other_words"]);
+  assert.equal(JSON.stringify(r.body).includes(db.messages![0].id), false);
+  assert.equal((await photo({ mediaUrl: `post-media/${ALICE}/dm/2.jpg` })(KEY)).body.reason, undefined, "CONTROL: another file is not that case");
+  assert.equal((await photo({ body: "Look here" })("0f0f0f0f-0000-4000-8000-000000000002")).status, 201);
+  assert.equal(db.messages!.length, 2);
+});
+
+describe("a repetition writes nothing new, so slow mode and the burst limit do not stop it; every other rule does", () => {
+  const NEW = "0f0f0f0f-0000-4000-8000-000000000003";
+  /** A group in which Alice is not a host. */
+  const group = (controls: Record<string, unknown> = {}) => {
+    const db = store();
+    db.feature_flags!.push({ flag: "telegraph_group_controls_enabled", enabled: true });
+    Object.assign(db.message_threads!.find((t) => t.id === THREAD), { thread_type: "group", created_by: BOB });
+    for (const m of db.message_thread_members!) m.role = m.user_id === BOB ? "admin" : "member";
+    db.telegraph_thread_controls = [{ thread_id: THREAD, slow_mode_seconds: 60, posting_policy: "everyone", media_policy: "everyone", link_policy: "everyone", ...controls }];
+    db.telegraph_thread_member_mutes = [];
+    return db;
+  };
+
+  for (const [what, send] of SENDS.filter(([name]) => name === "photo" || name === "GIF")) {
+    it(`${what}: slow mode answers the repetition with the first message and still stops a new one`, async () => {
+      const db = group();
+      const first = await send(KEY);
+      const again = await send(KEY);
+      assert.deepEqual([first.status, again.status, again.body.id], [201, 200, first.body.id], JSON.stringify(again.body));
+      assert.equal((await send(NEW)).status, 429);
+      assert.equal((await send(undefined)).status, 429);
+      assert.equal(db.messages!.length, 1);
+    });
+
+    it(`${what}: a mute, a host's restriction and a block refuse the repetition as well`, async () => {
+      for (const rule of [
+        (db: Record<string, any[]>) => { db.telegraph_thread_member_mutes!.push({ thread_id: THREAD, user_id: ALICE, muted_by: BOB, muted_until: null }); },
+        (db: Record<string, any[]>) => { db.telegraph_thread_controls![0].posting_policy = "hosts_only"; },
+        (db: Record<string, any[]>) => { db.telegraph_thread_controls![0].media_policy = "hosts_only"; },
+        (db: Record<string, any[]>) => { Object.assign(db.message_threads!.find((t) => t.id === THREAD), { thread_type: "direct" }); db.blocks!.push({ blocker_id: BOB, blocked_id: ALICE }); },
+      ]) {
+        const db = group();
+        const first = await send(KEY);
+        assert.equal(first.status, 201, "CONTROL");
+        rule(db);
+        const again = await send(KEY);
+        assert.equal(again.status, 403, JSON.stringify(again.body));
+        assert.equal(JSON.stringify(again.body).includes(first.body.id), false);
+      }
+    });
+  }
+
+  it("a repeated GIF spends none of the sender's allowance, and new ones still meet the limit", async () => {
+    const db = store();
+    const gif = typed("GIF", { provider: "giphy", providerId: "abc123" });
+    const most = Math.max(...Object.values(SEND_LIMITS as Record<string, number>));
+    for (let i = 0; i <= most; i += 1) assert.ok((await gif(KEY)).status < 300);
+    assert.equal(db.messages!.length, 1);
+    let refused = 0;
+    for (let i = 0; i <= most; i += 1) if ((await gif(undefined)).status === 429) refused += 1;
+    assert.ok(refused > 0, "CONTROL: the limit is still there");
+    assert.equal((await gif(KEY)).status, 200, "and the first one is still confirmed behind it");
+  });
+});
+
+it("a notice whose first request ended before anybody was told: the repetition tells them, once", async () => {
+  const db = store();
+  const notice = typed("ANNOUNCEMENT", { title: "Bus at nine" });
+  await told(db, 1, async () => { await notice(KEY); });
+  db.notifications!.length = 0; // as if the server had stopped right after it wrote the message
+  const heard = await told(db, 1, async () => { assert.equal((await notice(KEY)).status, 200); });
+  assert.deepEqual(heard, { notices: 1, events: [] });
+  assert.equal((await told(db, 0, async () => { await notice(KEY); })).notices, 0);
+  db.notifications!.length = 0;
+  Object.assign(db.messages![0], { deleted_at: "2026-12-23T00:00:00Z", body: "" });
+  assert.equal((await told(db, 0, async () => { await notice(KEY); })).notices, 0, "a deleted one is not told");
+});

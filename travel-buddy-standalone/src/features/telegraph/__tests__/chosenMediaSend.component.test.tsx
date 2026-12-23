@@ -14,7 +14,8 @@ jest.mock('@supabase/supabase-js', () => {
     onAuthStateChange: (listener: unknown) => { listeners.add(listener); return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } }; },
   } }) };
 });
-jest.mock('../../../services/apiToken.ts', () => ({ ...jest.requireActual('../../../services/apiToken.ts'), freshToken: async () => 'token' }));
+jest.mock('../../../services/apiToken.ts', () => ({ ...jest.requireActual('../../../services/apiToken.ts'), freshToken: () => mockToken() }));
+const mockToken = jest.fn(async () => 'token');
 
 // NOTE: intentional stubs of the transfer and the phone's photo library; the picker and its state are the real ones.
 const mockTransfer = jest.fn();
@@ -28,9 +29,9 @@ import { Alert } from 'react-native';
 import { useMessageMediaPicker, type MediaUploadResult, type PendingMediaAttachment } from '../../../hooks/useMessageMediaPicker.ts';
 import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../../services/__tests__/observedOwnerSessionFixture.ts';
-import { useChosenMediaSend, type ChosenMediaSend } from '../media/useChosenMediaSend.ts';
+import { useChosenMediaSend, type ChatOnScreen, type ChosenMediaSend } from '../media/useChosenMediaSend.ts';
 
-const LOST = { ok: false, why: { state: 'unconfirmed', title: 'Not confirmed', message: 'We could not confirm it. Look in the chat before sending again.' } };
+const LOST = { ok: false, why: { state: 'unconfirmed', title: 'Not confirmed', message: 'We could not confirm it. This photo may be in the chat or still arrive. Look in the chat before sending again.' } };
 const file = (localUri: string, mediaType: 'image' | 'video' = 'image'): PendingMediaAttachment => ({ localUri, mediaType, mimeType: 'image/jpeg' });
 const stored = (url: string, mediaType: 'image' | 'video' = 'image'): MediaUploadResult => ({ url, mediaType, thumbnailUrl: null, durationSeconds: null });
 const answer = (status: number, body: unknown) => ({ ok: status < 300, status, json: async () => body }) as Response;
@@ -41,7 +42,7 @@ const bodies = () => request.mock.calls.map(([, init]) => JSON.parse(init.body))
 const ids = () => bodies().map((body) => body.clientId);
 
 beforeEach(() => { process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test'; global.fetch = request as never; signIn('me'); });
-afterEach(() => { request.mockReset(); disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null); jest.useRealTimers(); });
+afterEach(() => { mockToken.mockReset().mockImplementation(async () => 'token'); request.mockReset(); disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null); jest.useRealTimers(); });
 afterAll(() => { global.fetch = saved.fetch; if (saved.base === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL; else process.env.EXPO_PUBLIC_API_BASE_URL = saved.base; });
 
 type Field = Parameters<typeof useChosenMediaSend>[0];
@@ -51,9 +52,9 @@ async function field(first: Partial<Field> = {}) {
   return {
     view,
     set: async (next: Partial<Field>) => { now = { ...now, ...next }; await view.rerender(now); },
-    send: async (caption = '', thread = 't') => {
+    send: async (caption = '', thread = 't', chat?: ChatOnScreen) => {
       let result: ChosenMediaSend | null = null;
-      await act(async () => { result = await view.result.current.send(thread, caption); });
+      await act(async () => { result = await view.result.current.send(thread, caption, chat); });
       return result as ChosenMediaSend | null;
     },
   };
@@ -220,7 +221,7 @@ describe('a file taken out of the field, and another one chosen', () => {
 
   it.each([
     ['it arrived', () => answer(201, { id: 'm' }), { ok: true, removed: { title: 'The photo was sent', message: 'You removed this photo while it was being sent, but it had already gone out and is in the chat. To take it back, delete the message there.' } }],
-    ['nobody knows', () => answer(504, null), { ok: false, why: { ...LOST.why, message: 'You removed this photo while it was being sent, and we could not confirm whether it arrived. Look in the chat.' } }],
+    ['nobody knows', () => answer(504, null), { ok: false, why: { ...LOST.why, message: 'You removed this photo while it was being sent, and we could not confirm whether it arrived. It may be in the chat or still arrive. To take it back, delete the message there.' } }],
     ['it was refused', () => answer(403, { error: 'forbidden' }), null],
   ])('after the message had gone out, %s: that is said, and the other file stays', async (_what, end, said) => {
     const { view, choose, remove, press, finish } = await chat();
@@ -273,8 +274,133 @@ describe('a file taken out of the field, and another one chosen', () => {
     await choose('a.jpg'); await press();
     await act(async () => { uploads[0]!.finish({ ok: false, url: null, mediaType: null, message: 'No connection.' }); });
     expect([view.picker.state, view.picker.uploadError]).toEqual(['failed', 'No connection.']);
+    expect(view.picker.uploadFailure.current).toBe('No connection.'); // also read when the screen is gone
     const again = await press(); await finish(1);
     expect(again.answer).toEqual({ ok: true });
     expect(posted()).toEqual(['post-media/me/a.jpg']);
+  });
+});
+
+describe('a message that ran out of time, or whose file was removed, does not leave the phone afterwards', () => {
+  let alert: jest.SpyInstance;
+  beforeEach(() => { alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {}); });
+  afterEach(() => alert.mockRestore());
+  const holdToken = () => { let give!: (token: string) => void; mockToken.mockReturnValueOnce(new Promise<string>((done) => { give = done; })); return () => act(async () => { give('token'); await Promise.resolve(); }); };
+  const pressed = async (view: Awaited<ReturnType<typeof field>>['view']) => {
+    const said: { answer?: ChosenMediaSend | null } = {};
+    await act(async () => { void view.result.current.send('t', '').then((answer) => { said.answer = answer; }); });
+    return said;
+  };
+
+  it('removed while the login is renewed: nothing goes out, and nothing is said', async () => {
+    const { view, set } = await field();
+    const release = holdToken();
+    const said = await pressed(view);
+    await set({ media: null, uploadResult: null });
+    await release();
+    expect(request).not.toHaveBeenCalled();
+    expect(said.answer).toBeNull();
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('another person signed in while the login is renewed: nothing goes out', async () => {
+    const { view } = await field();
+    const release = holdToken();
+    const said = await pressed(view);
+    await act(async () => { signIn('other'); });
+    await release();
+    expect(request).not.toHaveBeenCalled();
+    expect(said.answer).toEqual({ ok: false, why: { state: 'ended' } });
+  });
+
+  it('the time ran out before it left: told as not sent, and it never leaves', async () => {
+    const { view, set } = await field();
+    jest.useFakeTimers();
+    const release = holdToken();
+    const said = await pressed(view);
+    await act(async () => { await jest.advanceTimersByTimeAsync(31_000); });
+    expect(said.answer).toEqual({ ok: false, why: { state: 'failed', title: 'Photo not sent', message: 'Please try again.' } });
+    await release();
+    expect(request).not.toHaveBeenCalled();
+    await set({ media: null, uploadResult: null });
+    expect(alert).not.toHaveBeenCalled(); // nothing can arrive
+  });
+
+  it('the time ran out after it left: the request is ended, and removing the photo says that it may still arrive', async () => {
+    const { view, set } = await field();
+    jest.useFakeTimers();
+    request.mockImplementation(() => new Promise(() => {}));
+    const said = await pressed(view);
+    const { signal } = request.mock.calls[0][1];
+    expect(signal.aborted).toBe(false);
+    await act(async () => { await jest.advanceTimersByTimeAsync(31_000); });
+    expect([signal.aborted, said.answer]).toEqual([true, LOST]);
+    expect(alert).not.toHaveBeenCalled();
+    await set({ media: file('b.jpg'), uploadResult: null });
+    expect(alert.mock.calls).toEqual([['The photo may still arrive', 'You removed this photo, but it had already left your phone. It may be in the chat or still arrive. To take it back, delete the message there.']]);
+    await set({ media: null });
+    expect(alert).toHaveBeenCalledTimes(1);
+  });
+
+  it('CONTROL: a photo leaves the field without a word once it is confirmed, and nobody else reads about it', async () => {
+    const mine = await field();
+    request.mockRejectedValueOnce(new Error('Network request failed')).mockResolvedValueOnce(answer(200, { id: 'm' }));
+    await mine.send();
+    expect(await mine.send()).toEqual({ ok: true });
+    await mine.set({ media: null, uploadResult: null });
+    const theirs = await field();
+    request.mockRejectedValueOnce(new Error('Network request failed'));
+    await theirs.send();
+    signIn('other');
+    await theirs.set({ media: null, uploadResult: null });
+    expect(alert).not.toHaveBeenCalled();
+  });
+});
+
+it('the photo is in the chat with the earlier words: that is said, and the next press is a new message', async () => {
+  const { send } = await field();
+  request.mockRejectedValueOnce(new Error('Network request failed'));
+  await send('Look');
+  request.mockResolvedValueOnce(answer(409, { error: 'conflict', reason: 'other_words', message: 'This photo is already in the chat with other words.' }));
+  expect(await send('Look here')).toEqual({ ok: false, why: { state: 'refused', title: 'Photo not sent',
+    message: 'This photo is already in the chat with the earlier words, so nothing was sent now. To send it once more with these words, press Send again.' } });
+  request.mockResolvedValueOnce(answer(201, { id: 'm2' }));
+  expect(await send('Look here')).toEqual({ ok: true });
+  const [a, b, c] = ids();
+  expect([b === a, c === a]).toEqual([true, false]);
+});
+
+describe('an upload that failed', () => {
+  const failing = () => ({ media: file('a.mp4', 'video'), uploadResult: null, upload: jest.fn(async () => null), uploadFailure: { current: 'No connection.' } });
+  const said = (where: string) => ({ ok: false, why: { state: 'failed', title: 'Video not sent', message: `This video was not uploaded, so nothing was sent ${where}. No connection.` } });
+
+  it('with the chat closed it is told, with the name of the chat if that is known', async () => {
+    const { send } = await field(failing());
+    expect(await send('', 't', { name: 'Anna', open: () => false })).toEqual(said('to the chat "Anna"'));
+    expect(await send('', 't', { open: () => false })).toEqual(said('to the chat you left'));
+  });
+
+  it('also when the whole screen is gone', async () => {
+    let finish!: (value: null) => void;
+    const { view } = await field({ ...failing(), upload: jest.fn(() => new Promise<null>((done) => { finish = done; })) });
+    let result: unknown;
+    void view.result.current.send('t', '', { name: 'Anna' }).then((r) => { result = r; });
+    await act(async () => {});
+    await view.unmount();
+    await act(async () => { finish(null); });
+    expect(result).toEqual(said('to the chat "Anna"'));
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('with the chat open, or the file removed, nothing is said', async () => {
+    const { view, send, set } = await field(failing());
+    expect(await send('', 't', { name: 'Anna', open: () => true })).toBeNull();
+    let finish!: (value: null) => void;
+    await set({ upload: jest.fn(() => new Promise<null>((done) => { finish = done; })) });
+    let result: unknown = 'none yet';
+    await act(async () => { void view.result.current.send('t', '', { name: 'Anna', open: () => false }).then((r) => { result = r; }); });
+    await set({ media: null });
+    await act(async () => { finish(null); });
+    expect(result).toBeNull();
   });
 });

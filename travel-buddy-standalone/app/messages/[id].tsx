@@ -1372,7 +1372,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
       // The "Failed to send" banner names the last TEXT, so it is not for a file:
       // it stayed over the field and spoke about words that had long arrived.
       //
-      const res = await mediaSend.send(id, text);
+      const res = await mediaSend.send(id, text, { name: title?.trim(), open: () => activeRoute.current });
       if (!res) {
         // Cancelled or on its way already, or the upload failed: mediaPicker
         // shows that itself, and the file stays in the field.
@@ -1752,7 +1752,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
       {/* Telegraph §2.2's optional coordination panel / §9's coordination
           mode. Renders only while the thread is actually coordinating, or
           while a decision or commitment is unresolved. */}
-      {id ? <CoordinationPanel threadId={id} viewerId={userId ?? null} onOpenRecap={threadRecap.available ? () => setShowRecap(true) : undefined} onShareLocation={() => setTypedCompose('LOCATION_SCOPE')} refreshKey={messages[messages.length - 1]?.id ?? null} onDrawnIdsChange={setPanelDrawnIds} mayPostNotice={draftMayLeavePhone(conversationProjection)} onUnconfirmed={() => void reload()} /> : null}{id ? <SemanticLayersStrip threadId={id} viewerId={userId ?? null} messages={messages} refreshKey={messages[messages.length - 1]?.id ?? null} dataSaver={!dataSaver.mayLoad('mediaPreview')} onLayeredIdsChange={setLayeredIds} panelDrawnIds={panelDrawnIds} /> : null}
+      {id ? <CoordinationPanel threadId={id} viewerId={userId ?? null} onOpenRecap={threadRecap.available ? () => setShowRecap(true) : undefined} onShareLocation={() => setTypedCompose('LOCATION_SCOPE')} refreshKey={messages[messages.length - 1]?.id ?? null} onDrawnIdsChange={setPanelDrawnIds} mayPostNotice={draftMayLeavePhone(conversationProjection)} onUnconfirmed={() => void reload()} /> : null}{id ? <SemanticLayersStrip threadId={id} viewerId={userId ?? null} messages={messages} refreshKey={messages[messages.length - 1]?.id ?? null} dataSaver={!dataSaver.mayLoad('mediaPreview')} onLayeredIdsChange={setLayeredIds} onChanged={() => void reload()} panelDrawnIds={panelDrawnIds} /> : null}
 
       <ThreadSharePlaybackContext.Provider value={sharedPlayback.playback}>
       <FlatList
@@ -2099,7 +2099,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           const res = await sendTypedFromChat(id, kind, payload, chatEncrypted, cancelled); const ok = res.state === 'sent'; if (servedByMeetAt) reportMeetAtSend(ok); reportThreadSend(id, ok); // §45 G320 (no-op without consent)
           // One without a confirmation may be in the chat already.
           if (res.state === 'sent' || res.state === 'unconfirmed') void reload();
-          if (res.state === 'sent') { if (res.anyway) tellSentAnyway({ ...res, anyway: res.anyway }, kind, payload, () => void reload()); else tellOtherShares(res.otherShares, () => void reload()); return true; }
+          if (res.state === 'sent') { if (res.earlier) { showAlert('Already in the chat', res.earlier, [{ text: 'OK', onPress: () => tellOtherShares(res.otherShares, () => void reload(), false) }]); return false; } if (res.anyway) tellSentAnyway({ ...res, anyway: res.anyway }, kind, payload, () => void reload()); else tellOtherShares(res.otherShares, () => void reload()); return true; }
           tellNotSent(res, id);
           return res.state === 'ended'; // false: the sheet stays open and keeps the words
         }}

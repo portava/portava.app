@@ -100,7 +100,7 @@ it('an answer that says the chat is encrypted counts, also when another part of 
   read.mockResolvedValueOnce(wire(false)).mockResolvedValueOnce({ ...wire(true, true), capabilities: { canSendMessage: false } });
   const view = await open();
   expect(view.result.current).toMatchObject({ isE2ee: false, canSendMessage: true });
-  let asked: boolean | null = null;
+  let asked: boolean | null | 'closed' = null;
   await act(async () => { asked = await view.result.current.recheck(); });
   expect(asked).toBe(true);
   // CONTROL: the part that could not be read takes nothing away.
@@ -110,7 +110,7 @@ it('an answer that says the chat is encrypted counts, also when another part of 
 it.each([[false], [true]])('an incomplete answer never makes a chat that is known to be encrypted a plain one (known from an incomplete answer: %s)', async (degraded) => {
   read.mockResolvedValueOnce(wire(true, degraded)).mockResolvedValueOnce(wire(false, true));
   const view = await open();
-  let asked: boolean | null = null;
+  let asked: boolean | null | 'closed' = null;
   await act(async () => { asked = await view.result.current.recheck(); });
   expect([asked, view.result.current.status === 'ready' && view.result.current.isE2ee]).toEqual([true, true]);
   read.mockResolvedValueOnce(wire(false)); // CONTROL: a complete answer is the server's word
@@ -133,4 +133,25 @@ it('recheck shares the read on its way, and answers nothing about a chat that is
   await act(async () => { finish(wire(false)); });
   expect(await old).toBeNull();
   expect(view.result.current.status).not.toBe('ready');
+});
+
+it('a complete answer that the person cannot send here is final: it is not asked again by itself, and Send hears it', async () => {
+  const closed = { ...wire(null), capabilities: { canSendMessage: false } };
+  read.mockResolvedValue(closed);
+  const view = await open();
+  await pass(3_600_000);
+  expect(read).toHaveBeenCalledTimes(1);
+  let asked: unknown;
+  await act(async () => { asked = await view.result.current.recheck(); });
+  expect(asked).toBe('closed');
+});
+
+it('CONTROL: the same answer from a server that could not read everything is asked again, and stays unknown', async () => {
+  read.mockResolvedValue({ ...wire(null, true), capabilities: { canSendMessage: false } });
+  const view = await open();
+  await pass(3_600_000);
+  expect(read).toHaveBeenCalledTimes(RETRY_AFTER_MS.length + 1);
+  let asked: unknown;
+  await act(async () => { asked = await view.result.current.recheck(); });
+  expect(asked).toBeNull();
 });

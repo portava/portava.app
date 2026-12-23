@@ -103,7 +103,7 @@ export async function guardTelegraphThreadWrite(
      */
     safety?: boolean;
     /** §30A.12 gate 5b: what this send IS, for a host's group controls. Absent = an ordinary POST with no media and no text to scan. */
-    groupSend?: Omit<GroupSendShape, "safety">;
+    groupSend?: Omit<GroupSendShape, "safety">; /** Asked after every gate but slow mode and the burst limit: the caller has this message already (or cannot tell) and writes nothing new, so neither of those two applies. */ isRepeat?: () => Promise<boolean>;
   } = {},
 ): Promise<ThreadWriteGuard> {
   const flagSc = getServiceClient();
@@ -208,13 +208,13 @@ export async function guardTelegraphThreadWrite(
     threadId, senderId: userId,
     thread: meta ? { id: threadId, ...(meta as { thread_type?: string | null; trip_id?: string | null; circle_owner_id?: string | null }) } : null,
     shape: { ...(opts.groupSend ?? {}), safety: opts.safety ?? opts.sendBucket === "safety" },
-  });
-  if (!groupVerdict.allowed) {
+  }); const repeated = (groupVerdict.allowed || groupVerdict.refusal === "slow_mode") && (await opts.isRepeat?.()) === true; // slow mode is the last group rule: a mute or a host's restriction has refused before it
+  if (!groupVerdict.allowed && !repeated) {
     if (groupVerdict.refusal === "unknown") return { ok: false, code: "degraded_unavailable", message: groupVerdict.message };
     if (groupVerdict.refusal === "slow_mode") return { ok: false, code: "rate_limited", message: groupVerdict.message, retryAfterMs: groupVerdict.retryAfterMs ?? 1000 };
     return { ok: false, code: "forbidden", message: groupVerdict.message, reason: "TELEGRAPH_POLICY_GROUP_CONTROL" };
   }
-
+  if (repeated) return { ok: true, otherMemberIds };
   // 6. The burst limit, last. Everything above is a reason this sender may not
   // write HERE; this is a reason they may not write YET, and a send that was
   // never going to be admitted must not cost them one they are entitled to.
@@ -435,13 +435,13 @@ export async function refuseByGroupControls(
   flagSc: SupabaseClient,
   threadId: string,
   senderId: string,
-  shape: Omit<GroupSendShape, "safety">,
+  shape: Omit<GroupSendShape, "safety">, isRepeat?: () => Promise<boolean>, // as in the shared guard: only slow mode asks it
 ): Promise<boolean> {
   const verdict = await decideGroupSendInThread(sc, flagSc, { threadId, senderId, thread: null, shape: { ...shape, safety: false } });
   if (verdict.allowed) return false;
   if (verdict.refusal === "unknown") {
     sendError(res, "degraded_unavailable", verdict.message);
-  } else if (verdict.refusal === "slow_mode") {
+  } else if (verdict.refusal === "slow_mode") { if (await isRepeat?.()) return false;
     sendThreadWriteRefusal(res, { code: "rate_limited", message: verdict.message, retryAfterMs: verdict.retryAfterMs ?? 1000 });
   } else {
     sendError(res, "forbidden", verdict.message, { reason: "TELEGRAPH_POLICY_GROUP_CONTROL" });

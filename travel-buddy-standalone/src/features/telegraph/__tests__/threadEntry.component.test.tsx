@@ -437,6 +437,18 @@ it('two failures send nothing, keep the words and say so', async () => {
   expect(alert).toHaveBeenCalledWith('Chat is reconnecting', expect.stringMatching(/nothing was sent.*still in the field/));
 });
 
+it("a person who cannot send here any more is told so, not to try again", async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const closed = { ...settingIs(false), capabilities: { canSendMessage: false }, conversation: { memberCount: null, isE2ee: null, degraded: false } };
+  jest.mocked(fetchConversationProjection).mockResolvedValueOnce(closed as never).mockResolvedValueOnce(closed as never);
+  const view = await render(<TelegraphThread />);
+  await act(async () => {});
+  await writeAndSend(view);
+  expect(mockSend).not.toHaveBeenCalled();
+  expect(view.getByPlaceholderText(PLACEHOLDER).props.value).toBe('Thanks');
+  expect(alert.mock.calls).toEqual([['Message not sent', "You can't send messages in this chat, so nothing was sent. Your message is still in the field."]]);
+});
+
 it.each([
   ['another chat opened', async (view: Awaited<ReturnType<typeof render>>) => { mockParams.id = 'second'; await view.rerender(<TelegraphThread />); }, 'Message not sent'],
   ['the person left', async (view: Awaited<ReturnType<typeof render>>) => { await view.unmount(); }, 'Message not sent'],
@@ -495,16 +507,34 @@ describe.each(['direct', 'trip'] as const)('the message field of a %s chat', kin
     await fireEvent.changeText(field(), 'Look');
     mockReload.mockClear();
     await press();
-    expect(alert.mock.calls.map(call => call.slice(0, 2))).toEqual([['Not confirmed', 'We could not confirm it. Look in the chat before sending again.']]);
+    expect(alert.mock.calls.map(call => call.slice(0, 2))).toEqual([['Not confirmed', 'We could not confirm it. This photo may be in the chat or still arrive. Look in the chat before sending again.']]);
     expect(mockReload).toHaveBeenCalledTimes(1);
     expect(view.queryByText(/Failed to send/)).toBeNull();
     expect(field().props.value).toBe('Look');
     expect(picker.clearMedia).not.toHaveBeenCalled();
     post.mockResolvedValueOnce({ ok: true, data: { id: 'm' } as never });
     await press();
-    expect(post.mock.calls[1]).toEqual(post.mock.calls[0]);
+    expect(post.mock.calls[1]!.slice(0, 2)).toEqual(post.mock.calls[0]!.slice(0, 2)); // the chat and the whole message, with its id
     expect(picker.clearMedia).toHaveBeenCalledTimes(1);
     expect(field().props.value).toBe('');
+  });
+
+  it('an upload that fails after the person left the chat is told once; with the chat open the field says it', async () => {
+    const { view, alert, field } = await open();
+    const post = jest.spyOn(messaging, 'sendMediaMessage');
+    let finish!: (value: null) => void;
+    Object.assign(picker, { media: file, uploadFailure: { current: 'No connection.' }, upload: jest.fn(() => new Promise((done) => { finish = done; })) });
+    await view.rerender(chat());
+    const press = () => act(async () => { void field().props.onSubmitEditing(); });
+    await press();
+    await act(async () => { finish(null); });
+    expect(alert).not.toHaveBeenCalled(); // CONTROL: the chat is open
+    await press();
+    await view.unmount();
+    await act(async () => { finish(null); });
+    expect(alert.mock.calls.map(call => call.slice(0, 2))).toEqual([['Photo not sent',
+      expect.stringMatching(/^This photo was not uploaded, so nothing was sent to the chat (you left|"[^"]+")\. No connection\.$/)]]);
+    expect(post).not.toHaveBeenCalled();
   });
 
   it('Retry of a failed text sends the stored message, and the banner goes when it has arrived', async () => {

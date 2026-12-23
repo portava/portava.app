@@ -415,6 +415,20 @@ describe('§30A.5 — the announcement, given a producer', () => {
     expect(screen.getByTestId('telegraph-announcement-title').props.value).toBe('Leaving at eight');
     expect(onUnconfirmed).toHaveBeenCalledTimes(1);
   });
+
+  it('a notice whose first try had arrived: that is said, and the words stay for a new one', async () => {
+    mockedSendTyped.mockResolvedValueOnce({ ok: true, data: { id: 'a1', idempotentReplay: true, createdAt: '2026-12-23T10:00:00Z' } } as any);
+    const onUnconfirmed = jest.fn();
+    await render(<CoordinationPanel threadId="t1" initialResponse={response({})} mayPostNotice onUnconfirmed={onUnconfirmed} />);
+    await fireEvent.press(screen.getByTestId('telegraph-announcement-open'));
+    await fireEvent.changeText(screen.getByTestId('telegraph-announcement-title'), 'Back to the bus now');
+    await fireEvent.press(screen.getByTestId('telegraph-announcement-send'));
+    expect(await screen.findByText(/^The first one had arrived at .+ so nothing new was sent now\. To send it once more, press Post again\.$/)).toBeTruthy();
+    expect(screen.getByTestId('telegraph-announcement-title').props.value).toBe('Back to the bus now');
+    expect(onUnconfirmed).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByTestId('telegraph-announcement-send'));
+    await waitFor(() => expect(screen.queryByTestId('telegraph-announcement-title')).toBeNull()); // CONTROL: a new one is simply sent
+  });
 });
 
 describe('plans the server could not read are not "no plan"', () => {

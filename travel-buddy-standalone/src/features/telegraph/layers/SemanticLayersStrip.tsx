@@ -42,7 +42,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import { TypedMessageRenderer, rendersTypedKind } from '../kinds/TypedMessageRenderer.tsx';
-import { acknowledgeAnnouncement, respondToAction } from '../coordination/coordinationApi.ts';
+import { acknowledgeAnnouncement, respondToAction } from '../coordination/coordinationApi.ts'; import { parseKindEnvelope, type RunningShare } from '../kinds/kindsApi.ts'; import { askToEndShare } from '../kinds/otherShares.ts';
 import {
   PANEL_DRAWN_KINDS,
   fetchLayers,
@@ -90,7 +90,7 @@ export interface SemanticLayersStripProps {
   refreshKey?: string | null;
   dataSaver?: boolean;
   /** Told the ids drawn here, which the screen removes from the stream. */
-  onLayeredIdsChange?: (ids: ReadonlySet<string>) => void;
+  onLayeredIdsChange?: (ids: ReadonlySet<string>) => void; /** A message was deleted from here: read the chat again. */ onChanged?: () => void;
   /**
    * The DECISION / COMMITMENT message ids the coordination panel is drawing
    * right now. Those are not drawn twice; any other PLAN item this strip takes
@@ -121,7 +121,7 @@ export function SemanticLayersStrip({
   refreshKey = null,
   dataSaver = false,
   onLayeredIdsChange,
-  panelDrawnIds = null,
+  panelDrawnIds = null, onChanged,
   initialResponse = null,
 }: SemanticLayersStripProps) {
   const palette = useTelegraphPalette();
@@ -189,7 +189,7 @@ export function SemanticLayersStrip({
         {senderLabelFor(messages, item.senderId, viewerId) ?? 'Someone'}
       </Text>
     ) : null;
-    if (m && rendersTypedKind(m.msgType ?? null)) {
+    if (m && rendersTypedKind(m.msgType ?? null)) { const share = ownShare(item, m, mine);
       return (
         <View key={item.messageId} testID={`telegraph-layer-item-${item.messageId}`}>
           {sender}
@@ -210,6 +210,17 @@ export function SemanticLayersStrip({
               style={styles.chip}
             >
               <Text style={styles.chipText}>Decline</Text>
+            </Pressable>
+          ) : null}
+          {share ? (
+            <Pressable
+              testID={`telegraph-layer-end-${item.messageId}`}
+              accessibilityRole="button"
+              accessibilityLabel="End it"
+              onPress={() => askToEndShare(share, () => { onChanged?.(); if (initialResponse === null) void load(); })}
+              style={styles.chip}
+            >
+              <Text style={styles.chipText}>End it</Text>
             </Pressable>
           ) : null}
         </View>
@@ -252,6 +263,14 @@ export function SemanticLayersStrip({
       {error ? <Text style={styles.error} testID="telegraph-layer-error">{error}</Text> : null}
     </View>
   );
+}
+
+/** The person's own timed location, which still runs. Its message is out of the stream, and so out of reach of its menu. */
+function ownShare(item: LayerItemView, m: LayerMessage, mine: boolean): RunningShare | null {
+  if (!mine || item.nowReason !== 'location_scope') return null;
+  const said = parseKindEnvelope(m.msgType ?? null, m.body ?? null)?.payload as { label?: unknown; expiresAt?: unknown } | null | undefined;
+  if (typeof said?.expiresAt !== 'string' || !(Date.parse(said.expiresAt) > Date.now())) return null;
+  return { id: m.id, label: typeof said.label === 'string' ? said.label : 'Location', expiresAt: said.expiresAt };
 }
 
 function makeStyles(p: TelegraphPalette) {

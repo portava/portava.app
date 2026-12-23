@@ -5,7 +5,7 @@ import { fetchConversationProjection } from '../conversation/conversationProject
 import { shareObjectIntoThread } from './shareApi.ts';
 import type { ShareRef } from './shareApi.ts';
 import { newShareAttempts, type ShareAttempts } from './shareAttempts.ts';
-import { CARD_REFUSED, CARD_REFUSED_MESSAGE, CARD_REFUSED_TITLE, tellRefusalMyself } from '../outbox/refusedCard.ts';
+import { READ_ANSWER_MS, answerWithin } from '../../../lib/answerWithin.ts'; import { CARD_REFUSED, CARD_REFUSED_MESSAGE, CARD_REFUSED_TITLE, tellRefusalMyself } from '../outbox/refusedCard.ts';
 
 export type SharedCardSend =
   | { state: 'sent' }
@@ -45,7 +45,7 @@ function refusedByServer(result: MsgResult<unknown>): SharedCardSend | null {
 /** What the caller already knows wins; otherwise the server is asked. Null: no answer, so do not send. */
 export async function chatIsEncrypted(threadId: string, known?: boolean | null): Promise<boolean | null> {
   if (typeof known === 'boolean') return known;
-  const answer = (await fetchConversationProjection(threadId).catch(() => null))?.conversation?.isE2ee;
+  const answer = (await answerWithin(READ_ANSWER_MS, () => fetchConversationProjection(threadId), null).catch(() => null))?.conversation?.isE2ee;
   return typeof answer === 'boolean' ? answer : null;
 }
 

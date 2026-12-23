@@ -5,7 +5,7 @@ import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
 import {useMediaSurfaceActivity} from '../../../hooks/useMediaSurfaceActivity.ts';
 import {captureMessagingLogin,captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';import {showAlert} from '../../../lib/showAlert.ts';
 import {useTelegraphPalette} from '../theme/telegraphTheme.ts';
-import {sendTypedMessage} from '../kinds/kindsApi.ts';
+import {sendTypedMessage} from '../kinds/kindsApi.ts';import {alreadyThere} from '../kinds/otherShares.ts';
 import {keptBack,UNCONFIRMED} from '../sharing/sendSharedCard.ts';
 import {gifProviderKey,searchGifs,type GifPage,type GifItem} from './giphyApi.ts';
 import {GiphyAttribution} from './GiphyAttribution.tsx';
@@ -32,9 +32,10 @@ function OwnedPicker({visible,threadId,encrypted,onClose,onSent,onUnconfirmed}:P
   if(kept){locked.current=false;setSending(false);if('message' in kept)setError(kept.message);return;}
   const result=await sendTypedMessage(threadId,'GIF',{provider:'giphy',providerId:selection.id});
   if(!current()&&!login?.isCurrent())return;
-  if(result.ok){locked.current=false;if(alive.current)setSending(false);onSent();onClose();}
+  if(result.ok&&result.data.idempotentReplay){tell('Already in the chat',alreadyThere(result.data.createdAt));onSent();}
+  else if(result.ok){locked.current=false;if(alive.current)setSending(false);onSent();onClose();}
   else if(result.unconfirmed){tell(UNCONFIRMED.title,UNCONFIRMED.message);onUnconfirmed?.();}
-  else tell('Not sent',result.error==='removed'&&result.message?result.message:'The GIF could not be sent. Try again.');
+  else tell('Not sent',result.message&&!['network','unauthenticated'].includes(result.error)?result.message:'The GIF could not be sent. Try again.');
  }
  const button=(label:string,onPress:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={{minHeight:44,justifyContent:'center',padding:10}}><Text style={{color:p.recvText,fontWeight:'600'}}>{label}</Text></Pressable>;
  return <Modal visible={visible&&activity.active&&Boolean(owner?.isCurrent())} transparent animationType="slide" onRequestClose={()=>{if(!sending)onClose();/* like the Close button */}}><View style={{flex:1,justifyContent:'flex-end',backgroundColor:'rgba(0,0,0,.35)'}}><View style={{backgroundColor:p.surface,padding:20,maxHeight:'85%',gap:8,borderTopLeftRadius:24,borderTopRightRadius:24}}>

@@ -336,15 +336,15 @@ async function apiGet<T>(path: string, owner?: MessagingOwnerRequest, scope?: La
   }
 }
 
-async function apiPost<T>(path: string, body?: unknown, owner?: MessagingOwnerRequest, method: 'POST' | 'PUT' | 'DELETE' = 'POST'): Promise<MsgResult<T>> {
+/** `leave`: asked in the same step as fetch, so what was ended or cancelled before, also while the token was renewed, never leaves the phone ('cancelled', without `unconfirmed`). */ async function apiPost<T>(path: string, body?: unknown, owner?: MessagingOwnerRequest, method: 'POST' | 'PUT' | 'DELETE' = 'POST', leave?: { signal: AbortSignal; mayLeave: () => boolean }): Promise<MsgResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
   const token = owner ? await messagingOwnerToken(owner, { keepWithoutToken: true }) : await freshToken();
-  if (!token || (owner && !owner.isCurrent())) return noSignIn(owner, 'changed', !token);
+  if (!token || (owner && !owner.isCurrent())) return noSignIn(owner, 'changed', !token); if (leave && (leave.signal.aborted || !leave.mayLeave())) return { ok: false, data: null, errorKind: 'cancelled' };
   try {
     const res = await fetch(`${apiBase()}${path}`, {
       method,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined, ...(leave ? { signal: leave.signal } : {}),
     });
     if (owner && !owner.isCurrent()) return noSignIn(owner);
     noteTelegraphRequest(res.status >= 500 ? 'server' : 'ok');
@@ -358,7 +358,7 @@ async function apiPost<T>(path: string, body?: unknown, owner?: MessagingOwnerRe
     return { ok: true, data };
   } catch (e) {
     if (owner && !owner.isCurrent()) return noSignIn(owner);
-    noteTelegraphRequest(isNetworkError(e) ? 'network' : 'server'); if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', unconfirmed: true };
+    const noAnswer = isNetworkError(e) || leave?.signal.aborted === true; noteTelegraphRequest(noAnswer ? 'network' : 'server'); if (noAnswer) return { ok: false, data: null, errorKind: 'network_unreachable', unconfirmed: true };
     return { ok: false, data: null, errorKind: 'db_error', unconfirmed: true, message: e instanceof Error ? e.message : 'Unknown' };
   }
 }
@@ -968,9 +968,9 @@ export async function sendMediaMessage(
     durationSeconds?: number | null;
     body?: string;
     /** The same for every try of one chosen file: the server answers a repetition with the first message. */ clientId?: string;
-  },
-): Promise<MsgResult<Message>> {
-  return answerWithin<MsgResult<Message>, MsgResult<Message>>(CHANGE_ANSWER_MS, () => apiPost(`/api/threads/${threadId}/media`, opts), { ok: false, data: null, errorKind: 'network_unreachable', unconfirmed: true });
+  }, /** Asked right before the request leaves the phone. */ mayLeave: () => boolean = () => true,
+): Promise<MsgResult<Message>> { let left = false; const sent = await answerWithin<MsgResult<Message>, null>(CHANGE_ANSWER_MS, (signal) => apiPost(`/api/threads/${threadId}/media`, opts, undefined, 'POST', { signal, mayLeave: () => mayLeave() && (left = true) }), null);
+  return sent ?? { ok: false, data: null, errorKind: 'network_unreachable', ...(left ? { unconfirmed: true as const } : {}) }; // the time is up: what left may still arrive, and what did not leave never will
 }
 
 export async function deleteMessage(

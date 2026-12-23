@@ -32,7 +32,7 @@ import {
   type CoordinationResponse,
   type QuickState,
 } from './coordinationApi.ts';
-import { sendTypedMessage } from '../kinds/kindsApi.ts';
+import { sendTypedMessage } from '../kinds/kindsApi.ts'; import { alreadyThere } from '../kinds/otherShares.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { openMapsNavigation } from '../../../lib/maps.ts';
 import { SafeReturnSetupSheet } from '../../../components/safeReturn/SafeReturnSetupSheet.tsx';
@@ -271,7 +271,7 @@ function PlanCoordination({
       setNoticeError(r.unconfirmed ? 'We could not confirm that the notice was sent. Look in the chat before sending it again.' : r.message ?? r.error); if (r.unconfirmed) onUnconfirmed?.();
       return;
     }
-    setNoticeError(null);
+    if (r.data?.idempotentReplay) { setNoticeError(alreadyThere(r.data.createdAt, 'Post')); onUnconfirmed?.(); return; } setNoticeError(null);
     setNoticeTitle('');
     setNoticeOpen(false);
     onChanged?.();

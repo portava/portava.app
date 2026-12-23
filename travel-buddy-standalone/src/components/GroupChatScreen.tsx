@@ -464,7 +464,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
   const { userId, sessionRevision } = useSession();
   const { state, thread, messages, sending: textSending, errorMessage, reload, send, retrySend, cancelSend, notifyTyping, typingUserIds, edit } = useGroupChat(type, id); const [editingMsg, setEditingMsg] = useState<Message | null>(null); const [historyMsg, setHistoryMsg] = useState<Message | null>(null); const [safetyQuiet, setSafetyQuiet] = useState(false); const dataSaver = useDataSaver(); const { isEnabled: flagEnabled } = useFeatureFlags(); const linkPreviews = useLinkPreviews(thread?.id ?? null, messages, flagEnabled(LINK_PREVIEWS_FLAG) && !safetyQuiet && dataSaver.mayLoad('mediaPreview')); // WP-08; census T404 (Q-LP6): previews only with the flag on, outside safety mode and data saver
   const [input, setInput] = useState('');
-  const mediaPicker = useMessageMediaPicker(); const mediaSend = useChosenMediaSend(mediaPicker); const sending = textSending || mediaSend.sending;
+  const mediaPicker = useMessageMediaPicker(); const mediaSend = useChosenMediaSend(mediaPicker); const onScreen = useRef(true); useFocusEffect(useCallback(() => { onScreen.current = true; return () => { onScreen.current = false; }; }, [])); const sending = textSending || mediaSend.sending;
   const [showMediaPickerSheet, setShowMediaPickerSheet] = useState(false);
 
   // Send button springs in/out with input content
@@ -572,7 +572,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
       // The "Failed to send" banner names the last TEXT, so it is not for a file:
       // it stayed over the field and spoke about words that had long arrived.
       const threadId = thread.id;
-      const res = await mediaSend.send(threadId, text);
+      const res = await mediaSend.send(threadId, text, { name: displayTitle, open: () => onScreen.current });
       // Cancelled or on its way already, or the upload failed (the field shows it).
       if (!res) return;
       if (res.ok) {

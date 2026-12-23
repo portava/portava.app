@@ -4,10 +4,11 @@
  */
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { Alert, Modal, Pressable, Text } from 'react-native';
+import { Alert, Modal, Pressable, Text, TextInput } from 'react-native';
 import { installWebAlert, webAlertInstalled } from '../../lib/webAlert.ts';
 import { showAlert } from '../../lib/showAlert.ts';
-import { WebAlertHost } from '../WebAlertHost.tsx';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
+import { QUIET_MS, WebAlertHost } from '../WebAlertHost.tsx';
 
 let root: Root;
 let container: HTMLDivElement;
@@ -18,10 +19,16 @@ const press = (text: string) => act(async () => { buttons().find((button) => but
 const key = (type: string, name: string, more = {}) => act(async () => {
   (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent(type, { key: name, bubbles: true, cancelable: true, ...more }));
 });
-const escape = () => key('keyup', 'Escape');
+/** Lets the first moment of a question pass, in which no press counts. */
+let passed = 0;
+const later = () => { passed += QUIET_MS; };
+const escape = async () => { later(); await key('keydown', 'Escape'); await key('keyup', 'Escape'); };
 const outside = () => act(async () => { document.querySelector<HTMLElement>('[data-testid="web-alert-backdrop"]')!.click(); });
 const ask = (...args: Parameters<typeof Alert.alert>) => act(async () => { Alert.alert(...args); });
 const show = (node: React.ReactNode) => act(async () => { root.render(<><WebAlertHost />{node}</>); });
+
+const realNow = performance.now.bind(performance);
+beforeAll(() => { jest.spyOn(performance, 'now').mockImplementation(() => realNow() + passed); });
 
 beforeEach(async () => {
   container = document.body.appendChild(document.createElement('div'));
@@ -208,4 +215,179 @@ it('showAlert uses the same dialog, and not the browser\'s as well', async () =>
   expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
   expect(words()).toEqual(['Keep', 'Cancel meetup']);
   expect([browser.alert.mock.calls, browser.confirm.mock.calls]).toEqual([[], []]);
+});
+
+/** A click of a mouse or a finger. The browser counts in `detail` the clicks that quickly follow each other in one place. */
+const mouse = (text: string, detail = 1) => act(async () => {
+  buttons().find((button) => button.textContent === text)!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }));
+});
+/** What a browser does with a key on a <button>, and jsdom does not: Enter clicks at once and again while it is held, space when it is let go. */
+async function pressKey(name: 'Enter' | ' ', held = 0) {
+  const send = async (type: string, repeat = false) => {
+    const event = new KeyboardEvent(type, { key: name, repeat, bubbles: true, cancelable: true });
+    await act(async () => { at().dispatchEvent(event); });
+    return !event.defaultPrevented;
+  };
+  const click = () => act(async () => { if (at().matches('button')) (at() as HTMLElement).click(); });
+  for (let i = 0; i <= held; i++) if (await send('keydown', i > 0) && name === 'Enter') await click();
+  if (await send('keyup') && name === ' ') await click();
+}
+
+describe('a press that was meant for something else', () => {
+  const report = async () => {
+    const spam = jest.fn();
+    await ask('Bea', '', [{ text: 'Report', onPress: () => Alert.alert('Why?', '', [{ text: 'Spam', onPress: spam }, { text: 'Cancel', style: 'cancel' }]) }, { text: 'Cancel', style: 'cancel' }]);
+    later();
+    return spam;
+  };
+
+  it('a double click does not answer the next question, however slow it is, and a new click does', async () => {
+    const spam = await report();
+    await mouse('Report');
+    await mouse('Spam', 2);
+    later(); // a slow double click, as somebody can set it
+    await mouse('Spam', 2); await mouse('Spam', 3);
+    expect(spam).not.toHaveBeenCalled();
+    expect(words()).toEqual(['Spam', 'Cancel']);
+    await mouse('Spam');
+    expect(spam).toHaveBeenCalledTimes(1);
+  });
+
+  it('a double tap, which is not counted, does not answer the next question', async () => {
+    const spam = await report();
+    await mouse('Report');
+    await mouse('Spam');
+    expect(spam).not.toHaveBeenCalled();
+    await mouse('Spam', 2); // still in the first moment
+    expect(spam).not.toHaveBeenCalled();
+    later();
+    await mouse('Spam', 3); // somebody who goes on clicking here is heard
+    expect(spam).toHaveBeenCalledTimes(1);
+  });
+
+  it('nor does it dismiss the next question outside its buttons', async () => {
+    const onDismiss = jest.fn();
+    await ask('Which one?', '', [{ text: 'One' }, { text: 'Two' }], { cancelable: true, onDismiss });
+    const click = () => act(async () => {
+      document.querySelector('[data-testid="web-alert-backdrop"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    });
+    await click();
+    expect(onDismiss).not.toHaveBeenCalled();
+    later(); await click();
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['Enter', ' '] as const)('a key "%s" in the first moment, or one that is still held, does not answer; a new one does', async (name) => {
+    await show(<Pressable testID="origin" accessibilityRole="button"><Text>Block</Text></Pressable>);
+    container.querySelector<HTMLElement>('[data-testid="origin"]')!.focus();
+    const ok = jest.fn();
+    await ask('Report sent', '', [{ text: 'OK', onPress: ok }]);
+    expect(at().textContent).toBe('OK');
+    await pressKey(name);
+    later();
+    const repeated = new KeyboardEvent('keydown', { key: name, repeat: true, bubbles: true, cancelable: true });
+    await act(async () => { at().dispatchEvent(repeated); });
+    expect(repeated.defaultPrevented).toBe(true);
+    expect(ok).not.toHaveBeenCalled();
+    await pressKey(name, 2);
+    expect(ok).toHaveBeenCalledTimes(1);
+    expect(dialog()).toBeNull();
+  });
+
+  it('Enter that is held on one question does not answer the next', async () => {
+    const spam = jest.fn();
+    await ask('First', '', [{ text: 'Next', onPress: () => Alert.alert('Second', '', [{ text: 'Spam', onPress: spam }]) }]);
+    later();
+    await pressKey('Enter', 5);
+    expect(words()).toEqual(['Spam']);
+    expect(spam).not.toHaveBeenCalled();
+  });
+
+  it('Escape in the first moment closes neither the notice nor the sheet below', async () => {
+    const { close } = await sheet('none');
+    await ask('Report sent');
+    await key('keydown', 'Escape'); await key('keyup', 'Escape');
+    expect(words()).toEqual(['OK']);
+    expect(close).not.toHaveBeenCalled();
+    await escape();
+    expect(words()).toEqual([]);
+  });
+});
+
+it.each([
+  ['a notice', undefined, 'OK'],
+  ['a question', [{ text: 'Block', style: 'destructive' as const }, { text: 'Keep', style: 'cancel' as const }], 'Block'],
+])('somebody who is typing does not answer %s with the next keys, and reaches its buttons with Tab', async (_, choices, first) => {
+  await show(<TextInput testID="field" />);
+  const field = container.querySelector<HTMLElement>('[data-testid="field"]')!;
+  field.focus();
+  await ask('Report sent', '', choices);
+  expect(at()).toBe(document.querySelector('[data-testid="web-alert"]'));
+  for (let i = 0; i < 3; i++) { await pressKey(' '); await pressKey('Enter'); later(); }
+  expect(dialog()).not.toBeNull();
+  await key('keydown', 'Tab');
+  expect(at().textContent).toBe(first);
+  await pressKey('Enter');
+  expect(dialog()).toBeNull();
+  expect(at()).toBe(field);
+});
+
+it('a long list of choices scrolls, and one or two buttons are never cut', async () => {
+  // jsdom has no layout; what a browser scrolls and shrinks is decided by these styles.
+  const area = () => {
+    const box = document.querySelector<HTMLElement>('[data-testid="web-alert"]')!;
+    let node = buttons()[0].parentElement!;
+    while (node.parentElement !== box) node = node.parentElement!;
+    expect(buttons().every((button) => node.contains(button))).toBe(true);
+    const { overflowY, flexShrink, minHeight } = getComputedStyle(node);
+    return { overflowY, flexShrink, minHeight };
+  };
+  await ask('Share with…', '', [...Array.from({ length: 10 }, (_, i) => ({ text: `Contact ${i}` })), { text: 'Cancel', style: 'cancel' }]);
+  expect(area()).toEqual({ overflowY: 'auto', flexShrink: '100', minHeight: '144px' });
+  await press('Cancel');
+  for (const choices of [undefined, [{ text: 'One' }, { text: 'Two' }]]) {
+    await ask('Report sent', '', choices);
+    expect(area().flexShrink).toBe('0');
+    await press(choices ? 'One' : 'OK');
+  }
+});
+
+it('the open question has the role "dialog" and its name also when the sheet below has arrived later', async () => {
+  const { row, arrive } = await sheet('slide');
+  await ask('Report?', 'Why?', [{ text: 'Report' }, { text: 'Cancel', style: 'cancel' }]);
+  const named = () => {
+    const box = buttons()[0].closest('[role="dialog"]');
+    return [box?.contains(row), box && document.getElementById(box.getAttribute('aria-labelledby')!)?.textContent];
+  };
+  expect(named()).toEqual([false, 'Report?']);
+  await arrive();
+  expect(row.closest('[role="dialog"]')).not.toBeNull(); // CONTROL: the sheet took the role over
+  expect(named()).toEqual([false, 'Report?']);
+});
+
+describe('the account changes', () => {
+  beforeEach(() => { setDiscoveryViewerFromSession('ann'); });
+  afterEach(() => { setDiscoveryViewerFromSession(null); });
+  const signIn = (id: string | null) => act(async () => { setDiscoveryViewerFromSession(id); });
+
+  it('to another person: the open question and those that wait go, no button is pressed, and who waits for the answer is told', async () => {
+    const pressed = jest.fn(); const onDismiss = jest.fn();
+    await ask('Block Bea?', '', [{ text: 'Block', onPress: pressed }, { text: 'Cancel', style: 'cancel', onPress: pressed }]);
+    await ask('Turn it off?', '', [{ text: 'Cancel', style: 'cancel', onPress: pressed }, { text: 'Turn off', onPress: pressed }], { onDismiss });
+    await signIn('ben');
+    expect(dialog()).toBeNull();
+    expect([pressed.mock.calls.length, onDismiss.mock.calls.length]).toEqual([0, 1]);
+    await ask('For Ben');
+    expect(dialog()!.textContent).toContain('For Ben');
+  });
+
+  it('to nobody, or back to the same person: they still read what became of their call for help', async () => {
+    await ask('Your request for help was not sent');
+    await signIn(null);
+    expect(dialog()!.textContent).toContain('Your request for help was not sent');
+    await signIn('ann');
+    expect(dialog()!.textContent).toContain('Your request for help was not sent');
+    await signIn(null); await signIn('ben');
+    expect(dialog()).toBeNull();
+  });
 });

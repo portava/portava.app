@@ -63,7 +63,7 @@ export interface UseMessageMediaPickerReturn {
   upload: () => Promise<MediaUploadResult | null>;
   cancel: () => void;
   retry: () => Promise<MediaUploadResult | null>;
-  clearMedia: () => void; /** The file that Send was pressed for, until that is answered; useChosenMediaSend sets it. */ onItsWay: { current: PendingMediaAttachment | null };
+  clearMedia: () => void; /** The file that Send was pressed for, until that is answered; useChosenMediaSend sets it. */ onItsWay: { current: PendingMediaAttachment | null }; /** Why the last upload failed. Readable also when the screen is gone and `uploadError` reaches nobody. */ uploadFailure: { current: string | null };
 }
 
 /** User-facing messages for upload-specific error kinds in message threads. */
@@ -111,7 +111,7 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
         : null,
     [primaryItem],
   );
-  const held = useRef(media); held.current = media; const onItsWay = useRef<PendingMediaAttachment | null>(null); const taken = () => { if (held.current && onItsWay.current === held.current) showAlert('Still sending', `Your ${held.current.mediaType === 'video' ? 'video' : 'photo'} is still being sent. Choose the next one when it is in the chat.`); else if (held.current) showAlert('One file at a time', 'Remove the attached photo or video first, then choose another one.'); return held.current !== null; }; // the message field holds one file; a second one was dropped without a word
+  const held = useRef(media); held.current = media; const onItsWay = useRef<PendingMediaAttachment | null>(null); const uploadFailure = useRef<string | null>(null); const taken = () => { if (held.current && onItsWay.current === held.current) showAlert('Still sending', `Your ${held.current.mediaType === 'video' ? 'video' : 'photo'} is still being sent. Choose the next one when it is in the chat.`); else if (held.current) showAlert('One file at a time', 'Remove the attached photo or video first, then choose another one.'); return held.current !== null; }; // the message field holds one file; a second one was dropped without a word
   // Transition to 'previewing' as soon as the composer receives its first item.
   useEffect(() => {
     if (mediaComposer.items.length > 0 && state === 'idle') {
@@ -243,7 +243,7 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
 
   const upload = useCallback(async (): Promise<MediaUploadResult | null> => {
     if (!media) return null;
-    const mine = { cancelled: false }; running.current = mine;
+    const mine = { cancelled: false }; running.current = mine; uploadFailure.current = null;
     setState('uploading');
     setUploadProgress(0.05); // show immediate feedback
 
@@ -286,7 +286,7 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
         MESSAGE_UPLOAD_ERROR_MESSAGES[result.errorKind ?? ''] ??
         result.message ??
         'Upload failed. Please try again.';
-      setUploadError(msg);
+      setUploadError(msg); uploadFailure.current = msg;
       setState('failed');
       return null;
     }
@@ -357,6 +357,6 @@ export function useMessageMediaPicker(): UseMessageMediaPickerReturn {
     upload,
     cancel,
     retry,
-    clearMedia, onItsWay,
+    clearMedia, onItsWay, uploadFailure,
   };
 }

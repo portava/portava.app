@@ -16,7 +16,7 @@
  */
 import React, { useState, useCallback, useEffect } from 'react';
 import {
-  View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Linking,
+  View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Linking, Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { getCurrentGps, reverseGeocodeToPlace } from '../../services/location.ts';
@@ -128,9 +128,9 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
             Location permission is off. Enable it in device Settings, or pick on the map instead.
           </Text>
           <View style={s.deniedActions}>
-            <TouchableOpacity onPress={() => Linking.openSettings()} hitSlop={4}>
+            {Platform.OS !== 'web' && <TouchableOpacity onPress={() => Linking.openSettings()} hitSlop={4}>
               <Text style={s.settingsLink}>Open Settings</Text>
-            </TouchableOpacity>
+            </TouchableOpacity>}
             <TouchableOpacity onPress={() => setPickerOpen(true)} hitSlop={4}>
               <Text style={s.settingsLink}>Pick on map</Text>
             </TouchableOpacity>

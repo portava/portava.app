@@ -31,7 +31,8 @@ jest.mock('@supabase/supabase-js', () => {
   } }) };
 });
 let mockToken: string | null = null;
-jest.mock('../../../services/apiToken.ts', () => ({ ...jest.requireActual('../../../services/apiToken.ts'), freshToken: async () => mockToken }));
+let mockHeldToken: Promise<string> | null = null;
+jest.mock('../../../services/apiToken.ts', () => ({ ...jest.requireActual('../../../services/apiToken.ts'), freshToken: async () => mockHeldToken ?? mockToken }));
 const mockGif = { id: 'abc', url: 'https://media.giphy.com/media/abc/200w.gif', stillUrl: 'https://media.giphy.com/media/abc/200w_s.gif', title: 'Happy GIF', width: 200, height: 100 };
 jest.mock('../gifs/giphyApi.ts', () => ({ ...jest.requireActual('../gifs/giphyApi.ts'), gifProviderKey: () => 'synthetic', searchGifs: async () => ({ ok: true, data: { items: [mockGif], nextOffset: null } }) }));
 
@@ -41,7 +42,9 @@ import { GifPickerSheet } from '../gifs/GifPickerSheet.tsx';
 import { sendTypedFromChat } from '../kinds/sendTypedFromChat.ts';
 import { fetchDrawer, sendTypedMessage } from '../kinds/kindsApi.ts';
 import { tellOtherShares } from '../kinds/otherShares.ts';
+import { CHAT_NOT_CHECKED, sendSharedCard } from '../sharing/sendSharedCard.ts';
 import { VoiceRecorderSheet } from '../voice/VoiceRecorderSheet.tsx';
+import { sendVoiceMessage, uploadVoiceRecording } from '../voice/voiceApi.ts';
 
 const LOOK = 'We could not confirm it. Look in the chat before sending again.';
 const savedFetch = global.fetch;
@@ -65,7 +68,7 @@ beforeEach(() => {
   signIn(`me-${(person += 1)}`); // the tries of one person are remembered from one sheet to the next
   alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
-afterEach(() => { request.mockReset(); alert.mockRestore(); disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null); });
+afterEach(() => { mockHeldToken = null; request.mockReset(); alert.mockRestore(); disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null); });
 afterAll(() => { global.fetch = savedFetch; if (savedBase === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL; else process.env.EXPO_PUBLIC_API_BASE_URL = savedBase; });
 
 describe('a place or a Memory Note', () => {
@@ -118,8 +121,17 @@ describe('the same words again after a lost answer', () => {
   const place = (label = 'An Thuong', thread = 't') => sendTypedFromChat(thread, 'LOCATION', { label, precision: 'area' }, false);
   const share = (minutes: number) => sendTypedFromChat('t', 'LOCATION', { label: 'x', precision: 'area', expiresAt: new Date(Date.now() + minutes * 60_000).toISOString() }, false);
   const note = (text: string, n: number) => sendTypedFromChat('t', 'MEMORY_NOTE', { memoryNoteId: `note-${n}`, authorId: 'me', text, mediaAssetIds: [] }, false);
+  /** It may be running, so the words name its end and where it can be ended. */
+  const lostShare = (minutes: number) => `We could not confirm it. Your location may be shared in the chat now, until ${new Date(Date.now() + minutes * 60_000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} at the latest. Look in the chat before sending again. You can end it there with "End it".`;
   const status = (kind: string) => sendTypedMessage('t', 'SAFETY', { kind });
   beforeEach(() => { request.mockResolvedValue(answer(201, { id: 'm' })); });
+
+  it('a timed location that may be running: the words say so, until when, and where it can be ended', async () => {
+    lose();
+    expect(await share(240)).toEqual({ state: 'unconfirmed', title: 'Not confirmed', message: lostShare(240) });
+    lose();
+    expect(await place()).toMatchObject({ state: 'unconfirmed', message: LOOK }); // CONTROL: a place does not run
+  });
 
   it('keep their id until the server confirms them; after that they are a new message', async () => {
     lose();
@@ -191,7 +203,7 @@ describe('the same words again after a lost answer', () => {
       ['lost', () => lose()],
     ])('%s: once only, and the person is told to look', async (_what, second) => {
       over(); second();
-      expect(await share(60)).toEqual({ state: 'unconfirmed', title: 'Not confirmed', message: LOOK });
+      expect(await share(60)).toEqual({ state: 'unconfirmed', title: 'Not confirmed', message: lostShare(60) });
       expect(request).toHaveBeenCalledTimes(2);
     });
 
@@ -334,6 +346,31 @@ describe('a GIF', () => {
     expect(onSent).not.toHaveBeenCalled();
   });
 
+  it('the first one had arrived after all: that is said, the picker stays, and the next press is a new GIF', async () => {
+    const { onSent, onClose } = await choose();
+    request.mockRejectedValueOnce(new Error('Network request failed'));
+    await press('Send selected GIF');
+    request.mockResolvedValueOnce(answer(200, { id: 'm', idempotentReplay: true, createdAt: '2026-12-23T10:00:00Z' }));
+    await press('Send selected GIF');
+    expect(screen.getByText(/^The first one had arrived at .+ and is in the chat, so nothing new was sent now\. To send it once more, press Send again\.$/)).toBeTruthy();
+    expect([onSent.mock.calls.length, onClose.mock.calls.length]).toEqual([1, 0]);
+    request.mockResolvedValueOnce(answer(201, { id: 'm2' }));
+    await press('Send selected GIF');
+    expect([onSent.mock.calls.length, onClose.mock.calls.length]).toEqual([2, 1]);
+    const [a, b, c] = request.mock.calls.map(([, init]) => JSON.parse(init.body).clientId);
+    expect([b === a, c === a]).toEqual([true, false]);
+  });
+
+  it.each([
+    ["the server's reason", { error: 'forbidden', message: 'You cannot write here.' }, 'You cannot write here.'],
+    ['no reason', { error: 'forbidden' }, 'The GIF could not be sent. Try again.'],
+  ])('refused with %s: the sheet shows it', async (_what, body, words) => {
+    await choose();
+    request.mockResolvedValueOnce(answer(403, body));
+    await press('Send selected GIF');
+    expect(screen.getByText(words)).toBeTruthy();
+  });
+
   it('somebody else who signed in is told nothing', async () => {
     const { onUnconfirmed } = await choose();
     const it = held();
@@ -346,19 +383,23 @@ describe('a GIF', () => {
 });
 
 describe('a voice message', () => {
+  const MAY_BE_THERE = 'We could not confirm it. Your voice message may be in the chat or still arrive.';
+  const LOST_HERE = `${MAY_BE_THERE} Close this and look in the chat before sending again. The recording is kept for this chat until you send it, discard it, sign out or close the app.`;
+  const LOST_AWAY = `${MAY_BE_THERE} Look in the chat before sending again. The recording is kept: open Voice in that chat to send it again or discard it.`;
+  const KEPT = 'We could not confirm this voice message. If it is in the chat, discard this recording. If it is not, you can send it again.';
   const upload = jest.fn();
   beforeEach(() => { upload.mockReset().mockImplementation(async () => ({ ok: true, data: { url: `post-media/me/voice/${upload.mock.calls.length}.m4a`, mimeType: 'audio/mp4', sizeBytes: 9 } })); });
-  async function record() {
+  async function record(thread = 't') {
     const did = { onSent: jest.fn(), onUnconfirmed: jest.fn(), onClose: jest.fn() };
     let tick!: (status: unknown) => void;
-    const recorder = { stopAndUnloadAsync: async () => null, getURI: () => 'file:///rec.m4a', setProgressUpdateInterval() {}, setOnRecordingStatusUpdate(cb: typeof tick) { tick = cb; } };
-    const sheet = (visible = true, replyToId: string | null = 'first') => <VoiceRecorderSheet visible={visible} threadId="t" encrypted={false} replyToId={replyToId}
+    const recorder = { stopAndUnloadAsync: jest.fn(async () => null), getURI: () => 'file:///rec.m4a', setProgressUpdateInterval() {}, setOnRecordingStatusUpdate(cb: typeof tick) { tick = cb; } };
+    const sheet = (visible = true, replyToId: string | null = 'first') => <VoiceRecorderSheet visible={visible} threadId={thread} encrypted={false} replyToId={replyToId}
       createRecorder={async () => ({ ok: true, recorder })} upload={upload} {...did} />;
     const view = await render(sheet());
     await press('Start recording');
     await act(async () => { tick({ durationMillis: 4000, metering: -20 }); });
     await press('Stop recording');
-    return { ...did, view, sheet };
+    return { ...did, view, sheet, recorder };
   }
   const error = () => screen.getByTestId('telegraph-voice-recorder-error').props.children;
   const bodies = () => request.mock.calls.map(([, init]) => JSON.parse(init.body));
@@ -370,12 +411,12 @@ describe('a voice message', () => {
     const { onSent, onUnconfirmed, onClose, view, sheet } = await record();
     lose();
     await press('Send voice message');
-    expect(error()).toBe(LOOK);
+    expect(error()).toBe(LOST_HERE);
     expect([onSent.mock.calls.length, onUnconfirmed.mock.calls.length]).toEqual([0, 1]);
     await view.rerender(sheet(true, 'second')); // the open chat changed what is replied to
     request.mockResolvedValueOnce(answer(403, { error: 'forbidden', message: 'You were removed.' }));
     await press('Send voice message');
-    expect(error()).toBe(LOOK); // says nothing about the first try
+    expect(error()).toBe(LOST_HERE); // says nothing about the first try
     request.mockResolvedValueOnce(answer(200, { id: 'm', idempotentReplay: true }));
     await press('Send voice message');
     expect(onSent.mock.calls).toEqual([['first']]);
@@ -414,9 +455,9 @@ describe('a voice message', () => {
 
   it.each([
     ['sent', (it: ReturnType<typeof held>) => it.give(answer(201, { id: 'm' })), [1, 0], []],
-    ['lost', (it: ReturnType<typeof held>) => it.lose(new Error('Network request failed')), [0, 1], [['Not confirmed', LOOK]]],
+    ['lost', (it: ReturnType<typeof held>) => it.lose(new Error('Network request failed')), [0, 1], [['Not confirmed', LOST_AWAY]]],
     ['refused', (it: ReturnType<typeof held>) => it.give(answer(403, { error: 'forbidden', message: 'You were removed.' })), [0, 0], [['Voice message not sent', 'You were removed.']]],
-  ])('%s after the sheet was closed: the person still learns it, and the sheet does not come back', async (_what, end, [sent, unconfirmed], told) => {
+  ])('%s after the sheet was closed: the person still learns it', async (_what, end, [sent, unconfirmed], told) => {
     const { onSent, onUnconfirmed, onClose, view, sheet } = await record();
     const it = held();
     await press('Send voice message');
@@ -425,7 +466,8 @@ describe('a voice message', () => {
     expect([onSent.mock.calls.length, onUnconfirmed.mock.calls.length, onClose.mock.calls.length]).toEqual([sent, unconfirmed, 0]);
     expect(alert.mock.calls.map((call) => call.slice(0, 2))).toEqual(told);
     await view.rerender(sheet());
-    expect(screen.getByTestId('telegraph-voice-recorder-phase').props.children).toBe('Ready');
+    expect(screen.getByTestId('telegraph-voice-recorder-phase').props.children).toBe(_what === 'lost' ? 'Ready to send · 0:04' : 'Ready'); // one that may not have arrived is kept
+    if (_what === 'lost') expect(error()).toBe(KEPT);
   });
 
   it('a sheet closed during the upload does not take the sound curve from its recording', async () => {
@@ -451,4 +493,200 @@ describe('a voice message', () => {
     expect(request).not.toHaveBeenCalled();
     expect(alert).not.toHaveBeenCalled();
   });
+
+  const phase = () => screen.getByTestId('telegraph-voice-recorder-phase').props.children;
+  const only = (thread = 't', visible = true) => <VoiceRecorderSheet visible={visible} threadId={thread} encrypted={false} onClose={() => {}} upload={upload} />;
+
+  describe('one that is not confirmed waits for this chat and account', () => {
+    async function lost() {
+      const it = await record();
+      request.mockRejectedValueOnce(new Error('Network request failed'));
+      await press('Send voice message');
+      await it.view.rerender(it.sheet(false));
+      return it;
+    }
+
+    it('it is there again when the sheet is opened, and Send repeats the same message', async () => {
+      const { view, sheet, onSent } = await lost();
+      await view.rerender(sheet(true, 'second'));
+      expect([phase(), error()]).toEqual(['Ready to send · 0:04', KEPT]);
+      request.mockResolvedValueOnce(answer(200, { id: 'm', idempotentReplay: true }));
+      await press('Send voice message');
+      const [a, b] = bodies();
+      expect(b).toEqual(a);
+      expect(a.payload).toMatchObject({ durationSeconds: 4 });
+      expect(upload).toHaveBeenCalledTimes(1);
+      expect(onSent.mock.calls).toEqual([['first']]);
+      await view.rerender(sheet(false)); await view.rerender(sheet());
+      expect(phase()).toBe('Ready'); // confirmed: nothing waits any more
+    });
+
+    it('also when the whole chat was closed; another chat does not get it', async () => {
+      const { view } = await lost();
+      await view.unmount();
+      const other = await render(only('t2'));
+      expect(phase()).toBe('Ready');
+      await other.unmount();
+      await render(only());
+      expect(phase()).toBe('Ready to send · 0:04');
+    });
+
+    it('Discard removes it for good', async () => {
+      const { view, sheet } = await lost();
+      await view.rerender(sheet());
+      await press('Discard recording');
+      expect(phase()).toBe('Ready');
+      await view.rerender(sheet(false)); await view.rerender(sheet());
+      expect(phase()).toBe('Ready');
+    });
+
+    it('it is gone after a sign-out, for the next person and for the same one, also in an open sheet', async () => {
+      const me = `me-${person}`;
+      const { view, sheet } = await lost();
+      await view.rerender(sheet());
+      expect(phase()).toBe('Ready to send · 0:04'); // CONTROL
+      await act(async () => { signIn('other'); });
+      expect(phase()).toBe('Ready');
+      await act(async () => { signIn(me); });
+      await view.rerender(sheet(false)); await view.rerender(sheet());
+      expect(phase()).toBe('Ready');
+    });
+  });
+
+  describe('while it is being sent', () => {
+    it('Close says that it goes on, and Cancel during the upload stops it', async () => {
+      const { view, sheet } = await record();
+      let uploaded!: (v: unknown) => void;
+      upload.mockReturnValueOnce(new Promise((resolve) => { uploaded = resolve; }));
+      expect(screen.getByLabelText('Close')).toBeTruthy();
+      await press('Send voice message');
+      expect(screen.getByLabelText('Close, keep sending')).toBeTruthy();
+      await press('Cancel sending');
+      expect([phase(), error()]).toEqual(['Ready to send · 0:04', 'Cancelled. Nothing was sent.']);
+      expect(upload.mock.calls[0][2].aborted).toBe(true);
+      await act(async () => { uploaded({ ok: true, data: { url: 'u', mimeType: 'audio/mp4', sizeBytes: 9 } }); });
+      expect(request).not.toHaveBeenCalled();
+      request.mockResolvedValueOnce(answer(201, { id: 'm' }));
+      await press('Send voice message'); // the recording is still there
+      expect(request).toHaveBeenCalledTimes(1);
+      await view.rerender(sheet(false));
+      expect(alert).not.toHaveBeenCalled();
+    });
+
+    it('Cancel after it left the phone: the person learns that it was sent, and can take it back', async () => {
+      const { onClose, onSent } = await record();
+      const it = held();
+      await press('Send voice message');
+      await press('Cancel sending');
+      expect([phase(), error()]).toEqual(['Sending…', 'It has already left your phone. When we know whether it arrived, you can take it back.']);
+      await act(async () => { it.give(answer(201, { id: 'm' })); });
+      expect([onSent.mock.calls.length, onClose.mock.calls.length]).toEqual([1, 1]);
+      expect(alert.mock.calls.map((call) => call.slice(0, 2))).toEqual([['Your voice message was sent',
+        'You cancelled this while it was being sent, but it had already gone out and is in the chat. Taking it back deletes the message for everyone.']]);
+      request.mockResolvedValueOnce(answer(200, { id: 'm', deleted: true }));
+      await act(async () => { alert.mock.calls[0][2][1].onPress(); });
+      expect([request.mock.calls[1][0], request.mock.calls[1][1].method]).toEqual(['https://api.test/api/messages/m', 'DELETE']);
+    });
+
+    it('Cancel after it left, and no answer: it is not confirmed, and kept', async () => {
+      const { view, sheet } = await record();
+      const it = held();
+      await press('Send voice message');
+      await press('Cancel sending');
+      await act(async () => { it.lose(new Error('Network request failed')); });
+      expect(error()).toBe(LOST_HERE);
+      await view.rerender(sheet(false)); await view.rerender(sheet());
+      expect(phase()).toBe('Ready to send · 0:04');
+    });
+  });
+
+  describe('the microphone', () => {
+    async function starting() {
+      const stop = jest.fn(async () => null);
+      const recorder = { stopAndUnloadAsync: stop, getURI: () => 'file:///rec.m4a', setProgressUpdateInterval() {}, setOnRecordingStatusUpdate() {} };
+      let ready!: () => void;
+      const createRecorder = jest.fn(() => new Promise<never>((resolve) => { ready = () => resolve({ ok: true, recorder } as never); }));
+      const sheet = (visible = true) => <VoiceRecorderSheet visible={visible} threadId="mic" encrypted={false} onClose={() => {}} createRecorder={createRecorder} />;
+      const view = await render(sheet());
+      await press('Start recording');
+      return { stop, view, sheet, createRecorder, ready: () => act(async () => { ready(); }) };
+    }
+
+    it('a sheet closed while it starts does not leave it recording', async () => {
+      const { stop, view, sheet, ready } = await starting();
+      await view.rerender(sheet(false));
+      await ready();
+      expect(stop).toHaveBeenCalledTimes(1);
+      await view.rerender(sheet());
+      expect(phase()).toBe('Ready');
+    });
+
+    it('nor does a screen that goes away, while it starts or while it records', async () => {
+      const early = await starting();
+      await early.view.unmount(); await early.ready();
+      expect(early.stop).toHaveBeenCalledTimes(1);
+      const late = await starting();
+      await late.ready();
+      expect(phase()).toMatch(/^Recording/); // CONTROL
+      await late.view.unmount();
+      expect(late.stop).toHaveBeenCalledTimes(1);
+    });
+
+    it('a second press while it starts opens it once', async () => {
+      const { createRecorder } = await starting();
+      await press('Start recording');
+      expect(createRecorder).toHaveBeenCalledTimes(1);
+    });
+  });
+});
+
+describe('the time limits of a voice message', () => {
+  const payload = { url: 'u', durationSeconds: 4, waveform: [1], mimeType: 'audio/mp4' };
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('an upload without an answer ends after two minutes, with words', async () => {
+    request.mockResolvedValueOnce({ blob: async () => 'bytes' }).mockImplementation(() => new Promise(() => {}));
+    let result: any;
+    void uploadVoiceRecording('file:///rec.m4a').then((r) => { result = r; });
+    await jest.advanceTimersByTimeAsync(119_000);
+    expect(result).toBeUndefined();
+    await jest.advanceTimersByTimeAsync(2_000);
+    expect(result).toEqual({ ok: false, error: 'network', message: 'The upload took too long, so nothing was sent. Please try again.' });
+    expect(request.mock.calls[1][1].signal.aborted).toBe(true);
+  });
+
+  it('a message that did not leave in time never leaves, and is not told as possibly sent', async () => {
+    let give!: (token: string) => void;
+    mockHeldToken = new Promise((done) => { give = done; });
+    let result: any;
+    void sendVoiceMessage('t', payload).then((r) => { result = r; });
+    await jest.advanceTimersByTimeAsync(31_000);
+    expect(result).toEqual({ ok: false, error: 'network' });
+    give('token'); await jest.advanceTimersByTimeAsync(10);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: one that left is not confirmed', async () => {
+    request.mockImplementation(() => new Promise(() => {}));
+    let result: any;
+    void sendVoiceMessage('t', payload).then((r) => { result = r; });
+    await jest.advanceTimersByTimeAsync(31_000);
+    expect(result).toEqual({ ok: false, error: 'network', unconfirmed: true });
+  });
+});
+
+it('the question whether the chat is encrypted ends after a while, and then nothing is sent', async () => {
+  jest.useFakeTimers();
+  try {
+    request.mockImplementation(() => new Promise(() => {}));
+    let place: unknown, card: unknown;
+    void sendTypedFromChat('t', 'LOCATION', { label: 'x', precision: 'area' }, null).then((r) => { place = r; });
+    void sendSharedCard('t', 'body', {}).then((r) => { card = r; });
+    await jest.advanceTimersByTimeAsync(14_000);
+    expect([place, card]).toEqual([undefined, undefined]);
+    await jest.advanceTimersByTimeAsync(2_000);
+    expect([place, card]).toEqual([CHAT_NOT_CHECKED, CHAT_NOT_CHECKED]);
+    expect(request.mock.calls.filter(([, init]) => init?.method === 'POST')).toEqual([]);
+  } finally { jest.useRealTimers(); }
 });

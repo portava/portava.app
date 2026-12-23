@@ -975,7 +975,7 @@ function TripDetailScreen() {
           tripId={trip.id}
           initialTitle={`Meetup — ${meetupDate}`}
           onDismiss={() => setMeetupDate(null)}
-          onCreated={() => setMeetupDate(null)}
+          onCreated={(_, closed) => { if (!closed) setMeetupDate(null); }}
         />
       )}
 

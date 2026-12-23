@@ -22,8 +22,7 @@ export function tellOtherShares(shares: readonly RunningShare[] | null | undefin
     return;
   }
   if (!shares?.length) return;
-  const account = currentAccountKey();
-  const until = clock(Math.max(...shares.map((share) => Date.parse(share.expiresAt))));
+  const until = lastEnd(shares);
   const one = shares.length === 1, there = kept ? 'is there too' : 'is still in the chat';
   showAlert(
     one ? 'An earlier share still runs' : 'Earlier shares still run',
@@ -32,22 +31,43 @@ export function tellOtherShares(shares: readonly RunningShare[] | null | undefin
       : `${shares.length} earlier timed locations of yours are ${kept ? 'there too' : 'still in the chat'}. The last one ends at ${until}. Ending them deletes`} the message for everyone.`,
     [
       { text: one ? 'Keep it' : 'Keep them', style: 'cancel' },
-      { text: one ? 'End it' : 'End them', style: 'destructive', onPress: () => { void endAll(); } },
+      { text: one ? 'End it' : 'End them', style: 'destructive', onPress: endAll(shares, changed) },
     ],
   );
+}
 
-  async function endAll() {
+const lastEnd = (shares: readonly RunningShare[]) => clock(Math.max(...shares.map((share) => Date.parse(share.expiresAt))));
+
+/** For the question that is on the screen now: whoever has signed in since ends nothing of it. */
+function endAll(shares: readonly RunningShare[], changed?: () => void): () => void {
+  const account = currentAccountKey();
+  const one = shares.length === 1;
+  return () => { void (async () => {
     const ended: boolean[] = [];
-    for (const share of shares!) {
-      if (currentAccountKey() !== account) return; // another person has signed in
+    for (const share of shares) {
+      if (currentAccountKey() !== account) return;
       ended.push((await deleteMessage(share.id).catch(() => null))?.ok === true);
     }
     if (currentAccountKey() !== account) return;
     if (!ended.every(Boolean)) {
-      showAlert('Not confirmed', `We could not confirm that ${one ? 'it was' : 'all of them were'} ended. ${one ? 'It ends' : 'They end'} by ${until} at the latest.`);
+      showAlert('Not confirmed', `We could not confirm that ${one ? 'it was' : 'all of them were'} ended. ${one ? 'It ends' : 'They end'} by ${lastEnd(shares)} at the latest.`);
     }
     changed?.();
-  }
+  })(); };
+}
+
+/** "End it" on the person's own timed location in the NOW strip, where a message has no menu. */
+export function askToEndShare(share: RunningShare, changed?: () => void): void {
+  showAlert('End this share?', `Your timed location "${share.label}" runs until ${lastEnd([share])}. Ending it deletes the message for everyone.`, [
+    { text: 'Keep it', style: 'cancel' },
+    { text: 'End it', style: 'destructive', onPress: endAll([share], changed) },
+  ]);
+}
+
+/** The first try had arrived after all, so the server made nothing new of the same words. The next try is a new message. */
+export function alreadyThere(createdAt?: string | null, button = 'Send'): string {
+  const at = Date.parse(String(createdAt));
+  return `The first one had arrived${Number.isNaN(at) ? '' : ` at ${clock(at)}`} and is in the chat, so nothing new was sent now. To send it once more, press ${button} again.`;
 }
 
 /**
@@ -55,11 +75,11 @@ export function tellOtherShares(shares: readonly RunningShare[] | null | undefin
  * phone by then. They believe that nobody sees it, so they are told, and can take
  * it back here. Earlier shares that still run are told after that, one alert at a time.
  */
-export function tellSentAnyway(sent: { anyway: { id: string }; otherShares?: readonly RunningShare[] | null }, kind: SendableKind, payload: unknown, changed?: () => void): void {
+export function tellSentAnyway(sent: { anyway: { id: string }; otherShares?: readonly RunningShare[] | null }, kind: SendableKind | 'VOICE', payload: unknown, changed?: () => void): void {
   const account = currentAccountKey();
   const others = (kept: boolean) => { if (currentAccountKey() === account) tellOtherShares(sent.otherShares, changed, kept); };
   showAlert(
-    kind === 'LOCATION' ? 'Your location was shared' : 'Your note was sent',
+    kind === 'LOCATION' ? 'Your location was shared' : kind === 'VOICE' ? 'Your voice message was sent' : 'Your note was sent',
     `You cancelled this while it was being sent, but it had already gone out and is in the chat.${untilWhen(payload, 'It runs until')} Taking it back deletes the message for everyone.`,
     [
       { text: 'Keep it', style: 'cancel', onPress: () => others(true) },

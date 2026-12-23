@@ -296,7 +296,7 @@ function MeetupsScreenInner() {
       {showCreate && (
         <MeetupCreationSheet
           onDismiss={() => setShowCreate(false)}
-          onCreated={() => { setShowCreate(false); load(); }}
+          onCreated={(_, closed) => { if (!closed) setShowCreate(false); load(); }} // closed: another sheet may be open now
         />
       )}
     </View>

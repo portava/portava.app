@@ -23,7 +23,9 @@ import {
 /** Waits between the reads it makes by itself. After the last one, the foreground, a reconnect or Send asks again. */
 export const RETRY_AFTER_MS = [2_000, 5_000, 15_000, 30_000];
 
-const encryptionOf = (state: ConversationProjectionState) => (state.status === 'ready' ? state.isE2ee : null);
+/** 'closed': a complete answer that this person cannot send here, for example after a block or a removal. It does not say whether the chat is encrypted, and asking again does not change it. */
+const encryptionOf = (state: ConversationProjectionState): boolean | null | 'closed' =>
+  (state.status !== 'ready' ? null : state.isE2ee === null && !state.canSendMessage && !state.degraded ? 'closed' : state.isE2ee);
 
 /** What is known after another read. One that failed, or that the server could not complete, takes nothing away; one that says "encrypted" always counts. */
 export function afterRead(before: ConversationProjectionState, now: ConversationProjectionState): ConversationProjectionState {
@@ -33,11 +35,11 @@ export function afterRead(before: ConversationProjectionState, now: Conversation
   return JSON.stringify(merged) === JSON.stringify(before) ? before : merged;
 }
 
-type Read = () => Promise<boolean | null>;
+type Read = () => Promise<boolean | null | 'closed'>;
 
 export function useConversationProjection(
   threadId: string | null | undefined,
-): ConversationProjectionState & { /** Whether the chat is encrypted, read again now. Null: still not known. */ recheck: Read } {
+): ConversationProjectionState & { /** Whether the chat is encrypted, read again now. Null: still not known. 'closed': this person cannot send here. */ recheck: Read } {
   const [answer, setAnswer] = useState<{ threadId: string; state: ConversationProjectionState } | null>(null);
   const reader = useRef<{ threadId: string; read: Read } | null>(null);
 
@@ -45,7 +47,7 @@ export function useConversationProjection(
     if (!threadId) return;
     let over = false;
     let known: ConversationProjectionState = { status: 'loading' };
-    let reading: Promise<boolean | null> | null = null;
+    let reading: ReturnType<Read> | null = null;
     let tries = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
 

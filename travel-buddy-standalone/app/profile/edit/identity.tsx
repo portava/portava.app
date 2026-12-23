@@ -7,7 +7,7 @@
  * → taken, DOB errors → inline dobError).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, ActivityIndicator, Pressable, Alert, Linking, StyleSheet } from 'react-native';
+import { View, Text, ActivityIndicator, Pressable, Alert, Linking, Platform, StyleSheet } from 'react-native';
 import { Check, X } from 'lucide-react-native';
 import {
   getMyProfile, updateMyProfile, checkUsername,
@@ -169,7 +169,7 @@ export default function IdentityScreen() {
           'Location permission is off',
           'Enable it in settings or choose a city/place from search.',
           [
-            { text: 'Open Settings', onPress: () => Linking.openSettings() },
+            ...(Platform.OS === 'web' ? [] : [{ text: 'Open Settings', onPress: () => Linking.openSettings() }]), // a browser cannot open them
             { text: 'Choose from list', onPress: () => setShowHomePicker(true) },
             { text: 'Cancel', style: 'cancel' },
           ],
@@ -202,7 +202,7 @@ export default function IdentityScreen() {
           'Location permission is off',
           'Enable it in settings or choose a city/place from search.',
           [
-            { text: 'Open Settings', onPress: () => Linking.openSettings() },
+            ...(Platform.OS === 'web' ? [] : [{ text: 'Open Settings', onPress: () => Linking.openSettings() }]), // a browser cannot open them
             { text: 'Choose from list', onPress: () => setShowCurrentPicker(true) },
             { text: 'Cancel', style: 'cancel' },
           ],

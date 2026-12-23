@@ -361,7 +361,7 @@ export default function ApplyToBeBuddy() {
             [
               { text: 'Go back and retry', style: 'cancel', onPress: () => resolve(false) },
               { text: 'Continue without photos', onPress: () => resolve(true) },
-            ],
+            ], { onDismiss: () => resolve(false) },
           );
         });
         if (!proceed) return;

@@ -115,7 +115,7 @@ export interface RunningShare { id: string; label: string; expiresAt: string }
 export interface SentTyped {
   id: string; msgType: string; subtype: string | null;
   /** For a timed location: the person's others that still run here. Null: the server could not read them. */
-  otherShares?: RunningShare[] | null;
+  otherShares?: RunningShare[] | null; /** The same try had arrived before, at `createdAt`; nothing was sent now. */ idempotentReplay?: boolean; createdAt?: string;
 }
 
 /**

@@ -3,7 +3,7 @@
  * Uses the same patterns as identity.tsx (GPS fill, ManualCityPicker, save flow).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, ActivityIndicator, Pressable, Alert, Linking, StyleSheet } from 'react-native';
+import { View, Text, ActivityIndicator, Pressable, Alert, Linking, Platform, StyleSheet } from 'react-native';
 import { getMyProfile, updateMyProfile } from '../../../src/services/profile';
 import { resolveProfileSaveOutcome } from '../../../src/services/profileSaveFlow';
 import { getCurrentGps, reverseGeocodeToPlace } from '../../../src/services/location';
@@ -73,7 +73,7 @@ export default function HomeBaseScreen() {
           'Location permission is off',
           'Enable it in settings or choose a city from the list.',
           [
-            { text: 'Open Settings', onPress: () => Linking.openSettings() },
+            ...(Platform.OS === 'web' ? [] : [{ text: 'Open Settings', onPress: () => Linking.openSettings() }]), // a browser cannot open them
             { text: 'Choose from list', onPress: () => setShowHomePicker(true) },
             { text: 'Cancel', style: 'cancel' },
           ],
@@ -106,7 +106,7 @@ export default function HomeBaseScreen() {
           'Location permission is off',
           'Enable it in settings or choose a city from the list.',
           [
-            { text: 'Open Settings', onPress: () => Linking.openSettings() },
+            ...(Platform.OS === 'web' ? [] : [{ text: 'Open Settings', onPress: () => Linking.openSettings() }]), // a browser cannot open them
             { text: 'Choose from list', onPress: () => setShowCurrentPicker(true) },
             { text: 'Cancel', style: 'cancel' },
           ],

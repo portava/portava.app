@@ -133,6 +133,8 @@ describe('an encrypted chat: what the message bar hands on (each behaviour has i
     expect(dm).toMatch(/<GifPickerSheet[^>]*encrypted=\{chatEncrypted\}/);
     expect(dm).toContain('await sendTypedFromChat(id, kind, payload, chatEncrypted, cancelled)');
     expect(dm).toContain('if (res.anyway) tellSentAnyway({ ...res, anyway: res.anyway }, kind, payload, () => void reload());');
+    expect(dm).toContain("if (res.earlier) { showAlert('Already in the chat', res.earlier, [{ text: 'OK', onPress: () => tellOtherShares(res.otherShares, () => void reload(), false) }]); return false; }");
+    expect(dm).toMatch(/<SemanticLayersStrip[^\n]*onChanged=\{\(\) => void reload\(\)\}/); // a share ended in the strip leaves the chat too
     expect(dm).not.toMatch(/sendTypedMessage\(/);
     expect(dm).toContain('mayPostNotice={draftMayLeavePhone(conversationProjection)}');
   });

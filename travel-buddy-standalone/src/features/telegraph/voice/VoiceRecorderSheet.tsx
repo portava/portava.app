@@ -47,9 +47,11 @@ import {
   recordingShouldStop,
 } from './voicePolicy.ts';
 import { uploadVoiceRecording, sendVoiceMessage } from './voiceApi.ts'; import { keptBack, UNCONFIRMED } from '../sharing/sendSharedCard.ts';
+import { forgetRecording, keepRecording, keptRecording, type VoiceAttempt } from './keptRecordings.ts';
+import { tellSentAnyway } from '../kinds/otherShares.ts';
 import { showAlert } from '../../../lib/showAlert.ts';
 import { newClientEventId } from '../../../services/clientEventId.ts';
-import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
+import { currentAccountKey, onObservedLoginChange } from '../../../services/observedOwnerSnapshot.ts';
 import { applyPlaybackAudioMode } from '../../../services/audio/playbackAudioMode.ts';
 
 /** The slice of `expo-av`'s `Audio.Recording` this sheet uses. */
@@ -115,14 +117,20 @@ export async function startExpoAvRecording(Audio: RecorderAudio): ReturnType<Rec
 
 type Phase = 'idle' | 'recording' | 'review' | 'sending';
 
-/** One recording on its way. Every try of it goes under the same id and says the same, so the server can answer a repeated one with the first. */
-interface VoiceAttempt {
-  clientId: string;
-  replyToId: string | null;
-  payload?: Parameters<typeof sendVoiceMessage>[1];
-  /** A try of it got no answer, so it may be in the chat, whatever a later try is told. */
-  unconfirmed?: true;
+/** One press of Send. */
+interface Turn {
+  cancelled: boolean;
+  /** The message has left the phone, so cancelling cannot stop it any more. */
+  left: boolean;
+  readonly upload: AbortController;
 }
+
+const MAY_BE_THERE = 'We could not confirm it. Your voice message may be in the chat or still arrive.';
+/** In the sheet, which lies over the newest messages. */
+const LOST_HERE = `${MAY_BE_THERE} Close this and look in the chat before sending again. The recording is kept for this chat until you send it, discard it, sign out or close the app.`;
+/** The sheet was closed before that was known. */
+const LOST_AWAY = `${MAY_BE_THERE} Look in the chat before sending again. The recording is kept: open Voice in that chat to send it again or discard it.`;
+const KEPT = 'We could not confirm this voice message. If it is in the chat, discard this recording. If it is not, you can send it again.';
 
 export interface VoiceRecorderSheetProps {
   visible: boolean;
@@ -169,7 +177,10 @@ export function VoiceRecorderSheet({
   const stoppingRef = React.useRef(false);
   /** The recording in this sheet, from its first Send on. A discarded one, or one whose sheet was closed, is no longer it. */
   const attemptRef = React.useRef<VoiceAttempt | null>(null);
-  React.useEffect(() => () => { attemptRef.current = null; }, []);
+  const turnRef = React.useRef<Turn | null>(null);
+  /** Counts how often the sheet was closed or removed, so that what was started before that knows it. */
+  const closedRef = React.useRef(0);
+  const startingRef = React.useRef<number | null>(null);
 
   const reset = React.useCallback(() => {
     setPhase('idle');
@@ -181,20 +192,35 @@ export function VoiceRecorderSheet({
     finalSecondsRef.current = 0;
     stoppingRef.current = false;
     attemptRef.current = null;
+    turnRef.current = null;
   }, []);
 
-  // A sheet that closes mid-recording must not leave the microphone open.
-  React.useEffect(() => {
-    if (visible) return;
+  // A sheet that closes or goes away mid-recording must not leave the microphone open.
+  const letGo = React.useCallback(() => {
+    closedRef.current += 1;
     const rec = recorderRef.current;
     recorderRef.current = null;
     if (rec) void rec.stopAndUnloadAsync().catch(() => {});
-    reset();
-  }, [visible, reset]);
+  }, []);
+  React.useEffect(() => () => { letGo(); attemptRef.current = null; }, [letGo]);
+  React.useEffect(() => {
+    if (!visible) { letGo(); reset(); return; }
+    const waiting = keptRecording(threadId);
+    if (!waiting || attemptRef.current) return;
+    attemptRef.current = waiting;
+    finalSecondsRef.current = waiting.seconds;
+    finalWaveRef.current = waiting.waveform;
+    setLocalUri(waiting.localUri);
+    setPhase('review');
+    setError(KEPT);
+  }, [visible, threadId, letGo, reset]);
+  // Somebody else's sheet does not show what the person before them recorded.
+  React.useEffect(() => onObservedLoginChange(() => { letGo(); reset(); }), [letGo, reset]);
 
   const finishRecording = React.useCallback(async () => {
     if (stoppingRef.current) return;
     stoppingRef.current = true;
+    const at = closedRef.current;
     const rec = recorderRef.current;
     recorderRef.current = null;
     if (!rec) {
@@ -204,6 +230,7 @@ export function VoiceRecorderSheet({
     }
     try {
       await rec.stopAndUnloadAsync();
+      if (closedRef.current !== at) return;
       const uri = rec.getURI();
       finalWaveRef.current = downsampleWaveform(peaksRef.current, WAVEFORM_MAX_PEAKS);
       if (!uri) {
@@ -214,20 +241,28 @@ export function VoiceRecorderSheet({
       setLocalUri(uri);
       setPhase('review');
     } catch {
+      if (closedRef.current !== at) return;
       setError('The recording could not be saved.');
       setPhase('idle');
     } finally {
-      stoppingRef.current = false;
+      if (closedRef.current === at) stoppingRef.current = false;
     }
   }, []);
 
   const startRecording = React.useCallback(async () => {
+    const at = closedRef.current;
+    if (startingRef.current === at) return; // a second press while the microphone starts would open a second one
+    startingRef.current = at;
     setError(null);
     peaksRef.current = [];
     setElapsed(0);
     finalSecondsRef.current = 0;
     const make = createRecorder ?? createExpoAvRecorder;
-    const started = await make();
+    const started = await make().finally(() => { if (startingRef.current === at) startingRef.current = null; });
+    if (closedRef.current !== at) { // closed while the microphone was starting
+      if (started.ok) void started.recorder.stopAndUnloadAsync().catch(() => {});
+      return;
+    }
     if (!started.ok) {
       setError(
         started.reason === 'permission'
@@ -264,7 +299,9 @@ export function VoiceRecorderSheet({
     }
     setPhase('sending');
     setError(null);
-    const attempt = (attemptRef.current ??= { clientId: newClientEventId(), replyToId });
+    const attempt = (attemptRef.current ??= { clientId: newClientEventId(), replyToId, localUri, seconds, waveform });
+    const turn: Turn = (turnRef.current = { cancelled: false, left: false, upload: new AbortController() });
+    const stopped = () => turn.cancelled && !turn.left; // the press on Cancel has said so already
     const account = currentAccountKey();
     const open = () => attemptRef.current === attempt;
     /** Said in the sheet, or, when it was closed meanwhile, over what the person does now. Somebody else who signed in is told nothing. */
@@ -273,6 +310,7 @@ export function VoiceRecorderSheet({
       else if (currentAccountKey() === account) showAlert(title, message);
     };
     const kept = await keptBack(threadId, encrypted);
+    if (stopped()) return;
     if (kept) {
       if ('message' in kept) tell(kept.title, kept.message);
       else if (open()) setPhase('review');
@@ -280,7 +318,8 @@ export function VoiceRecorderSheet({
     }
 
     if (!attempt.payload) {
-      const uploaded = await upload(localUri, 'audio/mp4');
+      const uploaded = await upload(localUri, 'audio/mp4', turn.upload.signal);
+      if (stopped()) return;
       if (currentAccountKey() !== account) { if (open()) setPhase('review'); return; }
       if (!uploaded.ok) { tell('Voice message not sent', uploaded.message ?? 'The recording could not be uploaded.'); return; }
       attempt.payload = {
@@ -292,16 +331,23 @@ export function VoiceRecorderSheet({
       };
     }
 
-    const sent = await send(threadId, attempt.payload, { replyToId: attempt.replyToId, clientId: attempt.clientId });
+    const sent = await send(threadId, attempt.payload, { replyToId: attempt.replyToId, clientId: attempt.clientId, mayLeave: () => !turn.cancelled && currentAccountKey() === account && (turn.left = true) });
+    if (stopped()) return;
     if (currentAccountKey() !== account) { if (open()) setPhase('review'); return; }
     if (!sent.ok) {
       // A repetition that is refused says nothing about the try before it, whose answer was lost.
       if (sent.unconfirmed) attempt.unconfirmed = true;
-      if (attempt.unconfirmed) { tell(UNCONFIRMED.title, UNCONFIRMED.message); onUnconfirmed?.(); return; }
+      if (attempt.unconfirmed) {
+        keepRecording(threadId, attempt);
+        tell(UNCONFIRMED.title, open() ? LOST_HERE : LOST_AWAY);
+        onUnconfirmed?.();
+        return;
+      }
       tell('Voice message not sent', sent.message ?? 'The voice message could not be sent.');
       if (open()) attemptRef.current = null; // nothing of it is on the server: the next try is a new one
       return;
     }
+    forgetRecording(threadId, attempt);
     if (sent.data.deleted) {
       tell('Voice message not sent', `This voice message was sent here before and then removed from the chat, so nothing was sent now.${open() ? ' To send it as a new message, press Send again.' : ''}`);
       if (open()) attemptRef.current = null;
@@ -310,10 +356,23 @@ export function VoiceRecorderSheet({
     }
     onSent?.(attempt.replyToId);
     if (open()) onClose();
+    if (turn.cancelled) tellSentAnyway({ anyway: { id: sent.data.id } }, 'VOICE', null, onUnconfirmed);
   }, [localUri, upload, send, threadId, replyToId, encrypted, onSent, onUnconfirmed, onClose]);
+
+  const cancelSending = () => {
+    const turn = turnRef.current;
+    if (!turn || turn.cancelled) return;
+    turn.cancelled = true;
+    if (turn.left) { setError('It has already left your phone. When we know whether it arrived, you can take it back.'); return; }
+    turn.upload.abort();
+    setError(attemptRef.current?.unconfirmed ? KEPT : 'Cancelled. Nothing was sent.');
+    setPhase('review');
+  };
 
   if (!visible) return null;
 
+  // Closing does not stop a message that is on its way; Cancel does, as long as it can be stopped.
+  const closeLabel = phase === 'sending' ? 'Close, keep sending' : 'Close';
   const remaining = Math.max(0, VOICE_MAX_DURATION_SECONDS - Math.floor(elapsed));
 
   return (
@@ -388,7 +447,7 @@ export function VoiceRecorderSheet({
             {phase === 'review' ? (
               <>
                 <Pressable
-                  onPress={reset}
+                  onPress={() => { forgetRecording(threadId, attemptRef.current); reset(); }}
                   style={styles.secondary}
                   accessibilityRole="button"
                   accessibilityLabel="Discard recording"
@@ -414,23 +473,34 @@ export function VoiceRecorderSheet({
               // The phase line above already says "Sending…" and is a live
               // region. A second, unlabelled node saying the same nothing is
               // noise, so the spinner is decoration.
-              <ActivityIndicator
-                size="small"
-                color={palette.operational}
-                accessibilityElementsHidden
-                importantForAccessibility="no-hide-descendants"
-                testID="telegraph-voice-sending"
-              />
+              <>
+                <ActivityIndicator
+                  size="small"
+                  color={palette.operational}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no-hide-descendants"
+                  testID="telegraph-voice-sending"
+                />
+                <Pressable
+                  onPress={cancelSending}
+                  style={styles.secondary}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel sending"
+                  testID="telegraph-voice-cancel"
+                >
+                  <Text style={styles.secondaryText}>Cancel</Text>
+                </Pressable>
+              </>
             ) : null}
           </View>
 
           <Pressable
             onPress={onClose}
             accessibilityRole="button"
-            accessibilityLabel="Close"
+            accessibilityLabel={closeLabel}
             testID="telegraph-voice-close"
           >
-            <Text style={styles.close}>Close</Text>
+            <Text style={styles.close}>{closeLabel}</Text>
           </Pressable>
         </View>
       </View>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, TextInput, ScrollView, Pressable, StyleSheet, ActivityIndicator, Alert, Linking } from 'react-native';
+import { View, Text, TextInput, ScrollView, Pressable, StyleSheet, ActivityIndicator, Alert, Linking, Platform } from 'react-native';
 import { router } from 'expo-router';
 import { useSession } from '../../src/context/SessionContext.tsx';
 import { Stamp, Chip } from '../../src/components/ui';
@@ -101,7 +101,7 @@ function SignedInOnboarding() {
             'Location permission is off',
             'Enable it in settings or choose a city/place from search.',
             [
-              { text: 'Open Settings', onPress: () => Linking.openSettings() },
+              ...(Platform.OS === 'web' ? [] : [{ text: 'Open Settings', onPress: () => Linking.openSettings() }]), // a browser cannot open them
               { text: 'Choose from list', onPress: () => setShowHomePicker(true) },
               { text: 'Cancel', style: 'cancel' },
             ],

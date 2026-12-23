@@ -277,12 +277,12 @@ router.post(
       return;
     }
 
-    const guard = await guardTelegraphThreadWrite(client, threadId, user.id, { groupSend: { media: true } });
+    const clientId = typeof req.body?.clientId === "string" ? req.body.clientId.slice(0, 64) : null; const again = () => findEarlierVoice(client, { threadId, senderId: user.id, clientId, sent: payload }); let looked: ReturnType<typeof again> | undefined; const look = () => (looked ??= again()); const guard = await guardTelegraphThreadWrite(client, threadId, user.id, { groupSend: { media: true }, isRepeat: async () => (await look()).kind !== "none" });
     if (!guard.ok) {
       sendThreadWriteRefusal(res, guard);
       return;
-    } const clientId = typeof req.body?.clientId === "string" ? req.body.clientId.slice(0, 64) : null; const again = () => findEarlierVoice(client, { threadId, senderId: user.id, clientId, sent: payload });
-    const earlier = await again(); if (earlier.kind === "found") { res.status(200).json(earlier.answer); return; } if (earlier.kind === "refused") { log.warn({ err: earlier.err, threadId, code: earlier.code }, "repeated voice message not answered"); sendError(res, earlier.code, earlier.message); return; } // the app repeats a recording whose answer was lost under the same clientId, and gets the message the first request wrote
+    }
+    const earlier = await look(); if (earlier.kind === "found") { res.status(200).json(earlier.answer); return; } if (earlier.kind === "refused") { log.warn({ err: earlier.err, threadId, code: earlier.code }, "repeated voice message not answered"); sendError(res, earlier.code, earlier.message); return; } // the app repeats a recording whose answer was lost under the same clientId, and gets the message the first request wrote
     const replyToIdRaw = req.body?.replyToId;
     const replyToId = typeof replyToIdRaw === "string" && UUID.test(replyToIdRaw) ? replyToIdRaw : null;
 

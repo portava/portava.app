@@ -14,6 +14,7 @@ import { createServer } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _resetRateLimit } from "../lib/rateLimit.js";
+import { _clearSendTierCache, SEND_LIMITS } from "../domain/telegraph/policies/sendRateLimit.js";
 import telegraphVoiceRouter from "../routes/telegraphVoice.js";
 
 const ALICE = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -55,7 +56,7 @@ function store(options: Options = {}) {
         if (insert.idempotency_key != null && db.messages!.some((m) => m.thread_id === insert.thread_id && m.sender_id === insert.sender_id && m.idempotency_key === insert.idempotency_key)) {
           return { data: null, error: { code: "23505", message: 'duplicate key value violates unique constraint "messages_idempotency_uniq"' } };
         }
-        const made = { id: `msg-${db.messages!.length + 1}`, deleted_at: null, ...insert };
+        const made = { id: `msg-${db.messages!.length + 1}`, deleted_at: null, created_at: new Date().toISOString(), ...insert };
         db.messages!.push(made);
         return { data: [made], error: null };
       }
@@ -84,6 +85,7 @@ function store(options: Options = {}) {
   }
   _setTestClient({ from, rpc: async () => ({ data: null, error: { message: "not modelled" } }), auth: { getUser: async (id: string) => ({ data: { user: { id } }, error: null }) } } as any, true);
   _resetRateLimit();
+  _clearSendTierCache();
   return db;
 }
 
@@ -178,5 +180,52 @@ describe("the same recording twice is one voice message", () => {
     for (const clientId of [undefined, undefined, "short", 7]) assert.equal((await voice({ clientId })).status, 201);
     assert.equal(db.messages!.length, 4);
     assert.ok(db.messages!.every((m) => !("idempotency_key" in m)));
+  });
+});
+
+describe("a repeated recording writes nothing new: slow mode and the burst limit do not stop it, every other rule does", () => {
+  /** A group with slow mode in which Alice is not a host. */
+  const group = () => {
+    const db = store();
+    db.feature_flags!.push({ flag: "telegraph_group_controls_enabled", enabled: true });
+    Object.assign(db.message_threads![0], { thread_type: "group", created_by: BOB });
+    for (const m of db.message_thread_members!) m.role = m.user_id === BOB ? "admin" : "member";
+    db.telegraph_thread_controls = [{ thread_id: THREAD, slow_mode_seconds: 60, posting_policy: "everyone", media_policy: "everyone", link_policy: "everyone" }];
+    db.telegraph_thread_member_mutes = [];
+    return db;
+  };
+
+  it("slow mode answers the repetition with the first recording, and still stops a new one", async () => {
+    const db = group();
+    const first = await voice({ clientId: KEY });
+    const again = await voice({ clientId: KEY });
+    assert.deepEqual([first.status, again.status, again.body.id], [201, 200, first.body.id], JSON.stringify(again.body));
+    assert.equal((await voice({ clientId: "0f0f0f0f-0000-4000-8000-000000000002" }, { path: "2" })).status, 429);
+    assert.equal(db.messages!.length, 1);
+  });
+
+  it("a mute, and media for hosts only, refuse the repetition as well", async () => {
+    for (const rule of [
+      (db: Record<string, any[]>) => { db.telegraph_thread_member_mutes!.push({ thread_id: THREAD, user_id: ALICE, muted_by: BOB, muted_until: null }); },
+      (db: Record<string, any[]>) => { db.telegraph_thread_controls![0].media_policy = "hosts_only"; },
+    ]) {
+      const db = group();
+      assert.equal((await voice({ clientId: KEY })).status, 201, "CONTROL");
+      rule(db);
+      const again = await voice({ clientId: KEY });
+      assert.equal(again.status, 403, JSON.stringify(again.body));
+      assert.equal(JSON.stringify(again.body).includes("msg-1"), false);
+    }
+  });
+
+  it("repetitions spend none of the sender's allowance; new recordings still meet the limit", async () => {
+    const db = store();
+    const most = Math.max(...Object.values(SEND_LIMITS as Record<string, number>));
+    for (let i = 0; i <= most; i += 1) assert.ok((await voice({ clientId: KEY })).status < 300);
+    assert.equal(db.messages!.length, 1);
+    let refused = 0;
+    for (let i = 0; i <= most; i += 1) if ((await voice()).status === 429) refused += 1;
+    assert.ok(refused > 0, "CONTROL: the limit is still there");
+    assert.equal((await voice({ clientId: KEY })).status, 200);
   });
 });

@@ -372,7 +372,7 @@ describe('VoiceRecorderSheet — the ceiling is the RECORDERs, and the send is a
     expect(uploadOk).not.toHaveBeenCalled();
 
     await act(async () => { fireEvent.press(screen.getByTestId('telegraph-voice-send')); });
-    expect(uploadOk).toHaveBeenCalledWith('file:///tmp/rec.m4a', 'audio/mp4');
+    expect(uploadOk).toHaveBeenCalledWith('file:///tmp/rec.m4a', 'audio/mp4', expect.any(AbortSignal));
     expect(send).toHaveBeenCalledTimes(1);
     const payload = (send.mock.calls[0] as any[])[1];
     expect(payload.durationSeconds).toBe(4);

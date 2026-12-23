@@ -41,6 +41,7 @@ import { GifPickerSheet } from '../gifs/GifPickerSheet.tsx';
 import { tellOtherShares, tellSentAnyway } from '../kinds/otherShares.ts';
 import { sendTypedFromChat } from '../kinds/sendTypedFromChat.ts';
 import { tellNotSent } from '../sharing/tellNotSent.ts';
+import { showAlert } from '../../../lib/showAlert.ts';
 
 const savedFetch = global.fetch, savedBase = process.env.EXPO_PUBLIC_API_BASE_URL;
 const request = jest.fn(), reload = jest.fn();
@@ -65,7 +66,7 @@ function Chat({ opens, encrypted }: { opens: TypedComposeKind; encrypted: boolea
   const [kind, setKind] = React.useState<TypedComposeKind | null>(opens);
   return <TypedComposePrompt kind={kind} authorId="me" onCancel={() => setKind(null)} onSubmit={async (what, payload, cancelled) => {
     const res = await sendTypedFromChat('chat', what, payload, encrypted, cancelled);
-    if (res.state === 'sent') { if (res.anyway) tellSentAnyway({ ...res, anyway: res.anyway }, what, payload, reload); else tellOtherShares(res.otherShares, reload); return true; }
+    if (res.state === 'sent') { if (res.earlier) { showAlert('Already in the chat', res.earlier, [{ text: 'OK', onPress: () => tellOtherShares(res.otherShares, reload, false) }]); return false; } if (res.anyway) tellSentAnyway({ ...res, anyway: res.anyway }, what, payload, reload); else tellOtherShares(res.otherShares, reload); return true; }
     tellNotSent(res, 'chat');
     return res.state === 'ended';
   }} />;
@@ -169,7 +170,7 @@ describe('it had left the phone', () => {
 
   it('nobody knows whether it arrived: that is said', async () => {
     await late('LOCATION_SCOPE', 504, null);
-    expect(alert.mock.calls.map((call) => call.slice(0, 2))).toEqual([['Not confirmed', `You cancelled this while it was being sent, and we could not confirm whether it arrived. Look in the chat. If it did, it ends by ${until()} at the latest.`]]);
+    expect(alert.mock.calls.map((call) => call.slice(0, 2))).toEqual([['Not confirmed', `You cancelled this while it was being sent, and we could not confirm whether it arrived. Look in the chat. If it did, it ends by ${until()} at the latest. You can end it there with "End it".`]]);
   });
 
   it.each(KINDS)('%s: the same words sent again after Cancel are a message of their own, and taking the first one back leaves it', async (kind) => {
@@ -241,4 +242,36 @@ it('the GIF picker cannot be closed with the back key either while it sends', as
   expect(onClose).toHaveBeenCalledTimes(1);
   await act(async () => { post.give(answer(201, { id: 'm' })); });
   expect([onClose.mock.calls.length, reload.mock.calls.length]).toEqual([2, 1]);
+});
+
+describe('the first try had arrived after all', () => {
+  const at = '2026-12-23T10:00:00.000Z', clock = new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const words = `The first one had arrived at ${clock} and is in the chat, so nothing new was sent now. To send it once more, press Send again.`;
+  const again = () => act(async () => { void fireEvent.press(screen.getByTestId('telegraph-typed-compose-send')); });
+  const ids = () => sentTyped().map(([, init]) => JSON.parse(init.body).clientId);
+
+  it.each(['LOCATION', 'MEMORY_NOTE'] as const)('%s: that is said, the words stay, and the next press sends a new message', async (kind) => {
+    request.mockRejectedValueOnce(new Error('Network request failed'));
+    await send(kind, false);
+    await waitFor(() => expect(said()).toEqual(['Not confirmed']));
+    request.mockResolvedValueOnce(answer(200, { id: 'm1', createdAt: at, idempotentReplay: true }));
+    await again();
+    expect(alert.mock.calls[1].slice(0, 2)).toEqual(['Already in the chat', words]);
+    expect(screen.getByTestId('telegraph-typed-compose-input').props.value).toBe('An Thuong');
+    request.mockResolvedValueOnce(answer(201, { id: 'm2' }));
+    await again();
+    const [first, repeated, fresh] = ids();
+    expect([repeated === first, fresh === first]).toEqual([true, false]);
+    expect(screen.queryByTestId('telegraph-typed-compose')).toBeNull();
+    expect(alert).toHaveBeenCalledTimes(2);
+  });
+
+  it('a timed location: also until when it runs, and then which others run', async () => {
+    const ends = new Date(Date.now() + 40 * 60_000).toISOString();
+    request.mockResolvedValueOnce(answer(200, { id: 'm1', createdAt: at, idempotentReplay: true, otherShares: [{ id: 'm0', label: 'My Khe', expiresAt: ends }] }));
+    await send('LOCATION_SCOPE', false);
+    expect(alert.mock.calls[0][1]).toMatch(/^The first one had arrived .* press Send again\. It ends by .+ at the latest\.$/);
+    await choose(0, 'OK');
+    expect(alert.mock.calls[1][1]).toMatch(/^An earlier timed location of yours, "My Khe", is still in the chat and runs until/);
+  });
 });

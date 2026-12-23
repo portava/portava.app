@@ -28,10 +28,12 @@ export type EarlierMessage =
   /** Nothing with this key yet: write the message and store `key` with it (null: this request or database has none). */
   | { kind: "none"; key: string | null }
   | { kind: "found"; row: ReplayRow }
-  | { kind: "refused"; code: "conflict" | "degraded_unavailable"; message: string; reason?: typeof SHARE_OVER; err?: unknown };
+  | { kind: "refused"; code: "conflict" | "degraded_unavailable"; message: string; reason?: typeof SHARE_OVER | typeof OTHER_WORDS; err?: unknown };
 
 /** The refusal of a repeated timed location whose first message no longer does what is asked. The app then sends it once more as a new message. */
 export const SHARE_OVER = "share_over";
+/** The refusal of a repeated photo or video that is in the chat with another caption. It is the caller's own message, and nothing of it is said. */
+export const OTHER_WORDS = "other_words";
 
 /**
  * `what` names the thing in the refusal. `same`: whether the stored row is what this
@@ -54,10 +56,17 @@ export async function findEarlierMessage(sc: any, id: MessageIdentity, what: str
 
 // ── a photo or a video ───────────────────────────────────────────────────────
 
-export function findEarlierMedia(sc: any, id: MessageIdentity, sent: { mediaUrl: string; mediaType: string; body: string | null }): Promise<EarlierMessage> {
-  return findEarlierMessage(sc, id, sent.mediaType === "video" ? "video" : "photo", (row) =>
-    row.msg_type === "media" && row.media_url === sent.mediaUrl && row.media_type === sent.mediaType
-    && (Boolean(row.deleted_at) || (row.body ?? "") === (sent.body ?? "")));
+export async function findEarlierMedia(sc: any, id: MessageIdentity, sent: { mediaUrl: string; mediaType: string; body: string | null }): Promise<EarlierMessage> {
+  const what = sent.mediaType === "video" ? "video" : "photo";
+  let otherWords = false;
+  const earlier = await findEarlierMessage(sc, id, what, (row) => {
+    if (row.msg_type !== "media" || row.media_url !== sent.mediaUrl || row.media_type !== sent.mediaType) return false;
+    otherWords = !row.deleted_at && (row.body ?? "") !== (sent.body ?? "");
+    return !otherWords;
+  });
+  return otherWords
+    ? { kind: "refused", code: "conflict", reason: OTHER_WORDS, message: `This ${what} is already in the chat with other words.` }
+    : earlier;
 }
 
 /** The first message in the shape of the 201 answer. Of one that was deleted since, only that. */

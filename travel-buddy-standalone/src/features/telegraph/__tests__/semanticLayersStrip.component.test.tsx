@@ -11,7 +11,7 @@
  * it drew; a failed read draws nothing and hides nothing.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 // NOTE: intentional stub — coordinationApi reaches lib/supabase at import time.
 jest.mock('../coordination/coordinationApi.ts', () => {
@@ -36,6 +36,10 @@ jest.mock('../kinds/kindsApi.ts', () => {
   return { ...actual, sendTypedMessage: jest.fn(), fetchDrawer: jest.fn(), searchThread: jest.fn() };
 });
 
+const mockDelete = jest.fn();
+jest.mock('../../../services/messaging.ts', () => ({ ...jest.requireActual('../../../services/messaging.ts'), deleteMessage: (id: string) => mockDelete(id) }));
+
+import { Alert } from 'react-native';
 import { SemanticLayersStrip, type LayerMessage } from '../layers/SemanticLayersStrip.tsx';
 import { fetchLayers, layeredStreamIds, type LayersResponse, type LayerItemView } from '../layers/layersApi.ts';
 import { acknowledgeAnnouncement, respondToAction } from '../coordination/coordinationApi.ts';
@@ -150,6 +154,49 @@ describe('controls work in the layer (T11: ACTION Confirm no longer refuses)', (
     await render(<SemanticLayersStrip threadId="t1" viewerId={ME} messages={messages} initialResponse={layers()} />);
     await fireEvent.press(screen.getByTestId('telegraph-layer-confirm-prop-1'));
     expect(screen.getByText('Not allowed here.')).toBeTruthy();
+  });
+});
+
+describe('a timed location in NOW, where a message has no menu', () => {
+  const inMinutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString();
+  const place = (senderId: string, expiresAt?: string): LayerMessage => ({ id: 'loc-1', senderId, msgType: 'location', body: env('LOCATION', { label: 'An Thuong', precision: 'area', ...(expiresAt ? { expiresAt } : {}) }) });
+  const strip = async (m: LayerMessage, onChanged = jest.fn()) => {
+    const l = layers({ plan: [], now: [item({ messageId: 'loc-1', senderId: m.senderId, layer: 'NOW', kind: 'LOCATION', title: 'An Thuong', nowReason: 'location_scope' })] });
+    const view = await render(<SemanticLayersStrip threadId="t1" viewerId={ME} messages={[m]} initialResponse={l} onChanged={onChanged} />);
+    return { view, onChanged };
+  };
+  let alert: jest.SpyInstance;
+  beforeEach(() => { alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {}); mockDelete.mockResolvedValue({ ok: true, data: {} }); });
+  afterEach(() => alert.mockRestore());
+  const answerWith = (label: string) => act(async () => { alert.mock.calls.at(-1)[2].find((b: { text: string }) => b.text === label).onPress?.(); });
+
+  it('its own person can end it: asked first, then one delete, and the chat is read again', async () => {
+    const { onChanged } = await strip(place(ME, inMinutes(240)));
+    await fireEvent.press(screen.getByTestId('telegraph-layer-end-loc-1'));
+    expect(alert.mock.calls[0].slice(0, 2)).toEqual(['End this share?', expect.stringMatching(/^Your timed location "An Thuong" runs until .+\. Ending it deletes the message for everyone\.$/)]);
+    await answerWith('Keep it');
+    expect(mockDelete).not.toHaveBeenCalled();
+    await answerWith('End it');
+    expect(mockDelete.mock.calls).toEqual([['loc-1']]);
+    expect([onChanged.mock.calls.length, alert.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it('when that is not confirmed, the words name its end', async () => {
+    await strip(place(ME, inMinutes(240)));
+    mockDelete.mockResolvedValueOnce({ ok: false });
+    await fireEvent.press(screen.getByTestId('telegraph-layer-end-loc-1'));
+    await answerWith('End it');
+    expect(alert.mock.calls[1].slice(0, 2)).toEqual(['Not confirmed', expect.stringMatching(/^We could not confirm that it was ended\. It ends by .+ at the latest\.$/)]);
+  });
+
+  it.each([
+    ["somebody else's", () => place(BOB, inMinutes(240))],
+    ['a place without an end', () => place(ME)],
+    ['one that has ended', () => place(ME, inMinutes(-1))],
+  ])('%s has nothing to end', async (_what, message) => {
+    await strip(message());
+    expect(screen.getByTestId('telegraph-layer-item-loc-1')).toBeTruthy();
+    expect(screen.queryByTestId('telegraph-layer-end-loc-1')).toBeNull();
   });
 });
 

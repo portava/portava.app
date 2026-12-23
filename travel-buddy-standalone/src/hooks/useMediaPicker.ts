@@ -203,7 +203,7 @@ export function useMediaPicker(): UseMediaPickerReturn {
                 pickViaFileInputWeb(accept, allowsMultipleSelection).then(resolve),
             },
             { text: 'Cancel', style: 'cancel', onPress: () => resolve(null) },
-          ]);
+          ], { onDismiss: () => resolve(null) });
         });
       }
 
@@ -247,7 +247,7 @@ export function useMediaPicker(): UseMediaPickerReturn {
           { text: 'Take Photo', onPress: launchCamera },
           { text: 'Choose from Library', onPress: launchLibrary },
           { text: 'Cancel', style: 'cancel', onPress: () => resolve(null) },
-        ]);
+        ], { onDismiss: () => resolve(null) });
       });
     },
     [],

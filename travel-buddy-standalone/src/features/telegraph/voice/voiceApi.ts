@@ -17,7 +17,7 @@
  * recorded in `docs/BUILD-BACKLOG.md` rather than quietly matched.
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { freshToken } from '../../../services/apiToken.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts'; import { CHANGE_ANSWER_MS, answerWithin } from '../../../lib/answerWithin.ts';
+import { freshToken } from '../../../services/apiToken.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts'; import { CHANGE_ANSWER_MS, UPLOAD_ANSWER_MS, answerWithin } from '../../../lib/answerWithin.ts';
 
 export interface VoiceUploadResult {
   url: string;
@@ -64,12 +64,26 @@ function apiBase(): string {
  * for photos — the server's body reader keys off the content type, and
  * `express.json` skips a non-JSON body, which is why this works alongside the
  * global parser.
+ *
+ * It ends after UPLOAD_ANSWER_MS, or when the person cancels it (`cancel`).
  */
 export async function uploadVoiceRecording(
   localUri: string,
   mimeType = 'audio/mp4',
+  cancel?: AbortSignal,
 ): Promise<VoiceResult<VoiceUploadResult>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'unconfigured' };
+  const late: VoiceResult<VoiceUploadResult> = { ok: false, error: 'network', message: 'The upload took too long, so nothing was sent. Please try again.' };
+  return answerWithin(UPLOAD_ANSWER_MS, async (limit) => {
+    const stop = new AbortController(), end = () => stop.abort();
+    for (const signal of [limit, cancel]) { if (signal?.aborted) end(); signal?.addEventListener('abort', end); }
+    try { return await uploadUntil(stop.signal, localUri, mimeType); } finally { limit.removeEventListener('abort', end); cancel?.removeEventListener('abort', end); }
+  }, late);
+}
+
+const CANCELLED = { ok: false, error: 'cancelled' } as const;
+
+async function uploadUntil(signal: AbortSignal, localUri: string, mimeType: string): Promise<VoiceResult<VoiceUploadResult>> {
   const token = await freshToken();
   if (!token) return { ok: false, error: 'unauthenticated' };
 
@@ -85,9 +99,11 @@ export async function uploadVoiceRecording(
     };
   }
 
+  if (signal.aborted) return CANCELLED;
   try {
     const res = await fetch(`${apiBase()}/api/telegraph/voice/upload`, {
       method: 'POST',
+      signal,
       headers: { 'Content-Type': mimeType, Authorization: `Bearer ${token}` },
       body: blob,
     });
@@ -111,14 +127,16 @@ export async function sendVoiceMessage(
     mimeType: string;
     sizeBytes?: number | null;
   },
-  opts?: { replyToId?: string | null; /** The same for every try of one recording, so that the server answers a repeated one with the first. */ clientId?: string | null },
+  opts?: { replyToId?: string | null; /** The same for every try of one recording, so that the server answers a repeated one with the first. */ clientId?: string | null; /** Asked right before the request leaves the phone. */ mayLeave?: () => boolean },
 ): Promise<VoiceResult<VoiceMessage>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'unconfigured' };
-  const token = await freshToken();
-  if (!token) return { ok: false, error: 'unauthenticated' };
-
-  const lost: VoiceResult<VoiceMessage> = { ok: false, error: 'network', unconfirmed: true };
-  return answerWithin(CHANGE_ANSWER_MS, async (signal): Promise<VoiceResult<VoiceMessage>> => {
+  let left = false; // what has left may still arrive without an answer; what has not left by then never does
+  const lost = (): VoiceResult<VoiceMessage> => ({ ok: false, error: 'network', ...(left ? { unconfirmed: true as const } : {}) });
+  const sent = await answerWithin(CHANGE_ANSWER_MS, async (signal): Promise<VoiceResult<VoiceMessage>> => {
+    const token = await freshToken();
+    if (!token) return { ok: false, error: 'unauthenticated' };
+    if (signal.aborted || opts?.mayLeave?.() === false) return CANCELLED;
+    left = true;
     const res = await fetch(`${apiBase()}/api/threads/${threadId}/voice`, {
       method: 'POST',
       signal,
@@ -134,5 +152,6 @@ export async function sendVoiceMessage(
       return { ok: false, error: String(body?.error ?? res.status), message: body?.message, ...(mayHaveRun(res.status, body?.error) ? { unconfirmed: true as const } : {}) };
     }
     return { ok: true, data: (await res.json()) as VoiceMessage };
-  }, lost).catch(() => lost);
+  }, null).catch(() => null);
+  return sent ?? lost();
 }

@@ -191,7 +191,7 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
     Alert.alert(title, body, [
       { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
       { text: 'Turn off', style: 'destructive', onPress: () => resolve(true) },
-    ]);
+    ], { onDismiss: () => resolve(false) });
   }));
   const tell = notify ?? ((title: string, body: string) => Alert.alert(title, body));
   const insets = useSafeAreaInsets();
