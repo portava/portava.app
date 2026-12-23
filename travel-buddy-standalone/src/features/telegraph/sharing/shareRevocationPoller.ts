@@ -20,7 +20,7 @@
  *
  * BOUNDED.
  *   - every POLL_BASE_MS (60 s, ±10 % jitter so devices do not align);
- *   - a failed poll is not news: nothing is told to any card, and the next poll
+ *   - a failed poll, or one without a sign-in token, is not news: nothing is told to any card, and the next poll
  *     waits twice as long, up to POLL_MAX_MS (15 min); a success resets it;
  *   - while the app is not in the foreground nothing is polled; coming back
  *     polls soon if the last answer is older than the base interval;

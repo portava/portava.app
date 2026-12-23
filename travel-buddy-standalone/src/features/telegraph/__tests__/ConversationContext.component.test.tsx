@@ -3,7 +3,7 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { ConversationContext, currentSharedObjectLink, GroupSharedContext } from '../sharedContext/ConversationContext.tsx';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
-import { resolveShareProjections } from '../sharing/shareApi.ts';
+import { resolveShareProjections } from '../sharing/shareApi.ts'; import { markSignInMissing } from '../../../services/signInMissing.ts';
 
 import { router } from 'expo-router'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts';
 let mockRail: any;
@@ -67,6 +67,12 @@ it('offers retry on failed reads and does not claim an empty conversation', asyn
   expect(screen.queryByText('No shared plans to show yet.')).toBeNull();
   await fireEvent.press(screen.getByText('Retry shared plans'));
   await waitFor(() => expect(screen.getByText('Dinner plan')).toBeTruthy());
+});
+it('says that the sign-in could not be checked, and does not ask to sign in again', async () => {
+  jest.mocked(fetchOwnedApi).mockRejectedValueOnce(markSignInMissing(new Error('Sign in again to continue.')));
+  await render(<ConversationContext {...props()} />);
+  await waitFor(() => expect(screen.getByText('We could not check your sign-in, so nothing was loaded. Try again.')).toBeTruthy());
+  expect(screen.getByText('Retry shared plans')).toBeTruthy();
 });
 it('cancels an old account read and cannot display its delayed context', async () => {
   let finish!: (value: any) => void;

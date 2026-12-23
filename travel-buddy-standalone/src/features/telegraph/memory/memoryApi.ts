@@ -13,7 +13,7 @@
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { fetchOwnedApi, type OwnedApiContext } from '../../../services/ownedApiRequest.ts'; import { signInMissing } from '../../../services/signInMissing.ts';
+import { fetchOwnedApi, requestNotSent, type OwnedApiContext } from '../../../services/ownedApiRequest.ts'; import { SIGN_IN_UNCHECKED, signInMissing, signInUncheckedCopy } from '../../../services/signInMissing.ts'; import { whySignedOut } from '../../../services/whySignedOut.ts';
 import { telegraphIndexHeaders } from '../negotiation/clientCapabilities.ts';
 
 export const RECAP_CURATE_ACTIONS = [
@@ -93,7 +93,7 @@ function apiBase(): string {
 async function call<T>(path: string, init?: OwnedApiContext & { method?: string; body?: object; headers?: Record<string,string> }): Promise<MemoryResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'unconfigured' };
   const owner = init?.owner ?? captureMessagingOwnerRequest();
-  if (!owner) return { ok: false, error: 'unauthenticated' };
+  if (!owner) return unsigned(null, init?.method);
   try {
     const res = await fetchOwnedApi(path, { ...init, owner, headers: { ...telegraphIndexHeaders(), ...init?.headers } });
     if (!res.ok) {
@@ -102,7 +102,7 @@ async function call<T>(path: string, init?: OwnedApiContext & { method?: string;
     }
     return { ok: true, data: (await res.json()) as T };
   } catch (e) {
-    return { ok: false, error: owner.isCurrent() && !signInMissing(e) ? 'network' : 'unauthenticated', message: e instanceof Error ? e.message : undefined };
+    if (!owner.isCurrent() || signInMissing(e)) return unsigned(owner, init?.method, e); return { ok: false, error: 'network', message: e instanceof Error ? e.message : undefined };
   }
 }
 
@@ -210,3 +210,11 @@ export function saveOutcomeResponse(threadId:string,planId:string,response:Outco
 export function removeOutcomeResponse(threadId:string,planId:string,context?:OwnedApiContext){return call<{response:null}>(outcomePath(threadId,planId),{...context,method:'DELETE'});}
 
 export function removeAllOutcomeResponses(context?:OwnedApiContext){return call<{removed:true}>('/api/me/coordination-feedback',{...context,method:'DELETE'});}
+
+/** A request without a usable login. A change that may have left the phone is not said to be undone. */
+async function unsigned<T>(asked: Parameters<typeof whySignedOut>[0], method?: string, cause?: unknown): Promise<MemoryResult<T>> {
+  const error = await whySignedOut(asked, signInMissing(cause));
+  if (error !== SIGN_IN_UNCHECKED) return { ok: false, error, message: cause instanceof Error ? cause.message : undefined };
+  const change = !!method && method !== 'GET';
+  return { ok: false, error, ...(change && cause && !requestNotSent(cause) ? {} : { message: signInUncheckedCopy(change ? 'changed' : 'loaded') }) };
+}

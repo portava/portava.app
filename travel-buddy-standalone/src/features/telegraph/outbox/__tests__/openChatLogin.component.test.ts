@@ -18,6 +18,7 @@ let mockToken: string | null = null;
 jest.mock('../../../../services/apiToken.ts', () => ({ ...jest.requireActual('../../../../services/apiToken.ts'), freshToken: async () => mockToken }));
 
 import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../../../services/discoveryViewerScope.ts';
+import { sendMessage } from '../../../../services/messaging.ts';
 import { sendSharedCard, sendSharedReference } from '../../sharing/sendSharedCard.ts';
 import { messageOutbox } from '../runtime.ts';
 import { useThreadOutbox } from '../useThreadOutbox.ts';
@@ -94,6 +95,37 @@ it('a token that could not be renewed: the card is called waiting, and the open 
   await later();
   expect(posts).toHaveLength(1);
   await chat.view.unmount();
+});
+
+it('a token that is missing for minutes makes no message wait longer: the next look after it returns sends it', async () => {
+  const chat = await openChat();
+  const token = mockToken; mockToken = null;
+  expect((await share()).state).toBe('waiting');
+  for (let look = 0; look < 30; look++) await later(10_000);
+  expect(posts).toEqual([]);
+  expect(await messageOutbox.pending(ALICE)).toEqual([expect.objectContaining({ state: 'retryable', attempts: 0, nextAttemptAt: 0 })]);
+  mockToken = token;
+  await later(10_000);
+  expect(posts).toHaveLength(1);
+  expect(await messageOutbox.pending(ALICE)).toEqual([]);
+  await chat.view.unmount();
+});
+
+it('a message that could not leave the phone can be sent again by hand at once', async () => {
+  const token = mockToken; mockToken = null;
+  const send = () => sendMessage('chat', 'Hello', { clientId: 'by-hand' });
+  for (let press = 0; press < 8; press++) expect(await send()).toMatchObject({ ok: false, errorKind: 'network_unreachable', retryable: true });
+  mockToken = token;
+  expect((await send()).ok).toBe(true);
+  expect(posts.map(post => post.clientId)).toEqual(['by-hand']);
+});
+
+it('a request that left without a reply still waits before the next try', async () => {
+  answer = offline;
+  const send = () => sendMessage('chat', 'Hello', { clientId: 'by-hand' });
+  expect(await send()).toMatchObject({ ok: false, errorKind: 'network_unreachable' });
+  expect(await send()).toMatchObject({ ok: false, errorKind: 'rate_limited' });
+  expect(posts).toHaveLength(1);
 });
 
 it('a mute that completes while the card is on its way does not hide the answer', async () => {

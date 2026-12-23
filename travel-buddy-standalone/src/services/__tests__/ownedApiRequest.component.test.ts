@@ -13,13 +13,14 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { usePendingTripInvites } from '../../hooks/useBackend.ts';
 import { rsvpEvent, acceptWaitlistOffer, deleteDraft, listEvents, readEventBookmarks, saveEvent, selfCheckIn, unsaveEvent } from '../events.ts';
 import { blockUser } from '../blocks.ts';
-import { getSavedMessages, leaveThread } from '../messaging.ts';
+import { deleteMessage, editThreadMessage, getSavedMessages, getUnreadCounts, leaveThread, openDirectThread, retryTranslation } from '../messaging.ts';
 import { sendTypedMessage } from '../../features/telegraph/kinds/kindsApi.ts';
+import { postQuickState } from '../../features/telegraph/coordination/coordinationApi.ts';
 import { fetchOwnedApi, requestNotSent } from '../ownedApiRequest.ts';
 import { signInMissing } from '../signInMissing.ts';
 import { fetchSharedContext } from '../../features/telegraph/sharedContext/api.ts';
 import { askConversation, searchTelegraph } from '../../features/telegraph/services/telegraphSearch.ts';
-import { fetchRecap } from '../../features/telegraph/memory/memoryApi.ts';
+import { fetchRecap, saveMessageAsMemoryDraft } from '../../features/telegraph/memory/memoryApi.ts';
 import { resolveShareProjections } from '../../features/telegraph/sharing/shareApi.ts';
 import { captureMessagingOwnerRequest } from '../messagingOwnerRequest.ts';
 import { _setTestSupabase, _resetTestSupabase } from '../apiToken.ts';
@@ -86,9 +87,38 @@ it('a chat screen names a missing sign-in as the reason, not the connection', as
     recap: await fetchRecap('t1'), projections: await resolveShareProjections('t1', [{ kind: 'EVENT', id: 'e1' }] as any),
     notice: await sendTypedMessage('t1', 'DECISION' as any, { question: 'Ferry?' }), saved: await getSavedMessages(),
   };
-  const reason = Object.fromEntries(Object.entries(answers).map(([name, a]) => [name, a.error ?? a.code]));
-  expect(reason).toEqual(Object.fromEntries(Object.keys(answers).map(name => [name, 'unauthenticated'])));
+  const reason = ({ error, code }: any) => error ?? code;
+  const { notice, ...reads } = answers;
+  expect(reason(notice)).toBe('unauthenticated');
+  for (const [name, a] of Object.entries(reads)) expect([name, reason(a)]).toEqual([name, 'sign_in_unchecked']); // never the word of a refusal
+  expect(answers.recap.message).toBe('We could not check your sign-in, so nothing was loaded. Try again.');
   expect(fetchMock).not.toHaveBeenCalled(); expect(owner.isCurrent()).toBe(true);
+});
+
+it('a change without a token says that nothing was changed, and the owner of a poll outlives a read without one', async () => {
+  const owner = captureMessagingOwnerRequest()!;
+  sdk(async () => ({ data: { session: null } }));
+  const unchecked = 'We could not check your sign-in, so nothing was changed. Try again.';
+  for (const change of [() => deleteMessage('m1'), () => leaveThread('t1'), () => openDirectThread('u2'), () => retryTranslation('m1', 'owner-a')]) {
+    expect(await change()).toEqual({ ok: false, data: null, errorKind: 'sign_in_unchecked', message: unchecked });
+  }
+  expect(await editThreadMessage('t1', 'm1', 'new')).toEqual({ ok: false, data: null, code: 'sign_in_unchecked', message: unchecked });
+  expect(await saveMessageAsMemoryDraft('m1')).toEqual({ ok: false, error: 'sign_in_unchecked', message: unchecked });
+  expect(await getUnreadCounts(owner)).toMatchObject({ ok: false, errorKind: 'sign_in_unchecked' });
+  expect(owner.isCurrent()).toBe(true); expect(fetchMock).not.toHaveBeenCalled();
+  // A token of another login is no missing token: it ends the owner, and stays a refusal.
+  sdk(async () => ({ data: { session: { access_token: observedOwnerAccessToken('owner-b', 'session-b'), expires_at: Math.floor(Date.now() / 1000) + 3600 } } }));
+  expect(await getUnreadCounts(owner)).toEqual({ ok: false, data: null, errorKind: 'unauthenticated' });
+  expect(owner.isCurrent()).toBe(false); expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('an edit that had left the phone when the token was lost is not said to be undone', async () => {
+  fetchMock.mockImplementation(async () => {
+    sdk(async () => ({ data: { session: null } })); setDiscoveryViewerFromSession(null); // another request found no token
+    return { ok: true, status: 200, json: async () => ({ id: 'm1', body: 'new' }) };
+  });
+  expect(await editThreadMessage('t1', 'm1', 'new')).toEqual({ ok: false, data: null, code: 'sign_in_unchecked' });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
 it.each(['block', 'leave'])('stops a conversation %s if login changes during token lookup', async action => {
@@ -929,9 +959,105 @@ describe('Telegraph safety messages', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('a refusal from before the write is not sent, with its reason, and leaves no doubt behind', async () => {
+    fetchMock.mockResolvedValueOnce({ok:false,status:503,json:async()=>({error:'degraded_unavailable',message:'The conversation could not be checked.'})})
+      .mockResolvedValueOnce({ok:false,status:403,json:async()=>({error:'forbidden',message:'Not a member.'})})
+      .mockResolvedValueOnce({ok:false,status:403,json:async()=>{ throw new Error('not JSON'); }});
+    const answers = [await send(), await send(), await send()];
+    expect(answers).toEqual([
+      {ok:false,error:'degraded_unavailable',message:'Your status was not sent. The conversation could not be checked.'},
+      {ok:false,error:'forbidden',message:'Your status was not sent. Not a member.'},
+      {ok:false,error:'403',message:'Your status was not sent.'},
+    ]);
+  });
+
+  it.each([500, 502, 504, 408])('a %i can follow the write, so it stays unconfirmed', async status => {
+    fetchMock.mockResolvedValueOnce({ok:false,status,json:async()=>({error:'db_error',message:'Not sent.'})})
+      .mockResolvedValueOnce({ok:true,status:201,json:async()=>receipt});
+    expect(await send()).toMatchObject({ok:false,error:'unconfirmed',unconfirmed:true});
+    expect(await send()).toMatchObject({ok:true}); // ends the try
+  });
+
   it('does not repeat ordinary typed messages', async () => {
     fetchMock.mockResolvedValueOnce(refused);
     expect(await sendTypedMessage('thread','ANNOUNCEMENT',{})).toMatchObject({ok:false});
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Telegraph quick states', () => {
+  const receipt = (state: string) => ({ ok:true, status:201, json:async () => ({
+    id:'message',msgType:'coordination',subtype:state.toLowerCase(),threadId:'thread',kind:'COORDINATION',senderId:'owner-a',
+  }) });
+  const refuse = (status: number, body: object) => ({ ok:false, status, json:async () => body });
+  const ids = () => fetchMock.mock.calls.map(call => JSON.parse(call[1].body).clientId);
+  const help = () => postQuickState('thread', 'NEED_HELP');
+
+  it('a call for help goes to the coordination door by the login alone, while Discovery is anonymous', async () => {
+    openDiscoveryLease(null);
+    fetchMock.mockResolvedValueOnce(receipt('NEED_HELP'));
+    expect(await help()).toMatchObject({ok:true,data:{id:'message'}});
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://api.test/api/threads/thread/coordination');
+    expect(init.headers.Authorization).toBe(`Bearer ${token}`);
+    expect(JSON.parse(init.body)).toMatchObject({kind:'COORDINATION',payload:{state:'NEED_HELP'},clientId:expect.any(String)});
+  });
+
+  it('is not sent under another login that comes while it waits for its token', async () => {
+    const pending = deferred<unknown>(); sdk(() => pending.promise);
+    const answer = help();
+    emitObservedAuthEvent('SIGNED_IN', observedOwnerSession('owner-b', 'session-b'));
+    pending.resolve(tokenReply());
+    expect(await answer).toMatchObject({ok:false,error:'not_sent',message:'Your request for help was not sent. Check your sign-in and try again.'});
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('ends after ten seconds as unconfirmed, and the next press repeats it under the same id', async () => {
+    jest.useFakeTimers();
+    fetchMock.mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValueOnce(refuse(429, {error:'rate_limited',message:'Not sent.'}))
+      .mockResolvedValueOnce(receipt('NEED_HELP')).mockResolvedValueOnce(receipt('NEED_HELP'));
+    const answer = help();
+    await jest.advanceTimersByTimeAsync(10_001);
+    expect(await answer).toEqual({ok:false,error:'unconfirmed',unconfirmed:true});
+    expect(await help()).toEqual({ok:false,error:'unconfirmed',unconfirmed:true});
+    expect(await help()).toMatchObject({ok:true});
+    expect(await help()).toMatchObject({ok:true});
+    const [first, second, third, fourth] = ids();
+    expect([second === first, third === first, fourth === first]).toEqual([true, true, false]);
+  });
+
+  it('the same press again while the first is on its way, after the chat was closed and opened, sends nothing more', async () => {
+    let lose!: (reason: Error) => void;
+    fetchMock.mockReturnValueOnce(new Promise((_resolve, reject) => { lose = reject; })).mockResolvedValueOnce(refuse(429, {error:'rate_limited',message:'Not sent.'})).mockResolvedValueOnce(receipt('NEED_HELP'));
+    const answers = Promise.all([help(), help()]);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    lose(new Error('lost'));
+    const unclear = {ok:false,error:'unconfirmed',unconfirmed:true};
+    expect(await answers).toEqual([unclear, unclear]); // a refusal of the second would say nothing about the first
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await help()).toEqual(unclear);
+    expect(await help()).toMatchObject({ok:true});
+    expect(new Set(ids()).size).toBe(1);
+  });
+
+  it('another status in between does not make the repeated call for help a second one', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce(receipt('ARRIVED')).mockResolvedValueOnce(receipt('NEED_HELP'));
+    await help(); await postQuickState('thread', 'ARRIVED'); await help();
+    expect(ids()[2]).toBe(ids()[0]);
+    expect(ids()[1]).not.toBe(ids()[0]);
+  });
+
+  it('a status said again after a different one is a new message', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce(receipt('ARRIVED')).mockResolvedValueOnce(receipt('ON_MY_WAY'));
+    await postQuickState('thread', 'ON_MY_WAY'); await postQuickState('thread', 'ARRIVED'); await postQuickState('thread', 'ON_MY_WAY');
+    expect(new Set(ids()).size).toBe(3);
+  });
+
+  it('a refusal says that it was not sent, and why', async () => {
+    fetchMock.mockResolvedValueOnce(refuse(503, {error:'degraded_unavailable',message:'The conversation could not be checked.'}))
+      .mockResolvedValueOnce(refuse(403, {error:'forbidden',message:'Not a member.'}));
+    expect(await help()).toMatchObject({ok:false,message:'Your request for help was not sent. The conversation could not be checked.'});
+    expect(await postQuickState('thread', 'ON_MY_WAY')).toMatchObject({ok:false,message:'“On my way” was not sent. Not a member.'});
   });
 });

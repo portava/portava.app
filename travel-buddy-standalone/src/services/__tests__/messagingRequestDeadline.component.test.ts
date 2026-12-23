@@ -127,6 +127,10 @@ describe.each(operations)('the %s', (_label, call, url, method) => {
   it("keeps a missing session out of the connection monitor", async () => {
     const note = jest.spyOn(connection, 'noteTelegraphRequest');
     getSession.mockResolvedValueOnce({ data: { session: null } });
+    // The login stays, so this is not the refusal that SIGNED_OUT stands for.
+    expect(await call()).toEqual({ ok: false, data: null, errorKind: 'sign_in_unchecked',
+      message: `We could not check your sign-in, so nothing was ${method === 'GET' ? 'loaded' : 'changed'}. Try again.` });
+    getSession.mockImplementationOnce(async () => { emitObservedAuthEvent('SIGNED_OUT', null); return { data: { session: null } }; });
     expect(await call()).toEqual(SIGNED_OUT);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(note).not.toHaveBeenCalled();

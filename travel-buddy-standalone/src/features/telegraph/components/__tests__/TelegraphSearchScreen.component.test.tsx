@@ -135,6 +135,16 @@ describe('TelegraphSearchScreen — the three empty states stay distinct', () =>
     expect(v.getByText(/offline/i)).toBeTruthy();
   });
 
+  it('names a sign-in that could not be checked, and keeps the general sentence for a refusal', async () => {
+    mockSearch.mockResolvedValue({ ok: false, result: null, error: 'sign_in_unchecked' });
+    const v = await render(<TelegraphSearchScreen initialQuery="sky36" />);
+    await waitFor(() => expect(v.getByText('We could not check your sign-in, so nothing was searched. Try again.')).toBeTruthy());
+    await v.unmount();
+    mockSearch.mockResolvedValue({ ok: false, result: null, error: 'unauthenticated' });
+    const refused = await render(<TelegraphSearchScreen initialQuery="sky36" />);
+    await waitFor(() => expect(refused.getByText("Search isn't available right now.")).toBeTruthy());
+  });
+
   it('explains a §14.3 window rather than letting it look like a broken search', async () => {
     mockSearch.mockResolvedValue({ ok: true, result: result({ conversationsBounded: 2 }) });
     const v = await render(<TelegraphSearchScreen initialQuery="sky36" />);

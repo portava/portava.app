@@ -12,12 +12,12 @@
  */
 import { supabase, isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts'; import { signInMissing } from '../../../services/signInMissing.ts';
+import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts'; import { SIGN_IN_UNCHECKED, signInMissing, signInUncheckedCopy } from '../../../services/signInMissing.ts'; import { whySignedOut } from '../../../services/whySignedOut.ts';
 import type { ConversationHeaderResponse, SharedContextResponse } from './types.ts';
 
 export type TelegraphFetchError =
   | 'unconfigured'
-  | 'unauthenticated'
+  | 'unauthenticated' | 'sign_in_unchecked' // the second: no token could be had, so nothing was asked
   | 'forbidden'
   | 'not_found'
   | 'network'
@@ -41,7 +41,7 @@ function classify(status: number): TelegraphFetchError {
 async function get<T>(path: string): Promise<TelegraphResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'unconfigured' };
   const owner = captureMessagingOwnerRequest();
-  if (!owner) return { ok: false, error: 'unauthenticated' };
+  if (!owner) return unsigned();
   try {
     const res = await fetchOwnedApi(path, {owner});
     if (!res.ok) {
@@ -50,7 +50,7 @@ async function get<T>(path: string): Promise<TelegraphResult<T>> {
     }
     return { ok: true, data: (await res.json()) as T };
   } catch (e) {
-    if (!owner.isCurrent() || signInMissing(e)) return {ok:false,error:'unauthenticated'};
+    if (!owner.isCurrent() || signInMissing(e)) return unsigned(owner, signInMissing(e));
     const msg = e instanceof Error ? e.message : 'Unknown';
     if (msg.includes('Network request failed') || msg.includes('fetch')) {
       return { ok: false, error: 'network' };
@@ -71,3 +71,9 @@ export async function fetchConversationHeader(
 
 /** Re-exported so tests can assert the module is wired to the real supabase flag. */
 export const _isConfigured = () => isSupabaseConfigured && Boolean(supabase);
+
+/** A read without a usable login. */
+async function unsigned<T>(asked?: Parameters<typeof whySignedOut>[0], noToken = false): Promise<TelegraphResult<T>> {
+  const error = await whySignedOut(asked, noToken);
+  return error === SIGN_IN_UNCHECKED ? { ok: false, error, message: signInUncheckedCopy('loaded') } : { ok: false, error };
+}

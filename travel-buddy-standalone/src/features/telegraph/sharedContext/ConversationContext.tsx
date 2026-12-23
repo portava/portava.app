@@ -4,7 +4,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { SharedContextRail } from './SharedContextRail.tsx';
 import { answerFor } from '../sharing/shareRevocationPoller.ts'; import { isCancelledItem } from './railBehavior.ts';
 import { useSession } from '../../../context/SessionContext.tsx';
-import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { captureObservedOwnerSnapshot } from '../../../services/observedOwnerSnapshot.ts'; import { signInMissing, signInUncheckedCopy } from '../../../services/signInMissing.ts';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts';
 import { resolveShareProjections, type ShareRef } from '../sharing/shareApi.ts';
@@ -62,7 +62,7 @@ export function ConversationContext({ threadId, expanded, onExpanded, actions, o
     const owner = captureMessagingOwnerRequest();
     const abort = new AbortController();
     currentRequest.current = owner; renderedOwner.current = userId;
-    if (!owner || owner.ownerId !== userId) { setError('Sign in again to view shared plans.'); return; }
+    if (!owner || owner.ownerId !== userId) { setError(!owner && userId && captureObservedOwnerSnapshot({ loginOnly: true })?.ownerId === userId ? signInUncheckedCopy('loaded') : 'Sign in again to view shared plans.'); return; }
     setLoading(true);
     let timer: ReturnType<typeof setTimeout> | undefined;
     void (async () => {
@@ -79,7 +79,7 @@ export function ConversationContext({ threadId, expanded, onExpanded, actions, o
         if (!owner.isCurrent() || abort.signal.aborted) return;
         setAnswer(value);
         timer = setTimeout(() => { if (owner.isCurrent()) setRefresh(n => n + 1); }, 60_000);
-      } catch (e) { if (owner.isCurrent() && !abort.signal.aborted) setError(e instanceof Error ? e.message : 'Try again.'); }
+      } catch (e) { if (owner.isCurrent() && !abort.signal.aborted) setError(signInMissing(e) ? signInUncheckedCopy('loaded') : e instanceof Error ? e.message : 'Try again.'); }
       finally { if (owner.isCurrent() && !abort.signal.aborted) setLoading(false); }
     })();
     return () => { if (timer) clearTimeout(timer); abort.abort(); owner.invalidate(); };

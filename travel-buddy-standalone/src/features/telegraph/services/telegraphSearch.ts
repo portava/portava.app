@@ -18,12 +18,12 @@
  */
 import { supabase, isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts'; import { signInMissing } from '../../../services/signInMissing.ts';
+import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts'; import { signInMissing } from '../../../services/signInMissing.ts'; import { whySignedOut } from '../../../services/whySignedOut.ts';
 import { telegraphIndexHeaders } from '../negotiation/clientCapabilities.ts';
 import type { SearchBucket, SearchResult } from '../types/index.ts';
 
 export type TelegraphSearchError =
-  | 'unauthenticated'
+  | 'unauthenticated' | 'sign_in_unchecked' // the second: no token could be had, so nothing was searched
   | 'network_unreachable'
   | 'query_too_short'
   | 'not_configured'
@@ -72,7 +72,7 @@ export async function searchTelegraph(
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, result: null, error: 'not_configured' };
 
   const owner = captureMessagingOwnerRequest();
-  if (!owner) return { ok: false, result: null, error: 'unauthenticated' };
+  if (!owner) return { ok: false, result: null, error: await whySignedOut() };
 
   const params = new URLSearchParams({ q });
   if (opts.buckets && opts.buckets.length > 0) params.set('types', opts.buckets.join(','));
@@ -101,7 +101,7 @@ export async function searchTelegraph(
       },
     };
   } catch (e) {
-    return { ok: false, result: null, error: owner.isCurrent() && !signInMissing(e) ? 'network_unreachable' : 'unauthenticated' };
+    return { ok: false, result: null, error: owner.isCurrent() && !signInMissing(e) ? 'network_unreachable' : await whySignedOut(owner, signInMissing(e)) };
   }
 }
 
@@ -122,7 +122,7 @@ export async function askConversation(
     return { ok: false, structured: [], prose: [], degraded: false, error: 'not_configured' };
   }
   const owner = captureMessagingOwnerRequest();
-  if (!owner) return { ok: false, structured: [], prose: [], degraded: false, error: 'unauthenticated' };
+  if (!owner) return { ok: false, structured: [], prose: [], degraded: false, error: await whySignedOut() };
 
   try {
     const res = await fetchOwnedApi(`/api/threads/${encodeURIComponent(conversationId)}/ask?q=${encodeURIComponent(q)}`, {owner,headers:telegraphIndexHeaders()});
@@ -135,7 +135,7 @@ export async function askConversation(
       degraded: Boolean(body.degraded),
     };
   } catch (e) {
-    return { ok: false, structured: [], prose: [], degraded: false, error: owner.isCurrent() && !signInMissing(e) ? 'network_unreachable' : 'unauthenticated' };
+    return { ok: false, structured: [], prose: [], degraded: false, error: owner.isCurrent() && !signInMissing(e) ? 'network_unreachable' : await whySignedOut(owner, signInMissing(e)) };
   }
 }
 

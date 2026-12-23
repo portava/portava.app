@@ -1,5 +1,5 @@
 import type { OutboxEntry, OutboxScope, OutboxStorage } from './types.ts';
-export interface OutboxResult<T> { ok: boolean; data: T | null; errorKind?: string; message?: string; reason?: string; retryable?: boolean; retryAfterSeconds?: number | null; /** This device still holds the entry and replay sends it, whatever else the answer says. */ held?: boolean }
+export interface OutboxResult<T> { ok: boolean; data: T | null; errorKind?: string; message?: string; reason?: string; retryable?: boolean; retryAfterSeconds?: number | null; /** This device still holds the entry and replay sends it, whatever else the answer says. */ held?: boolean; /** The request never left this device. */ notSent?: true }
 export interface OutboxOwner extends OutboxScope { isCurrent(): boolean }
 const stale = <T>(): OutboxResult<T> => ({ ok: false, data: null, errorKind: 'unauthenticated', retryable: false });
 const unavailable = <T>(): OutboxResult<T> => ({ ok: false, data: null, errorKind: 'db_error', retryable: false, message: 'This device could not securely save the pending message. It was not sent. Try again.' });
@@ -77,10 +77,11 @@ export class MessageOutbox<T> {
       try { await this.storage.put({ ...entry, state: 'accepted', serverMessage: result.data }, true); await this.storage.remove(owner, entry.clientId); } catch { /* server idempotency still covers a lost local acknowledgement */ }
       return result;
     }
-    const attempts = entry.attempts + 1;
     const retryable = result.retryable === true || result.errorKind === 'network_unreachable';
+    // A request that never left is no try, and there is nothing to spare the server: the next look or the person may try at once.
+    const unsent = result.notSent === true && retryable; const attempts = entry.attempts + (unsent ? 0 : 1);
     const delay = Math.max(result.retryAfterSeconds ?? 0, Math.min(300, 2 ** Math.min(attempts, 8)));
-    try { await this.storage.put({ ...entry, attempts, state: retryable ? 'retryable' : 'blocked', nextAttemptAt: retryable ? this.now() + delay * 1000 : 0, failure: result.message ?? 'Message was not sent.', failureReason: retryable ? undefined : result.reason }, true); } catch { /* the immutable queued payload remains recoverable */ }
+    try { await this.storage.put({ ...entry, attempts, state: retryable ? 'retryable' : 'blocked', nextAttemptAt: retryable && !unsent ? this.now() + delay * 1000 : 0, failure: result.message ?? 'Message was not sent.', failureReason: retryable ? undefined : result.reason }, true); } catch { /* the immutable queued payload remains recoverable */ }
     return result;
   }
   async replay(owner: OutboxOwner, send: (entry: OutboxEntry, signal: AbortSignal) => Promise<OutboxResult<T>>, threadId?: string, /** False: start no further entry. One that is on its way still records its answer. */ goOn: () => boolean = () => true): Promise<number> {

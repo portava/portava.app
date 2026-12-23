@@ -14,7 +14,7 @@ import { stampPlaceLiveInformation } from './placeLiveInformation.ts';
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts';
-import { fetchOwnedApi, requestNotSent, type OwnedApiContext } from '../../../services/ownedApiRequest.ts'; import { signInMissing } from '../../../services/signInMissing.ts';
+import { fetchOwnedApi, requestNotSent, type OwnedApiContext } from '../../../services/ownedApiRequest.ts'; import { signInMissing } from '../../../services/signInMissing.ts'; import { whySignedOut } from '../../../services/whySignedOut.ts';
 import type { TelegraphAction, TelegraphObjectType as ContextObjectType } from '../sharedContext/types.ts'; import { shareProjectionHeaders } from '../negotiation/clientCapabilities.ts'; // census-telegraph T431
 
 type TelegraphObjectType = ContextObjectType | 'MEDIA';
@@ -76,21 +76,21 @@ function apiBase(): string {
 
 async function post<T>(path: string, body: object, owner: MessagingOwnerRequest, extraHeaders?: Record<string, string>, context?: OwnedApiContext): Promise<ShareResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'unconfigured' };
-  if (!owner.isCurrent()) return { ok: false, error: 'unauthenticated' }; const lost = path.endsWith('/share') ? { unconfirmed: true as const } : {}; // a read has nothing to confirm
+  if (!owner.isCurrent()) return { ok: false, error: await whySignedOut(owner) }; const lost = path.endsWith('/share') ? { unconfirmed: true as const } : {}; // a read has nothing to confirm
   try {
     const res = await fetchOwnedApi(path, { owner, method: 'POST', body, headers: extraHeaders, signal: context?.signal, isCurrent: context?.isCurrent });
-    if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated', ...lost };
+    if (owner && !owner.isCurrent()) return { ok: false, error: await whySignedOut(owner), ...lost };
     if (!res.ok) {
       const parsed = await res.json().catch(() => ({}) as any);
-      if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated', ...lost };
+      if (owner && !owner.isCurrent()) return { ok: false, error: await whySignedOut(owner), ...lost };
       const denied = res.status === 401 || res.status === 403;
       return { ok: false, error: denied && path.endsWith('/share-projections') ? 'forbidden' : String(parsed?.error ?? res.status), ...(saysWhy(res.status) && typeof parsed?.message === 'string' && parsed.message && parsed.message.length <= 500 ? { message: parsed.message } : {}), ...(mayHaveRun(res.status, parsed?.error) ? lost : {}) };
     }
     const data = (await res.json()) as T;
-    if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated', ...lost };
+    if (owner && !owner.isCurrent()) return { ok: false, error: await whySignedOut(owner), ...lost };
     return { ok: true, data };
-  } catch (e) { if (requestNotSent(e)) return { ok: false, error: signInMissing(e) || owner && !owner.isCurrent() ? 'unauthenticated' : e instanceof Error ? e.message : 'network' };
-    if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated', ...lost };
+  } catch (e) { if (requestNotSent(e)) return { ok: false, error: signInMissing(e) || owner && !owner.isCurrent() ? await whySignedOut(owner, signInMissing(e)) : e instanceof Error ? e.message : 'network' };
+    if (owner && !owner.isCurrent()) return { ok: false, error: await whySignedOut(owner), ...lost };
     return { ok: false, error: e instanceof Error ? e.message : 'network', ...lost };
   }
 }
@@ -104,7 +104,7 @@ export async function resolveShareProjections(
   }
   const startedAt = Date.now();
   const owner = captureMessagingOwnerRequest();
-  if (!owner) return { ok: false, error: 'unauthenticated' };
+  if (!owner) return { ok: false, error: await whySignedOut() };
   const result = await post<ResolveResponse>(`/api/threads/${encodeURIComponent(threadId)}/share-projections`, { refs }, owner, shareProjectionHeaders()); // §30A.16 (T431): the card's schemas and the actions it can offer
   if (result.ok && (result.data?.threadId !== threadId || !Array.isArray(result.data?.projections))) return { ok: false, error: 'invalid_response' };
   if (result.ok) {
@@ -124,7 +124,7 @@ export async function shareObjectIntoThread(
 ): Promise<ShareResult<{ id: string; msgType: string; subtype: string }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'unconfigured' };
   const owner = context?.owner ?? captureMessagingOwnerRequest();
-  if (!owner) return { ok: false, error: 'unauthenticated' };
+  if (!owner) return { ok: false, error: await whySignedOut() };
   const sent = await post<{ id: string; msgType: string; subtype: string; threadId: string; senderId: string; share: PortavaObjectBody }>(
     `/api/threads/${encodeURIComponent(threadId)}/share`, { objectType, objectId, caption: caption ?? null, ...(context?.clientId ? { clientId: context.clientId } : {}) }, owner, undefined, context);
   if (sent.ok && (sent.data as { deleted?: unknown } | null)?.deleted === true) return { ok: false, error: 'removed', removed: true }; if (sent.ok && (objectType === 'MEMORY' || objectType === 'TRIP')) {

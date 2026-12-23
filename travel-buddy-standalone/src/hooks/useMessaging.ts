@@ -11,7 +11,7 @@ import { useConversationTyping } from '../features/telegraph/lifecycle/useConver
  *   Both hooks pause polling when AppState leaves 'active' and resume on return.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { captureObservedOwnerSnapshot } from '../services/observedOwnerSnapshot.ts';
+import { captureObservedOwnerSnapshot } from '../services/observedOwnerSnapshot.ts'; import { SIGN_IN_UNCHECKED } from '../services/signInMissing.ts';
 import { useSocialVersion, currentSocialVersion } from './useSocialVersion.ts';
 import { useThreadOutbox } from '../features/telegraph/outbox/useThreadOutbox.ts';
 import { mergePendingMessages, recoverPendingMessages, withoutPendingMessages } from '../features/telegraph/outbox/pendingMessages.ts'; import { takeBackIfRefused } from '../features/telegraph/outbox/refusedCard.ts';
@@ -76,7 +76,7 @@ function useRequestPage<T>(target: string | null | undefined, read: (id: string)
     const owner = captureObservedOwnerSnapshot();
     const state = {
       mounted: false, generation: 0, rows: null as T | null, pending: new Set<string>(),
-      reading: false, polling: false, refused: false, withdrawal: null as { id: string; read: Promise<void> } | null,
+      reading: false, polling: false, refused: false, unchecked: false, withdrawal: null as { id: string; read: Promise<void> } | null,
       current: (): boolean => state.mounted && !!owner && owner.ownerId === userId
         && owner.isCurrent() && currentSocialVersion() === social,
     };
@@ -103,8 +103,8 @@ function useRequestPage<T>(target: string | null | undefined, read: (id: string)
     setPage({scope, loading:true, error:null, data:scope.rows});
     const result = await read(target).catch(() => uncertainRequest);
     if (!scope.current() || gen !== scope.generation) return;
-    scope.refused = !!pendingId && requestRefused(result);
-    if (result.ok && result.data) publish(result.data);
+    scope.refused = !!pendingId && requestRefused(result); scope.unchecked = signInUnchecked(result);
+    if (result.ok && result.data) publish(result.data); else if (signInUnchecked(result)) publish(scope.rows, scope.rows && !pendingId ? null : result.message ?? 'Could not check message requests. Try again.'); // nothing was asked: what is known stays
     else publish(null, 'Could not check message requests. Try again.');
   }, [scope, target, read, publish, pendingId]);
   // HTTP confirmation and the sender's own stream can arrive in either order.
@@ -218,7 +218,7 @@ export function useMyThreads() {
   const [data, setData] = useState<ThreadSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false); const [incomplete, setIncomplete] = useState(false); // the server could not check some conversations and left them out
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null); const [unchecked, setUnchecked] = useState<string | null>(null); // no token could be had, so nothing was asked: told only while there is no list to show
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
   // True once the first network response has been applied; prevents snapshot
   // from overwriting fresher network data if AsyncStorage is unusually slow.
@@ -229,7 +229,7 @@ export function useMyThreads() {
     setData([]);
     setVisibleScope(scope);
     setRefreshing(false); setIncomplete(false);
-    setError(null);
+    setError(null); setUnchecked(null);
     setLoading(!!userId);
     mountedAtRef.current = Date.now();
     networkFetchedRef.current = false;
@@ -247,15 +247,14 @@ export function useMyThreads() {
   const readInbox = useCallback(async (mode: 'load' | 'refresh' | 'poll') => {
     if (!userId || inbox.current !== scope || (mode === 'poll' && appStateRef.current !== 'active')) return;
     if (mode === 'refresh') {
-      clearRef.current();
       scope.signature = '';
       setRefreshing(true);
     }
     if (mode === 'load') setLoading(true);
-    if (mode !== 'poll') { pending.current = true; setError(null); }
+    if (mode !== 'poll') { pending.current = true; setError(null); setUnchecked(null); }
     const request = ++scope.issued;
     const res = await getMyThreads();
-    if (inbox.current !== scope || request <= scope.applied) return;
+    if (inbox.current !== scope || request <= scope.applied) return; if (mode === 'refresh' && !signInUnchecked(res) && (!res.ok || !res.data || res.data.degraded?.length)) clearRef.current(); // a refresh drops the offline list, but not when nothing could be asked
     if (res.ok && res.data) {
       const threads = res.data.threads ?? [];
       const missing = !!res.data.degraded?.length; const signature = JSON.stringify(missing ? [threads, 'incomplete'] : threads);
@@ -266,17 +265,17 @@ export function useMyThreads() {
         setData(threads); setIncomplete(missing);
         if (!missing) saveSnapshot(offlineInbox(threads)); // a list with conversations missing does not replace the offline one
       } else if (!pending.current) return;
-      setError(null);
+      setError(null); setUnchecked(null);
     } else if (isAccessLoss(res) || res.errorKind === 'unauthenticated') {
       scope.applied = request;
       networkFetchedRef.current = true;
       scope.signature = '';
       clearRef.current();
       setData([]); setIncomplete(false);
-      setError('Inbox unavailable.');
+      setError('Inbox unavailable.'); setUnchecked(null);
     } else if (mode !== 'poll') {
       scope.signature = '';
-      setError(res.message ?? 'Failed to load threads');
+      (signInUnchecked(res) ? setUnchecked : setError)(res.message ?? 'Failed to load threads');
     } else return;
     pending.current = false;
     setLoading(false);
@@ -316,7 +315,7 @@ export function useMyThreads() {
     return unsub;
   }, [silentPoll]);
 
-  return { data: visibleScope === scope && userId ? data : [], incomplete: visibleScope === scope && !!userId && incomplete, loading, refreshing, error, reload, refresh };
+  return { data: visibleScope === scope && userId ? data : [], incomplete: visibleScope === scope && !!userId && incomplete, loading, refreshing, error: error ?? (visibleScope === scope && data.length ? null : unchecked), reload, refresh };
 }
 
 // ── Thread chat (with message polling) ────────────────────────────────────────
@@ -328,7 +327,7 @@ export function useThreadMessages(threadId: string | null) {
   const { snapshot, save: saveSnapshot, clear: clearSnapshot } = useSnapshotCache<Message[]>(snapshotKey);
   const [history, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null); const [unchecked, setUnchecked] = useState<string | null>(null); // no token could be had, so nothing was asked: told only while there is no message to show
   const [sending, setSending] = useState(false);
   const [accessLost, setAccessLost] = useState(false); // §6.3 T62: the server refused this thread to the viewer (no longer a member)
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
@@ -366,7 +365,7 @@ export function useThreadMessages(threadId: string | null) {
     setAccessLost(true);
     setMessages([]);
     setLoading(false);
-    setError('Conversation unavailable.');
+    setError('Conversation unavailable.'); setUnchecked(null);
     sendingRef.current = false;
     setSending(false);
   }, [clearRetries]);
@@ -380,7 +379,7 @@ export function useThreadMessages(threadId: string | null) {
     setVisibleScope(readScope.current);
     setMessages([]);
     setLoading(!!threadId && !!userId);
-    setError(null); setAccessLost(false);
+    setError(null); setUnchecked(null); setAccessLost(false);
     sendingRef.current = false; setSending(false);
     clearRetries();
   }, [threadId, userId, sessionRevision, clearRetries]);
@@ -401,7 +400,7 @@ export function useThreadMessages(threadId: string | null) {
   const reload = useCallback(async () => {
     if (!threadId || !userId) return;
     setLoading(true);
-    setError(null);
+    setError(null); setUnchecked(null);
     const scope = readScope.current; const request = ++scope.issued; const epoch = scope.epoch;
     const res = await getThreadMessages(threadId);
     if (readScope.current !== scope || scope.epoch !== epoch || request < scope.applied) return;
@@ -416,9 +415,9 @@ export function useThreadMessages(threadId: string | null) {
       // Only cache confirmed server messages — exclude optimistic entries.
       saveSnapshot(offlineHistory(msgs));
     } else {
-      setError(res.message ?? 'Failed to load messages'); if (isAccessLoss(res) || res.errorKind === 'unauthenticated') denyHistory();
+      (signInUnchecked(res) ? setUnchecked : setError)(res.message ?? 'Failed to load messages'); if (isAccessLoss(res) || res.errorKind === 'unauthenticated') denyHistory();
     }
-    networkFetchedRef.current = true;
+    if (!signInUnchecked(res)) networkFetchedRef.current = true; // the stored copy may still be on its way
     setLoading(false);
   }, [threadId, userId, sessionRevision, saveSnapshot, denyHistory]);
 
@@ -433,7 +432,7 @@ export function useThreadMessages(threadId: string | null) {
       if (isAccessLoss(res) || res.errorKind === 'unauthenticated') denyHistory();
       return;
     }
-    scope.applied = request; networkFetchedRef.current = true; setLoading(false);
+    scope.applied = request; networkFetchedRef.current = true; setLoading(false); setUnchecked(null);
     const incoming = [...(res.data.messages ?? [])].reverse();
     if (accessLost || scope.historyRevision !== res.data.historyRevision) {
       scope.historyRevision = res.data.historyRevision;
@@ -717,7 +716,7 @@ export function useThreadMessages(threadId: string | null) {
   return {
     messages,
     loading,
-    error,
+    error: error ?? (messages.some(m => m.deliveryStatus !== 'sending' && m.deliveryStatus !== 'failed') ? null : unchecked),
     sending,
     typingUserIds,
     reload,
@@ -843,7 +842,9 @@ function requestRefused(result: { ok: boolean; errorKind?: string | null }) {
   return !result.ok && (result.errorKind === 'unauthenticated' || result.errorKind === 'forbidden');
 }
 
-interface RequestPollScope<T> { refused: boolean; current: () => boolean; generation: number; rows: T | null; reading: boolean; polling: boolean }
+const signInUnchecked = (result: { ok: boolean; errorKind?: string | null }) => !result.ok && result.errorKind === SIGN_IN_UNCHECKED;
+
+interface RequestPollScope<T> { refused: boolean; /** The last read could not be asked: read again, also without a known request. */ unchecked: boolean; current: () => boolean; generation: number; rows: T | null; reading: boolean; polling: boolean }
 
 /**
  * useRequestPage's safety net. A worker can commit a change and die before
@@ -860,16 +861,17 @@ function useRequestPoll<T>(scope: RequestPollScope<T>, target: string | null | u
     const timer = setInterval(async () => {
       if (AppState.currentState !== 'active' || !scope.current() || scope.reading || scope.polling) return;
       const known = scope.rows && pendingId(scope.rows);
-      if (!known) return;
+      if (!known && !scope.unchecked) return;
       const gen = scope.generation;
       scope.polling = true;
       const result = await read(target).catch(() => uncertainRequest);
       scope.polling = false;
       if (!scope.current() || gen !== scope.generation) return;
       if (result.ok && result.data) {
-        if (pendingId(result.data) !== known) publish(result.data);
+        const waited = scope.unchecked; scope.unchecked = false;
+        if (waited || pendingId(result.data) !== known) publish(result.data);
       } else if (isAccessLoss(result) || result.errorKind === 'unauthenticated') {
-        scope.refused = requestRefused(result);
+        scope.refused = requestRefused(result); scope.unchecked = false;
         publish(null, 'Could not check message requests. Try again.');
       }
     }, INBOX_POLL_MS);

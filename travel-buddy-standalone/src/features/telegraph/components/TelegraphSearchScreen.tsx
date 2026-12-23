@@ -35,7 +35,7 @@ import { Search as SearchIcon, X } from 'lucide-react-native';
 
 import { color, radius, space, typography } from '../../../theme/tokens.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import { SEARCH_BUCKETS, type SearchBucket, type SearchHit, type SearchResult } from '../types/index.ts';
-import { searchTelegraph, type TelegraphSearchError } from '../services/telegraphSearch.ts';
+import { searchTelegraph, type TelegraphSearchError } from '../services/telegraphSearch.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts';
 
 const MIN_QUERY = 2;
 const DEBOUNCE_MS = 300;
@@ -179,7 +179,7 @@ export function TelegraphSearchScreen({
         <Text testID="telegraph-search-error" style={s.empty}>
           {error === 'network_unreachable'
             ? "You're offline, so this searched nothing. Try again when you have a connection."
-            : "Search isn't available right now."}
+            : error === SIGN_IN_UNCHECKED ? signInUncheckedCopy('searched') : "Search isn't available right now."}
         </Text>
       )}
 

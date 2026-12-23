@@ -11,7 +11,7 @@ export function useThreadOutbox(threadId: string | null, ownerId: string | null 
   useEffect(() => {
     if (!threadId || !ownerId) return;
     // Ends with the login, not with a mute, block or follow elsewhere: those left an open chat unable to send.
-    // A token that could not be renewed ends it too, so the next look takes a new one, for this account only.
+    // A token that could not be renewed does not end it: nothing leaves the phone, and the next look asks for one again.
     let login: MessagingOwnerRequest | null = null;
     const currentLogin = () => { if (!login?.isCurrent()) login = captureMessagingLogin(); return login?.ownerId === ownerId ? login : null; };
     let running = false;

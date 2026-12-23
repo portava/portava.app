@@ -45,6 +45,9 @@ export function editErrorCopy(code: string | undefined, message: string | undefi
     case 'not_found': return 'This message is no longer available.';
     case 'degraded_unavailable': return 'We could not verify this conversation right now. Your message is unchanged — please try again.';
     case 'network_unreachable': return 'You appear to be offline. Your message is unchanged.';
+    // Without a message the edit had already left the phone (services/messaging.ts), so it may have been saved.
+    case 'sign_in_unchecked': return message ? 'We could not check your sign-in, so your edit was not saved. Your message is unchanged. Try again.'
+      : 'We could not confirm your edit. Check the message before you try again.';
     default: return message ?? 'Your edit was not saved. The message is unchanged.';
   }
 }

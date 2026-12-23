@@ -45,5 +45,8 @@ describe('editErrorCopy', () => {
     expect(editErrorCopy('e2ee_thread', undefined)).toMatch(/end-to-end encrypted/);
     expect(editErrorCopy('degraded_unavailable', undefined)).toMatch(/unchanged/);
     expect(editErrorCopy('something_new', undefined)).toMatch(/not saved/);
+    expect(editErrorCopy('sign_in_unchecked', 'other words')).toMatch(/could not check your sign-in.*not saved.*unchanged/);
+    const left = editErrorCopy('sign_in_unchecked', undefined); // the edit had left the phone: it may be stored
+    expect(left).toMatch(/could not confirm/); expect(left).not.toMatch(/not saved|unchanged/);
   });
 });

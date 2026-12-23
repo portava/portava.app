@@ -25,7 +25,7 @@ import {
   type GroupThread,
   type Message,
 } from '../services/messaging.ts';
-import { useSession } from '../context/SessionContext.tsx';
+import { useSession } from '../context/SessionContext.tsx'; import { SIGN_IN_UNCHECKED } from '../services/signInMissing.ts';
 import {
   telegraphRealtime,
   type TelegraphEvent,
@@ -83,14 +83,14 @@ export function useGroupChat(
   const identityRef = useRef(identity); identityRef.current = identity;
   useEffect(() => { setMessages([]); setThread(null); setState('loading'); setSending(false); sendingRef.current = false; loadingOlderRef.current = false; }, [identity]);
 
-  const readScope = useRef({ key: identity, epoch: 0, issued: 0, applied: 0, historyRevision: undefined as string | undefined });
-  if (readScope.current.key !== identity) readScope.current = { key: identity, epoch: readScope.current.epoch + 1, issued: 0, applied: 0, historyRevision: undefined as string | undefined };
+  const readScope = useRef({ key: identity, epoch: 0, issued: 0, applied: 0, open: false, historyRevision: undefined as string | undefined });
+  if (readScope.current.key !== identity) readScope.current = { key: identity, epoch: readScope.current.epoch + 1, issued: 0, applied: 0, open: false, historyRevision: undefined as string | undefined };
   useEffect(() => () => { readScope.current.epoch += 1; }, []);
 
   // A denied read ends the current interval even if the viewer, trip and
   // thread IDs all stay the same. Invalidate callbacks before clearing state.
   const closeAccess = useCallback((reason: 'pending_invite'|'no_access') => {
-    readScope.current.epoch += 1;
+    readScope.current.epoch += 1; readScope.current.open = false;
     threadIdRef.current = null;
     loadingOlderRef.current = false;
     sendingRef.current = false;
@@ -118,6 +118,7 @@ export function useGroupChat(
     if (identityRef.current !== identity || readScope.current !== scope || scope.epoch !== epoch || request < scope.applied) return;
     scope.applied = request;
     if (!res.ok) {
+      if (res.errorKind === SIGN_IN_UNCHECKED && scope.open) { setState('active'); return; } // nothing was asked: an open chat stays, and its poll asks again
       if (isAccessLoss(res) || res.errorKind === 'unauthenticated') {
         const errMsg = (res as any).message ?? '';
         if (errMsg.includes('pending') || errMsg.includes('invite')) {
@@ -141,7 +142,7 @@ export function useGroupChat(
       // Nested shape: { thread, messages } — thread + first page in one call.
       if (d.thread.memberAccess === 'removed') { closeAccess('no_access'); return; }
       scope.historyRevision = d.historyRevision;
-      setThread(d.thread);
+      setThread(d.thread); scope.open = true;
       setMessages((previous) => mergePendingMessages(d.messages ?? [], previous));
       setState('active');
       return;
@@ -171,14 +172,14 @@ export function useGroupChat(
       // DV-83: a first page that could not be read is NOT an empty chat. It
       // used to open as 'active' with no messages, which told a member their
       // trip chat was silent when the read had simply failed.
-      if (!msgRes.ok || !msgRes.data) {
+      if (!msgRes.ok || !msgRes.data) { if (msgRes.errorKind === SIGN_IN_UNCHECKED && scope.open) { setState('active'); return; }
         if (isAccessLoss(msgRes) || msgRes.errorKind === 'unauthenticated') { closeAccess('no_access'); return; }
         setState('error');
         setErrorMessage(msgRes.message ?? 'Failed to load messages');
         return;
       }
       scope.historyRevision = msgRes.data.historyRevision;
-      setThread(synthesized);
+      setThread(synthesized); scope.open = true;
       // Endpoint returns newest-first; reverse into chronological order
       // (same convention as useThreadMessages / loadMore).
       const confirmed = [...(msgRes.data.messages ?? [])].reverse();

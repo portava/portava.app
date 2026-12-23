@@ -9,3 +9,13 @@ export const markSignInMissing = <E extends Error>(error: E): E => Object.assign
 
 export const signInMissing = (error: unknown): boolean =>
   error instanceof Error && (error as Error & { [MARK]?: unknown })[MARK] === true;
+
+/**
+ * The word in a result for "nothing was asked, because no token could be had while the login stays". It is as temporary
+ * as being offline: what is on the screen and in storage stays, and the next read asks again. 'unauthenticated' means a
+ * decided refusal: the server's 401, or a login that has ended (services/whySignedOut.ts tells the two apart).
+ */
+export const SIGN_IN_UNCHECKED = 'sign_in_unchecked';
+
+export const signInUncheckedCopy = (nothingWas: 'loaded' | 'changed' | 'sent' | 'searched'): string =>
+  `We could not check your sign-in, so nothing was ${nothingWas}. Try again.`;
