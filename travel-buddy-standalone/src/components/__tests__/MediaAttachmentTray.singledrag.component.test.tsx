@@ -5,7 +5,7 @@
  * so the long-press gesture cannot fire and the grip overlay never appears.
  */
 import React from 'react';
-import { render, act } from '@testing-library/react-native';
+import { render, act, fireEvent } from '@testing-library/react-native';
 import { MediaAttachmentTray } from '../ui/MediaAttachmentTray.tsx';
 import type { MediaItem } from '../../hooks/useMediaComposer.ts';
 import { getPolicy } from '../../lib/contentMediaPolicy.ts';
@@ -102,5 +102,34 @@ describe('DraggableMediaCard — single-item tray (drag path)', () => {
     );
     expect(getByTestId('media-card-alpha')).toBeTruthy();
     expect(getByTestId('media-card-beta')).toBeTruthy();
+  });
+});
+
+describe('attachment order without dragging', () => {
+  it.each([false,true])('exposes position, boundaries and both move directions with reduce motion %s', async reduce => {
+    jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValueOnce(reduce);
+    const reorder = jest.fn();
+    const items = ['first','second','third'].map(id => makeItem(id));
+    const view = await render(<MediaAttachmentTray composer={makeComposer(items,reorder)} />);
+    const earlier = await view.findAllByRole('button', {name:'Move earlier'});
+    const later = view.getAllByRole('button', {name:'Move later'});
+    expect(earlier).toHaveLength(3);
+    expect(later).toHaveLength(3);
+    expect(earlier[0]).toBeDisabled();
+    expect(later[2]).toBeDisabled();
+    expect(earlier[1]!.props.accessibilityValue).toEqual({text:'Attachment 2 of 3'});
+    await fireEvent.press(earlier[1]!);
+    await fireEvent.press(later[1]!);
+    expect(reorder.mock.calls).toEqual([[1,0],[1,2]]);
+    await view.rerender(<MediaAttachmentTray composer={makeComposer([items[1]!,items[0]!,items[2]!],reorder)} />);
+    expect(view.getByTestId('move-later-second').props.accessibilityValue).toEqual({text:'Attachment 1 of 3'});
+  });
+
+  it('keeps the order fixed when reordering is disabled or there is only one item', async () => {
+    const composer = makeComposer([makeItem('a'),makeItem('b')]);
+    const view = await render(<MediaAttachmentTray composer={composer} showReorder={false} />);
+    expect(view.queryByLabelText(/Move (earlier|later)/)).toBeNull();
+    await view.rerender(<MediaAttachmentTray composer={makeComposer([makeItem('a')])} />);
+    expect(view.queryByLabelText(/Move (earlier|later)/)).toBeNull();
   });
 });

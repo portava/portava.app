@@ -4,7 +4,7 @@
  * Each card shows:
  *   - Thumbnail (image) or video-icon overlay
  *   - Remove × button
- *   - Long-press drag to reorder (or tap-based buttons when reduce-motion is on)
+ *   - Move buttons for every gallery, plus long-press drag when motion is enabled
  *   - Cover ★ badge (when policy.supportsCover)
  *   - Alt-text input (when policy.supportsAltText)
  *   - Per-item upload progress bar
@@ -25,7 +25,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { X, Star, RefreshCw, Video as VideoIcon, GripVertical } from 'lucide-react-native';
+import { X, Star, RefreshCw, Video as VideoIcon, GripVertical, ArrowLeft, ArrowRight } from 'lucide-react-native';
 import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
 import type { UseMediaComposerReturn, MediaItem } from '../../hooks/useMediaComposer.ts';
 
@@ -220,6 +220,30 @@ function MediaCardContent({
 // Tap-based reorder card (reduce-motion fallback)
 // ---------------------------------------------------------------------------
 
+function MoveControls({ id, index, total, earlier, later, dragging = false }: {
+  id: string; index: number; total: number; earlier: () => void; later: () => void; dragging?: boolean;
+}) {
+  if (total < 2) return null;
+  const value = { text: `Attachment ${index + 1} of ${total}` };
+  return (
+    <View style={s.reorderRow}>
+      {(['earlier', 'later'] as const).map(direction => {
+        const before = direction === 'earlier';
+        const disabled = dragging || (before ? index === 0 : index === total - 1);
+        const Icon = before ? ArrowLeft : ArrowRight;
+        return (
+          <Pressable key={direction} testID={`move-${direction}-${id}`}
+            accessibilityRole="button" accessibilityLabel={before ? 'Move earlier' : 'Move later'}
+            accessibilityValue={value} accessibilityState={{ disabled }} disabled={disabled}
+            onPress={before ? earlier : later} style={[s.reorderBtn, disabled && s.reorderBtnDisabled]}>
+            <Icon size={18} color={disabled ? color.faint : color.mute} />
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 function TapMediaCard({
   item,
   index,
@@ -263,29 +287,8 @@ function TapMediaCard({
         dragActive={false}
       />
 
-      {/* Tap-based reorder handles — only shown when multiple items exist */}
-      {showReorder && totalCount > 1 && (
-        <View style={s.reorderRow}>
-          <Pressable
-            style={[s.reorderBtn, index === 0 && s.reorderBtnDisabled]}
-            onPress={onMoveBefore}
-            disabled={index === 0}
-            hitSlop={4}
-            accessibilityLabel="Move earlier"
-          >
-            <GripVertical size={14} color={index === 0 ? color.faint : color.mute} />
-          </Pressable>
-          <Pressable
-            style={[s.reorderBtn, index === totalCount - 1 && s.reorderBtnDisabled]}
-            onPress={onMoveAfter}
-            disabled={index === totalCount - 1}
-            hitSlop={4}
-            accessibilityLabel="Move later"
-          >
-            <GripVertical size={14} color={index === totalCount - 1 ? color.faint : color.mute} />
-          </Pressable>
-        </View>
-      )}
+      {showReorder && <MoveControls id={item.id} index={index} total={totalCount}
+        earlier={onMoveBefore} later={onMoveAfter} />}
     </View>
   );
 }
@@ -477,23 +480,26 @@ function DraggableTray({
       testID={testID ?? 'media-attachment-tray'}
     >
       {items.map((item, index) => (
-        <DraggableMediaCard
-          key={item.id}
-          item={item}
-          index={index}
-          totalCount={items.length}
-          showCover={policy.supportsCover}
-          showAltText={policy.supportsAltText}
-          drag={drag}
-          activeIndex={activeIndex}
-          onRemove={() => removeItem(item.id)}
-          onCoverPress={() => setCover(item.id)}
-          onAltTextChange={(text) => setAltText(item.id, text)}
-          onRetry={() => retryUpload(item.id)}
-          onCancel={() => cancelUpload(item.id)}
-          onDragStart={handleDragStart}
-          onDragEnd={handleDragEnd}
-        />
+        <View key={item.id} style={s.card}>
+          <DraggableMediaCard
+            item={item}
+            index={index}
+            totalCount={items.length}
+            showCover={policy.supportsCover}
+            showAltText={policy.supportsAltText}
+            drag={drag}
+            activeIndex={activeIndex}
+            onRemove={() => removeItem(item.id)}
+            onCoverPress={() => setCover(item.id)}
+            onAltTextChange={(text) => setAltText(item.id, text)}
+            onRetry={() => retryUpload(item.id)}
+            onCancel={() => cancelUpload(item.id)}
+            onDragStart={handleDragStart}
+            onDragEnd={handleDragEnd}
+          />
+          <MoveControls id={item.id} index={index} total={items.length} dragging={activeIndex >= 0}
+            earlier={() => reorderItems(index, index - 1)} later={() => reorderItems(index, index + 1)} />
+        </View>
       ))}
     </ScrollView>
   );
@@ -516,7 +522,7 @@ export function MediaAttachmentTray({
   const shouldShowReorder = showReorder ?? policy.supportsGallery;
 
   // Reduce-motion: fall back to tap-based buttons
-  if (reduceMotion) {
+  if (reduceMotion || !shouldShowReorder) {
     return (
       <ScrollView
         horizontal
@@ -702,7 +708,8 @@ const s = StyleSheet.create({
     justifyContent: 'space-between',
   },
   reorderBtn: {
-    padding: 2,
+    flex: 1,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
