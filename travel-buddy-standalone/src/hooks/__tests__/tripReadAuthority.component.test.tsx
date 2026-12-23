@@ -216,6 +216,28 @@ describe('continuous foreground membership', () => {
     expect(mockRead).toHaveBeenCalledTimes(2);
   });
 
+  it.each(['PGRST000', 'PGRST001', 'PGRST002', 'PGRST003'])('retries one database connectivity error %s', async code => {
+    const view = await renderHook(() => useTrip('one'));
+    const prior = view.result.current.data;
+    mockRead.mockResolvedValueOnce({ status: code === 'PGRST003' ? 504 : 503, data: null, error: { code } });
+    await minute();
+    expect(view.result.current.data).toBe(prior);
+    expect(view.result.current.refreshDelayed).toBe(true);
+    await act(async () => { await jest.advanceTimersByTimeAsync(2_000); });
+    expect(view.result.current.refreshDelayed).toBe(false);
+    expect(mockRead).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not start a postponed read after leaving the screen', async () => {
+    const view = await renderHook(() => useTrip('one'));
+    mockRead.mockResolvedValueOnce({ status: 503, data: null, error: { code: 'PGRST000' } });
+    await minute();
+    expect(view.result.current.refreshDelayed).toBe(true);
+    await view.unmount();
+    await act(async () => { await jest.advanceTimersByTimeAsync(2_000); });
+    expect(mockRead).toHaveBeenCalledTimes(2);
+  });
+
   it('does not retry a coded refusal wrapped in a gateway error', async () => {
     const view = await renderHook(() => useTrip('one'));
     mockRead.mockResolvedValueOnce({ status: 503, data: null, error: { code: '42501' } });

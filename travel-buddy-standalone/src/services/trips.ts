@@ -228,7 +228,7 @@ export async function getTrip(id: string, recheck?: TripRecheck): Promise<TripRo
     let answer = await load();
     // Retry only a transient background read within the original request deadline.
     if (answer.error && recheck?.current() && [0, 502, 503, 504].includes(answer.status)
-      && !answer.error.code) {
+      && (!answer.error.code || ([503, 504].includes(answer.status) && /^PGRST00[0-3]$/.test(answer.error.code)))) {
       recheck.delayed();
       await request.wait(() => new Promise<void>(resolve => setTimeout(resolve, 2_000)));
       if (!recheck.current() || request.signal.aborted) throw new TripsReadUnavailableError('This trip', null);

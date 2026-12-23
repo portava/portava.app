@@ -9717,7 +9717,7 @@ The trip page mounts the queue for a co-host
   Try again" branch was unreachable. Both now throw on a failed read and keep `null` for a read that
   found nothing (`travel-buddy-standalone/src/services/trips.ts:238#throw new TripsReadUnavailableError('This trip'`,
   `travel-buddy-standalone/src/services/trips.ts:263#throw new TripsReadUnavailableError('Your role`).
-  A foreground trip's scheduled read can retry one uncoded transport or gateway failure
+  A foreground trip's scheduled read can retry one transport, gateway or PostgREST connection failure (PGRST000–003 on 503 or 504)
   after two seconds within the original 15-second budget. The screen indicates the delay.
   A refusal, missing row, exhausted retry or deadline clears the previous trip.
   The edit screen no longer swallows the role read, so an outage is not "Only the trip owner can
