@@ -140,6 +140,7 @@ describe('TripSavedPlacesSection — handleClearAll Alert gate', () => {
 
     expect(alertSpy).toHaveBeenCalledTimes(1);
     expect(alertSpy.mock.calls[0][0]).toBe('Clear all saved places?');
+    expect(alertSpy.mock.calls[0][1]).toBe('This removes every place you saved for this trip. Your other saved places and those of your crewmates stay. This cannot be undone.');
   });
 
   it('Alert has a Cancel button and a destructive Clear all button', async () => {

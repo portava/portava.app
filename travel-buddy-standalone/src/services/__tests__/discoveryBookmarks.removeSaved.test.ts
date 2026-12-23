@@ -225,6 +225,18 @@ describe('clearAllSaved — bulk-remove with filter key cleanup', () => {
     assert.ok(bookmarksIdx < filterIdx, 'bookmarks key should be removed before filter key');
   });
 
+  it('drops the filter of the trip that was cleared, and only that one', async () => {
+    storage.store.set(BOOKMARKS_KEY, JSON.stringify([{ ...makePlace('a'), listId: 'trip-A' }, makePlace('b')]));
+    storage.store.set(categoryStorageKey('trip-A'), 'food');
+    storage.store.set(GLOBAL_FILTER_KEY, 'parks');
+
+    await clearAllSaved('trip-A');
+
+    assert.equal(storage.store.has(categoryStorageKey('trip-A')), false);
+    assert.equal(storage.store.get(GLOBAL_FILTER_KEY), 'parks');
+    assert.deepEqual((JSON.parse(storage.store.get(BOOKMARKS_KEY)!) as { id: string }[]).map((p) => p.id), ['b']);
+  });
+
   it('propagates a removeItem error on the bookmarks key', async () => {
     const broken: FakeStorage = {
       store: new Map([[BOOKMARKS_KEY, serialise('place-1')]]),

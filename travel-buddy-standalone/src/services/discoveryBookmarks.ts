@@ -258,13 +258,13 @@ async function writePair(token: string, place: BookmarkedPlace, add: boolean): P
   return res.ok;
 }
 
-/** Tells the wishlist server what this device has already removed. Best effort: a refusal or no answer reverts nothing here. */
-async function deleteFromWishlist(path: string): Promise<void> {
+/** Tells the wishlist server what this device has already removed. Best effort: a refusal or no answer reverts nothing here. False: no answer. */
+async function deleteFromWishlist(path: string): Promise<boolean> {
   const token = await getAuthToken();
-  if (!token) return;
-  await answerWithin(CHANGE_ANSWER_MS, (signal) => fetch(`${apiBase()}/api/wishlist${path}`, {
+  if (!token) return false;
+  return answerWithin(CHANGE_ANSWER_MS, (signal) => fetch(`${apiBase()}/api/wishlist${path}`, {
     method: 'DELETE', headers: { Authorization: `Bearer ${token}` }, signal,
-  }), null).catch(() => {});
+  }).then(() => true), false).catch(() => false);
 }
 
 /** Pending changes survive process restarts. A matching owner and token are
@@ -456,24 +456,33 @@ export async function getSavedListIds(placeId: string): Promise<Set<string>> {
   } catch { return new Set(); }
 }
 
-export async function clearAllSaved(): Promise<void> {
-  // Clear local storage
-  const key = await resolveKey();
-  const owner = knownOwner();
-  if (owner) for (const place of await readAll()) await withWriteLock(()=>remember(owner,place,false));
-  if (key !== null) {
-    await _storage.removeItem(key);
+/**
+ * Remove every saved place of one list (trip id or 'global'). The saves of other lists stay, also one that still
+ * waits to be sent. A storage failure reaches the caller, who can roll back and say so.
+ */
+export async function clearAllSaved(listId = 'global'): Promise<void> {
+  const inList = (b: BookmarkedPlace) => (b.listId ?? 'global') === listId;
+  const key = await resolveKey(), owner = knownOwner();
+  const removed = key === null ? [] : await withWriteLock(async () => {
+    const all = JSON.parse((await _storage.getItem(key)) ?? '[]') as BookmarkedPlace[];
+    const gone = all.filter(inList), rest = all.filter((b) => !inList(b));
+    for (const place of gone) await remember(owner, place, false);
+    if (rest.length) await _storage.setItem(key, JSON.stringify(rest));
+    else await _storage.removeItem(key);
     badgeReads.delete(key);
-  }
-  const globalFilterKey = await resolveCategoryStorageKey(_storage, 'global');
-  if (globalFilterKey !== null) await _storage.removeItem(globalFilterKey);
+    return gone;
+  });
+  const filterKey = await resolveCategoryStorageKey(_storage, listId);
+  if (filterKey !== null) await _storage.removeItem(filterKey);
   // Also drop the legacy unscoped global filter key so it never lingers
   // once every account has migrated away from it.
-  if (globalFilterKey !== GLOBAL_FILTER_KEY) {
+  if (listId === 'global' && filterKey !== GLOBAL_FILTER_KEY) {
     await _storage.removeItem(GLOBAL_FILTER_KEY).catch(() => {});
   }
 
-  await deleteFromWishlist('');
+  // The server is told place by place: its DELETE /wishlist without one clears every list.
+  if (owner) await retryPendingPlaces(owner).catch(() => {}); // What gets no answer goes with the next read.
+  else for (const { id } of removed) if (!(await deleteFromWishlist(`/${encodeURIComponent(id)}?list=${encodeURIComponent(listId)}`))) break;
 }
 
 /**

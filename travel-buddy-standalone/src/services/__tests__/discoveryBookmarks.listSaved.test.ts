@@ -458,6 +458,47 @@ describe('offline list reconciliation', () => {
   });
 });
 
+describe('clearing the saved places of one trip', () => {
+  it('removes them here and on the server, and nothing of another list', async () => {
+    const { clearAllSaved, toggleSave, pendingPlaceChanges } = await import('../discoveryBookmarks.ts');
+    const { setDiscoveryViewerFromSession, _resetDiscoveryViewerScopeForTests } = await import('../discoveryViewerScope.ts');
+    const original = global.fetch;
+    const owner = 'member-A';
+    const storage = fakeStorage(storeBookmarks([makePlace('a', 'trip-A'), makePlace('b', 'trip-A'), makePlace('a', 'trip-B'), makePlace('c')]));
+    const kept = () => (JSON.parse(storage.store.get(BOOKMARKS_KEY) ?? '[]') as BookmarkedPlace[]).map((p) => `${p.id}@${p.listId ?? 'global'}`).sort();
+    _setTestStorage(storage);
+    _setTestToken(`e30.${Buffer.from(JSON.stringify({ sub: owner })).toString('base64url')}.test`);
+    setDiscoveryViewerFromSession(owner);
+    try {
+      global.fetch = failFetch();
+      await toggleSave(makePlace('late', 'trip-B'), 'trip-B'); // Waits to be sent.
+      const sent: string[] = [];
+      global.fetch = (async (url: string, init?: RequestInit) => {
+        sent.push(`${init?.method ?? 'GET'} ${url.replace(/.*\/api/, '/api')}`);
+        return { ok: init?.method === 'DELETE' };
+      }) as unknown as typeof fetch;
+      await clearAllSaved('trip-A');
+      assert.deepEqual(kept(), ['a@trip-B', 'c@global', 'late@trip-B']);
+      assert.deepEqual(sent.filter((s) => s.startsWith('DELETE')).sort(), ['DELETE /api/wishlist/a?list=trip-A', 'DELETE /api/wishlist/b?list=trip-A']);
+      const waiting = (await pendingPlaceChanges(owner)).filter((c) => !c.sent).map((c) => [c.place.id, c.place.listId, c.add]);
+      assert.deepEqual(waiting, [['late', 'trip-B', true]]); // The removals were told, the save still waits.
+      sent.length = 0;
+      await listSaved('trip-A');
+      assert.deepEqual(sent.filter((s) => s.startsWith('DELETE')), []); // Told once.
+    } finally {
+      global.fetch = original; _setTestToken(undefined); _resetDiscoveryViewerScopeForTests();
+    }
+  });
+
+  it('says so when the device cannot be read, and removes nothing', async () => {
+    const { clearAllSaved } = await import('../discoveryBookmarks.ts');
+    const storage = fakeStorage(storeBookmarks([makePlace('a', 'trip-A')]));
+    _setTestStorage({ ...storage, getItem: () => Promise.reject(new Error('storage error')) });
+    await assert.rejects(() => clearAllSaved('trip-A'), /storage error/);
+    assert.ok(storage.store.has(BOOKMARKS_KEY));
+  });
+});
+
 describe('a server that does not answer', () => {
   const original = global.fetch;
   let requests: string[];
@@ -504,13 +545,22 @@ describe('a server that does not answer', () => {
     const storage = fakeStorage(storeBookmarks(['a', 'b', 'c'].map((id) => makePlace(id, 'trip-A'))));
     _setTestStorage(storage);
     for (const [remove, left] of [
-      [() => removeSavedFromList('a', 'trip-A'), ['b', 'c']], [() => removeSaved('b'), ['c']], [clearAllSaved, []],
+      [() => removeSavedFromList('a', 'trip-A'), ['b', 'c']], [() => removeSaved('b'), ['c']], [() => clearAllSaved('trip-A'), []],
     ] as const) {
       const removal = remove();
       await wait(30_000);
       await removal;
       assert.deepEqual((JSON.parse(storage.store.get(BOOKMARKS_KEY) ?? '[]') as BookmarkedPlace[]).map((p) => p.id), left);
     }
-    assert.deepEqual(requests.map((r) => r.replace(/ .*\/api/, ' /api')), ['DELETE /api/wishlist/a?list=trip-A', 'DELETE /api/wishlist/b', 'DELETE /api/wishlist']);
+    assert.deepEqual(requests.map((r) => r.replace(/ .*\/api/, ' /api')), ['DELETE /api/wishlist/a?list=trip-A', 'DELETE /api/wishlist/b', 'DELETE /api/wishlist/c?list=trip-A']);
+  });
+
+  it('is waited for once when a whole list is cleared, not once for each place', async () => {
+    const { clearAllSaved } = await import('../discoveryBookmarks.ts');
+    _setTestStorage(fakeStorage(storeBookmarks(['a', 'b', 'c'].map((id) => makePlace(id, 'trip-A')))));
+    const clearing = clearAllSaved('trip-A');
+    await wait(30_000);
+    assert.equal(await stillOpen(clearing), false);
+    assert.equal(requests.length, 1);
   });
 });

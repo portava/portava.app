@@ -54,8 +54,8 @@ export interface UseTripSavedPlacesResult {
    *  Rolls back and rethrows as 'remove_failed' if removeSaved fails,
    *  so the caller can show an error to the user. Does nothing while `isRemoving`. */
   remove: (place: BookmarkedPlace) => Promise<void>; /** True while a removal of this place, by any line of it, is running. */ isRemoving: (place: BookmarkedPlace) => boolean;
-  /** Optimistically clears all saved places. Rolls back and throws if the
-   *  storage call fails so the caller can surface an error to the user. */
+  /** Optimistically clears all places this member saved for the trip. Rolls back and throws
+   *  if the storage call fails so the caller can surface an error to the user. */
   clearAll: () => Promise<void>;
   /** Null when the list shown is the trip's, complete. Otherwise what it is short of, in words. */
   syncLabel: string | null;
@@ -186,7 +186,7 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
       for (const p of own) {
         if (isTripSave(p) && (await removeTripSavedPlace(tripId, p)).state !== 'done') throw new Error('clear_failed');
       }
-      await clearAllSaved();
+      await clearAllSaved(tripId);
       await forgetRemoved(tripId, own);
       settled(true); setPlaces((now) => without(now, own)); // As above: a list read meanwhile.
     } catch {

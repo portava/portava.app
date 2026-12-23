@@ -332,7 +332,7 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
   const handleClearAll = () => {
     Alert.alert(
       'Clear all saved places?',
-      'This will remove all places from your wishlist. This cannot be undone.',
+      'This removes every place you saved for this trip. Your other saved places and those of your crewmates stay. This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {

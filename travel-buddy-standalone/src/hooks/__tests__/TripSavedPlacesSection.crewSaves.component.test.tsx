@@ -327,7 +327,7 @@ describe('a removal whose answer is long in coming', () => {
     await comeBack(); // The server still holds the save.
     expect(xState()).toEqual({ disabled: true, busy: true });
     await finish(DONE);
-    expect(bookmarks.clearAllSaved).toHaveBeenCalledTimes(1);
+    expect(bookmarks.clearAllSaved.mock.calls).toEqual([['t1']]); // This trip's list, not every saved place.
     expect(screen.queryByText('Noodles')).toBeNull();
     expect(screen.getByText('Tea')).toBeTruthy();
     expect(acked()).toEqual([]);
