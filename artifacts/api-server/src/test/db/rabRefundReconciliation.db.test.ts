@@ -47,6 +47,9 @@ const ENV = { STRIPE_SECRET_KEY: "sk_test_local_only", STRIPE_WEBHOOK_SECRET: "w
   [STRIPE_CONNECT_ACCOUNT_CONFIGURATION_ENV]: "express_platform_liable" } as unknown as NodeJS.ProcessEnv;
 const ROLLBACK = fileURLToPath(new URL("../../../../../db/rollback/2026-12-18-4392-rab-refund-reconciliation-rollback.sql", import.meta.url));
 const LATER = ["../../../../../db/rollback/2026-12-18-4393-rab-loss-share-rollback.sql", "../../migrations/4393_rab_loss_share.sql"].map((f) => readFileSync(new URL(f, import.meta.url), "utf8"));
+// Finance's proposal about second payments, where it is installed (rabFinanceRollbackProposals.db.test.ts proves its rollback).
+const PROPOSAL_ROLLBACK = readFileSync(new URL("./fixtures/rabDuplicateDecisionsRollbackProposal.sql", import.meta.url), "utf8");
+const DRAFT_STANDS_ON_IT = { code: "2BP01", message: "cannot drop table rab_finance_decisions because other objects depend on it" };
 // Built on this one, so it goes back first. Its own rollback is proved in rabSinglePayoutPath.db.test.ts.
 const PAYOUT_ROLLBACK = fileURLToPath(new URL("../../../../../db/rollback/2026-12-18-4394-rab-single-payout-path-rollback.sql", import.meta.url));
 const MIGRATION = fileURLToPath(new URL("../../migrations/4392_rab_refund_reconciliation.sql", import.meta.url));
@@ -606,6 +609,16 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
       await c.query("ROLLBACK");
       await c.query("ALTER TABLE public.rab_payout_switch DISABLE TRIGGER rps_append_only; DELETE FROM public.rab_payout_switch; ALTER TABLE public.rab_payout_switch ENABLE TRIGGER rps_append_only");
       await c.query(readFileSync(PAYOUT_ROLLBACK, "utf8"));
+      // Finance's proposal about second payments is built on 4393. Where it is installed, 4393 cannot be taken off under it, and
+      // the attempt changes nothing. The proposal goes first.
+      if ((await c.query("SELECT to_regprocedure('public.rab_duplicate_standing(uuid)') IS NOT NULL AS there")).rows[0].there) {
+        const with_ = await shape(c);
+        await assert.rejects(c.query(LATER[0]!), DRAFT_STANDS_ON_IT);
+        await c.query("ROLLBACK");
+        assert.equal(await shape(c), with_, "the refused attempt changed nothing");
+        await c.query(PROPOSAL_ROLLBACK);
+        assert.notEqual(await shape(c), with_);
+      }
       const used = await shape(c);
       // The history is set aside on a copy of nobody else's: this suite's own database, its last case.
       await c.query("ALTER TABLE public.rab_refund_reconciliations DISABLE TRIGGER rrr_append_only; DELETE FROM public.rab_refund_reconciliations; ALTER TABLE public.rab_refund_reconciliations ENABLE TRIGGER rrr_append_only");
