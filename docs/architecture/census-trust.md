@@ -5067,7 +5067,7 @@ the vocabulary is a 400 that names it. Nothing falls open on moderation or safet
 - The media tabs read the unresolved set by default
   (`artifacts/api-server/src/lib/moderationCounts.ts:120#export function parseLegacyReportStatusFilter(`,
   `artifacts/api-server/src/routes/adminMedia.ts:260#const status = parseLegacyReportStatusFilter(req.query.status);`),
-  and the client tabs ask for that default (`travel-buddy-standalone/app/admin/media/index.tsx:292#const res = await getMediaReported({ limit: 50 });`).
+  and the client tabs ask for that default (`travel-buddy-standalone/app/admin/media/index.tsx:293#const res = await getMediaReported({ limit: 50 });`).
 - Enrichment reads are checked and named: primaryMedia (`artifacts/api-server/src/routes/adminMedia.ts:287#if (mediaErr || !Array.isArray(media))`),
   reportCount (`artifacts/api-server/src/routes/adminPlaceImages.ts:91#if (repCountErr || !Array.isArray(repRows))`),
   userReports (`artifacts/api-server/src/routes/adminPlaceImages.ts:247#if (userRepErr || !Array.isArray(repRows))`)

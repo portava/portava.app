@@ -3744,7 +3744,7 @@ gates; **Recent nudges** lists it, and **Check now** runs a check on demand.
   another ~1 km cell or city (≥ 2 min apart); it is mounted beside the geofence monitor
   (`travel-buddy-standalone/app/(tabs)/_layout.tsx:395#useGeofenceMonitor(); useSenseAutoCheck(`).
 - `travel-buddy-standalone/src/features/live/SenseNudgesPanel.tsx:42#export function SenseNudgesPanel(` in the Sense section
-  (`travel-buddy-standalone/app/compass-preferences.tsx:242#<SenseNudgesPanel />`): **Check now** says what was
+  (`travel-buddy-standalone/app/compass-preferences.tsx:245#<SenseNudgesPanel />`): **Check now** says what was
   delivered and held back and why — never "nothing to nudge you about" — and **Recent nudges** opens
   each nudge's surface. A failed Sense settings read is now said with Try again instead of an
   invisible section.
@@ -4624,7 +4624,7 @@ compassRestrictionGate.test.ts line 85 at `2e4d7b1b18` (“it("messaging, privat
 ### 38.2 The boost door did nothing (finding 3)
 
 `boost_visibility_enabled` defaults TRUE and is read as `!== false`
-(`artifacts/api-server/src/compass/CompassActiveUserRewardEngine.ts:229#return (data as any)?.boost_visibility_enabled !== false;`),
+(`artifacts/api-server/src/compass/CompassActiveUserRewardEngine.ts:229#return error ? null : (data as any)?.boost_visibility_enabled !== false;`),
 and the feed applies the boost without consulting the gate. Refusing only the re-enable restricted
 nobody; and §37.2's header called the boost promotion "as someone to meet" when it lifts the person's
 own feed posts. The door is removed. Whether a restricted person's posts should lose the boost is an
