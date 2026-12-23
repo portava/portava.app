@@ -435,6 +435,33 @@ describe("DC-26 — recommendation → behaviour → attribution, across lanes, 
     assert.equal(receiptsOf(alice).length, 0, "and it wrote no receipt: unkeyed, and marked so by the NULL key");
   });
 
+  test("V8. a trip add credits the visible saved recommendation once, even when the same place has been served again", async () => {
+    // V1 saved the first visible result. V7d served that place again.
+    const item = servedA.items[0]!, rid = servedA.ids[0]!;
+    const list = () => exposures(alice).filter(row => row.item_id === item).sort((a,b) => a.id.localeCompare(b.id));
+    const prior = list();
+    assert.equal(prior.length, 2);
+    const saved = prior.find(row => row.recommendation_id === rid)!;
+    const later = prior.find(row => row.recommendation_id !== rid)!;
+    assert.equal(saved.outcome, "save");
+    assert.equal(later.outcome, "impression");
+    const request = { item_id: item, surface: "discovery", outcome: "trip_add", recommendation_id: rid, client_event_id: randomUUID() };
+    assert.equal((await outcome("alice-token", { ...request, recommendation_id: later.recommendation_id })).status, 409, "the second serving was never visible");
+    assert.equal((await outcome("alice-token", { ...request, item_id: servedA.items[2] })).status, 409, "the visible id cannot credit a different place");
+    assert.deepEqual(list(), prior);
+    assert.deepEqual(receiptsOf(alice), []);
+    const added = await outcome("alice-token", request);
+    assert.equal(added.status, 200, JSON.stringify(added.body));
+    assert.deepEqual(added.body, { ok: true });
+    const expected = prior.map(row => row.id === saved.id ? { ...row, outcome: "trip_add" } : row);
+    assert.deepEqual(list(), expected);
+    const retry = await outcome("alice-token", request);
+    assert.equal(retry.status, 200, JSON.stringify(retry.body));
+    assert.deepEqual(retry.body, { ok: true, duplicate: true });
+    assert.deepEqual(list(), expected);
+    assert.deepEqual(receiptsOf(alice), [{ client_event_id: request.client_event_id, rank_event_id: saved.id, outcome: "trip_add" }]);
+  });
+
   test("V0. the flag rows were never written, every request was modelled, and the only refusals were the provoked ones", () => {
     const after = scalar(`SELECT COALESCE(json_agg(t ORDER BY flag), '[]'::json)::text FROM (SELECT flag, enabled, metadata FROM public.feature_flags WHERE flag IN ('discovery_serve_log_enabled','creator_attribution_enabled','DISCOVERY_ENGINE_MODE')) t`) ?? "";
     assert.equal(after, flagRowsBefore);
