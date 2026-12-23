@@ -37,7 +37,7 @@ export const CLOCKS_MS = 300_000;
 const failedAt = (r: RefundRecord): number => Math.min(Date.parse(r.updatedAt), r.lastSnapshot ? Date.parse(r.lastSnapshot.updatedAt) : Infinity);
 
 /** The earliest it can have been over: when it was stopped, or failed. One that was only looked up may have failed any time after it was made. */
-const overFrom = (r: RefundRecord): number => (r.state === "refused" ? Date.parse(r.updatedAt) : r.lastSnapshot?.lookedUp ? Date.parse(r.createdAt) : failedAt(r));
+export const overFrom = (r: RefundRecord): number => (r.state === "refused" ? Date.parse(r.updatedAt) : r.lastSnapshot?.lookedUp ? Date.parse(r.createdAt) : failedAt(r));
 
 /**
  * Was this request over at `at`, with no later attempt on its way yet? It failed, or it was refused and whoever asked was

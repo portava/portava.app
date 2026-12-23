@@ -347,6 +347,21 @@ describe("a Buddy refund and payout claim the same charge (review follow-up A–
     w.evidence("A11-second-press", { presses, refused, after });
   });
 
+  it("A12 two refunds of one payment at the same moment, by two workers and from the same screen: both are recorded, and at most one goes out", async () => {
+    const paymentId = await w.one<string>("SELECT id FROM public.rent_buddy_booking_payments WHERE booking_id=$1", [maya.booking]), other = await w.worker();
+    const press = (by: Worker, requestKey: string) => by.call("buddy", "refund", [{ bookingId: maya.booking, actorUserId: w.id.admin, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1100, requestKey, paymentId, seenRemainingMinor: 4400, byPerson: { seenFailedRefundIds: [] } }]);
+    const held = await pause("rent_buddy_payment_refunds");
+    const both = [press(worker, "screen-one"), press(other, "screen-two")];
+    await held.waiting(2);
+    await held.resume();
+    const answers = await Promise.all(both), sent = refundsSent().length;
+    await w.deliver(worker);
+    const after = await records(), went = answers.filter((a) => a.httpStatus < 300).length;
+    assert.equal(after.refunds.length, 2, "premise: neither saw the other before it was recorded");
+    assert.deepEqual([went <= 1, sent, after.payments[0]!["refunded"], answers.filter((a) => a.httpStatus >= 300).every((a) => a.httpStatus === 409)], [true, went, 1100 * went, true], JSON.stringify(answers.map((a) => a.body)));
+    w.evidence("A12-two-refunds-at-once", { answers, after });
+  });
+
   it("B1 the processor took the payout and its answer was lost: a hold is refused, then the next worker records the processor's own payout", async () => {
     const id = await planned();
     w.loseReply("requestPayout", "after");

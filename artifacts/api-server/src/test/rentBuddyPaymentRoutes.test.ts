@@ -23,6 +23,7 @@ import { guardPaymentProvider, type WebhookDelivery } from "../services/payments
 import { enforcePaymentPolicy } from "../services/payments/providerRegistry.js";
 import { createFakeTaxProvider } from "../services/payments/TaxProvider.js";
 import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps.js";
+import { requestBookingRefund } from "../services/payments/bookingPayments/refunds.js";
 import type { PayoutFinance } from "../services/payments/bookingPayments/payoutReconciliation.js";
 import { createMemoryLedger, createMemoryStore, partyIdFor, type MemoryLedger, type MemoryStore } from "./helpers/memoryBookingPayments.js";
 
@@ -352,13 +353,16 @@ describe("money routes require an Idempotency-Key bound to the caller's payment 
   });
 
   it("a support refund double-submitted with the SAME key is ONE refund; a new key is a new decision", async () => {
+    let n = 0;
+    deps = { ...deps, newId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}` };
     await paid();
-    const a = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-admin", { trigger: "support_decision", amountMinor: 500 }, "support-click-1");
-    const b = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-admin", { trigger: "support_decision", amountMinor: 500 }, "support-click-1");
+    const paymentId = [...store.payments.keys()][0]!;
+    const a = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-admin", { trigger: "support_decision", amountMinor: 500, paymentId, seenRemainingMinor: 4400 }, "support-click-1");
+    const b = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-admin", { trigger: "support_decision", amountMinor: 500, paymentId, seenRemainingMinor: 4400 }, "support-click-1");
     assert.equal(a.status, 202, JSON.stringify(a.body));
     assert.equal(b.status, 202, JSON.stringify(b.body));
     assert.equal(store.refunds.size, 1, "the same key is the same refund");
-    const c = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-admin", { trigger: "support_decision", amountMinor: 500 }, "support-click-2");
+    const c = await call("POST", "/api/rent-a-buddy/bookings/booking-1/payment/refund", "t-admin", { trigger: "support_decision", amountMinor: 500, paymentId, seenRemainingMinor: 3900 }, "support-click-2");
     assert.equal(c.status, 202, JSON.stringify(c.body));
     assert.equal(store.refunds.size, 2);
   });
@@ -430,7 +434,7 @@ describe("support chooses the payment that is refunded", () => {
     if (times === 2) { hidden = FIRST; store.bookings.set("booking-1", { ...store.bookings.get("booking-1")!, paymentStatus: "not_required" }); await pay(); hidden = null; SECOND = [...store.payments.keys()][1]!; }
     assert.deepEqual([...store.payments.values()].map((p) => [p.attemptNo, p.state, p.amountCapturedMinor]), [1, 2].slice(0, times).map((no) => [no, "succeeded", 4400]), "premise");
   }
-  const refund = (body: object, key?: string) => call("POST", REFUND, "t-admin", { trigger: "support_decision", amountMinor: 4400, ...body }, key);
+  const refund = (body: { paymentId?: string; [k: string]: unknown }, key?: string) => call("POST", REFUND, "t-admin", { trigger: "support_decision", amountMinor: 4400, ...(body.paymentId && { seenRemainingMinor: 4400 }), ...body }, key);
   const refunds = () => [...store.refunds.values()].map((r) => [r.bookingPaymentId, r.amountMinor]);
 
   it("the list has the date, the method, the amount and what is left of each payment, and nobody but an administrator sees it", async () => {
@@ -460,7 +464,7 @@ describe("support chooses the payment that is refunded", () => {
     assert.equal((await refund({ paymentId: SECOND })).status, 202);
     await deliverAllOverHttp();
     assert.deepEqual([refunds(), store.payments.get(FIRST)!.amountRefundedMinor, store.payments.get(SECOND)!.state], [[[SECOND, 4400]], 0, "refunded"]);
-    const again = await refund({ paymentId: SECOND });
+    const again = await refund({ paymentId: SECOND, seenRemainingMinor: 0 });
     assert.deepEqual([again.status, again.body.error, refunds().length], [409, "payment_not_refundable", 1]);
   });
 
@@ -477,13 +481,138 @@ describe("support chooses the payment that is refunded", () => {
     assert.equal((await refund({ paymentId: FIRST, amountMinor: 500 }, "choice-2")).status, 202, "a new request is a new decision");
   });
 
-  it("one payment needs no choice; a payment of no such booking, a wrong id and a choice for a full refund are refused", async () => {
+  it("an outdated screen: what is left is another sum than was shown, so nothing is sent, and it is once it was looked at again", async () => {
+    await paid(2);
+    assert.equal((await refund({ paymentId: SECOND, amountMinor: 1100 })).status, 202);
+    await deliverAllOverHttp();
+    const asked = fake.control.webhooks.pending().length;
+    const old = await refund({ paymentId: SECOND, amountMinor: 500 }, "old-screen");
+    assert.deepEqual([old.status, old.body.error, old.body.remainingMinor], [409, "payment_changed_since", 3300], JSON.stringify(old.body));
+    assert.deepEqual([[...store.refunds.values()].map((r) => r.state), fake.control.webhooks.pending().length, store.payments.get(SECOND)!.amountRefundedMinor], [["succeeded"], asked, 1100]);
+    const now = await refund({ paymentId: SECOND, amountMinor: 500, seenRemainingMinor: 3300 }, "old-screen");
+    assert.equal(now.status, 202, JSON.stringify(now.body));
+    for (const seenRemainingMinor of [undefined, "x", -1]) assert.equal((await refund({ paymentId: SECOND, amountMinor: 500, seenRemainingMinor })).status, 400, String(seenRemainingMinor));
+  });
+
+  it("money goes back between the check and the sending: the refund is recorded and stopped, and nothing is sent", async () => {
+    await paid(2);
+    const insert = deps.store.insertRefund;
+    deps = { ...deps, store: Object.assign(Object.create(deps.store), { insertRefund: async (r: any) => {
+      const done = await insert(r), p = store.payments.get(SECOND)!;
+      store.payments.set(SECOND, { ...p, state: "partially_refunded", amountRefundedMinor: 1100 });
+      return done;
+    } }) };
+    const r = await refund({ paymentId: SECOND, amountMinor: 500 });
+    assert.deepEqual([r.status, r.body.error, r.body.remainingMinor, [...store.refunds.values()].map((x) => [x.state, x.refundRef])], [409, "payment_changed_since", 3300, [["refused", null]]], JSON.stringify(r.body));
+  });
+
+  it("two refunds of one payment at the same moment, both from the same screen: at most one goes out", async () => {
+    await paid(2);
+    const both = await Promise.all(["one", "two"].map((key) => refund({ paymentId: SECOND, amountMinor: 1000 }, `same-moment-${key}`)));
+    await deliverAllOverHttp();
+    assert.ok(both.filter((r) => r.status === 202).length <= 1, JSON.stringify(both.map((r) => r.body)));
+    assert.equal(store.payments.get(SECOND)!.amountRefundedMinor, 1000 * both.filter((r) => r.status === 202).length);
+  });
+
+  it("a refund that the provider made is shown as refunded before its report arrives, and one that is not answered as under way", async () => {
+    await paid(2);
+    assert.equal((await refund({ paymentId: FIRST, amountMinor: 1000 }, "answered-1")).status, 202);
+    const send = deps.provider.refundPayment.bind(deps.provider);
+    deps = { ...deps, provider: { ...deps.provider, refundPayment: async (x: any) => { await send(x); return { status: "unavailable", provider: "fake", reason: "provider_unreachable", detail: "stub", retriable: true } as any; } } };
+    await refund({ paymentId: SECOND, amountMinor: 700 }, "unanswered-1").catch(() => null);
+    const r = await call("GET", LIST, "t-admin");
+    assert.deepEqual(r.body.payments.map((p: any) => [p.refundedMinor, p.refundNotReportedMinor, p.refundUnderWay, p.underWayMinor, p.remainingMinor]), [[1000, 1000, false, 0, 3400], [0, 0, true, 700, 3700]], JSON.stringify(r.body.payments));
+    await deliverAllOverHttp();
+    const later = (await call("GET", LIST, "t-admin")).body.payments[0];
+    assert.deepEqual([later.refundedMinor, later.refundNotReportedMinor, later.remainingMinor], [1000, 0, 3400]);
+  });
+
+  it("the list for a payment in a payout, disputed, repaid outside, without money, and one that cannot be read", async () => {
+    await paid(2);
+    const set = (id: string, over: object) => store.payments.set(id, { ...store.payments.get(id)!, ...over });
+    const show = async () => (await call("GET", LIST, "t-admin")).body.payments.map((p: any) => [p.paymentId, p.remainingMinor, p.inPayout, p.paidOutsideMinor]);
+    set(FIRST, { payoutId: "00000000-0000-4000-8000-0000000000aa" });
+    set(SECOND, { state: "disputed" });
+    assert.deepEqual(await show(), [[FIRST, 4400, true, 0], [SECOND, 0, false, 0]]);
+    set(FIRST, { payoutId: null });
+    set(SECOND, { state: "canceled", amountCapturedMinor: 0 });
+    assert.equal((await refund({ paymentId: FIRST, amountMinor: 1100 })).status, 202);
+    await deliverAllOverHttp();
+    fake.control.failRefund([...store.refunds.values()][0]!.refundRef!);
+    await deliverAllOverHttp();
+    const failed = [...store.refunds.values()][0]!;
+    store.refunds.set(failed.id, { ...failed, notRepeatedBy: "00000000-0000-4000-8000-0000000000bb", paidOutsideMinor: 1100 } as any);
+    assert.deepEqual(await show(), [[FIRST, 3300, false, 1100]]);
+    deps = { ...deps, store: Object.assign(Object.create(deps.store), { listRefundsForPayment: async () => ({ ok: false, reason: "stub" }) }) };
+    assert.equal((await call("GET", LIST, "t-admin")).status, 503);
+  });
+
+  it("a refund failed: it is shown, and no payment of the booking is refunded until whoever asks has seen it, before and after one in its place", async () => {
+    await paid(2);
+    assert.equal((await refund({ paymentId: FIRST, amountMinor: 1100 }, "first-one")).status, 202);
+    await deliverAllOverHttp();
+    const failed = [...store.refunds.values()][0]!;
+    fake.control.failRefund(failed.refundRef!);
+    await deliverAllOverHttp();
+    const shown = async () => (await call("GET", LIST, "t-admin")).body.payments.map((p: any) => p.failedRefunds.map((f: any) => [f.refundId, f.amountMinor, f.refundedElsewhereSinceMinor]));
+    assert.deepEqual(await shown(), [[[failed.id, 1100, 0]], []]);
+    const unseen = async (body: { paymentId: string; [k: string]: unknown }, key: string) => {
+      const before = store.refunds.size, r = await refund(body, key);
+      assert.deepEqual([r.status, r.body.error, r.body.undecidedFailedRefundIds, store.refunds.size], [409, "failed_refund_not_seen", [failed.id], before], JSON.stringify(r.body));
+    };
+    await unseen({ paymentId: SECOND, amountMinor: 1100 }, "in-its-place");
+    assert.equal((await refund({ paymentId: SECOND, amountMinor: 1100, seenFailedRefundIds: [failed.id] }, "in-its-place")).status, 202);
+    await deliverAllOverHttp();
+    assert.deepEqual(await shown(), [[[failed.id, 1100, 1100]], []]);
+    await unseen({ paymentId: FIRST, amountMinor: 1100 }, "first-one");
+    await unseen({ paymentId: FIRST, amountMinor: 1100 }, "once-more");
+    const lost = await refund({ paymentId: SECOND, amountMinor: 1100 }, "in-its-place");
+    assert.deepEqual([lost.status < 300, store.refunds.size], [true, 2], "the answer to the refund that stands can be asked for again");
+    for (const seenFailedRefundIds of ["x", ["x"], [1]]) assert.equal((await refund({ paymentId: SECOND, amountMinor: 5, seenFailedRefundIds })).status, 400);
+  });
+
+  it("the other payment was refunded or is disputed: the one that is left is not refunded unless it is named", async () => {
+    await paid(2);
+    assert.equal((await refund({ paymentId: FIRST })).status, 202);
+    await deliverAllOverHttp();
+    for (const state of ["refunded", "disputed"] as const) {
+      store.payments.set(FIRST, { ...store.payments.get(FIRST)!, state });
+      const r = await refund({});
+      assert.deepEqual([r.status, r.body.error, r.body.paymentIds, store.refunds.size], [409, "payment_choice_required", [SECOND], 1], state);
+    }
+  });
+
+  it("the same request for two payments at the same moment: it never goes out for both", async () => {
+    await paid(2);
+    const insert = deps.store.insertRefund; let stored = 0, go = () => {};
+    const both = new Promise<void>((ok) => { go = ok; setTimeout(ok, 2000).unref(); });
+    deps = { ...deps, store: Object.assign(Object.create(deps.store), { // Each is recorded only once both have looked for the other and found nothing.
+      insertRefund: async (r: any) => { if (++stored === 2) go(); await both; return insert(r); } }) };
+    const answers = await Promise.all([FIRST, SECOND].map((paymentId) => refund({ paymentId, amountMinor: 500 }, "one-key-for-two")));
+    await deliverAllOverHttp();
+    assert.deepEqual([stored, answers.filter((r) => r.status < 300).length <= 1, [...store.payments.values()].filter((p) => p.amountRefundedMinor > 0).length <= 1], [2, true, true], JSON.stringify(answers.map((a) => a.body)));
+  });
+
+  it("a review that names no payment: with two that can be refunded none is taken, and a refund it already asked for is answered", async () => {
+    await paid(2);
+    const review = () => requestBookingRefund(deps, { bookingId: "booking-1", actorUserId: "admin-1", actorIsAdmin: true, trigger: "support_decision", amountMinor: 500, requestKey: "segment/booking-1", reviewed: true });
+    const r = await review();
+    assert.deepEqual([r.httpStatus, r.body["error"], store.refunds.size], [409, "payment_choice_required", 0]);
+    assert.equal((await refund({ paymentId: SECOND, amountMinor: 500 }, "support-500")).status, 202);
+    const [row] = [...store.refunds.values()];
+    store.refunds.set(row!.id, { ...row!, idempotencyKey: `rab-refund:${SECOND}:support_decision:req:segment/booking-1` });
+    const again = await review();
+    assert.deepEqual([again.httpStatus < 300, again.body["refundId"], store.refunds.size], [true, row!.id, 1], JSON.stringify(again.body));
+  });
+
+  it("a payment is named also where there is only one; a payment of no such booking, a wrong id and a choice for a full refund are refused", async () => {
     await paid(1);
     for (const [body, status, error] of [[{ paymentId: NOBODYS }, 404, "payment_not_found"], [{ paymentId: "second" }, 400, "invalid_payload"], [{ paymentId: FIRST, trigger: "service_unavailable" }, 400, "invalid_payload"]] as const) {
       const r = await refund(body);
       assert.deepEqual([r.status, r.body.error, refunds()], [status, error, []], JSON.stringify(r.body));
     }
-    assert.equal((await refund({ amountMinor: 1100 })).status, 202);
+    assert.equal((await refund({ amountMinor: 1100 })).body.error, "payment_choice_required");
+    assert.equal((await refund({ paymentId: FIRST, amountMinor: 1100 })).status, 202);
   });
 
   it("a booking that did not take place gives back every payment, without a choice", async () => {

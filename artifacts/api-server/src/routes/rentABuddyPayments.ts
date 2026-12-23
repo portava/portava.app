@@ -195,6 +195,10 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     if (amount === null) return sendError(res, "invalid_payload", "amountMinor must be a positive integer of minor units");
     const paymentId = req.body?.paymentId;
     if (paymentId !== undefined && (typeof paymentId !== "string" || !UUID.test(paymentId) || trigger !== "support_decision")) return sendError(res, "invalid_payload", "paymentId names one payment of the booking, and only for support_decision: every other reason refunds all of them");
+    const seen = intOrUndefined(req.body?.seenRemainingMinor);
+    if (seen === null || (paymentId === undefined) !== (seen === undefined)) return sendError(res, "invalid_payload", "seenRemainingMinor goes with paymentId: what the list showed as left to refund, in minor units");
+    const failures = req.body?.seenFailedRefundIds ?? [];
+    if (!Array.isArray(failures) || failures.length > 100 || !failures.every((x) => typeof x === "string" && UUID.test(x))) return sendError(res, "invalid_payload", "seenFailedRefundIds lists the failed refunds that the payment list showed");
     // Admin is decided from the verified token's profile, never from the body.
     let actorIsAdmin = false;
     if (trigger === "service_unavailable" || trigger === "safety_issue_upheld" || trigger === "support_decision") {
@@ -207,7 +211,8 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     const requestKey = await boundRequestKey(req, res, ctx.deps, ctx.userId, String(req.params.bookingId), "rab_refund", actorIsAdmin);
     if (requestKey === null) return;
     send(res, await requestBookingRefund(ctx.deps, {
-      bookingId: String(req.params.bookingId), actorUserId: ctx.userId, actorIsAdmin, trigger: trigger as RefundTrigger, amountMinor: amount, requestKey, ...(paymentId && { paymentId: paymentId.toLowerCase() }),
+      bookingId: String(req.params.bookingId), actorUserId: ctx.userId, actorIsAdmin, trigger: trigger as RefundTrigger, amountMinor: amount, requestKey, ...(paymentId && { paymentId: paymentId.toLowerCase(), seenRemainingMinor: seen }),
+      ...(trigger === "support_decision" && { byPerson: { seenFailedRefundIds: failures.map((x: string) => x.toLowerCase()) } }),
     }));
   }));
 

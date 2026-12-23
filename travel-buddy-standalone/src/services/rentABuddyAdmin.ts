@@ -178,9 +178,16 @@ export interface AdminBookingPayment {
   method: { kind: string; brand: string | null } | null;
   currency: string;
   amountMinor: number;
+  /** Also what the provider refunded and has not reported yet: `refundNotReportedMinor` of it. */
   refundedMinor: number;
+  refundNotReportedMinor: number;
+  /** Entered by Finance as repaid another way. `confirmedOutsideMinor` of it is confirmed, where the server knows that. */
   paidOutsideMinor: number;
+  confirmedOutsideMinor?: number;
   refundUnderWay: boolean;
+  underWayMinor: number;
+  /** Failed and undecided. The other sum was refunded on the booking's other payments since, perhaps in its place. */
+  failedRefunds: { refundId: string; amountMinor: number; failedAt: string; refundedElsewhereSinceMinor: number }[];
   remainingMinor: number;
   inPayout: boolean;
 }
@@ -190,9 +197,21 @@ export function listBookingPayments(bookingId: string): Promise<AdminApiResult<{
 }
 
 /** Support's refund of one named payment. The same `requestKey` again is the same refund. */
-export function refundBookingPayment(bookingId: string, r: { paymentId: string; amountMinor: number; requestKey: string }): Promise<AdminApiResult<{ message?: string }>> {
+export function refundBookingPayment(bookingId: string, r: { paymentId: string; amountMinor: number; seenRemainingMinor: number; seenFailedRefundIds: readonly string[]; requestKey: string }): Promise<AdminApiResult<{ message?: string }>> {
   return sharedAdminPost(`/api/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/payment/refund`,
-    { trigger: 'support_decision', paymentId: r.paymentId, amountMinor: r.amountMinor }, { ...FORBIDDEN, requestKey: r.requestKey });
+    { trigger: 'support_decision', paymentId: r.paymentId, amountMinor: r.amountMinor, seenRemainingMinor: r.seenRemainingMinor, seenFailedRefundIds: r.seenFailedRefundIds }, { ...FORBIDDEN, requestKey: r.requestKey });
+}
+
+/**
+ * Does this answer say for certain whether the refund was made? A lost answer and an error of the server do not. The request
+ * may also have been sent before (`repeated`): then only an answer about that request does, and not one that turned
+ * the caller away: a conflict that the server settled, or the provider's final no.
+ */
+export function refundIsAnswered(r: AdminApiResult<unknown>, repeated: boolean): boolean {
+  if (r.ok) return true;
+  const no = r.refusal;
+  if (!no || no.unresolved || no.code === 'refund_in_progress') return false;
+  return no.status === 409 || (no.status === 422 && no.code === 'refund_failed') || (!repeated && no.status >= 400 && no.status < 500 && no.status !== 408);
 }
 
 export async function listAdminBookings(

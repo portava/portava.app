@@ -9,8 +9,8 @@
  */
 import { intentHandle, type PaymentIntentSnapshot } from "../PaymentProvider.js";
 import { outcome, refusal, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
-import type { BookingPaymentRecord } from "./model.js";
-import { paidOutsideMinor } from "./refundAttempts.js";
+import type { BookingPaymentRecord, RefundRecord } from "./model.js";
+import { overFrom, paidOutsideMinor, undecidedFailures } from "./refundAttempts.js";
 import { leftToRefund, REFUNDABLE_STATES } from "./refunds.js";
 
 const UNREAD = refusal(503, "degraded_unavailable", "The payments of this booking could not be read. Please try again.");
@@ -29,11 +29,18 @@ export async function listRefundChoices(deps: PaymentSliceDeps, bookingId: strin
   if (!booking.value) return refusal(404, "not_found", "Booking not found.");
   const all = await deps.store.listPaymentsForBooking(bookingId);
   if (!all.ok) return UNREAD;
-  const payments = [];
+  const taken: { readonly p: BookingPaymentRecord; readonly refunds: readonly RefundRecord[] }[] = [];
   for (const p of all.value.filter((x) => x.amountCapturedMinor > 0).sort((a, b) => a.attemptNo - b.attemptNo)) {
     const rows = await deps.store.listRefundsForPayment(p.id);
     if (!rows.ok) return UNREAD;
-    const { underWay, left } = leftToRefund(p, rows.value), refundable = REFUNDABLE_STATES.includes(p.state);
+    taken.push({ p, refunds: rows.value });
+  }
+  /** What was asked for on the booking's other payments since this refund failed, and stands: it may have been made in its place. */
+  const since = (p: BookingPaymentRecord, failed: RefundRecord): number => taken.filter((o) => o.p.id !== p.id).reduce((sum, o) => sum + o.refunds
+    .filter((r) => (r.state === "requested" || r.state === "pending" || r.state === "succeeded") && Date.parse(r.createdAt) >= overFrom(failed)).reduce((n, r) => n + (r.amountMinor ?? o.p.amountCapturedMinor), 0), 0);
+  const payments = [];
+  for (const { p, refunds } of taken) {
+    const { underWay, refunded, remaining, left } = leftToRefund(p, refunds), refundable = REFUNDABLE_STATES.includes(p.state);
     const now = await atProvider(deps, p);
     payments.push({
       paymentId: p.id,
@@ -45,9 +52,15 @@ export async function listRefundChoices(deps: PaymentSliceDeps, bookingId: strin
       method: now?.paymentMethod ?? null,
       currency: p.amount.currency,
       amountMinor: p.amountCapturedMinor,
-      refundedMinor: p.amountRefundedMinor,
-      paidOutsideMinor: paidOutsideMinor(rows.value),
+      /** What went back, also when the provider's report of it has not arrived yet. `refundNotReportedMinor` is that part of it. */
+      refundedMinor: refunded,
+      refundNotReportedMinor: refunded - p.amountRefundedMinor,
       refundUnderWay: underWay,
+      underWayMinor: Math.max(0, p.amountCapturedMinor - remaining - refunded),
+      /** Entered by Finance as repaid outside the provider. Nothing here says that it arrived. */
+      paidOutsideMinor: paidOutsideMinor(refunds),
+      /** Failed, and nobody has decided about it: the traveller may still be owed it. */
+      failedRefunds: undecidedFailures(p, refunds).map((r) => ({ refundId: r.id, amountMinor: r.amountMinor ?? p.amountCapturedMinor, failedAt: new Date(overFrom(r)).toISOString(), refundedElsewhereSinceMinor: since(p, r) })),
       remainingMinor: refundable ? Math.max(0, left) : 0,
       inPayout: p.payoutId !== null,
     });

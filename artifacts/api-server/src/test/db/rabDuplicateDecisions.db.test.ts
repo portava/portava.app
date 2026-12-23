@@ -402,7 +402,7 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     await settle();
     const second = await again(b);
     assert.deepEqual([await ask(b, "support_decision"), await ask(b, "support_decision", b.payment)], [[409, "payment_choice_required", [0, 0], 0], [409, "prior_payout_review", [0, 0], 0]]);
-    assert.deepEqual([(await ask(b, "support_decision", second.id)).slice(0, 3), await said(second.id)], [[202, undefined, [0, 4400]], [200, "duplicate_returned"]]);
+    assert.deepEqual([await ask(b, "support_decision", second.id), await said(second.id)], [[202, undefined, [0, 4400], 0], [200, "duplicate_returned"]]);
   });
 
   // ── what the Buddy was already paid ────────────────────────────────────────

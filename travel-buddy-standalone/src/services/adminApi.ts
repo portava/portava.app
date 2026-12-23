@@ -13,7 +13,10 @@ import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 
 export { freshToken };
 
-export type AdminApiResult<T> = { ok: true; data: T } | { ok: false; error: string; uncertain?: boolean; denied?: boolean; reason?: string; warnings?: string[] };
+export type AdminApiResult<T> = { ok: true; data: T } | { ok: false; error: string; uncertain?: boolean; denied?: boolean; reason?: string; warnings?: string[]; refusal?: AdminRefusal };
+
+/** What the server itself answered. Only with `requestKey`; without it no answer of the server arrived. */
+export interface AdminRefusal { status: number; code: string; unresolved: boolean }
 
 export interface AdminRequestOptions {
   /** Map an HTTP 403 to the sentinel error string 'forbidden'. */
@@ -73,11 +76,13 @@ async function request<T>(
     }
     const res = await fetch(`${apiBase()}${path}`, fetchOpts);
     if (opts?.treat403AsForbidden && res.status === 403) {
-      return { ok: false, error: 'forbidden' };
+      return { ok: false, error: 'forbidden', ...(opts.requestKey && { refusal: { status: 403, code: 'forbidden', unresolved: false } }) };
     }
     if (!res.ok) {
       const b = await res.json().catch(() => ({}));
-      return { ok: false, error: (b as any)?.message ?? `HTTP ${res.status}` };
+      const error = (b as any)?.message ?? `HTTP ${res.status}`, code = (b as any)?.error;
+      if (!opts?.requestKey || typeof code !== 'string') return { ok: false, error };
+      return { ok: false, error, refusal: { status: res.status, code, unresolved: (b as any).unresolved !== undefined } };
     }
     // 204 No Content (e.g. DELETE) — no body to parse; return null as data.
     if (res.status === 204 || res.headers.get('content-length') === '0') {

@@ -9,15 +9,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
-import { listBookingPayments, refundBookingPayment, type AdminBookingPayment } from '../../services/rentABuddyAdmin.ts';
+import { listBookingPayments, refundBookingPayment, refundIsAnswered, type AdminBookingPayment } from '../../services/rentABuddyAdmin.ts';
+import { closeOpenRefund, keepOpenRefund, readOpenRefund, type OpenRefund } from '../../services/openRefund.ts';
 
 const format = (currency: string) => new Intl.NumberFormat('en', { style: 'currency', currency });
 const digitsOf = (currency: string) => format(currency).resolvedOptions().maximumFractionDigits ?? 2;
 const money = (minor: number, currency: string) => format(currency).format(minor / 10 ** digitsOf(currency));
 
-/** What was typed, in minor units. Null where it is no amount of this currency. */
+/** What was typed, in minor units, with a point or a comma before the decimals. Null where it is no amount of this currency. */
 export function toMinor(text: string, currency: string): number | null {
-  const digits = digitsOf(currency), m = /^(\d{1,9})(?:\.(\d+))?$/.exec(text.trim());
+  const digits = digitsOf(currency), m = /^(\d{1,9})(?:[.,](\d+))?$/.exec(text.trim());
   if (!m || (m[2]?.length ?? 0) > digits) return null;
   const minor = Number(m[1] + (m[2] ?? '').padEnd(digits, '0'));
   return minor > 0 ? minor : null;
@@ -35,39 +36,58 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
   const [amount, setAmount] = useState('');
   const [sending, setSending] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
-  // One key for one decision: asked again after a lost answer it is the same refund, and another payment or amount is a new one.
-  const decision = useRef<{ what: string; key: string } | null>(null);
+  /** A refund without an answer, kept on the device. While there is one, only that one can be asked about. */
+  const [open, setOpen] = useState<OpenRefund | null>(null);
+  /** The device could not say whether one is open: the payments are shown, and nothing is refunded. */
+  const [unread, setUnread] = useState(false);
+  const busy = useRef(false);
 
   const load = useCallback(async () => {
     setFailed(null);
+    try { setOpen(await readOpenRefund(bookingId)); setUnread(false); } catch { setUnread(true); }
     const r = await listBookingPayments(bookingId);
     if (r.ok) setPayments(r.data.payments);
     else setFailed(r.error === 'forbidden' ? 'You may not see the payments of this booking.' : r.error);
   }, [bookingId]);
   useEffect(() => { void load(); }, [load]);
 
-  const payment = payments?.find((p) => p.paymentId === chosen) ?? null;
+  const payment = open || unread ? null : payments?.find((p) => p.paymentId === chosen) ?? null;
   const minor = payment ? toMinor(amount, payment.currency) : null;
   const ready = payment !== null && minor !== null && minor <= payment.remainingMinor && !sending;
+  const failures = payments?.flatMap((p) => p.failedRefunds.map((f) => ({ ...f, currency: p.currency }))) ?? [];
 
-  const send = async (p: AdminBookingPayment, amountMinor: number) => {
-    const what = `${p.paymentId}:${amountMinor}`;
-    if (decision.current?.what !== what) decision.current = { what, key: newKey() };
+  const send = async (asked: OpenRefund, again: boolean) => {
+    if (busy.current) return;
+    busy.current = true;
     setSending(true);
     setSaid(null);
-    const r = await refundBookingPayment(bookingId, { paymentId: p.paymentId, amountMinor, requestKey: decision.current.key });
-    setSending(false);
-    setSaid(r.ok ? r.data?.message ?? 'The refund was asked for.' : r.error);
-    if (!r.ok) return;
-    decision.current = null;
-    setChosen(null);
-    setAmount('');
-    await load();
+    try {
+      // Before it leaves: the app may be closed, or the panel, before an answer arrives.
+      let kept: OpenRefund;
+      try { kept = await keepOpenRefund(bookingId, asked); } catch { setSaid('The refund could not be noted on this device, so it was not sent. Nothing was refunded.'); return; }
+      if (kept.requestKey !== asked.requestKey) { setSaid('Another refund of this booking has no answer yet. Ask about that one first. Nothing else was refunded.'); return; }
+      const r = await refundBookingPayment(bookingId, kept);
+      if (refundIsAnswered(r, again)) {
+        await closeOpenRefund(bookingId, kept.requestKey).catch(() => undefined);
+        setSaid(r.ok ? r.data?.message ?? 'The refund was asked for.' : r.error);
+      } else setSaid(r.ok ? null : r.error);
+      if (r.ok) {
+        setChosen(null);
+        setAmount('');
+      }
+    } finally {
+      busy.current = false;
+      setSending(false);
+      // Also after a refusal: what is shown may be what was refused.
+      await load();
+    }
   };
   const confirm = () => {
     if (!payment || minor === null) return;
-    Alert.alert('Refund this payment?', `${money(minor, payment.currency)} of the payment of ${money(payment.amountMinor, payment.currency)}. ${methodOf(payment)}. ${whenOf(payment)}.`, [
-      { text: 'Cancel', style: 'cancel' }, { text: 'Refund', style: 'destructive', onPress: () => { void send(payment, minor); } },
+    const warning = failures.map((f) => ` A refund of ${money(f.amountMinor, f.currency)} failed before and may still be owed${f.refundedElsewhereSinceMinor > 0 ? `, and ${money(f.refundedElsewhereSinceMinor, f.currency)} was refunded on another payment since, perhaps in its place` : ''}.`).join('');
+    const asked = { paymentId: payment.paymentId, amountMinor: minor, currency: payment.currency, seenRemainingMinor: payment.remainingMinor, seenFailedRefundIds: failures.map((f) => f.refundId), requestKey: newKey() };
+    Alert.alert('Refund this payment?', `${money(minor, payment.currency)} of the payment of ${money(payment.amountMinor, payment.currency)}. ${methodOf(payment)}. ${whenOf(payment)}.${warning}`, [
+      { text: 'Cancel', style: 'cancel' }, { text: 'Refund', style: 'destructive', onPress: () => { void send(asked, false); } },
     ]);
   };
 
@@ -78,14 +98,16 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
         <Pressable onPress={() => { void load(); }} accessibilityRole="button"><Text style={s.error}>{failed} Tap to try again.</Text></Pressable>
       ) : !payments ? <ActivityIndicator color={color.signal} /> : payments.length === 0 ? <Text style={s.small}>No payment was taken.</Text> : null}
       {!failed && payments?.map((p) => {
-        const on = p.paymentId === chosen, can = p.remainingMinor > 0 && !p.refundUnderWay;
+        const on = p.paymentId === chosen, can = p.remainingMinor > 0 && !p.refundUnderWay && !open && !unread;
         return (
           <Pressable key={p.paymentId} testID={`payment-${p.paymentId}`} disabled={!can || sending} accessibilityRole="radio" accessibilityState={{ selected: on, disabled: !can || sending }}
             onPress={() => { setChosen(p.paymentId); setAmount(''); setSaid(null); }} style={[s.payment, on && s.on, !can && s.off]}>
             <Text style={s.amount}>{money(p.amountMinor, p.currency)} · {methodOf(p)}</Text>
             <Text style={s.small}>{whenOf(p)}</Text>
-            <Text style={s.small}>Refunded {money(p.refundedMinor, p.currency)}{p.paidOutsideMinor > 0 ? ` · Repaid another way ${money(p.paidOutsideMinor, p.currency)}` : ''}</Text>
-            <Text style={s.small}>Can still be refunded: {money(p.remainingMinor, p.currency)}{p.refundUnderWay ? ' · A refund is under way' : ''}{p.inPayout ? ' · In a payout to the Buddy' : ''}</Text>
+            <Text style={s.small}>Refunded {money(p.refundedMinor, p.currency)}{p.refundNotReportedMinor > 0 ? ` (${money(p.refundNotReportedMinor, p.currency)} of it not booked yet)` : ''}</Text>
+            {p.paidOutsideMinor > 0 && <Text style={s.small}>Repaid another way: {money(p.confirmedOutsideMinor ?? 0, p.currency)} confirmed, {money(p.paidOutsideMinor - (p.confirmedOutsideMinor ?? 0), p.currency)} entered but not confirmed</Text>}
+            {p.failedRefunds.map((f) => <Text key={f.refundId} style={s.error}>A refund of {money(f.amountMinor, p.currency)} failed and may still be owed.{f.refundedElsewhereSinceMinor > 0 ? ` ${money(f.refundedElsewhereSinceMinor, p.currency)} was refunded on another payment since.` : ''}</Text>)}
+            <Text style={s.small}>Can still be refunded: {money(p.remainingMinor, p.currency)}{p.refundUnderWay ? ` · A refund of ${money(p.underWayMinor, p.currency)} is under way` : ''}{p.inPayout ? ' · In a payout to the Buddy' : ''}</Text>
           </Pressable>
         );
       })}
@@ -95,6 +117,15 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
           {amount !== '' && (minor === null || minor > payment.remainingMinor) && <Text style={s.error}>Enter an amount up to {money(payment.remainingMinor, payment.currency)}.</Text>}
           <Pressable testID="refund-payment" disabled={!ready} onPress={confirm} accessibilityRole="button" accessibilityState={{ disabled: !ready }} style={[s.button, !ready && s.off]}>
             <Text style={s.buttonText}>{sending ? 'Refunding…' : 'Refund this payment'}</Text>
+          </Pressable>
+        </>
+      )}
+      {!failed && unread && <Pressable onPress={() => { void load(); }} accessibilityRole="button"><Text style={s.error}>This device cannot say whether a refund of this booking is still open, so nothing can be refunded here. Tap to try again.</Text></Pressable>}
+      {!failed && open && !unread && (
+        <>
+          <Text style={s.error}>It is not known whether the refund of {money(open.amountMinor, open.currency)} was made. Ask again about it before anything else is refunded. Asking again does not refund it twice.</Text>
+          <Pressable testID="ask-again" disabled={sending} onPress={() => { void send(open, true); }} accessibilityRole="button" accessibilityState={{ disabled: sending }} style={[s.button, sending && s.off]}>
+            <Text style={s.buttonText}>{sending ? 'Asking…' : 'Ask again'}</Text>
           </Pressable>
         </>
       )}

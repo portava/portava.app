@@ -2077,7 +2077,8 @@ describe("payout eligibility is current and bound to the recorded provider", () 
       const before = left();
       pastLease(w);
       const again = await part();
-      assert.deepEqual([again.httpStatus, again.body["error"]], [409, "prior_payout_review"]);
+      // Asked for before the payout, nobody knows how it ended. The answer says so, and support's screen keeps it open.
+      assert.deepEqual([again.httpStatus, again.body["error"], again.body["unresolved"]], [409, "prior_payout_review", state === "requested" ? "refund_outcome_unknown" : undefined]);
       assert.equal(asked, 0);
       assert.deepEqual(left(), before);
     });
