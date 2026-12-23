@@ -74,13 +74,40 @@ describe('a plan refresh while editing', () => {
     </SafeAreaProvider>
   );
   const versioned = { ...plan, items: [{ ...plan.items[0], tripId: 'trip', updatedAt: '2030-01-01T00:00:00Z' }] };
-  async function interruptedEdit() {
+  async function openEdit() {
     const buffer = { current: null };
     const view = await render(section(jest.fn().mockResolvedValue(versioned), false, buffer));
     await fireEvent.press(await screen.findByLabelText('Options for Museum'));
     await fireEvent.press(await screen.findByText('Edit / Reschedule'));
     await fireEvent.changeText(await screen.findByLabelText('Title'), 'Museum at noon');
     await fireEvent.changeText(screen.getByLabelText('Notes'), 'Meet outside');
+    return { view, buffer };
+  }
+  it('keeps typing visible but prevents stale saves until the user reloads the revised stop', async () => {
+    const { view, buffer } = await openEdit();
+    const revised = { ...versioned.items[0], title: 'Gallery', updatedAt: '2030-01-02T00:00:00Z' };
+    await view.rerender(section(jest.fn().mockResolvedValue({ canEdit: true, items: [revised] }), false, buffer));
+    expect(await screen.findByText(/This stop changed/)).toBeTruthy();
+    expect(screen.getByDisplayValue('Meet outside')).toBeTruthy();
+    expect(screen.getByLabelText('Save changes').props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(screen.getByText('Discard my edits and reload'));
+    expect(await screen.findByDisplayValue('Gallery')).toBeTruthy();
+    expect(screen.queryByDisplayValue('Meet outside')).toBeNull();
+    expect(buffer.current).toMatchObject({ updatedAt: revised.updatedAt });
+  });
+  it.each(['removed', 'read-only'])('explains why an active edit closed when the stop became %s', async reason => {
+    const { view, buffer } = await openEdit();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      await view.rerender(section(jest.fn().mockResolvedValue({ canEdit: reason === 'removed',
+        items: reason === 'removed' ? [] : versioned.items }), false, buffer));
+      expect(alert).toHaveBeenCalledWith('Edit closed', expect.any(String));
+      expect(screen.queryByDisplayValue('Meet outside')).toBeNull();
+      expect(buffer.current).toBeNull();
+    } finally { alert.mockRestore(); }
+  });
+  async function interruptedEdit() {
+    const { view, buffer } = await openEdit();
     await view.rerender(<></>);
     expect(screen.queryByDisplayValue('Meet outside')).toBeNull();
     expect(buffer.current).toBeTruthy();

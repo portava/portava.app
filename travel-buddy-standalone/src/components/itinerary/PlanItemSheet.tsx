@@ -103,12 +103,13 @@ const CAT_OPTIONS: { value: TripPlanCategory; label: string }[] = [
 // ── Edit form ─────────────────────────────────────────────────────────────────
 
 function EditForm({
-  item, tripId, onSaved, onCancel, editBuffer, resume, viewer,
+  item, tripId, onSaved, onCancel, editBuffer, resume, viewer, onReloadRevision,
 }: {
   item: TripPlanItem;
   tripId: string;
   editBuffer?: PlanEditBuffer;
   resume?: PlanEditDraft | null;
+  onReloadRevision?: () => void;
   viewer: string;
   onSaved: (updated: TripPlanItem) => void;
   onCancel: () => void;
@@ -143,6 +144,7 @@ function EditForm({
   const selectedCat = CAT_OPTIONS.find((c) => c.value === category) ?? CAT_OPTIONS[0];
 
   const handleSave = async () => {
+    if (onReloadRevision) return;
     if (!title.trim()) { setErr('Title is required'); return; }
     setErr('');
     setSubmitting(true);
@@ -175,6 +177,16 @@ function EditForm({
         </Pressable>
       </View>
 
+      {onReloadRevision && (
+        <View>
+          <Text accessibilityRole="alert" style={ef.error}>
+            This stop changed while you were editing. Copy any text you want to keep before reloading. Saving is paused.
+          </Text>
+          <Pressable accessibilityRole="button" onPress={onReloadRevision}>
+            <Text style={ef.sectionLabel}>Discard my edits and reload</Text>
+          </Pressable>
+        </View>
+      )}
       <Text style={ef.label}>Title</Text>
       <TextInput accessibilityLabel="Title" style={ef.input} value={title} onChangeText={setTitle} placeholderTextColor={color.faint} />
 
@@ -257,7 +269,7 @@ function EditForm({
 
       {err ? <Text accessibilityRole="alert" style={ef.error}>{err}</Text> : null}
 
-      <Pressable style={[ef.saveBtn, submitting && ef.saveBtnDim]} accessibilityRole="button" accessibilityLabel="Save changes" accessibilityState={{ disabled: submitting, busy: submitting }} onPress={handleSave} disabled={submitting}>
+      <Pressable style={[ef.saveBtn, (submitting || !!onReloadRevision) && ef.saveBtnDim]} accessibilityRole="button" accessibilityLabel="Save changes" accessibilityState={{ disabled: submitting || !!onReloadRevision, busy: submitting }} onPress={handleSave} disabled={submitting || !!onReloadRevision}>
         <Text style={ef.saveText}>{submitting ? 'Saving…' : 'Save Changes'}</Text>
       </Pressable>
     </View>
@@ -269,6 +281,7 @@ function EditForm({
 export interface PlanItemSheetProps {
   editBuffer?: PlanEditBuffer;
   resume?: PlanEditDraft | null;
+  onReloadRevision?: () => void;
   onDiscard?: () => void;
   item: TripPlanItem | null;
   tripId: string;
@@ -287,7 +300,7 @@ export interface PlanItemSheetProps {
 
 export function PlanItemSheet({
   item, tripId, currentUserId, isOwner, canEdit = true, startInEditMode,
-  onClose: close, onUpdated, onRemoved, onSetupSafeReturn, editBuffer, resume, onDiscard,
+  onClose: close, onUpdated, onRemoved, onSetupSafeReturn, editBuffer, resume, onDiscard, onReloadRevision,
 }: PlanItemSheetProps) {
   const onClose = () => { onDiscard?.(); close(); };
   const [editing, setEditing] = useState(false);
@@ -355,7 +368,8 @@ export function PlanItemSheet({
           >
             {editing && canAct ? (
               <EditForm
-                key={item.id}
+                key={JSON.stringify([item.id, item.updatedAt])}
+                onReloadRevision={onReloadRevision}
                 editBuffer={editBuffer}
                 resume={resume}
                 viewer={currentUserId}

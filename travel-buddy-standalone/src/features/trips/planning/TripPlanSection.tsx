@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
-  View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet, Platform, findNodeHandle, Animated, Modal,
+  Alert, View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet, Platform, findNodeHandle, Animated, Modal,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -288,6 +288,7 @@ export function TripPlanSection({
   const [activeCat, setActiveCat] = useState<TripPlanCategory | 'all'>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('timeline');
   const [showWarningsOnly, setShowWarningsOnly] = useState(false);
+  const [revision, setRevision] = useState<TripPlanItem | null>(null);
   const [resume, setResume] = useState<PlanEditDraft | null>(null);
   const [detailItem, setDetailItem] = useState<TripPlanItem | null>(null);
   const [detailStartInEditMode, setDetailStartInEditMode] = useState(false);
@@ -320,7 +321,11 @@ export function TripPlanSection({
       setRefreshFailed(true);
       return;
     }
-    if (denied && editBuffer) editBuffer.current = null;
+    if (denied && editBuffer?.current) {
+      editBuffer.current = null;
+      Alert.alert('Edit closed', 'This stop is no longer available to edit.');
+    }
+    setRevision(null);
     setResume(null);
     loadedFor.current = null;
     setRefreshFailed(false);
@@ -337,12 +342,16 @@ export function TripPlanSection({
     const stop = result.items.find(row => row.id === pending.id);
     if (!result.canEdit || !stop || stop.tripId !== tripId || pending.tripId !== tripId ||
         pending.viewer !== currentUserId || (!isOwner && stop.creatorId !== currentUserId) ||
-        !stop.updatedAt || stop.updatedAt !== pending.updatedAt || isPendingInvite) {
+        !stop.updatedAt || (reopening && stop.updatedAt !== pending.updatedAt) || isPendingInvite) {
+      if (!reopening) Alert.alert('Edit closed', stop ? 'This stop is no longer available to edit.' : 'This stop was removed.');
+      setRevision(null);
       editBuffer.current = null;
       setResume(null);
       setDetailItem(null);
       setDetailStartInEditMode(false);
-    } else if (reopening) {
+    } else if (!reopening) {
+      setRevision(stop.updatedAt !== pending.updatedAt ? stop : null);
+    } else {
       setResume(pending);
       setDetailItem(stop);
       setDetailStartInEditMode(true);
@@ -727,7 +736,17 @@ export function TripPlanSection({
       <PlanItemSheet
         editBuffer={editBuffer}
         resume={resume}
-        onDiscard={() => { if (editBuffer) editBuffer.current = null; setResume(null); }}
+        onReloadRevision={revision && revision.id === detailItem?.id ? () => {
+          setResume(null);
+          setDetailItem(revision);
+          setRevision(null);
+        } : undefined}
+        onDiscard={() => {
+          if (revision && revision.id === detailItem?.id) setDetailItem(revision);
+          setRevision(null);
+          if (editBuffer) editBuffer.current = null;
+          setResume(null);
+        }}
         item={detailItem}
         tripId={tripId}
         currentUserId={currentUserId}
