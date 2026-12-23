@@ -171,7 +171,7 @@ import { blockUser } from '../../src/services/blocks.ts';
 import type { ModerationSubjectType } from '../../src/services/moderation.ts';
 import { ReportSheet } from '../../src/components/ReportSheet.tsx';
 import { TripWishlistPicker } from '../../src/components/discovery/TripWishlistPicker.tsx';
-import type { AddToTripPayload } from '../../src/components/discovery/TripWishlistPicker.tsx';
+import type { AddToTripPayload } from '../../src/components/discovery/TripWishlistPicker.tsx'; import { tripPlaceIds } from '../../src/lib/tripPlaceId.ts';
 import {
   prepareForRender,
   zoomRenderBand,
@@ -356,11 +356,11 @@ function rawObjectId(id: string): string {
 function savePayloadForObject(obj: MapObject): AddToTripPayload {
   const c = centroidOf(obj.geometry);
   const precise = precisionRank(obj.privacyClass) >= precisionRank('place_level');
-  // A projected canonical place is saved under its Discovery-SERVED id
-  // (`db/<places.id>`), the key the legacy Discovery path and placeIdBridge
-  // already use — never the bare `places.id`, which would file the same place
-  // under a second key (the saved_places→discovery_places→places bridge).
-  const placeSaveId = placeCardPayload(obj)?.discoveryId ?? null;
+  // A place is saved under its Discovery-SERVED id (`db/<id>`), never the bare id: that files it
+  // twice. A Compass pick has no card payload. The trip map (`role`) draws every saved idea as a
+  // place, an event or gem too, so there the id stays as it is.
+  const [servedId, ...formerIds] = (obj.payload as { role?: unknown } | undefined)?.role ? [null] : tripPlaceIds(obj.id);
+  const placeSaveId = placeCardPayload(obj)?.discoveryId ?? (formerIds.length ? servedId : null);
   return {
     id: placeSaveId ?? rawObjectId(obj.id),
     name: obj.title,

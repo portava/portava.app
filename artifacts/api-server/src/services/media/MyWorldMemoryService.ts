@@ -32,7 +32,7 @@
  * Pre-launch there is no data; every read degrades to an empty, well-formed
  * grouping rather than throwing. A single failing read never sinks the surface.
  */
-import type { SupabaseClient } from "@supabase/supabase-js"; import { gemVisibleFilter, gemVisibleTo } from "../hiddenGems/HiddenGemPrivacyGuard.js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { gemVisibleFilter, gemVisibleTo } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { itemIdForms } from "../../compass/CompassOutcomeEngine.js";
 import {
   buildDerivedMemory,
   loadSuppressions,
@@ -379,7 +379,7 @@ async function buildExperienceMatched(sc: SupabaseClient, ownerId: string): Prom
     for (const r of safeArr(data)) {
       const stage = String(r.stage ?? "");
       if (!MATCHED_STAGES.has(stage) || r.item_id == null) continue;
-      const item = `${r.item_type ?? ""}::${r.item_id}`, id = `myworld:matched::${item}`, receipt = String(r.recommendation_id);
+      const type = String(r.item_type ?? ""), item = `${type}::${itemIdForms({ item_type: type, item_id: String(r.item_id) })[0]}`, id = `myworld:matched::${item}`, receipt = String(r.recommendation_id);
       if (receipts.get(id)?.push(receipt)) continue; // one entry per experience, from its latest outcome: an item gets a new receipt each time it is served
       receipts.set(id, [receipt]);
       out.push({

@@ -66,10 +66,10 @@ interface PlaceCardProps {
    * owner of the screen is the only thing that knows which case it is in — the
    * same rule `rankSurface` already follows.
    */
-  onDismissed?: (placeId: string) => void; /** Id to bookmark, when it is not `place.id`. Null: this is no place to bookmark, so there is no such control. */ saveId?: string | null;
+  onDismissed?: (placeId: string) => void; /** Id to bookmark, when it is not `place.id`. Null: this is no place to bookmark, so there is no such control. */ saveId?: string | null; /** The answer this card came from, and whether its detail sheet is open: see useReadSavedAgain. */ answer?: unknown; sheetOpen?: boolean;
 }
 
-export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDistance = true, rankSurface, onDismissed, saveId = place.id }: PlaceCardProps) {
+export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDistance = true, rankSurface, onDismissed, saveId = place.id, answer, sheetOpen = false }: PlaceCardProps) {
   const [saved, setSaved]               = useState(false);
   const [pickerVisible, setPickerVisible] = useState(false);
   const [savedCount, setSavedCount]     = useState(0);
@@ -166,10 +166,10 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
   const [saveError, setSaveError] = useState(false);
   const itemGeneration = useRef(0);
 
-  const readSaved = useCallback(async (ticket: number) => { if (saveId === null) return;
+  const readSaved = useCallback(async (ticket: number, again = false) => { if (saveId === null) return;
     try {
       const answer = await checkSaved('place', saveId);
-      if (ticket === revision.current && answer.ok !== false) setSaved(answer.saved);
+      if (ticket === revision.current && answer.ok !== false) { setSaved(answer.saved); if (again) setSaveError(false); }
     } catch { /* An unreadable result cannot replace the last confirmed state. */ }
   }, [saveId]);
 
@@ -195,7 +195,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
       unsubscribe(); revision.current++; itemGeneration.current++;
       if (savedCountTimer.current) clearTimeout(savedCountTimer.current);
     };
-  }, [readSaved, refreshSavedCount]);
+  }, [readSaved, refreshSavedCount]); useReadSavedAgain(answer, sheetOpen, () => { if (!saving.current) void readSaved(++revision.current, true); });
 
   const toggleSaved = async () => {
     if (saving.current || saveId === null) return;
@@ -927,3 +927,19 @@ const styles = StyleSheet.create({
 });
 
 export default PlaceCard;
+
+/**
+ * The place can also be saved or removed on its detail sheet, in Compass Picks
+ * or on another screen, while this card stays. So a new answer for the list, and
+ * closing the sheet, ask for the saved state again. What is shown stays until
+ * that is known, and a save that is still running here decides for itself. The
+ * answer also ends the notice of an earlier save that failed.
+ */
+function useReadSavedAgain(answer: unknown, sheetOpen: boolean, read: () => void) {
+  const last = useRef({ answer, sheetOpen });
+  useEffect(() => {
+    const before = last.current;
+    last.current = { answer, sheetOpen };
+    if (before.answer !== answer || (before.sheetOpen && !sheetOpen)) read();
+  }, [answer, sheetOpen]); // eslint-disable-line react-hooks/exhaustive-deps -- `read` is new on each render and is no reason to ask
+}

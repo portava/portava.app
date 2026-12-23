@@ -172,7 +172,7 @@ export const REVOCATION_REASONS = ["user_withdrawn", "consent_withdrawn", "place
 export type RevocationReason = (typeof REVOCATION_REASONS)[number];
 
 export type RevokeResult =
-  | { revoked: true; recommendationId: string; outcomesRemoved: number; weightsReversed: Record<string, number> }
+  | { revoked: true; recommendationId: string; outcomesRemoved: number; weightsReversed: Record<string, number>; outcomesKept?: KeptOutcome[] }
   | { revoked: false; reason: "db_unavailable" | "schema_not_applied" | "no_recommendation" | "already_revoked" | "error" };
 
 /**
@@ -204,14 +204,14 @@ export async function revokeServedRecommendation(
     if (!rec) return { revoked: false, reason: "no_recommendation" };
     if ((rec as any).revoked_at) return { revoked: false, reason: "already_revoked" };
 
-    if (useAtomicOutcomes()) return await withdrawAtomicOutcome(db, userId, rec, reason);
-    const { data: outcomes, error: outErr } = await db
-      .from("compass_outcome_events")
-      .select("id, stage, item_type, weight_nudge")
-      .eq("user_id", userId)
-      .eq("recommendation_id", recommendationId);
+    const { data: outcomes, error: outErr } = await db.from("compass_outcome_events")
+      .select("id, recommendation_id, stage, item_type, weight_nudge")
+      .eq("user_id", userId).eq("item_type", rec.item_type).in("item_id", itemIdForms(rec));
     if (outErr) return { revoked: false, reason: "error" };
-    const rows = (outcomes as Array<{ id: string; item_type: string; weight_nudge: number | null }> | null) ?? [];
+    const itemRows = (outcomes as Array<{ recommendation_id: string; stage: OutcomeStage; item_type: string; weight_nudge: number | null }> | null) ?? [];
+    const rows = itemRows.filter((o) => o.recommendation_id === recommendationId);
+    const kept = keptOutcomes(itemRows, recommendationId);
+    if (useAtomicOutcomes()) { const done = await withdrawAtomicOutcome(db, userId, rec, reason); return done.revoked ? { ...done, ...kept } : done; }
 
     // Reverse the recorded nudges, per category, in one read-modify-write.
     const reversal: Record<string, number> = {};
@@ -253,7 +253,7 @@ export async function revokeServedRecommendation(
       .eq("recommendation_id", recommendationId);
     if (markErr) return { revoked: false, reason: "error" };
 
-    return { revoked: true, recommendationId, outcomesRemoved: rows.length, weightsReversed: reversal };
+    return { revoked: true, recommendationId, outcomesRemoved: rows.length, weightsReversed: reversal, ...kept };
   } catch {
     return { revoked: false, reason: "error" };
   }
@@ -373,7 +373,7 @@ export async function recordOutcome(
       .from("compass_outcome_events")
       .select("recommendation_id, stage, occurred_at")
       .eq("user_id", userId)
-      .eq("item_id", rec.item_id)
+      .in("item_id", itemIdForms(rec))
       .eq("item_type", rec.item_type);
     if (historyErr) return { recorded: false, reason: "error" };
     const since = Date.now() - LINK_WINDOW_DAYS * 86_400_000;
@@ -463,7 +463,8 @@ export interface ValueDeliveredReport {
    *
    * Only what was served in the period counts, and only with the outcomes of the
    * period, so the conversion rate never exceeds 1. An outcome of something last
-   * served before the period is in no figure here. A stage that the person had
+   * served before the period is in no figure here. Each stage counts once, with
+   * its points, even where several receipts hold a row of it. A stage that the person had
    * already reached for the item within the last 30 days is not recorded again,
    * so an item served again after that can count as served without an outcome.
    */
@@ -526,7 +527,7 @@ export async function computeValueDelivered(
     );
   }
 
-  const recommendationKey = (r: any) => JSON.stringify([r.user_id, r.item_type, r.item_id]);
+  const recommendationKey = (r: any) => JSON.stringify([r.user_id, r.item_type, itemIdForms(r)[0]]);
   const servedKeys = new Set(servedRead.rows.map(recommendationKey));
   const rows = outcomeRead.rows.filter((r) => servedKeys.has(recommendationKey(r)));
 
@@ -539,6 +540,16 @@ export async function computeValueDelivered(
   for (const r of rows) {
     const stage = r.stage as OutcomeStage;
     if (!(stage in stageCounts)) continue;
+
+    const key = recommendationKey(r);
+    const entry = byRec.get(key) ?? { stages: [], predicted: null };
+    byRec.set(key, entry);
+    if (entry.predicted == null && typeof r.predicted_match === "number") {
+      entry.predicted = r.predicted_match;
+    }
+    if (entry.stages.includes(stage)) continue;
+    entry.stages.push(stage);
+
     const pts = typeof r.stage_value === "number" ? r.stage_value : STAGE_VALUE_POINTS[stage];
     stageCounts[stage]++;
     stagePoints[stage] += pts;
@@ -548,14 +559,6 @@ export async function computeValueDelivered(
     if (!byType[t]) byType[t] = { outcomes: 0, value_points: 0 };
     byType[t].outcomes++;
     byType[t].value_points += pts;
-
-    const key = recommendationKey(r);
-    const entry = byRec.get(key) ?? { stages: [], predicted: null };
-    entry.stages.push(stage);
-    if (entry.predicted == null && typeof r.predicted_match === "number") {
-      entry.predicted = r.predicted_match;
-    }
-    byRec.set(key, entry);
   }
 
   // Prediction calibration across converted recommendations
@@ -622,4 +625,29 @@ export async function forgetAppliedNudges(db: SupabaseClient, userId: string): P
   if (schema.state !== "ready") return false;
   const { error } = await db.from("compass_outcome_events").update({ weight_nudge: null }).eq("user_id", userId);
   return error === null;
+}
+
+/**
+ * The ids one item can be stored under, its own id first. Compass chat registers
+ * a community place under its own id and the cards under `place:<id>`; a gem on a
+ * card is `gem:<id>`. Only for comparing: a stored id keeps the form it was served in.
+ */
+export function itemIdForms(item: { item_id: string; item_type: string }): string[] {
+  const prefix = item.item_type === "place" ? "place:" : item.item_type === "hidden_gem" ? "gem:" : null;
+  if (!prefix || typeof item.item_id !== "string") return [item.item_id];
+  const own = item.item_id.startsWith(prefix) ? item.item_id.slice(prefix.length) : item.item_id;
+  return [own, prefix + own];
+}
+
+/** An outcome of the withdrawn item that stays, because another recommendation carries it. */
+export interface KeptOutcome { recommendationId: string; stage: OutcomeStage }
+
+/**
+ * A repeat on a newer receipt is refused as a duplicate, so withdrawing that
+ * receipt removes nothing. The other receipts were not withdrawn and keep their
+ * outcomes and weight steps; the answer names them, so the caller can withdraw them.
+ */
+function keptOutcomes(rows: Array<{ recommendation_id: string; stage: OutcomeStage }>, withdrawn: string): { outcomesKept?: KeptOutcome[] } {
+  const others = rows.filter((o) => o.recommendation_id !== withdrawn);
+  return others.length === 0 ? {} : { outcomesKept: others.map((o) => ({ recommendationId: o.recommendation_id, stage: o.stage })) };
 }

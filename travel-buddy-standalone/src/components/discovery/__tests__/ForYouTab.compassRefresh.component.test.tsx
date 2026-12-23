@@ -4,8 +4,10 @@
  *   - Save on a Compass place uses the id the saves service knows, on the card
  *     and on the sheet; a pick that is not a place offers no place bookmark;
  *   - a background answer with the same picks and new receipts keeps the cards:
- *     an open menu stays open and sends the new receipt, nothing is read again,
- *     and screen reader focus still finds the next card after a hide.
+ *     an open menu stays open and sends the new receipt, and screen reader focus
+ *     still finds the next card after a hide;
+ *   - a place saved elsewhere, in Picks or on the sheet, shows as saved on its
+ *     card: the state is read again and stays as it is until the answer is in.
  *
  * Run with: pnpm test:component
  */
@@ -177,13 +179,86 @@ describe('the same picks under new receipts', () => {
       await view.unmount();
     });
 
-  it('do not read the saved state again', async () => {
+  const savedNow = (name: string) => screen.queryByRole('button', { name: `Remove ${name} from saved` }) !== null;
+  /** From now on each read waits until the test answers it. */
+  function holdReads() {
+    const answers: Array<(saved: boolean | null) => Promise<void>> = [];
+    mockCollections.checkSaved.mockClear();
+    mockCollections.checkSaved.mockImplementation(() => new Promise(resolve => answers.push(async saved => {
+      resolve({ ok: saved !== null, saved: saved === true, collectionIds: [] }); await settle();
+    })));
+    return answers;
+  }
+
+  it('read the saved state again, and show the last one until the answer is in', async () => {
     const { view, refresh } = await open();
     await fireEvent.press(screen.getByRole('button', { name: 'Save Noodles' })); await settle();
-    mockCollections.checkSaved.mockClear();
+    await fireEvent.press(more()[0]!);
+    const answers = holdReads();
     await refresh();
-    expect(screen.getByRole('button', { name: 'Remove Noodles from saved' })).toBeTruthy();
-    expect(mockCollections.checkSaved).not.toHaveBeenCalled();
+    expect(mockCollections.checkSaved.mock.calls).toEqual([['place', A], ['place', B]]);
+    expect([savedNow('Noodles'), savedNow('Bakery')]).toEqual([true, false]);
+    // Bakery was saved in Picks, Noodles removed there. The open menu is not disturbed.
+    await answers[0]!(false); await answers[1]!(true);
+    expect([savedNow('Noodles'), savedNow('Bakery')]).toEqual([false, true]);
+    expect(screen.queryByText('Feedback')).toBeTruthy();
+    await view.unmount();
+  });
+
+  it('keep the last saved state when it cannot be read again', async () => {
+    const { view, refresh } = await open();
+    await fireEvent.press(screen.getByRole('button', { name: 'Save Noodles' })); await settle();
+    const answers = holdReads();
+    await refresh();
+    await answers[0]!(null); await answers[1]!(null);
+    expect([savedNow('Noodles'), savedNow('Bakery')]).toEqual([true, false]);
+    await view.unmount();
+  });
+
+  it('drop the notice of a failed save once the state is known again, so it does not ask to remove the place', async () => {
+    const { view, refresh } = await open();
+    mockCollections.saveItem.mockImplementationOnce(async () => false);
+    await fireEvent.press(screen.getByRole('button', { name: 'Save Noodles' })); await settle();
+    const notice = () => screen.queryByText('Bookmark update could not be confirmed. Tap to try again.') !== null;
+    expect([savedNow('Noodles'), notice()]).toEqual([false, true]);
+    // Unreadable: nothing is known, the notice stays. Then it was saved in Picks.
+    let answers = holdReads();
+    await refresh();
+    await answers[0]!(null);
+    expect(notice()).toBe(true);
+    answers = holdReads();
+    await refresh();
+    await answers[0]!(true);
+    expect([savedNow('Noodles'), notice()]).toEqual([true, false]);
+    await view.unmount();
+  });
+
+  it('leave a save that is still running alone, and a late answer does not undo it', async () => {
+    const { view, refresh } = await open();
+    let acknowledge!: (ok: boolean) => void;
+    mockCollections.saveItem.mockImplementationOnce(() => new Promise(resolve => { acknowledge = resolve; }));
+    await act(async () => { void fireEvent.press(screen.getByRole('button', { name: 'Save Noodles' })); });
+    const answers = holdReads();
+    await refresh();
+    expect(mockCollections.checkSaved.mock.calls).toEqual([['place', B]]);
+    expect(savedNow('Noodles')).toBe(true);
+    // Bakery is read again; a save pressed before the answer wins over it.
+    await fireEvent.press(screen.getByRole('button', { name: 'Save Bakery' })); await settle();
+    await answers[0]!(false);
+    await act(async () => { acknowledge(true); }); await settle();
+    expect([savedNow('Noodles'), savedNow('Bakery')]).toEqual([true, true]);
+    await view.unmount();
+  });
+
+  it('show a place saved on its sheet as saved once the sheet is closed, reading only that card', async () => {
+    const { view } = await open();
+    await fireEvent.press(screen.getByTestId('place-card-place:' + A)); await settle();
+    await fireEvent.press(screen.getByTestId('place-sheet-save')); await settle();
+    const answers = holdReads();
+    await fireEvent.press(screen.getByRole('button', { name: 'Close place details' })); await settle();
+    expect(mockCollections.checkSaved.mock.calls).toEqual([['place', A]]);
+    await answers[0]!(true);
+    expect([savedNow('Noodles'), savedNow('Bakery')]).toEqual([true, false]);
     await view.unmount();
   });
 

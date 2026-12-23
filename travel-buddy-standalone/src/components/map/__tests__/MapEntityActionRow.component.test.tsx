@@ -80,8 +80,8 @@ jest.mock('../../discovery/TripWishlistPicker.tsx', () => {
   const React = require('react');
   const { View } = require('react-native');
   return {
-    TripWishlistPicker: ({ visible }: { visible: boolean }) =>
-      visible ? <View testID="wishlist-picker" /> : null,
+    TripWishlistPicker: ({ visible, place }: { visible: boolean; place: { id: string } | null }) =>
+      visible ? <View testID="wishlist-picker" accessibilityLabel={place?.id} /> : null,
     default: ({ visible }: { visible: boolean }) =>
       visible ? <View testID="wishlist-picker" /> : null,
   };
@@ -105,7 +105,8 @@ import { useBlockUser } from '../../../hooks/useBlockUser.ts';
 import { openInMaps } from '../../../lib/openInMaps.ts';
 import { openDirectThread } from '../../../services/messaging.ts';
 import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
-import type { MapEntity } from '../../../types/mapTypes.ts';
+import { mapObjectToEntity, type MapEntity } from '../../../types/mapTypes.ts';
+import { projectCompassResult } from '../../../features/map/projection/clientProjection.ts';
 import {
   buddyEntity,
   eventEntity,
@@ -303,6 +304,19 @@ describe('MapEntityActionRow', () => {
     await waitFor(() => {
       expect(screen.getByTestId('wishlist-picker')).toBeTruthy();
     });
+  });
+
+  it('saves a Compass place under the id every other card uses for it', async () => {
+    const uuid = 'aaaaaaaa-0000-4000-8000-000000000001';
+    for (const [served, type, savedAs] of [
+      [`place:${uuid}`, 'place', `db/${uuid}`], ['place:editorial-1', 'place', 'editorial-1'], [`gem:${uuid}`, 'hidden_gem', uuid],
+    ]) {
+      const pick = mapObjectToEntity(projectCompassResult({ id: served, type, title: 'Pick', data: { lat: 14.5, lng: 120.9 } })!)!;
+      const view = await render(<MapEntityActionRow entity={{ ...pick, actionCapabilities: ['save'] }} />);
+      await fireEvent.press(screen.getByTestId('map-action-save'));
+      expect(screen.getByTestId('wishlist-picker').props.accessibilityLabel).toBe(savedAs);
+      await view.unmount();
+    }
   });
 
   it('opens ReportSheet when Report is tapped', async () => {

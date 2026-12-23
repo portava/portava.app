@@ -32,6 +32,8 @@ import { Share, Alert } from 'react-native';
 import FullScreenMapScreen from '../index.tsx';
 import { point, MAP_ACTIONS, type MapObject } from '../../../src/types/mapObjects.ts';
 import { mapObjectsToEntities } from '../../../src/types/mapTypes.ts';
+import { buildCompassMapMode } from '../../../src/features/map/compass/compassMapModel.ts';
+import { tripToMapObjects } from '../../../src/features/trips/map/tripMapModel.ts';
 
 const EVENT: MapObject = {
   id: 'event:e1',
@@ -456,6 +458,49 @@ describe('FullScreenMapScreen — §25 save', () => {
     expect(payload.name).toBe('Rooftop set');
     expect(payload.lat).toBeCloseTo(14.5);
     expect(payload.lng).toBeCloseTo(120.9);
+  });
+
+  it('files a Compass place under the id every other card uses for it', async () => {
+    // A pick carries no Discovery id. Under its bare uuid the trip list held the
+    // same place twice. A pick whose id is no community place keeps its bare id.
+    const uuid = 'aaaaaaaa-0000-4000-8000-000000000001';
+    const event = 'eeeeeeee-0000-4000-8000-000000000002';
+    const at = { lat: 14.5, lng: 120.9 };
+    const { objects } = buildCompassMapMode([
+      { id: uuid, title: 'Noodles', kind: 'place', ...at },
+      { id: 'editorial-1', title: 'Market', kind: 'place', ...at },
+      { id: event, title: 'Night show', kind: 'event', ...at },
+    ]);
+    const onAction = await selectAndGetAction('event:e1');
+    const savedAs: Record<string, string> = {};
+    for (const pick of objects) {
+      await act(async () => { onAction('save', pick); });
+      const payload = JSON.parse(screen.getByTestId('wishlist-payload').props.children as string);
+      savedAs[payload.name] = payload.id;
+    }
+    expect(savedAs).toEqual({ Noodles: `db/${uuid}`, Market: 'editorial-1', 'Night show': event });
+  });
+
+  it('keeps the id a saved idea has on the trip map, which may be an event or a gem', async () => {
+    // The trip map draws every saved idea and Compass alternative as a place. An
+    // event filed as `db/<its id>` would name a community place that does not exist.
+    const event = 'eeeeeeee-0000-4000-8000-000000000002';
+    const place = 'aaaaaaaa-0000-4000-8000-000000000001';
+    const at = { lat: 14.5, lng: 120.9 };
+    const ideas = tripToMapObjects({
+      tripId: 't1',
+      savedIdeas: [{ id: event, title: 'Night show', ...at }, { id: `db/${place}`, title: 'Noodles', ...at }],
+      compassAlternatives: [{ id: event, title: 'Late show', ...at }],
+    });
+    expect(ideas.map((o) => o.kind)).toEqual(['place', 'place', 'place']);
+    const onAction = await selectAndGetAction('event:e1');
+    const savedAs: Record<string, string> = {};
+    for (const idea of ideas) {
+      await act(async () => { onAction('save', idea); });
+      const payload = JSON.parse(screen.getByTestId('wishlist-payload').props.children as string);
+      savedAs[payload.name] = payload.id;
+    }
+    expect(savedAs).toEqual({ 'Night show': event, Noodles: `db/${place}`, 'Late show': event });
   });
 
   it('withholds coordinates for an approximate object', async () => {

@@ -348,6 +348,16 @@ describe("§31 media + trip-crew + outcome groups", () => {
     assert.equal(new Set(all.map((e) => e.id)).size, 3);
   });
 
+  it("a place or gem that was served under two forms of its id is one experience with one id, whichever was served", async () => {
+    for (const [type, prefix] of [["place", "place:"], ["hidden_gem", "gem:"]] as const) {
+      const rows = [outcome("o2", "rec-2", type, "u-1", "made_memory", 1), outcome("o1", "rec-1", type, `${prefix}u-1`, "went", 3)];
+      for (const compass_outcome_events of [rows, rows.slice(0, 1), rows.slice(1)]) {
+        const matched = groupEntries(await buildMyWorldMemory(makeSc({ compass_outcome_events }), ALICE), "experience_matched_expectation");
+        assert.deepEqual(matched.map((e) => e.subjectId), [`${type}::u-1`]);
+      }
+    }
+  });
+
   it("a forgotten experience stays hidden after it is recommended again, also when it was forgotten by its recommendation", async () => {
     const compass_outcome_events = [outcome("o2", "rec-2", "event", "e-1", "made_memory", 1), outcome("o1", "rec-1", "event", "e-1", "went", 3)];
     const [entry] = groupEntries(await buildMyWorldMemory(makeSc({ compass_outcome_events }), ALICE), "experience_matched_expectation");

@@ -68,6 +68,7 @@ function makeDb(store: Store, opts: { absent?: boolean } = {}) {
         return b;
       },
       eq(c: string, v: any) { rows = rows.filter((r) => r[c] === v); return b; },
+      in(c: string, vs: any[]) { rows = rows.filter((r) => vs.includes(r[c])); return b; },
       gte() { return b; }, order() { return b; }, limit(n: number) { rows = rows.slice(0, n); return b; },
       maybeSingle() { return Promise.resolve(failure ? { data: null, error: failure } : { data: rows[0] ?? null, error: null }); },
       then(res: any) {
@@ -270,17 +271,74 @@ describe("lineage — recording carries provenance, revocation follows it", () =
       }
     });
 
-    it("withdrawing the counted receipt frees the outcome; a refused repeat leaves nothing to reverse", async () => {
+    it("withdrawing a receipt whose repeat was refused names the outcome that stays, and withdrawing that one frees it", async () => {
       store.served = [serve("r1", 60), serve("r2", 60), serve("r3", 60)];
       await record("r1", "viewed");
       await record("r2", "viewed");
       assert.deepEqual(await revokeServedRecommendation(makeDb(store), USER, "r2", "user_withdrawn"),
-        { revoked: true, recommendationId: "r2", outcomesRemoved: 0, weightsReversed: {} });
+        { revoked: true, recommendationId: "r2", outcomesRemoved: 0, weightsReversed: {},
+          outcomesKept: [{ recommendationId: "r1", stage: "viewed" }] });
       assert.equal(weight(), -1);
-      await revokeServedRecommendation(makeDb(store), USER, "r1", "user_withdrawn");
+      assert.deepEqual(await revokeServedRecommendation(makeDb(store), USER, "r1", "user_withdrawn"),
+        { revoked: true, recommendationId: "r1", outcomesRemoved: 1, weightsReversed: { nightlife: 1 } });
       assert.equal(weight(), 0);
       assert.equal((await record("r3", "viewed")).recorded, true);
       assert.equal(weight(), -1);
+    });
+
+    it("a withdrawal also names what stays when it removes an outcome of its own, and never another item's or person's", async () => {
+      store.served = [serve("r1", 60), serve("r2", 40)];
+      await record("r1", "viewed");
+      await record("r2", "went");
+      const row = { ...store.outcomes[0]!, stage: "returned" };
+      store.outcomes.push({ ...row, id: "x1", item_id: "place-2" }, { ...row, id: "x2", item_type: "event" }, { ...row, id: "x3", user_id: "bb000000-0000-4000-8000-000000000002" });
+      assert.deepEqual(await revokeServedRecommendation(makeDb(store), USER, "r2", "user_withdrawn"),
+        { revoked: true, recommendationId: "r2", outcomesRemoved: 1, weightsReversed: { nightlife: -1 },
+          outcomesKept: [{ recommendationId: "r1", stage: "viewed" }] });
+      assert.deepEqual(store.outcomes.map(o => o.id).slice(1), ["x1", "x2", "x3"]);
+    });
+
+    it("the atomic withdrawal names the outcome that stays too, and changes nothing when that cannot be read", async t => {
+      const prior = process.env.COMPASS_ATOMIC_OUTCOMES;
+      t.after(() => { if (prior === undefined) delete process.env.COMPASS_ATOMIC_OUTCOMES; else process.env.COMPASS_ATOMIC_OUTCOMES = prior; });
+      store.served = [serve("r1", 60), serve("r2", 60)];
+      await record("r1", "viewed");
+      process.env.COMPASS_ATOMIC_OUTCOMES = "1";
+      const db = makeDb(store);
+      let calls = 0;
+      db.rpc = async () => { calls++; return { data: { state: "withdrawn", removed: 0, reversal: {} }, error: null }; };
+      assert.deepEqual(await revokeServedRecommendation(db, USER, "r2", "user_withdrawn"),
+        { revoked: true, recommendationId: "r2", outcomesRemoved: 0, weightsReversed: {}, outcomesKept: [{ recommendationId: "r1", stage: "viewed" }] });
+      const from = db.from;
+      const failed: any = { select: () => failed, eq: () => failed, in: () => failed, limit: () => failed, then: (done: any) => done({ data: null, error: { message: "down" } }) };
+      db.from = (table: string) => table === "compass_outcome_events" ? failed : from(table);
+      assert.deepEqual(await revokeServedRecommendation(db, USER, "r2", "user_withdrawn"), { revoked: false, reason: "error" });
+      assert.equal(calls, 1);
+    });
+
+    // Chat registers a community place under its bare id, cards under `place:<id>`.
+    it("one place or gem served under both of its id forms is one item; stored ids keep their form", async () => {
+      const id = "11111111-0000-4000-8000-000000000001";
+      for (const [type, prefix] of [["place", "place:"], ["hidden_gem", "gem:"]] as const) {
+        for (const [first, second] of [[id, prefix + id], [prefix + id, id]] as const) {
+          store = { served: [serve("r1", 60, { item_type: type, item_id: first }), serve("r2", 60, { item_type: type, item_id: second })],
+            outcomes: [], prefs: [{ user_id: USER, category_weights: {} }] };
+          const viewed = (recommendationId: string) => recordOutcome(makeDb(store), USER, { recommendationId, stage: "viewed" });
+          assert.equal((await viewed("r1")).recorded, true);
+          assert.equal((await viewed("r2")).reason, "duplicate", second);
+          assert.deepEqual(store.outcomes.map(o => o.item_id), [first]);
+          assert.equal(store.prefs[0]!.category_weights[type], -1);
+          assert.deepEqual((await revokeServedRecommendation(makeDb(store), USER, "r2", "user_withdrawn") as any).outcomesKept,
+            [{ recommendationId: "r1", stage: "viewed" }]);
+        }
+      }
+    });
+
+    it("the same text under another type is another item", async () => {
+      store.served = [serve("r1", 60, { item_type: "event", item_id: "place:1" }), serve("r2", 60, { item_type: "event", item_id: "1" })];
+      for (const recommendationId of ["r1", "r2"]) {
+        assert.equal((await recordOutcome(makeDb(store), USER, { recommendationId, stage: "viewed" })).recorded, true);
+      }
     });
 
     it("an unreadable history records nothing instead of risking a second step", async () => {
@@ -292,7 +350,7 @@ describe("lineage — recording carries provenance, revocation follows it", () =
         const select = query.select;
         query.select = (cols: string) => {
           if (!cols.includes("stage")) return select(cols);
-          const failed: any = { eq: () => failed, limit: () => failed, then: (done: any) => done({ data: null, error: { message: "down" } }) };
+          const failed: any = { eq: () => failed, in: () => failed, limit: () => failed, then: (done: any) => done({ data: null, error: { message: "down" } }) };
           return failed;
         };
         return query;

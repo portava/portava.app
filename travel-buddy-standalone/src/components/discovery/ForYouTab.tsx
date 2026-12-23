@@ -139,7 +139,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   const [sharing, setShareItem] = useState<ForYouItem | null>(null);
   const [explaining, setExplaining] = useState<ForYouItem | null>(null); const [failure, setFailure] = useState<{ key: ForYouItem | string; message: string; viewer: unknown } | null>(null); const clearFailure = (item: ForYouItem) => setFailure(last => last?.key === markKey(item) ? null : last); const whyOpener = useRef<RefObject<View | null> | null>(null);
   const current = (row: ForYouItem | null) => row?.kind === 'compass' && !items.includes(row) ? null : row;
-  const detail = current(selected)?.place ?? null;
+  const detail = current(selected)?.place ?? null; const sheetCard = selected && detail ? cardKey(selected) : null;
   const shareItem = current(sharing);
   const whyItem = current(explaining);
   const whyId = whyItem?.kind === 'compass' ? whyItem.item.recommendationToken ?? whyItem.item.id : null;
@@ -442,7 +442,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
               ) : null}
 
               <PlaceCard
-                place={item.place} saveId={saveIdOf(item)}
+                place={item.place} saveId={saveIdOf(item)} answer={rows} sheetOpen={sheetCard === cardKey(item)}
                 rankSurface={rankSurfaceFor(item)}
                 onPress={() => { if (canAct() && !openOwnPage(item)) setDetail(item); }}
                 onAddToPlan={() => canAct() && onAddToPlan({

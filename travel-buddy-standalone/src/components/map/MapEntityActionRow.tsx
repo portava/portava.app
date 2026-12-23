@@ -51,7 +51,7 @@ import { useBlockUser } from '../../hooks/useBlockUser.ts'; import { forThisAcco
 import { usePlanPicker } from '../PlanPickerController.tsx';
 import { useOptionalMapStore } from '../../stores/mapStore.tsx';
 import { TripWishlistPicker } from '../discovery/TripWishlistPicker.tsx';
-import type { AddToTripPayload } from '../discovery/TripWishlistPicker.tsx';
+import type { AddToTripPayload } from '../discovery/TripWishlistPicker.tsx'; import { tripPlaceIds } from '../../lib/tripPlaceId.ts';
 import { ReportSheet } from '../ReportSheet.tsx';
 import {
   type MapObject,
@@ -211,11 +211,11 @@ function getEntitySubjectId(entity: MapEntity): string {
         break;
       }
       case 'place': {
-        // The Discovery-SERVED id (`db/<places.id>`): the same key the legacy
-        // DiscoveryPlace envelope below saves under, so a place saved from a
-        // projected pin and one saved from the legacy path are ONE save.
-        const p = placeCardPayload(obj);
+        // The Discovery-SERVED id (`db/<places.id>`), as the legacy envelope below
+        // has it: ONE save. A Compass place has no card payload, only `place:<id>`.
+        const p = placeCardPayload(obj); const [servedId, ...formerIds] = tripPlaceIds(obj.id);
         if (p) return p.discoveryId;
+        if (formerIds.length) return servedId;
         break;
       }
       default:

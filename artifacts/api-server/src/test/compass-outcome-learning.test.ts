@@ -94,6 +94,7 @@ function makeFakeClient(store: Record<string, Row[]> = {}) {
         }
         if (prop === "limit") return (n: number) => { _limit = n; return b; };
         if (prop === "eq")  return (k: string, v: unknown) => { filters.push((r) => r[k] === v); return b; };
+        if (prop === "in")  return (k: string, vs: unknown[]) => { filters.push((r) => vs.includes(r[k])); return b; };
         if (prop === "gte") return (k: string, v: any) => { filters.push((r) => String(r[k] ?? "") >= String(v)); return b; };
         if (prop === "gt")  return (k: string, v: any) => { filters.push((r) => String(r[k] ?? "") > String(v)); return b; };
         if (prop === "insert") {
@@ -472,6 +473,42 @@ describe("value-delivered aggregate", () => {
     const report = await computeValueDelivered(fake.fakeClient, { days: 30 });
     assert.deepEqual([report.served_recommendations, report.recommendations_with_outcomes, report.outcome_conversion_rate], [1, 1, 1]);
     assert.deepEqual([report.prediction.with_prediction, report.prediction.avg_realized, report.prediction.overpredicted], [1, 65, 0]);
+  });
+
+  it("counts a stage once per person and item, however many receipts hold a row of it", async () => {
+    // Rows written before a repeat was refused, and by the atomic writer: one per receipt.
+    const row = (recId: string, itemId: string, stage: "viewed" | "went", over: Row = {}) => ({ id: `${recId}-${stage}`, user_id: USER_ID,
+      recommendation_id: recId, item_id: itemId, item_type: "event", stage, stage_value: STAGE_VALUE_POINTS[stage],
+      predicted_match: null, occurred_at: new Date().toISOString(), ...over });
+    const ten = Array.from({ length: 10 }, (_, i) => seedServedRec(fake.store, { recId: `r${i}`, itemId: "evt" }));
+    // The prediction of a repeated row still counts when the first row has none.
+    fake.store.compass_outcome_events = ten.map((id, i) => row(id, "evt", "viewed", i === 9 ? { predicted_match: 80 } : {}));
+    const once = await computeValueDelivered(fake.fakeClient, { days: 30 });
+    assert.deepEqual([once.stage_counts.viewed, once.value_points_total, once.value_points_by_stage.viewed, once.avg_value_per_converted_recommendation], [1, 1, 1, 1]);
+    assert.deepEqual(once.by_item_type, { event: { outcomes: 1, value_points: 1 } });
+    assert.deepEqual([once.prediction.with_prediction, once.prediction.avg_predicted], [1, 80]);
+
+    // Another stage, another person and another item are counted on their own.
+    seedServedRec(fake.store, { recId: "theirs", itemId: "evt", userId: ADMIN_ID });
+    seedServedRec(fake.store, { recId: "other", itemId: "evt-2" });
+    fake.store.compass_outcome_events.push(row("r3", "evt", "went"), row("theirs", "evt", "viewed", { user_id: ADMIN_ID }), row("other", "evt-2", "viewed"));
+    const all = await computeValueDelivered(fake.fakeClient, { days: 30 });
+    assert.deepEqual([all.stage_counts.viewed, all.stage_counts.went, all.value_points_total], [3, 1, 3 + STAGE_VALUE_POINTS.went]);
+  });
+
+  it("a place or gem served by chat and on a card is one recommendation", async () => {
+    const id = "11111111-0000-4000-8000-000000000001";
+    for (const [itemType, prefix] of [["place", "place:"], ["hidden_gem", "gem:"]] as const) {
+      seed();
+      seedServedRec(fake.store, { recId: "chat", itemId: id, itemType, compassMatch: null });
+      seedServedRec(fake.store, { recId: "card", itemId: prefix + id, itemType });
+      assert.equal((await recordOutcome(fake.fakeClient, USER_ID, { recommendationId: "chat", stage: "viewed" })).recorded, true);
+      assert.equal((await recordOutcome(fake.fakeClient, USER_ID, { recommendationId: "card", stage: "viewed" })).reason, "duplicate");
+      // An earlier version stored the second one too.
+      fake.store.compass_outcome_events!.push({ ...fake.store.compass_outcome_events![0]!, id: "older", recommendation_id: "card", item_id: prefix + id });
+      const report = await computeValueDelivered(fake.fakeClient, { days: 30 });
+      assert.deepEqual([report.served_recommendations, report.recommendations_with_outcomes, report.stage_counts.viewed, report.value_points_total], [1, 1, 1, 1]);
+    }
   });
 
   it("keeps a small conversion rate instead of rounding it to nothing", async () => {
