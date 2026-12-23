@@ -328,7 +328,7 @@ it('a private Compass bookmark survives refused credit, and only the exact visib
     const post=async(path:string,body:object)=>{
       const response=await fetch('http://127.0.0.1:'+address.port+'/api/'+path,{method:'POST',
         headers:{authorization:'Bearer '+viewer.token,'content-type':'application/json'},body:JSON.stringify(body)});
-      const result=await response.json() as {saved?:boolean; recorded?:boolean; reason?:string};
+      const result=await response.json() as {saved?:boolean; recorded?:boolean; reason?:string; revoked?:boolean};
       assert.equal(response.status,200,JSON.stringify(result));
       return result;
     };
@@ -371,7 +371,41 @@ it('a private Compass bookmark survives refused credit, and only the exact visib
       assert.equal((await revoke(unseen)).reason,'already_revoked');
       assert.deepEqual(await scored(),[]);
       assert.deepEqual(await bookmarks(),saved);
+      // Compare every stage independently and as a chain. "liked" after "stayed"
+      // must keep the higher prior score. Leave the chain for an older worker.
+      const {OUTCOME_STAGES,STAGE_VALUE_POINTS,STAGE_FIT_VALUE,computeRealizedScore,computeFitDelta,FIT_DELTA_THRESHOLD}
+        =await import('../../compass/CompassOutcomeEngine.js');
+      const chain=randomUUID();
+      const stages: (typeof OUTCOME_STAGES)[number][]=[];
+      const seed=async (id:string)=>db.exec(`INSERT INTO public.compass_served_recommendations
+        (user_id,item_id,recommendation_id,explanation_key,item_type,first_visible_at,ranking_factors)
+        VALUES('${viewer.id}','${item}','${id}','fixture','place',now(),'{"compassMatch":55}')`);
+      await seed(chain);
+      for(const stage of OUTCOME_STAGES) {
+        const single=randomUUID();
+        await seed(single);
+        stages.push(stage);
+        for(const [id,realized] of [[single,STAGE_FIT_VALUE[stage]],[chain,computeRealizedScore(stages)]] as const) {
+          const delta=computeFitDelta(55,realized)!;
+          const adjust=Math.abs(delta)>=FIT_DELTA_THRESHOLD;
+          assert.deepEqual(await post('compass/outcomes',{recommendationId:id,itemId:item,stage}),{
+            recorded:true,recommendationId:id,predictedMatch:55,realizedScore:realized,fitDelta:delta,weightAdjusted:adjust,
+          });
+          const rows=await db.query(`SELECT stage_value::int AS points,weight_nudge::int AS step,source
+            FROM public.compass_outcome_events WHERE recommendation_id='${id}' AND stage='${stage}'`);
+          assert.deepEqual(rows,[{points:STAGE_VALUE_POINTS[stage],step:adjust?Math.sign(delta):null,source:'client'}]);
+        }
+        assert.equal((await revoke(single)).revoked,true);
+      }
+      assert.equal((await scored()).length,OUTCOME_STAGES.length);
+      const weights=()=>db.query(`SELECT category_weights->'place' AS weight FROM public.compass_user_preferences WHERE user_id='${viewer.id}'`);
+      assert.deepEqual(await weights(),[{weight:3}]);
+      delete process.env.COMPASS_ATOMIC_OUTCOMES;
       await db.exec('DROP FUNCTION public.compass_outcome_transition(uuid,text,text,text,text,text)');
+      assert.deepEqual(await revoke(chain),{revoked:true,recommendationId:chain,outcomesRemoved:8,weightsReversed:{place:-3}});
+      assert.deepEqual(await weights(),[{weight:0}]);
+      assert.deepEqual(await scored(),[]);
+      assert.deepEqual(await bookmarks(),saved);
     } finally {
       if(prior===undefined) delete process.env.COMPASS_ATOMIC_OUTCOMES;
       else process.env.COMPASS_ATOMIC_OUTCOMES=prior;

@@ -36,3 +36,13 @@ Deploy the additive reader before depending on multi-place state in a new client
 - [Strict scan](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/compass-button-integration/strict-final/REPORT.md) still exits 1. Of the [398 previously reviewed targets](/Users/areyouok/build/rumazi-local-qualification-4082/pr832-dec15/compass-button-integration/accessibility.csv), 164 are classified fixed, 211 remain open across 113 files and 23 need fresh source review. Six groups are partly open and seven need re-review. The minor fixes above sit outside that denominator.
 
 All checks were local. Ranking remains in shadow. Live rescue remains off. No RAB release gate changed.
+
+## December 23 rehearsal for recommendation outcomes
+
+A private bookmark and recommendation credit have separate lifetimes. The latter requires the exact visible place recommendation. Neither a later serving of that place nor an item-only save supplies that identity.
+
+The proposed service command locks the recommendation before checking withdrawal, writing an outcome or reversing the recorded ranking adjustment. The proposal lives in the [disposable SQL fixture](../../artifacts/api-server/src/test/db/fixtures/compassOutcomeProposal.sql). The [mounted API and database suite](../../artifacts/api-server/src/test/db/discoveryVisibleServe.db.test.ts) exercises both lock orders, rollback of each writer, duplicate delivery, every stage in isolation and as a chain, and a return to the previous writer. Hosted execution on the combined revision remains required.
+
+Keep COMPASS_ATOMIC_OUTCOMES unset pending database review. The command has no numbered migration. A future cutover must drain both recording and withdrawal on old workers before enabling the setting with value 1 across the fleet. Older writers operate in separate transactions and can overlap the new command. Confirm the service role can execute the command and receives the expected result for a synthetic recommendation. A missing command or a lost response returns an error. Check stored state before retrying.
+
+To revert, stop new outcome writes, drain active commands and restore the previous configuration across the fleet before removing the function. Preserve the outcome rows and their signed weight changes. Removing the function does not repair historical over-adjustments. The proposal also does not serialize unrelated writers of the same preference document.

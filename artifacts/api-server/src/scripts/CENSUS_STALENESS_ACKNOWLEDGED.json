@@ -5125,7 +5125,7 @@
         "travel-buddy-standalone/src/features/trips/shared/tripPanelRead.ts": "21391a6bd3525c8d77d3023ecd2709e354353f6e",
         "artifacts/api-server/src/test/tripKernelFamiliesWiring.test.ts": "175dbf61348cbd01afeb27856b269b373914c6e4",
         "artifacts/api-server/src/test/db/discoveryAudience.postgrest.local.ts": "71a85945ef2aee0c435b7081223ccc425f46a5c9",
-        "artifacts/api-server/src/test/db/discoveryVisibleServe.db.test.ts": "a1cc4c23c90f34299cd5c64695ed6b7f013eabf2",
+        "artifacts/api-server/src/test/db/discoveryVisibleServe.db.test.ts": "6182b90ac176530b56a6770a6b736a4e58ac1707",
         "artifacts/api-server/src/domain/trips/commands/tripInviteResponse.ts": "9e8d5ba3d6817f09e7171fad3d57e2450a8ec219",
         "artifacts/api-server/src/domain/trips/services/ReviewedVenueHours.ts": "1b00e313e3d6838892f586da48cd7871931635aa",
         "artifacts/api-server/src/test/db/rabOfferDevices.db.test.ts": "acd9a0b5552414e5001a47de38c30c76d3e64dd8",
