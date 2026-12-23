@@ -483,6 +483,73 @@ BEGIN
  RETURN NULL;
 END $check$;
 
+-- Only the traveler's own booking exposes the cancellation terms. Do not
+-- return the booking, the decision record, or the Buddy's private details.
+CREATE FUNCTION public.rab_material_change_cancel_preview(p_booking uuid,p_traveler uuid)
+ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $preview$
+DECLARE source_id uuid; seen integer; basis text; kept jsonb;
+BEGIN
+ IF NOT EXISTS (SELECT FROM public.rent_buddy_bookings WHERE id=p_booking AND traveler_id=p_traveler) THEN RETURN NULL; END IF;
+ SELECT id INTO source_id FROM public.rab_material_changes
+  WHERE booking_id=p_booking AND outcome='open' AND initiator<>'traveller';
+ IF FOUND THEN basis:='full';
+ ELSE
+   kept:=public.rab_material_change_kept_basis(p_booking);
+   source_id:=(kept->>'source')::uuid;
+   basis:=coalesce(kept->>'basis','none');
+ END IF;
+ IF source_id IS NOT NULL THEN
+   SELECT max(step_no) INTO seen FROM public.rab_material_change_steps WHERE change_id=source_id;
+   IF seen IS NULL THEN RAISE EXCEPTION 'booking_change_step_unavailable'; END IF;
+ END IF;
+ RETURN jsonb_build_object('changeId',source_id,'step',seen,'basis',basis);
+END $preview$;
+REVOKE ALL ON FUNCTION public.rab_material_change_cancel_preview(uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.rab_material_change_cancel_preview(uuid,uuid) TO service_role;
+
+-- The booking lock is also the first lock in change_open, answer and expiry.
+-- The check and the UPDATE therefore see one order of concurrent decisions.
+CREATE FUNCTION public.rab_material_change_cancel_booking(
+ p_booking uuid, p_traveler uuid, p_change uuid, p_seen_step integer,
+ p_showed_review boolean, p_reason text
+) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $cancel_booking$
+DECLARE b public.rent_buddy_bookings; refusal text; at_time timestamptz; basis text;
+BEGIN
+ SELECT * INTO b FROM public.rent_buddy_bookings WHERE id=p_booking FOR UPDATE;
+ IF NOT FOUND OR p_traveler IS NULL OR b.traveler_id IS DISTINCT FROM p_traveler THEN RETURN 'forbidden'; END IF;
+ IF b.status IS NULL OR b.status NOT IN ('pending','requested','confirmed','scheduled') THEN RETURN 'invalid_transition'; END IF;
+ IF (p_change IS NULL) <> (p_seen_step IS NULL) OR p_seen_step < 1 THEN RETURN 'terms_changed'; END IF;
+ IF p_change IS NOT NULL AND NOT EXISTS (
+   SELECT FROM public.rab_material_changes m JOIN public.rab_material_change_steps s ON s.change_id=m.id
+    WHERE m.id=p_change AND m.booking_id=p_booking AND s.step_no=p_seen_step
+ ) THEN RETURN 'terms_changed'; END IF;
+ refusal:=public.rab_material_change_cancellation_check(p_booking,p_change,p_seen_step,p_showed_review);
+ IF refusal IS NOT NULL THEN RETURN refusal; END IF;
+ -- A wall-clock boundary can pass even while holding the lock. Use the same
+ -- timestamp as the cancellation trigger and refuse any change of meaning.
+ at_time:=clock_timestamp();
+ IF EXISTS (SELECT FROM public.rab_material_changes m WHERE m.booking_id=p_booking AND m.outcome='open' AND m.initiator<>'traveller') THEN
+   basis:='full';
+ ELSE
+   basis:=coalesce(public.rab_material_change_kept_basis(p_booking,at_time)->>'basis','none');
+ END IF;
+ IF basis='full' AND p_change IS NULL THEN RETURN 'terms_changed'; END IF;
+ IF basis='review' AND NOT coalesce(p_showed_review,false) THEN RETURN 'review_required'; END IF;
+ IF basis='review' AND p_change IS NULL THEN RETURN 'review_required'; END IF;
+ IF basis<>'review' AND p_showed_review THEN RETURN 'terms_changed'; END IF;
+ IF p_change IS NOT NULL AND NOT coalesce(p_showed_review,false) AND EXISTS (
+   SELECT FROM public.rab_material_changes m WHERE m.id=p_change AND
+     ((CASE WHEN m.imposed_from_step IS NOT NULL THEN p_seen_step>=m.imposed_from_step ELSE m.initiator<>'traveller' END)
+      IS DISTINCT FROM (basis='full'))
+ ) THEN RETURN 'terms_changed'; END IF;
+ UPDATE public.rent_buddy_bookings SET status='cancelled_by_traveler',cancelled_at=at_time,
+   cancellation_reason=p_reason,updated_at=at_time WHERE id=p_booking AND status=b.status AND traveler_id=p_traveler;
+ IF NOT FOUND THEN RETURN 'invalid_transition'; END IF;
+ RETURN 'cancelled';
+END $cancel_booking$;
+REVOKE ALL ON FUNCTION public.rab_material_change_cancel_booking(uuid,uuid,uuid,integer,boolean,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.rab_material_change_cancel_booking(uuid,uuid,uuid,integer,boolean,text) TO service_role;
+
 -- A no-show cannot be reported while an imposed change waits for its answer or has run out and is not
 -- cancelled yet. The deadline is capped by the start, so before it nobody can have failed to appear,
 -- and after it the booking is to be cancelled with a full basis: a report in between would turn that

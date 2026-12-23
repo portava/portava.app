@@ -138,6 +138,7 @@ export interface BuddyBooking {
   settlementHold?: boolean;
   /** For the payer of every cancelled booking. */
   cancelledPayment?: BuddyCancelledPayment;
+  cancelTerms?: { basis: 'unavailable' } | { basis: 'none'; changeId: null; step: null } | { basis: 'full' | 'review'; changeId: string; step: number };
   /** Only when the Buddy cancelled and money that was taken is still here. */
   moneyBack?: BuddyMoneyBack;
   cashBalanceUsd?: number;
@@ -524,10 +525,11 @@ export async function getBooking(bookingId: string): Promise<ApiResult<{ booking
 export async function cancelBooking(
   bookingId: string,
   reason?: string,
+  cancelTerms?: BuddyBooking['cancelTerms'],
 ): Promise<ApiResult<{ ok: boolean; payment?: BuddyCancelledPayment }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/cancel`, {
     method: 'POST',
-    body: JSON.stringify({ cancellation_reason: reason?.trim() || undefined }),
+    body: JSON.stringify({ cancellation_reason: reason?.trim() || undefined, cancelTerms }),
   }, true);
 }
 

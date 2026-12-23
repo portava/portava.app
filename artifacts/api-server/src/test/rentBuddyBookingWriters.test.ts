@@ -128,3 +128,32 @@ describe("PAY-002 — every booking write is the API's service client", () => {
     for (const name of BOUNDED) assert.ok(!direct.has(name), `the app reaches ${name} through supabase-js`);
   });
 });
+
+import { cancellationPreview, cancelReviewedBooking } from '../services/payments/bookingPayments/reviewedCancellation.js';
+describe('reviewed traveler cancellation', () => {
+  const terms = {basis:'review',changeId:'dd420ec4-0f59-42ed-a52a-71cb856096aa',step:3};
+  type Client = Parameters<typeof cancellationPreview>[0];
+  it('passes the displayed change and step to one atomic operation', async () => {
+    const calls: unknown[] = [];
+    const db = {rpc: async (name: string, args: unknown) => {
+      calls.push([name,args]); return {data: name.endsWith('_preview') ? terms : 'cancelled', error:null};
+    }} as unknown as Client;
+    const view = await cancellationPreview(db,'booking','actor');
+    assert.deepEqual(view,terms);
+    assert.equal(await cancelReviewedBooking(db,'booking','actor',view,'plans'),'cancelled');
+    assert.deepEqual(calls, [
+      ['rab_material_change_cancel_preview',{p_booking:'booking',p_traveler:'actor'}],
+      ['rab_material_change_cancel_booking',{p_booking:'booking',p_traveler:'actor',p_change:terms.changeId,p_seen_step:3,p_showed_review:true,p_reason:'plans'}],
+    ]);
+  });
+  it('never retries an unconfirmed write or submits incomplete terms', async () => {
+    let writes = 0;
+    const db = {rpc: async () => { writes++; throw new Error('reply lost'); }} as unknown as Client;
+    for (const input of [undefined, {basis:'unavailable'}, {...terms,step:0}, {...terms,changeId:null}]) {
+      assert.equal(await cancelReviewedBooking(db,'booking','actor',input,null),'terms_changed');
+    }
+    assert.equal(writes,0);
+    assert.equal(await cancelReviewedBooking(db,'booking','actor',terms,null),'cancel_unconfirmed');
+    assert.equal(writes,1);
+  });
+});

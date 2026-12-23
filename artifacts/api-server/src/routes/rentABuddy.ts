@@ -2501,6 +2501,7 @@ router.get("/rent-a-buddy/bookings", async (req, res) => {
   return res.json({ bookings: (data ?? []).map(mapBooking) });
 });
 
+import { cancellationPreview, cancelReviewedBooking, reviewedCancellationEnabled } from '../services/payments/bookingPayments/reviewedCancellation.js';
 router.get("/rent-a-buddy/bookings/:bookingId", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
@@ -2527,8 +2528,10 @@ router.get("/rent-a-buddy/bookings/:bookingId", async (req, res) => {
     const pilot=await serviceClient.from("rab_trial_booking_outcomes").select("booking_id").eq("booking_id",data.id).eq("traveler_id",auth.user.id).limit(1);
     pilotFeedbackEligible=!pilot.error&&!!pilot.data?.length;
   }
+  const cancelTerms = party.isTraveler && reviewedCancellationEnabled() && CANCELLABLE_STATUSES.includes(data.status)
+    ? await cancellationPreview(serviceClient, bookingId, auth.user.id) : undefined;
   return res.json({
-    booking: { ...mapBooking(stripTravelerPrivateFields(data)), viewerIsTraveler: party.isTraveler, meetingCardViewerId:auth.user.id,pilotFeedbackEligible, ...(cancelledPayment ? { cancelledPayment } : {}), ...(moneyBack ? { moneyBack } : {}) },
+    booking: { ...mapBooking(stripTravelerPrivateFields(data)), ...(cancelTerms ? { cancelTerms } : {}), viewerIsTraveler: party.isTraveler, meetingCardViewerId:auth.user.id,pilotFeedbackEligible, ...(cancelledPayment ? { cancelledPayment } : {}), ...(moneyBack ? { moneyBack } : {}) },
     buddyPrivateVisible: isConfirmed,
     policyText: POLICY_TEXT,
   });
@@ -2635,27 +2638,36 @@ router.post("/rent-a-buddy/bookings/:bookingId/cancel", async (req, res) => {
   // check and the write inseparable; `.select("id")` makes it RETURNING so zero
   // rows is visible. Zero rows means somebody else moved the booking first, so
   // this request cancelled nothing and must not be counted as a cancellation.
-  const { data: cancelledRows, error: cancelErr } = await serviceClient
-    .from("rent_buddy_bookings")
-    .update({
-      status: cancelStatus,
-      cancelled_at: now.toISOString(),
-      cancellation_reason: cancellation_reason ?? null,
-      updated_at: now.toISOString(),
-    })
-    .eq("id", bookingId)
-    .in("status", [...cancellableStatuses])
-    .select("id");
+  const reviewed = reviewedCancellationEnabled();
+  if (isTravelerCancel && (reviewed || req.body?.cancelTerms !== undefined)) {
+    if (!reviewed) return res.status(409).json({ error: 'terms_changed' });
+    const outcome = await cancelReviewedBooking(serviceClient, bookingId, auth.user.id, req.body?.cancelTerms, cancellation_reason);
+    if (outcome !== 'cancelled') {
+      return res.status(outcome === 'forbidden' ? 403 : outcome === 'cancel_unconfirmed' ? 503 : 409).json({ error: outcome });
+    }
+  } else {
+    const { data: cancelledRows, error: cancelErr } = await serviceClient
+      .from("rent_buddy_bookings")
+      .update({
+        status: cancelStatus,
+        cancelled_at: now.toISOString(),
+        cancellation_reason: cancellation_reason ?? null,
+        updated_at: now.toISOString(),
+      })
+      .eq("id", bookingId)
+      .in("status", [...cancellableStatuses])
+      .select("id");
 
-  if (cancelErr) {
-    req.log?.error?.({ err: cancelErr, bookingId }, "cancel: booking update failed");
-    return res.status(500).json({ error: "update_failed", message: "The booking could not be cancelled." });
-  }
-  if (affectedRows(cancelledRows) === 0) {
-    return res.status(409).json({
-      error: "invalid_transition",
-      message: "The booking changed state before this cancellation was applied. Refresh and try again.",
-    });
+    if (cancelErr) {
+      req.log?.error?.({ err: cancelErr, bookingId }, "cancel: booking update failed");
+      return res.status(500).json({ error: "update_failed", message: "The booking could not be cancelled." });
+    }
+    if (affectedRows(cancelledRows) === 0) {
+      return res.status(409).json({
+        error: "invalid_transition",
+        message: "The booking changed state before this cancellation was applied. Refresh and try again.",
+      });
+    }
   }
 
   const stopped = stopPaymentsOf(serviceClient, [bookingId]); recordBookingEvent(serviceClient, req.log, { // asked at once, and the payer's answer waits for it below

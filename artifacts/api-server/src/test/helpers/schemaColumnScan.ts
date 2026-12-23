@@ -895,6 +895,12 @@ export function provenance(): Provenance {
   const leave = "src/test/db/fixtures/tripLeaveProposal.sql";
   if (!declarationsIn(fs.readFileSync(path.join(API_ROOT, leave), "utf8")).functions.has("trip_apply_departure")) throw new Error("Missing leave-trip declaration");
   note(out.functions, "trip_apply_departure", leave);
+  const cancellation = "src/test/db/fixtures/bookingMaterialChangeProposal.sql";
+  const proposed = declarationsIn(fs.readFileSync(path.join(API_ROOT, cancellation), "utf8"));
+  for (const name of ["rab_material_change_cancel_preview", "rab_material_change_cancel_booking"]) {
+    if (!proposed.functions.has(name)) throw new Error("Missing material cancellation declaration " + name);
+    note(out.functions, name, cancellation);
+  }
   provCache = out;
   return out;
 }

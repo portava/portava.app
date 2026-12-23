@@ -589,7 +589,7 @@ this document may make. It is recorded here so it cannot be inherited as silence
 - **`payment_status` transitions.** The enum exists live; no reader, no writer (§1.2).
 - **Refund eligibility.** 501 (`routes/rentABuddy.ts:3220-3225`).
 - **Tax documents.** The earnings route says so to the user's face: *"Tax documents are not
-  available yet"* (`routes/rentABuddy.ts:8751#const taxNote =`). `tax_withheld` in §5.2 is a reserved account type
+  available yet"* (`routes/rentABuddy.ts:8763#const taxNote =`). `tax_withheld` in §5.2 is a reserved account type
   with no writer.
 - **Cash-flow settlement of the cash half.** Deliberately out of ledger scope (§9.2).
 - **Any cash path for contributor rewards.** `intel_qiu_cash_pool` is a declared flag with a
@@ -638,7 +638,7 @@ Recorded because both read as current otherwise.
   Two trees share migration numbers. Read `docs/migrations.md:12-22` before citing a number, and
   cite the baseline dump for what is actually live.
 - **`migrations/2074_rent_buddy_kyc_gate_flag.sql:32-33`** says payments are *"two 501 responses"*;
-  the deposit and full-payment handlers here return 503 (`routes/rentABuddy.ts:2542#return res.status(503)`, `routes/rentABuddy.ts:2552#return res.status(503)`).
+  the deposit and full-payment handlers here return 503 (`routes/rentABuddy.ts:2545#return res.status(503)`, `routes/rentABuddy.ts:2555#return res.status(503)`).
 - **`migrations/0047_rent_buddy.sql`** (root, archived) grants the traveller `FOR ALL USING
   (auth.uid() = traveler_id)` on bookings — which would let a client edit `total_price`. The
   **live** schema does not: `rb_booking_parties` is SELECT-only and `rb_booking_traveler_ins` is

@@ -248,6 +248,31 @@ describe("cancel_count — booking cancellation", () => {
       assert.equal(changes[0]!.payload.cancellation_reason, expected);
     });
   }
+  it("routes reviewed cancellations through the locked write and never falls back on refusal or response loss", async () => {
+    const prior = process.env.RAB_REVIEWED_CANCELLATION;
+    process.env.RAB_REVIEWED_CANCELLATION = "true";
+    try {
+      const terms = { basis: "review", changeId: "dd420ec4-0f59-42ed-a52a-71cb856096aa", step: 3 };
+      for (const [answer, status] of [["terms_changed",409],["review_required",409],["lost",503]] as const) {
+        const fake = makeFakeClient({userId: TRAVELER_ID, bookingStatus: "scheduled"});
+        const writes: unknown[] = [];
+        Object.assign(fake.client, { rpc: async (name: string, args: unknown) => {
+          if (name !== "rab_material_change_cancel_booking") throw new Error("unexpected rpc");
+          writes.push(args);
+          if (answer === "lost") throw new Error("response lost");
+          return {data: answer, error: null};
+        }});
+        const res = await call("POST", `/api/rent-a-buddy/bookings/${BOOKING_ID}/cancel`, fake, {cancelTerms: terms, reason: "plans"});
+        assert.equal(res.status, status);
+        assert.deepEqual(writes, [{p_booking:BOOKING_ID,p_traveler:TRAVELER_ID,p_change:terms.changeId,p_seen_step:3,p_showed_review:true,p_reason:"plans"}]);
+        assert.ok(!fake.updates.some(u => u.table === "rent_buddy_bookings"));
+        assert.ok(!fake.inserts.some(u => u.table === "rent_buddy_booking_events"));
+      }
+    } finally {
+      if (prior === undefined) delete process.env.RAB_REVIEWED_CANCELLATION;
+      else process.env.RAB_REVIEWED_CANCELLATION = prior;
+    }
+  });
   it("increments cancel_count when the BUDDY cancels", async () => {
     const fake = makeFakeClient({
       userId: BUDDY_USER_ID, bookingStatus: "confirmed",

@@ -292,7 +292,7 @@ function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: b
   );
 }
 
-function CancelModal({ visible, payer, onClose, onConfirm }: { visible: boolean; payer: boolean; onClose: () => void; onConfirm: (reason: string) => void }) {
+function CancelModal({ visible, payer, terms, onClose, onConfirm }: { terms?: BuddyBooking['cancelTerms']; visible: boolean; payer: boolean; onClose: () => void; onConfirm: (reason: string) => void }) {
   const [reason, setReason] = useState('');
   return (
     <Modal visible={visible} transparent animationType="slide">
@@ -300,7 +300,10 @@ function CancelModal({ visible, payer, onClose, onConfirm }: { visible: boolean;
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>Cancel booking?</Text>
-          <Text style={modal.sub}>We also ask the payment provider to stop any payment that is still open. Until the provider confirms that, a payment that was already started may still go through. {payer ? 'If you cancel before the service starts, any payment collected through the app qualifies for a full refund. Money taken after you cancel is returned automatically. For money you paid before, ask for a refund on this page after you cancel.' : 'The traveler qualifies for a full refund of any payment collected through the app. It is returned without a request, whenever it was paid. If a refund of it failed or the payment was disputed, our support team checks it first.'}</Text>
+          <Text style={modal.sub}>We also ask the payment provider to stop any payment that is still open. Until the provider confirms that, a payment that was already started may still go through. {terms?.basis === 'review'
+            ? 'A person will review your refund because the service start time is uncertain. A full refund is not guaranteed.'
+            : terms?.basis === 'full' ? 'The changed terms qualify you for a full refund. This does not mean the money has been returned yet.'
+            : payer ? 'If you cancel before the service starts, any payment collected through the app qualifies for a full refund. Money taken after you cancel is returned automatically. For money you paid before, ask for a refund on this page after you cancel.' : 'The traveler qualifies for a full refund of any payment collected through the app. It is returned without a request, whenever it was paid. If a refund of it failed or the payment was disputed, our support team checks it first.'}</Text>
           <TextInput
             style={modal.input}
             value={reason}
@@ -414,7 +417,7 @@ function BookingForViewer() {
   const [confirmBannerVisible, setConfirmBannerVisible] = useState(fromCheckout === '1');
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [safetyOpen, setSafetyOpen] = useState(false);
-  const [cancelVisible, setCancelVisible] = useState(false);
+  const [cancelReview, setCancelReview] = useState<BuddyBooking | null>(null);
   const [addTimeVisible, setAddTimeVisible] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [rebookVisible, setRebookVisible] = useState(false);
@@ -461,7 +464,8 @@ function BookingForViewer() {
   useEffect(() => {
     if (!cancelArrival.current || !booking || booking.id !== id) return;
     cancelArrival.current = false;
-    if (cancellable(booking)) setCancelVisible(true);
+    if (booking.cancelTerms?.basis === 'unavailable') Alert.alert('Refund terms unavailable', 'Refresh this booking before cancelling.');
+    else if (cancellable(booking)) setCancelReview(booking);
     else Alert.alert('Cannot cancel this booking', 'This booking can no longer be cancelled. Its current status is shown on this page.');
   }, [booking, id]);
 
@@ -495,18 +499,25 @@ function BookingForViewer() {
 
   const askForRefund = () => router.push({ pathname: '/(rent-a-buddy)/refund-request' as any, params: { bookingId: id } });
   const handleCancel = async (reason: string) => {
-    if (!booking) return;
+    if (!booking || !cancelReview || cancelReview.id !== booking.id || booking.id !== id || cancelReview.cancelTerms?.basis === 'unavailable') return;
     setCancelling(true);
     const res = booking.quoteVersion && booking.viewerIsTraveler===false
       ? await appointmentAction(booking,booking.status==='requested' ? 'withdraw' : 'release')
+      : cancelReview.cancelTerms ? await cancelBooking(booking.id, reason, cancelReview.cancelTerms)
       : await cancelBooking(booking.id, reason);
     setCancelling(false);
-    setCancelVisible(false);
+    setCancelReview(null);
     if (res.ok) {
       if(userId) await forgetMeetingCard(userId,id).catch(()=>{});
       const fresh = await load(); // read after the cancellation was answered, so it is the later word on the payment
       const payment = fresh ? fresh.cancelledPayment : (res.data as { payment?: unknown } | undefined)?.payment, told = buddyCancelledPaymentText(payment), said = ['Your booking has been cancelled.', told].filter(Boolean).join(' ');
       if (told && !buddyPaymentSettled(payment)) Alert.alert('Booking cancelled', said, [{ text: 'OK' }, { text: 'Ask for a refund', onPress: askForRefund }]); else Alert.alert('Booking cancelled', said);
+    } else if (res.error === 'review_required' || res.error === 'terms_changed') {
+      Alert.alert('Review cancellation again', 'The refund terms changed. Nothing was cancelled. Check the updated terms before deciding.');
+      await load();
+    } else if (res.error === 'cancel_unconfirmed') {
+      Alert.alert('Cancellation not confirmed', 'The request may have gone through. Check the booking before trying again.');
+      await load();
     } else if (!await unanswered(res)) {
       Alert.alert('Error', bookingErrorCopy(res.error));
       if (res.error === 'invalid_transition') await load(); // it moved without us: an earlier reply may have been lost
@@ -844,10 +855,10 @@ function BookingForViewer() {
           {isCancellable && (
             <Pressable
               style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
-              onPress={() => setCancelVisible(true)}
+              onPress={() => booking.cancelTerms?.basis === 'unavailable' ? void load() : setCancelReview(booking)}
             >
               <X size={16} color={color.signal} />
-              <Text style={[styles.actionBtnText, { color: color.signal }]}>Cancel booking</Text>
+              <Text style={[styles.actionBtnText, { color: color.signal }]}>{booking.cancelTerms?.basis === 'unavailable' ? 'Refresh refund terms' : 'Cancel booking'}</Text>
             </Pressable>
           )}
         </View>
@@ -875,8 +886,8 @@ function BookingForViewer() {
       />
 
       <CancelModal
-        visible={cancelVisible} payer={payer}
-        onClose={() => setCancelVisible(false)}
+        key={booking.id} visible={cancelReview?.id === booking.id} payer={payer} terms={cancelReview?.cancelTerms}
+        onClose={() => setCancelReview(null)}
         onConfirm={(reason) => void cancelOnce(() => handleCancel(reason))}
       />
 

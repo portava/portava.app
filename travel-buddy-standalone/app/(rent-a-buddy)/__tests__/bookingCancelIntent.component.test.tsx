@@ -112,3 +112,29 @@ it.each(['completed', 'declined'])('says a %s booking cannot be cancelled instea
     'This booking can no longer be cancelled. Its current status is shown on this page.');
   expect(cancelBooking).not.toHaveBeenCalled();
 });
+
+it('displays manual review and submits exactly the terms shown, then reloads on refusal without retrying', async () => {
+  mockParams = { id: 'bk-1', intent: 'cancel' };
+  const cancelTerms = { basis: 'review' as const, changeId: 'dd420ec4-0f59-42ed-a52a-71cb856096aa', step: 3 };
+  jest.mocked(getBooking).mockResolvedValue({ok: true, data: {booking: {...booking('scheduled'), cancelTerms}}});
+  jest.mocked(cancelBooking).mockResolvedValue({ok: false, error: 'terms_changed'});
+  await render(<BookingDetail />);
+  expect(screen.getByText(/A person will review your refund/)).toBeTruthy();
+  expect(screen.queryByText(/any payment collected through the app qualifies for a full refund/)).toBeNull();
+  const buttons = screen.getAllByText('Cancel booking');
+  await fireEvent.press(buttons[buttons.length - 1]);
+  expect(cancelBooking).toHaveBeenCalledWith('bk-1', '', cancelTerms);
+  expect(cancelBooking).toHaveBeenCalledTimes(1);
+  expect(alert).toHaveBeenCalledWith('Review cancellation again', expect.any(String));
+  expect(getBooking).toHaveBeenCalledTimes(2);
+});
+
+it('offers a refresh rather than cancellation when refund terms cannot be read', async () => {
+  mockParams = { id: 'bk-1', intent: 'cancel' };
+  jest.mocked(getBooking).mockResolvedValue({ok: true, data: {booking: {...booking('scheduled'), cancelTerms: {basis: 'unavailable'}}}});
+  await render(<BookingDetail />);
+  expect(screen.queryByText('Cancel booking?')).toBeNull();
+  await fireEvent.press(screen.getByText('Refresh refund terms'));
+  expect(getBooking).toHaveBeenCalledTimes(2);
+  expect(cancelBooking).not.toHaveBeenCalled();
+});

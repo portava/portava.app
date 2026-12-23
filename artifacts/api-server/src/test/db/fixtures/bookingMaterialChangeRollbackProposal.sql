@@ -49,6 +49,8 @@ DROP FUNCTION public.rab_material_change_start_gate();
 DROP FUNCTION public.rab_material_change_start_block(uuid);
 DROP TRIGGER zz_rab_material_change_on_cancel ON public.rent_buddy_bookings;
 DROP FUNCTION public.rab_material_change_on_cancel();
+DROP FUNCTION public.rab_material_change_cancel_booking(uuid,uuid,uuid,integer,boolean,text);
+DROP FUNCTION public.rab_material_change_cancel_preview(uuid,uuid);
 DROP FUNCTION public.rab_material_change_cancellation_check(uuid,uuid,integer,boolean);
 DROP FUNCTION public.rab_material_change_kept_basis(uuid,timestamptz);
 DROP FUNCTION public.rab_material_change_reserved_refusal(uuid,bigint);

@@ -1179,6 +1179,11 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
   // What the cancellation route and the no-show routes meet, for the tests on a kept full refund below.
   const check = (a: Appointment, change: string | null, seen: number | null, showedReview = false) =>
     r.call<string | null>(r.service, "SELECT public.rab_material_change_cancellation_check($1,$2,$3,$4) v", [a.booking, change, seen, showedReview]);
+  const previewCancel = (a: Appointment, actor: string) =>
+    r.call<Json | null>(r.service, "SELECT public.rab_material_change_cancel_preview($1,$2) v", [a.booking, actor]);
+  const cancelReviewed = (a: Appointment, actor: string, change: string | null, step: number | null, review = false) =>
+    r.call<string>(r.service, "SELECT public.rab_material_change_cancel_booking($1,$2,$3,$4,$5,$6) v",
+      [a.booking, actor, change, step, review, "Changed plans"]);
   const kept = async (a: Appointment, at: string | null = null) =>
     (await r.call<Json | null>(r.service, "SELECT public.rab_material_change_kept_basis($1,$2::timestamptz) v", [a.booking, at])) as Json | null;
   const records = (a: Appointment) => w.root.all<Json>(`SELECT id,outcome,initiator,refund_scope AS scope,refund_reason AS reason,cause,kept_from AS source,decided_by AS by,delivery,
@@ -1212,6 +1217,22 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     return { ...k, change: asked.change as string };
   };
   const IN_THREE_DAYS = "((clock_timestamp() AT TIME ZONE 'UTC')::date+3)";
+
+  it("D4 cancels under the booking lock only for its traveler and the reviewed terms, once", async () => {
+    const {a, traveller, change} = await imposed();
+    const other = randomUUID();
+    assert.equal(await previewCancel(a, other), null);
+    assert.deepEqual(await previewCancel(a, traveller), {basis: "full", changeId: change, step: 2});
+    assert.equal(await cancelReviewed(a, other, change, 2), "forbidden");
+    assert.equal(await cancelReviewed(a, traveller, change, 1), "terms_changed");
+    assert.equal(await cancelReviewed(a, traveller, change, 99), "terms_changed");
+    assert.equal(await cancelReviewed(a, traveller, null, null), "terms_changed");
+    assert.equal((await c.booking(a)).status, "scheduled");
+    assert.equal(await cancelReviewed(a, traveller, change, 2), "cancelled");
+    assert.equal(await cancelReviewed(a, traveller, change, 2), "invalid_transition");
+    assert.equal((await c.record(a)).scope, "full");
+    assert.equal(await w.root.one<string>("SELECT cancellation_reason FROM public.rent_buddy_bookings WHERE id=$1", [a.booking]), "Changed plans");
+  });
 
   it("a traveller who cancels after imposed terms were taken back keeps the full basis, in the window and past its deadline", async () => {
     // 40 paid. The traveller asks for 60, the Buddy sets 65: a cancellation now counts as declining, with a full basis.
@@ -1411,7 +1432,13 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
       await r.call<string | null>(r.service, "SELECT public.rab_material_change_cancellation_check($1,NULL,NULL) v", [span.a.booking]),
       await r.call<string | null>(r.service, "SELECT public.rab_material_change_cancellation_check($1,$2,2) v", [span.a.booking, span.change])],
       ["review_required", null, "review_required", "review_required"]);
-    assert.equal(await span.a.cancel(), 1);
+    const terms = await previewCancel(span.a, span.traveller);
+    assert.ok(terms && !("raised" in terms), JSON.stringify(terms));
+    assert.equal(terms.basis, "review");
+    assert.equal(terms?.changeId, span.change);
+    assert.equal(await cancelReviewed(span.a, span.traveller, null, null), "review_required");
+    assert.equal((await c.booking(span.a)).status, "scheduled");
+    assert.equal(await cancelReviewed(span.a, span.traveller, span.change, Number(terms?.step), true), "cancelled");
     assert.deepEqual((await records(span.a)).map((x) => [x.outcome, x.scope, x.reason, x.source, x.delivery]),
       [["restored", "original_policy", null, null, "not_started"], ["needs_review", "review", "provider_cancelled", span.change, "unknown"]]);
     const reported = await imposed(async (a) => { await ordinary(a, IN_THREE_DAYS, "'14:00'"); return undefined; });
@@ -2079,7 +2106,7 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
       for (const what of relations) assert.equal(await w.root.one<boolean>("SELECT has_table_privilege($1,$2,'SELECT')", [role, what]), false, `${role} may read ${what}`);
     }
     assert.deepEqual((await usable("service_role")).map((f) => f.name),
-      ["rab_material_change_answer", "rab_material_change_cancellation_check", "rab_material_change_expire_due", "rab_material_change_kept_basis", "rab_material_change_open", "rab_material_change_price_in_force", "rab_material_change_start_block"]);
+      ["rab_material_change_answer", "rab_material_change_cancel_booking", "rab_material_change_cancel_preview", "rab_material_change_cancellation_check", "rab_material_change_expire_due", "rab_material_change_kept_basis", "rab_material_change_open", "rab_material_change_price_in_force", "rab_material_change_start_block"]);
     for (const what of relations) {
       assert.equal(await w.root.one<boolean>("SELECT has_table_privilege('service_role',$1,'SELECT')", [what]), true, what);
       assert.equal(await w.root.one<boolean>("SELECT has_table_privilege('service_role',$1,'INSERT,UPDATE,DELETE')", [what]), false, what);
