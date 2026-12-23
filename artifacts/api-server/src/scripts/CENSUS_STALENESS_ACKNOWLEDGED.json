@@ -5074,7 +5074,7 @@
         "artifacts/api-server/src/test/db/fixtures/bookingSupplementaryCaptureRollbackProposal.sql": "dfb051ee4665012e732df2628bbc429836f1f070",
         "artifacts/api-server/src/test/db/fixtures/bookingMaterialChangeFinanceLinkProposal.sql": "b920f0a8894c0dc86f0fe68c6b54729073904612",
         "artifacts/api-server/src/test/db/fixtures/bookingMaterialChangeFinanceLinkRollbackProposal.sql": "9dc4bb9d11ac53c1bea718e5302238931b0a8655",
-        "artifacts/api-server/src/test/db/bookingMaterialChangePolicy.db.test.ts": "af9bf6a51b749212802f1df7c9faf5c492eec3f3",
+        "artifacts/api-server/src/test/db/bookingMaterialChangePolicy.db.test.ts": "5a0de013fdefa20136273d254975520fcb9f4741",
         "artifacts/api-server/src/test/db/fixtures/bookingMaterialChangeProposal.sql": "6783ab6893a1c1bb851a6e83847932ac6afab922",
         "artifacts/api-server/src/test/db/fixtures/bookingMaterialChangeRollbackProposal.sql": "e6748b3323e7163abbbaa2b165210db10f7ef957",
         "artifacts/api-server/src/test/db/bookingCaptureOutcomeProposal.db.test.ts": "c3978345fbc72cfbac985228b5ba5c775835fa9e",

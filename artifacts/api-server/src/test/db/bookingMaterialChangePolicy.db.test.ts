@@ -1221,7 +1221,11 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
   it("a pending delay blocks reviewed cancellation and leaves the appointment scheduled", async () => {
     const {a, traveller} = await c.paidForty();
     await c.delayWaits(a);
-    await assert.rejects(cancelReviewed(a, traveller, null, null), /rescue_review_required/);
+    // BuddyWorld.call returns SQL exceptions as data. Require the exact reason
+    // and verify that neither the booking nor either notification record changed.
+    assert.deepEqual(await cancelReviewed(a, traveller, null, null), { raised: "rescue_review_required" });
+    assert.equal(await w.root.one<number>("SELECT count(*)::int FROM public.buddy_booking_events WHERE booking_id=$1 AND event='cancelled_by_traveler'", [a.booking]), 0);
+    assert.equal(await w.root.one<number>("SELECT count(*)::int FROM public.rab_material_change_cancel_notices WHERE booking_id=$1", [a.booking]), 0);
     assert.equal((await c.booking(a)).status, "scheduled");
   });
 
@@ -1229,8 +1233,8 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     const {a, traveller} = await c.paidForty();
     const claim = () => w.root.all<Json>("SELECT * FROM public.rab_material_change_claim_cancel($1)", [a.booking]);
     const finish = (row: Json) => w.root.one<boolean>("SELECT public.rab_material_change_finish_cancel($1,$2)", [row.id,row.lease]);
-    await assert.rejects(r.call<string>(r.service, "SELECT public.rab_material_change_cancel_booking($1,$2,$3,$4,$5,$6) v",
-      [a.booking, traveller, null, null, false, "Old caller"]), /cancellation_notice_required/);
+    assert.deepEqual(await r.call<string>(r.service, "SELECT public.rab_material_change_cancel_booking($1,$2,$3,$4,$5,$6) v",
+      [a.booking, traveller, null, null, false, "Old caller"]), { raised: "cancellation_notice_required" });
     assert.equal((await c.booking(a)).status, "scheduled");
     assert.equal(await w.root.one<number>("SELECT count(*)::int FROM public.buddy_booking_events WHERE booking_id=$1 AND event='cancelled_by_traveler'", [a.booking]), 0);
     assert.equal(await w.root.one<number>("SELECT count(*)::int FROM public.rab_material_change_cancel_notices WHERE booking_id=$1", [a.booking]), 0);
