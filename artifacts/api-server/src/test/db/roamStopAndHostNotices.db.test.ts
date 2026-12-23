@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 import { exec, HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
+import { bare } from "./proposalFixtures.ts";
 import { age } from "./bookingDecisionsWorld.ts";
 
 type Json = Record<string, any>;
@@ -44,6 +45,38 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
     await w.root.all(fixture("bookingPairedExpiryRehearsal"));
     await w.root.all(draft);
   });
+  it("requires notice removal before recovery rollback and lets a refused worker finish afterwards", async () => {
+    const recovery = fixture("bookingRecoveryRollbackProposal");
+    const installed = await reader();
+    try {
+      await assert.rejects(w.root.all(recovery), {
+        message: "booking_recovery_rollback_refused",
+        detail: "Remove the Roam notice layer before rolling back recovery.",
+      });
+    } finally {
+      await w.root.all("ROLLBACK");
+    }
+    assert.equal(await reader(), installed);
+    const s = await r.stop({ enqueue: false });
+    // Keep every DDL change and worker call on the transaction's own connection.
+    await w.root.all("BEGIN");
+    try {
+      await w.root.all(readFileSync(new URL("../../../../../docs/qualification/rc-notification-cutover/roam-notices-rollback-fixture.sql", import.meta.url), "utf8"));
+      await w.root.all(bare(recovery));
+      assert.equal(await reader(), originalReader);
+      const scope = await w.root.one<Json>("SELECT public.roam_coordinate($1,$2,'proposal','{}')", [s.booker, s.link]);
+      const queued = await w.root.one<Json>("SELECT public.roam_core_enqueue($1,$2,$3)", [s.booker, s.link, JSON.stringify({ checkpoint: scope.checkpoint, scope: scope.scope })]);
+      assert.equal(queued.state, "queued");
+      const lease = randomUUID();
+      const job = await w.root.one<Json>("SELECT public.roam_core_claim($1,$2)", [s.principal, lease]);
+      assert.equal(job.operation, queued.operation);
+      assert.equal(await w.root.one("SELECT public.roam_core_finish_outcome($1,$2,'needs_review',NULL)", [job.operation, lease]), "needs_review");
+    } finally {
+      await w.root.all("ROLLBACK");
+    }
+    assert.equal(await reader(), installed);
+  });
+
   it("N79 refuses a disabled paired trigger and restores it on rollback", async () => {
     const verify = /DO \$verify_notices\$[\s\S]*?\$verify_notices\$;/.exec(draft)?.[0];
     assert.ok(verify);
@@ -138,6 +171,21 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
     assert.deepEqual(await written(s), ["booker:request_revoked", "guest:group_request_stopped"]);
     assert.deepEqual(await seenBy(s), { booker: ["request_revoked"], guest: ["group_request_stopped"], outsider: [] });
   });
+
+  for (const change of ["coordinator", "hosts"]) {
+    it("rechecks approvals after expiry followed by changed " + change, async () => {
+      await flag(true);
+      const s = await r.stop();
+      await age(w, "roam_core_jobs", "operation=$1", [s.operation], 16 * MINUTE);
+      assert.notEqual(await dispatch(s), "submitted");
+      assert.deepEqual((await seenBy(s)).booker, ["request_expired"]);
+      if (change === "coordinator") await w.root.all("DELETE FROM public.roam_trip_coordinators WHERE trip=$1", [s.trip]);
+      else await cohosts(s).add(s.outsider);
+      assert.deepEqual((await s.durable()).consented, []);
+      assert.deepEqual(await written(s), ["booker:request_expired", "guest:group_request_stopped"]);
+      assert.deepEqual(await seenBy(s), { booker: ["request_revoked"], guest: ["group_request_stopped"], outsider: [] });
+    });
+  }
 
   it("N71 coordinator removal after the deadline but before claim requires new approvals, not a simple retry", async () => {
     await flag(true);
@@ -337,7 +385,7 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
         'toStranger',public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,'${stranger}')) ORDER BY d.topic),'[]')
       FROM public.roam_activity_deliveries d WHERE d.outing='${p.outing}')`;
     /** The pair stops for `why`; the claim runs twice, as a second worker's would. */
-    const stopped = (age: string, change = "", revoke = "") => JSON.parse(exec(`BEGIN;
+    const stopped = (age: string, change = "", revoke = "", afterStop = "") => JSON.parse(exec(`BEGIN;
       INSERT INTO public.feature_flags(flag,enabled) VALUES ('roam_activity_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true;
       SET LOCAL session_replication_role=replica;
       INSERT INTO trip_plan_items(id,trip_id,title) VALUES ('${item}','${trip}','Museum');
@@ -365,7 +413,8 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
       SELECT trail_mixed_claim('${principal}',gen_random_uuid());
       SELECT trail_mixed_claim('${principal}',gen_random_uuid());
       RESET ROLE;
-      SELECT jsonb_build_object('reason',(SELECT stopped_for FROM trail_mixed_recoveries WHERE id='${next.id}'),'stopped',${told(next)},'other',${told(first)});
+      ${afterStop}
+      SELECT jsonb_build_object('advice', public.roam_notice_current_topic('request_expired','${next.link}'), 'reason',(SELECT stopped_for FROM trail_mixed_recoveries WHERE id='${next.id}'),'stopped',${told(next)},'other',${told(first)});
       ROLLBACK;`).at(-1)!) as Json;
     const row = (to: string, topic: string) => ({ to, topic, from: "booker", job: true, request: true, shown: true, toStranger: false });
     const cases: [string, string, string, string, string][] = [
@@ -386,6 +435,13 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
       assert.deepEqual(got.stopped, [row("guest", "group_request_stopped"), row("booker", topic)], `${reason}: ${JSON.stringify(got.stopped)}`);
       assert.deepEqual(got.other, [], `${reason}: the completed pair of the same trip was told something`);
     }
+    const approvals = `UPDATE roam_trip_links SET consented=people WHERE id='${next.link}';`;
+    const expired = stopped("16 minutes", approvals);
+    assert.equal(expired.reason, "expired");
+    assert.equal(expired.advice, "request_expired");
+    const removed = stopped("16 minutes", approvals, "", `DELETE FROM roam_trip_coordinators WHERE trip='${trip}';`);
+    assert.equal(removed.reason, "expired");
+    assert.equal(removed.advice, "request_revoked");
     // A pair inside its 15 minutes with nothing wrong is not stopped, and nobody is told anything.
     const waiting = stopped("1 minute");
     assert.deepEqual([waiting.reason, waiting.stopped, waiting.other], [null, [], []]);

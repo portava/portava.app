@@ -6,6 +6,7 @@
 -- person who sent the request is told why it stopped; the other members of the
 -- group are told that it stopped.
 --
+-- Remove these notices before rolling back the recovery fixtures.
 -- It installs ON TOP of Codex's rehearsal fixtures, which it does not change:
 --   src/test/db/fixtures/bookingRoamExpiryRehearsal.sql    (roam_core_jobs.enqueued_at, unsent_reason, roam_end_unsubmitted)
 --   src/test/db/fixtures/bookingPairedExpiryRehearsal.sql  (trail_mixed_recoveries.stopped_for) (required)
@@ -93,17 +94,29 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
 $$;
 REVOKE ALL ON FUNCTION public.roam_notice_addressed(text,uuid,uuid,uuid,integer,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
--- The reader. Two places: the new topics get past the membership check (their
+-- A later coordinator or host change can end approvals after expiry.
+-- Keep the recorded reason intact. Only advise a retry while everyone agrees.
+CREATE FUNCTION public.roam_notice_current_topic(stored text,link_id uuid)
+RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+ SELECT CASE WHEN stored='request_expired' AND NOT EXISTS(
+   SELECT FROM public.roam_trip_links l WHERE l.id=link_id AND l.people <@ l.consented
+ ) THEN 'request_revoked' ELSE stored END
+$$;
+REVOKE ALL ON FUNCTION public.roam_notice_current_topic(text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- The reader also rechecks the expiry advice at display time. The new topics get past the membership check (their
 -- people may have no party and no approvals), and for them the outing notice is
 -- shown only while roam_notice_addressed says so. The old branch of the
 -- membership check cannot keep one alive (review N69).
 DO $patch$
 DECLARE body text; changed text;
+ projection constant text := 'SELECT d.id,d.topic,d.outing object';
  addressed constant text := 'AND (d.request_id IS NULL AND (actor=o.host_id OR actor=ANY(o.cohosts)) OR EXISTS (';
  shown constant text := $s$WHEN 'join_decision' THEN true$s$;
 BEGIN
  body:=pg_get_functiondef('public.roam_activity_rows(uuid,text,integer,uuid[])'::regprocedure);
- IF (length(body)-length(replace(body,addressed,'')))/length(addressed)<>1
+ IF length(body)-length(replace(body,projection,''))<>length(projection)
+    OR (length(body)-length(replace(body,addressed,'')))/length(addressed)<>1
     OR (length(body)-length(replace(body,shown,'')))/length(shown)<>1 THEN
    RAISE EXCEPTION 'roam_activity_rows is not the text this draft was written against';
  END IF;
@@ -116,6 +129,7 @@ BEGIN
      WHEN 'request_unfinished' THEN public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,actor)
      WHEN 'request_review' THEN public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,actor)
      WHEN 'group_request_stopped' THEN public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,actor)$s$);
+ changed:=replace(changed,projection,'SELECT d.id,public.roam_notice_current_topic(d.topic,d.request_id) AS topic,d.outing object');
  EXECUTE changed;
 END $patch$;
 
@@ -151,7 +165,7 @@ CREATE FUNCTION public.roam_notice_unsent_job() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $unsent$
 BEGIN
  IF EXISTS(SELECT FROM public.trail_mixed_recoveries m WHERE m.roam=NEW.operation) THEN RETURN NULL; END IF; -- the pair says why itself
- PERFORM public.roam_notify_stopped(NEW.operation,coalesce(NEW.unsent_reason,'unknown'));
+ PERFORM public.roam_notify_stopped(NEW.operation,coalesce(to_jsonb(NEW)->>'unsent_reason','unknown'));
  RETURN NULL;
 END $unsent$;
 REVOKE ALL ON FUNCTION public.roam_notice_unsent_job() FROM PUBLIC,anon,authenticated,service_role;

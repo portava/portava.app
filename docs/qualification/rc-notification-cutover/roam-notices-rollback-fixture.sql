@@ -22,6 +22,7 @@ DROP FUNCTION public.roam_notify_stopped(uuid,text);
 DO $undo$
 DECLARE
  body text := pg_get_functiondef('public.roam_activity_rows(uuid,text,integer,uuid[])'::regprocedure);
+ projection constant text := 'SELECT d.id,public.roam_notice_current_topic(d.topic,d.request_id) AS topic,d.outing object';
  audience constant text := 'AND (public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,actor) OR d.request_id IS NULL';
  topics constant text := $s$ WHEN 'hosts_changed' THEN public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,actor)
      WHEN 'request_expired' THEN public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,actor)
@@ -30,16 +31,19 @@ DECLARE
      WHEN 'request_review' THEN public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,actor)
      WHEN 'group_request_stopped' THEN public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,actor)$s$;
 BEGIN
- IF length(body)-length(replace(body,audience,'')) <> length(audience)
+ IF length(body)-length(replace(body,projection,'')) <> length(projection)
+    OR length(body)-length(replace(body,audience,'')) <> length(audience)
     OR length(body)-length(replace(body,topics,'')) <> length(topics) THEN
    RAISE EXCEPTION 'Unexpected Roam activity reader, cannot reverse the draft';
  END IF;
+ body := replace(body,projection,'SELECT d.id,d.topic,d.outing object');
  body := replace(replace(body,audience,'AND (d.request_id IS NULL'),topics,'');
  IF position('roam_notice_addressed' in body) > 0 THEN
    RAISE EXCEPTION 'The reader still uses the notice helper';
  END IF;
  EXECUTE body;
 END $undo$;
+DROP FUNCTION public.roam_notice_current_topic(text,uuid);
 DROP FUNCTION public.roam_notice_addressed(text,uuid,uuid,uuid,integer,uuid);
 ALTER TABLE public.roam_activity_deliveries DROP CONSTRAINT roam_activity_deliveries_topic_check;
 ALTER TABLE public.roam_activity_deliveries ADD CONSTRAINT roam_activity_deliveries_topic_check

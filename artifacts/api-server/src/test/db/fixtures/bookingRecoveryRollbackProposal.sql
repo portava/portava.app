@@ -13,6 +13,7 @@ BEGIN;
 SET LOCAL lock_timeout='10s';
 --
 -- Before running it:
+--   * Remove the Roam notice layer first. Its worker trigger consumes unsent_reason.
 --   * Stop the Roam coordinator workers and wait 30 seconds, the length of a lease. A job a worker
 --     still holds refuses the rollback.
 --   * Let every dispatched Roam job be reconciled first (one worker pass with the forward change
@@ -38,6 +39,10 @@ LOCK TABLE public.roam_occurrences, public.roam_trip_coordinators, public.roam_c
 DO $guard$
 DECLARE src text; n bigint;
 BEGIN
+ IF to_regprocedure('public.roam_notice_unsent_job()') IS NOT NULL THEN
+   RAISE EXCEPTION 'booking_recovery_rollback_refused'
+     USING DETAIL='Remove the Roam notice layer before rolling back recovery.';
+ END IF;
  -- Order: this script removes all three layers, so all three must be there, and nobody may have
  -- amended the co-host function since the proposal (restoring over an amendment would lose it).
  IF to_regprocedure('public.roam_end_unsubmitted(uuid,text)') IS NULL
