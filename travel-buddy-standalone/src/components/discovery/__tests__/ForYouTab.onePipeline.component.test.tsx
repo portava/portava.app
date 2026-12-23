@@ -211,11 +211,14 @@ it.each(['withdrawal','empty','disabled','one pipeline'])('retires superseded Co
 });
 
 it.each(['detail','share'])('closes the Compass %s when the same ID is returned in a corrected response',async sheet=>{
+  // Only a pick the chat can open is offered for sharing, and an event opens its own page instead of the sheet.
+  const served=sheet==='share'?{...COMPASS_ITEM,id:'00000000-0000-4000-8000-000000000006',type:'event'}:COMPASS_ITEM;
+  mockUseCompassFeed.mockReturnValue({data:{sections:[{name:'for_you',items:[served]}]},compassEnabled:true,refresh:jest.fn()});
   const view=await render(<ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} />);
   await screen.findByText('card:Compass Cafe');
   await fireEvent.press(screen.getByText(sheet==='detail'?'card:Compass Cafe':'Send to Telegraph'));
   expect(screen.getByText(sheet+':Compass Cafe')).toBeTruthy();
-  const replacement={...COMPASS_ITEM,title:'Corrected Cafe'};
+  const replacement={...served,title:'Corrected Cafe'};
   mockUseCompassFeed.mockReturnValue({
     data:{sections:[{name:'for_you',items:[replacement]}]},compassEnabled:true,refresh:jest.fn(),
   });

@@ -272,7 +272,7 @@ export interface MsgResult<T> {
   data: T | null;
   errorKind?: MsgErrorKind;
   retryable?: boolean;
-  message?: string; /** Seconds the server asked the client to wait (HTTP 429 `Retry-After`); null when it gave none. */ retryAfterSeconds?: number | null;
+  message?: string; /** The server's own reason code, when it sent one. */ reason?: string; /** Seconds the server asked the client to wait (HTTP 429 `Retry-After`); null when it gave none. */ retryAfterSeconds?: number | null;
 }
 
 function apiBase(): string {
@@ -291,7 +291,7 @@ function mapApiError<T>(status: number, body: any, retryAfter?: string | null): 
     data: null,
     errorKind: known.includes(code) ? code : 'db_error',
     retryable: status >= 500 || status === 429,
-    message: body?.message ?? `API ${status}`, ...(code === 'rate_limited' ? { retryAfterSeconds: parseRetryAfterSeconds(retryAfter) } : {}),
+    message: body?.message ?? `API ${status}`, ...(typeof body?.reason === 'string' ? { reason: body.reason } : {}), ...(code === 'rate_limited' ? { retryAfterSeconds: parseRetryAfterSeconds(retryAfter) } : {}),
   };
 }
 

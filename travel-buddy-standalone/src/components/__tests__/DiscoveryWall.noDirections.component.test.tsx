@@ -164,3 +164,10 @@ it.each(['gem', 'pick'])('names a %s bookmark and disables it after the save is 
   await fireEvent.press(saved);
   expect(saveCommunityPlace).toHaveBeenCalledTimes(1);
 });
+
+it('does not offer a community gem to a chat, which cannot open it; the other actions stay (D35-2)', async () => {
+  await render(<HiddenGemCard gem={{ ...gem, id: '00000000-0000-4000-8000-000000000001' }} />);
+  expect(screen.queryByLabelText(`Share ${gem.name}`)).toBeNull();
+  expect(screen.getByRole('button', { name: `Save ${gem.name}` })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Report gem' })).toBeTruthy();
+});

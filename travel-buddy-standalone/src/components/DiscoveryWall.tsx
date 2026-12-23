@@ -18,7 +18,7 @@ import { color, space, radius, type as t, shadow, layout, avatar, icon } from '.
 import { usePlanPicker } from './PlanPickerController.tsx';
 import { TravelSectionHeader, TravelEmptyState } from './primitives.tsx';
 import { DiscoveryShareSheet } from './DiscoveryShareSheet.tsx';
-import type { DiscoverySharePayload } from './DiscoveryShareSheet.tsx';
+import type { DiscoverySharePayload } from './DiscoveryShareSheet.tsx'; import { chatShareRef } from '../features/telegraph/sharing/shareApi.ts';
 import { HighlightRing } from './HighlightRing.tsx';
 import { HighlightViewer } from './HighlightViewer.tsx';
 import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
@@ -355,7 +355,7 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
   });
   const sharePayload: DiscoverySharePayload = {
     sourceId: gem.id,
-    sourceType: 'hidden_gem',
+    sourceType: 'traveler_pick', // gem.id is a discovery_places id, not a hidden_gems one: the chat cannot open it, so no share is offered (D35-2)
     title: gem.name,
     category: gem.category ?? 'Hidden Gem',
     city: gem.city ?? gem.neighborhood ?? '',
@@ -443,13 +443,13 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
                 <Text style={g.routeText}>Route</Text>
               </Pressable>
             ) : null}
-            <Pressable accessibilityRole="button" accessibilityLabel={`Share ${gem.name}`}
+            {chatShareRef(sharePayload) ? <Pressable accessibilityRole="button" accessibilityLabel={`Share ${gem.name}`}
               style={({ pressed }) => [g.shareBtn, pressed && { opacity: layout.pressedOpacity }]}
               hitSlop={layout.hitSlop}
               onPress={() => setShareVisible(true)}
             >
               <TelegraphSendIcon size={13} color={color.mute} />
-            </Pressable>
+            </Pressable> : null}
             <Pressable accessibilityRole="button" accessibilityLabel={reported ? 'Gem reported' : 'Report gem'}
               style={({ pressed }) => [g.reportBtn, pressed && { opacity: layout.pressedOpacity }]}
               hitSlop={layout.hitSlop}

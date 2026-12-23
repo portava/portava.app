@@ -18,7 +18,10 @@ jest.mock('../../services/mediaUrl.ts', () => ({ useHydratedMedia: () => ({ reso
 jest.mock('../../hooks/useEntityHeaderImage.ts', () => ({ useEntityHeaderImage: () => null }));
 // NOTE: intentional stub — only the tray service response is synthetic.
 jest.mock('../../services/compass.ts', () => ({
-  fetchCompassTelegraphCards: async () => ({ ok: true, cards: [{ id: 'p', title: 'Park', type: 'place' }] }),
+  fetchCompassTelegraphCards: async (threadId: string) => ({ ok: true, cards: [
+    { id: 'place:00000000-0000-4000-8000-000000000001', title: 'Bar', type: 'place' },
+    ...(threadId === 'thread' ? [{ id: '00000000-0000-4000-8000-000000000002', title: 'Park', type: 'event' }] : []),
+  ] }),
 }));
 
 function action(name: string) {
@@ -68,6 +71,17 @@ it('previews a recommendation before exposing a separate share button', async ()
   await fireEvent.press(action('Preview Park'));
   expect(share).not.toHaveBeenCalled();
   await fireEvent.press(action('Share to chat'));
-  expect(share).toHaveBeenCalledWith(expect.objectContaining({ id: 'p' }));
+  expect(share).toHaveBeenCalledWith(expect.objectContaining({ title: 'Park' }));
   expect(action('Shared')).toBeDisabled();
+});
+
+it('keeps a recommendation the chat cannot open as a preview, without a share button (D35-2)', async () => {
+  const view = await render(<CompassTelegraphTray visible threadId="thread" onDismiss={jest.fn()} onShareCard={jest.fn()} />);
+  await fireEvent.press(await screen.findByLabelText('Preview Bar'));
+  expect(screen.queryByText('Share to chat')).toBeNull();
+  expect(screen.getByText('Tap a card to preview, then share it to the chat.')).toBeTruthy();
+  await view.unmount();
+  await render(<CompassTelegraphTray visible threadId="places-only" onDismiss={jest.fn()} onShareCard={jest.fn()} />);
+  await screen.findByLabelText('Preview Bar');
+  expect(screen.getByText('Tap a card to preview it.')).toBeTruthy();
 });

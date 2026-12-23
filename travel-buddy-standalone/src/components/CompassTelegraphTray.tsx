@@ -26,7 +26,7 @@ import { CachedImage } from './CachedImage.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Compass, X, MapPin, Send, Zap } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
-import { fetchCompassTelegraphCards, type CompassTelegraphCard } from '../services/compass.ts';
+import { fetchCompassTelegraphCards, type CompassTelegraphCard } from '../services/compass.ts'; import { compassShareRef } from '../features/telegraph/sharing/shareApi.ts';
 
 const TYPE_LABELS: Record<string, string> = {
   event:      'Event',
@@ -144,7 +144,7 @@ export function CompassTelegraphTray({
         </View>
 
         <Text style={s.subtitle}>
-          Tap a card to preview, then share it to the chat.
+          {cards.length === 0 || cards.some(compassShareRef) ? 'Tap a card to preview, then share it to the chat.' : 'Tap a card to preview it.'}
         </Text>
 
         {/* Content */}
@@ -243,7 +243,7 @@ function CardRow({
             <Text style={cr.desc} numberOfLines={isSelected ? undefined : 2}>{card.description}</Text>
           ) : null}
         </Pressable>
-        {isSelected && (
+        {isSelected && compassShareRef(card) && (
           <Pressable
             accessibilityRole="button"
             style={[cr.shareBtn, isShared && cr.shareBtnSent]}

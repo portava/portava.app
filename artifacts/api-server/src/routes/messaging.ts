@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { prepareLegacyCardWrite } from '../services/telegraph/legacyCardWrite.js';
+import { legacyCardSendRefusal, prepareLegacyCardWrite } from '../services/telegraph/legacyCardWrite.js';
 import { sequenceStateEnabled, applySequenceWindow, withinSequenceWindow } from '../services/telegraph/sequenceState.js';
 import { parseSequenceCursor } from '../services/telegraphMessageKernel.js';
 /**
@@ -2794,7 +2794,7 @@ router.post('/threads/:threadId/messages', async (req, res) => {
       return;
     }
   }
-
+  if (!replay && !isE2ee) { const refusal = await legacyCardSendRefusal(sc, user.id, { body, msg_type: msgType, subtype }, legacyCardWrite.contentRef, { log: req.log, conversationId: threadId }); if (refusal) { sendError(res, refusal.code, refusal.message, { reason: refusal.reason }); return; } } // D35-2: before the write; a resend of a stored card is still answered below
   // T231: every gate above ran for the replay too (stop, block, restriction, E2EE), so a resend is answered exactly when a fresh send would be allowed. A key reused for a DIFFERENT payload is refused, never answered with the original.
   if (replay) { if (replayDecision(replay, { body: isE2ee ? null : body, ciphertext: isE2ee ? ciphertext : null, msgType, subtype, replyToId }, isE2ee) === 'conflict') { sendError(res, 'conflict', 'This message id was already used for a different message.'); return; } res.status(200).json(replayResponseBody(replay, clientId)); return; }
   const { data: msg, error: msgErr } = await sc

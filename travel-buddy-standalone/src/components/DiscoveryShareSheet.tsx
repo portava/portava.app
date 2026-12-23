@@ -31,8 +31,9 @@ import {
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { color, space, radius, type as t, avatar, icon } from '../theme/tokens.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
-import { getMyThreads, sendMessage, openDirectThread } from '../services/messaging.ts';
+import { getMyThreads, openDirectThread } from '../services/messaging.ts';
 import type { ThreadSummary } from '../services/messaging.ts';
+import { sendSharedCard } from '../features/telegraph/sharing/sendSharedCard.ts';
 import { searchUsers } from '../services/follows.ts';
 import type { TravelerSearchResult } from '../services/follows.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
@@ -247,17 +248,11 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         priceLevel: item.priceLevel,
         caption: caption.trim() || undefined,
       };
-      const msgRes = await sendMessage(threadId, JSON.stringify(payload), {
-        msgType: 'system',
-        subtype: 'discovery_card',
-      });
+      const sent = await sendSharedCard(threadId, JSON.stringify(payload), { msgType: 'system', subtype: 'discovery_card' });
       if (!isCurrentAction()) return;
-      if (msgRes.ok) {
-        handleClose();
-        Alert.alert('Sent!', 'Discovery place shared to your chat.');
-      } else {
-        Alert.alert('Could not send', 'Something went wrong. Please try again.');
-      }
+      if (sent.state === 'sent' || sent.state === 'waiting') handleClose();
+      if (sent.state === 'sent') Alert.alert('Sent!', 'Discovery place shared to your chat.');
+      else Alert.alert(sent.title, sent.message);
     } catch {
       if (isCurrentAction()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
     } finally {
@@ -299,18 +294,11 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         priceLevel: item.priceLevel,
         caption: caption.trim() || undefined,
       };
-      const res = await sendMessage(
-        selectedId,
-        JSON.stringify(payload),
-        { msgType: 'system', subtype: 'discovery_card' },
-      );
+      const sent = await sendSharedCard(selectedId, JSON.stringify(payload), { msgType: 'system', subtype: 'discovery_card' });
       if (!isCurrentAction()) return;
-      if (res.ok) {
-        handleClose();
-        Alert.alert('Sent!', 'Discovery place shared to your chat.');
-      } else {
-        Alert.alert('Could not send', 'Something went wrong. Please try again.');
-      }
+      if (sent.state === 'sent' || sent.state === 'waiting') handleClose();
+      if (sent.state === 'sent') Alert.alert('Sent!', 'Discovery place shared to your chat.');
+      else Alert.alert(sent.title, sent.message);
     } catch {
       if (isCurrentAction()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
     } finally {

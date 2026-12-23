@@ -99,7 +99,7 @@ import { MentionInput, type MentionInputHandle } from '../../src/components/Ment
 import { MentionSuggestionList } from '../../src/components/MentionSuggestionList';
 import type { AnyMentionSuggestion } from '../../src/services/tagging';
 import { RichText } from '../../src/components/RichText';
-import { CompassTelegraphTray } from '../../src/components/CompassTelegraphTray';
+import { CompassTelegraphTray } from '../../src/components/CompassTelegraphTray'; import { sendSharedCard } from '../../src/features/telegraph/sharing/sendSharedCard.ts'; import { compassShareRef } from '../../src/features/telegraph/sharing/shareApi.ts';
 import { checkCompassTelegraphAvailable, type CompassTelegraphCard } from '../../src/services/compass';
 import { CompassCardMessage } from '../../src/components/CompassCardMessage';
 import { CircleStatusCardMessage } from '../../src/components/CircleStatusCardMessage';
@@ -2734,7 +2734,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           onDismiss={() => setShowCompassTray(false)}
           onShareCard={async (card: CompassTelegraphCard) => {
             setShowCompassTray(false);
-            if (!id) return;
+            if (!id || !compassShareRef(card)) return;
             const payload = JSON.stringify({
               type:        'compass_card',
               id:          card.id,
@@ -2745,7 +2745,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
               description: card.description,
               imageUrl:    card.imageUrl,
             });
-            await sendMessage(id, payload, { msgType: 'system', subtype: 'compass_card' });
+            const sent = await sendSharedCard(id, payload, { msgType: 'system', subtype: 'compass_card' }); if (sent.state !== 'sent') Alert.alert(sent.title, sent.message);
             reload();
           }}
         />

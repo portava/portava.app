@@ -463,14 +463,14 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
               />
 
               {/* Bottom row: Send to Telegraph + non-compass feedback menu */}
-              <View style={styles.shareRow}>
-                <Pressable
+              <View style={buildSharePayload(item) || (item.kind !== 'compass' && isAuthed) ? styles.shareRow : undefined}>
+                {buildSharePayload(item) === null ? <View /> : <Pressable
                   style={styles.shareBtn}
                   onPress={() => { if (canAct()) setShareItem(item); }}
                 >
                   <TelegraphSendIcon size={12} color={color.mute} />
                   <Text style={styles.shareLabel}>Send to Telegraph</Text>
-                </Pressable>
+                </Pressable>}
                 {item.kind !== 'compass' && isAuthed && (
                   <CompassFeedbackMenu
                     recommendationId={item.place.id}
@@ -649,17 +649,21 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   );
 }
 
-function buildSharePayload(item: ForYouItem): DiscoverySharePayload {
+/** Null when the chat could not open the item: then sharing is not offered (D35-2). */
+function buildSharePayload(item: ForYouItem): DiscoverySharePayload | null {
   if (item.kind === 'compass') {
-    return {
-      sourceId: item.item.id, // the served id, unless the pick names its own object below
-      sourceType: 'for_you', ...sharedObject(item.item),
+    const object = sharedObject(item.item);
+    return object && {
+      ...object,
       title: item.item.title ?? item.item.type,
       category: item.item.category ?? 'for_you',
       city: (item.item.data?.city as string) ?? '',
       blurb: undefined,
     };
   }
+  // `db/<uuid>` may also be a community place, which the chat does not read; only
+  // a row of `places` carries its own id as canonicalPlaceId.
+  if (!item.place.canonicalPlaceId || normalizeLegacySourceId(item.place.id) !== item.place.canonicalPlaceId) return null;
   return {
     sourceId: item.place.id,
     sourceType: 'place',
@@ -845,8 +849,8 @@ const SHARED_AS_THEMSELVES = ['event', 'hidden_gem', 'trip', 'post'] as const;
 
 /**
  * The chat resolves a card by its type and database id, so a pick that has both
- * is sent as that object. Not a place: its id is a discovery_places id, and the
- * chat reads places from another table.
+ * is sent as that object, and any other is not offered. Not a place: its id is a
+ * discovery_places id, and the chat reads places from another table.
  */
 function sharedObject({ id, type }: { id: string; type: string }): Pick<DiscoverySharePayload, 'sourceId' | 'sourceType'> | null {
   const sourceId = compassDestinationId({ id, type });

@@ -271,3 +271,25 @@ export function normalizeLegacySourceId(raw: unknown): string | null {
   const id = t.startsWith('db/') ? t.slice(3) : t;
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : null;
 }
+
+/**
+ * D35-2 — the object a chat can open for a shared Discovery item, or null: then
+ * the app does not offer the share. An id alone does not say which table it is
+ * from, so the caller must name the source type truthfully.
+ */
+export function chatShareRef(
+  item: { sourceType?: unknown; sourceId?: unknown } | null | undefined,
+): { objectType: TelegraphObjectType; objectId: string } | null {
+  const objectType = legacySourceTypeToObjectType(item?.sourceType);
+  const objectId = normalizeLegacySourceId(item?.sourceId);
+  return objectType && objectId ? { objectType, objectId } : null;
+}
+
+/** The same question for an Ask Compass card, as served (`id` + `type`). */
+export function compassShareRef(
+  card: { id?: unknown; type?: unknown } | null | undefined,
+): { objectType: TelegraphObjectType; objectId: string } | null {
+  const ref = compassCardRef(card && { id: card.id, cardType: card.type });
+  const objectId = normalizeLegacySourceId(ref?.objectId);
+  return ref && objectId ? { objectType: ref.objectType, objectId } : null;
+}
