@@ -9,7 +9,8 @@
  *                 (`reason` is the route's error code or the kernel's reason).
  *   unavailable   the request did not get an answer — offline, any 5xx, an
  *                 unreadable body. NEVER merged with `refused`, never drawn as
- *                 empty (DV-83). A write that ends this way may be stored.
+ *                 empty (DV-83). A write that ends this way may be stored,
+ *                 unless it carries `sent: false`: then no request was made.
  *   off           this build is not configured, or nobody is signed in.
  *                 Nothing was asked, so nothing is claimed.
  *
@@ -29,7 +30,7 @@ export type ApiRead<T> =
 export type ApiWrite<T> =
   | { state: 'done'; data: T; status: number; /** A Trail payment of the person acting that this write did not end (X-Trail-Payment). */ payment?: TrailPaymentNotice }
   | { state: 'refused'; status: number; reason: string; detail: string }
-  | { state: 'unavailable'; detail: string };
+  | { state: 'unavailable'; detail: string; /** No request was made, so nothing can be stored. */ sent?: false };
 
 /** A fresh key for ONE user intent. Keep it and pass it again to retry that intent. */
 export function intentKey(prefix: string): string {
@@ -77,9 +78,9 @@ export async function sendTripWrite<T = unknown>(
   body?: unknown,
   opts: { idempotencyKey?: string; signal?: AbortSignal } = {},
 ): Promise<ApiWrite<T>> {
-  if (!isConfigured() || !apiBase()) return { state: 'unavailable', detail: 'not configured' };
+  if (!isConfigured() || !apiBase()) return { state: 'unavailable', detail: 'not configured', sent: false };
   const token = await bearerToken();
-  if (!token) return { state: 'unavailable', detail: 'not signed in' };
+  if (!token) return { state: 'unavailable', detail: 'not signed in', sent: false };
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey;
@@ -119,9 +120,15 @@ export async function sendTripWrite<T = unknown>(
   };
 }
 
-/** What to say about a failed write, for an Alert or an inline line. Only a refusal means that nothing was saved. */
+/** What to say about a failed write, for an Alert or an inline line. Only a refusal, or a request that was never made, means that nothing was saved. */
 export function writeFailureText(w: Exclude<ApiWrite<unknown>, { state: 'done' }>): string {
+  if (w.state === 'unavailable' && w.sent === false) return `Nothing was saved, because the change was not sent (${w.detail}).`;
   return w.state === 'refused' ? w.detail : `We could not confirm this change. Check it before you try again. (${w.detail})`;
+}
+
+/** Whether a write that failed may be stored all the same, so that only a new read tells. */
+export function mayBeStored(w: ApiWrite<unknown>): boolean {
+  return w.state === 'unavailable' && w.sent !== false;
 }
 
 /** A plan read the server refused. `detail` is its own words, for a card that shows them. */

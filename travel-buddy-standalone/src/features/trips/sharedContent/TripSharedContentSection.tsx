@@ -14,7 +14,7 @@ import { View, Text, ActivityIndicator, StyleSheet, Pressable, TextInput, Switch
 import { StickyNote, FileText, ListChecks, Bell, Activity, CloudOff, Plus, Square, SquareCheck, Trash2, Lock } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
-import { writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts';
+import { mayBeStored, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts';
 import * as api from './tripSharedContent.ts';
 
 type Tab = 'notes' | 'documents' | 'checklists' | 'reminders' | 'activity';
@@ -41,6 +41,13 @@ function useRead<T>(fn: () => Promise<ApiRead<T>>) {
   }, [fn, begin]);
   useEffect(() => { void run(); }, [run]);
   return { read, run, setRead };
+}
+
+/** The last write that failed. After one that may be stored the list is read again, so the person checks what is true now. */
+function useWriteError(run: () => Promise<void>) {
+  const [err, setErr] = useState<ApiWrite<unknown> | null>(null);
+  const failed = (w: ApiWrite<unknown>) => { setErr(w); if (mayBeStored(w)) void run(); };
+  return { err, setErr, failed };
 }
 
 function Loading({ id }: { id: string }) {
@@ -73,7 +80,7 @@ function NotesTab({ tripId, client }: { tripId: string; client: typeof api }) {
   const [text, setText] = useState('');
   const [priv, setPriv] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<ApiWrite<unknown> | null>(null);
+  const { err, setErr, failed } = useWriteError(run);
 
   async function add() {
     const content = text.trim();
@@ -81,7 +88,7 @@ function NotesTab({ tripId, client }: { tripId: string; client: typeof api }) {
     setBusy(true); setErr(null);
     const w = await client.createNote(tripId, { title: null, content, isPrivate: priv });
     setBusy(false);
-    if (w.state === 'done') { setText(''); void run(); } else setErr(w);
+    if (w.state === 'done') { setText(''); void run(); } else failed(w);
   }
 
   return (
@@ -123,7 +130,7 @@ function DocumentsTab({ tripId, client }: { tripId: string; client: typeof api }
   const [type, setType] = useState<api.DocumentType>('itinerary');
   const [priv, setPriv] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<ApiWrite<unknown> | null>(null);
+  const { err, setErr, failed } = useWriteError(run);
   const [open, setOpen] = useState<Record<string, ApiRead<api.TripDocument> | 'loading'>>({});
 
   async function add() {
@@ -131,7 +138,7 @@ function DocumentsTab({ tripId, client }: { tripId: string; client: typeof api }
     setBusy(true); setErr(null);
     const w = await client.createDocument(tripId, { title: title.trim(), content: content.trim() || null, documentType: type, isPrivate: priv });
     setBusy(false);
-    if (w.state === 'done') { setTitle(''); setContent(''); void run(); } else setErr(w);
+    if (w.state === 'done') { setTitle(''); setContent(''); void run(); } else failed(w);
   }
   async function toggle(id: string) {
     if (open[id]) { setOpen((o) => { const n = { ...o }; delete n[id]; return n; }); return; }
@@ -191,20 +198,20 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
   const { read, run, setRead } = useRead(fn);
   const [newList, setNewList] = useState('');
   const [newItem, setNewItem] = useState<Record<string, string>>({});
-  const [err, setErr] = useState<ApiWrite<unknown> | null>(null);
+  const { err, setErr, failed } = useWriteError(run);
 
   async function addList() {
     if (!newList.trim()) return;
     setErr(null);
     const w = await client.createChecklist(tripId, newList.trim());
-    if (w.state === 'done') { setNewList(''); void run(); } else setErr(w);
+    if (w.state === 'done') { setNewList(''); void run(); } else failed(w);
   }
   async function addItem(c: api.Checklist) {
     const label = (newItem[c.id] ?? '').trim();
     if (!label) return;
     setErr(null);
     const w = await client.addChecklistItem(tripId, c.id, label, c.items.length);
-    if (w.state === 'done') { setNewItem((m) => ({ ...m, [c.id]: '' })); void run(); } else setErr(w);
+    if (w.state === 'done') { setNewItem((m) => ({ ...m, [c.id]: '' })); void run(); } else failed(w);
   }
   async function tick(c: api.Checklist, i: api.ChecklistItem) {
     setErr(null);
@@ -212,7 +219,7 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
     // Only the server's answer ticks the box.
     if (w.state === 'done' && read?.state === 'ok') {
       setRead({ state: 'ok', data: read.data.map((l) => l.id !== c.id ? l : { ...l, items: l.items.map((x) => x.id === i.id ? { ...x, is_done: !i.is_done } : x) }) });
-    } else if (w.state !== 'done') setErr(w);
+    } else if (w.state !== 'done') failed(w);
   }
 
   return (
@@ -262,23 +269,24 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
   const [here, setHere] = useState<Set<string>>(new Set());
   const [title, setTitle] = useState('');
   const [when, setWhen] = useState('');
-  const [err, setErr] = useState<ApiWrite<unknown> | null>(null);
+  const { err, setErr, failed } = useWriteError(run);
   const [formErr, setFormErr] = useState<string | null>(null);
+  const [addUnsure, setAddUnsure] = useState(false);
 
   useEffect(() => { client.reminderAlertsHere().then(setHere).catch(() => setHere(new Set())); }, [client, read]);
 
   async function add() {
-    setErr(null); setFormErr(null);
+    setErr(null); setFormErr(null); setAddUnsure(false);
     const at = parseLocalDateTime(when);
     if (!title.trim() || !at) { setFormErr('Give it a title and a time as YYYY-MM-DD HH:MM.'); return; }
     if (Date.parse(at) <= Date.now()) { setFormErr('Pick a time in the future.'); return; }
     const w = await client.createTripReminder(tripId, title.trim(), at);
-    if (w.state === 'done') { setTitle(''); setWhen(''); void run(); } else setErr(w);
+    if (w.state === 'done') { setTitle(''); setWhen(''); void run(); } else { failed(w); setAddUnsure(mayBeStored(w)); }
   }
   function remove(r: api.TripReminder) {
     Alert.alert('Delete this reminder?', r.title, [
       { text: 'Keep', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: async () => { const w = await client.deleteTripReminder(tripId, r.id); if (w.state === 'done') void run(); else setErr(w); } },
+      { text: 'Delete', style: 'destructive', onPress: async () => { const w = await client.deleteTripReminder(tripId, r.id); if (w.state === 'done') void run(); else failed(w); } },
     ]);
   }
 
@@ -293,6 +301,8 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
         {formErr ? <Text style={[s.detail, { color: color.signalStrong }]}>{formErr}</Text> : null}
         <Text style={s.detail}>Your trip reminders follow your account; each rings on the device you set it on.</Text>
         <WriteError w={err} />
+        {/* The alert is set only on the server's answer, so this one has none anywhere. */}
+        {addUnsure ? <Text style={[s.detail, s.pad]} testID="shared-reminder-unsure">If the new reminder is in the list, it does not ring on this device. To hear it here, delete it and add it again.</Text> : null}
       </View>
       {read === undefined ? <Loading id="shared-reminders-loading" />
         : read.state === 'off' ? null

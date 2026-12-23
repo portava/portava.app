@@ -6,8 +6,9 @@
  * in the spec's own words and records an answer through
  * POST /closeout/answers, which is RECORD_OUTCOME through the kernel. When
  * the server refuses by name — TRIP_KERNEL_UNAVAILABLE on a deployment with
- * the kernel off — the card says the answer was NOT recorded and why. It
- * never marks a question answered on its own authority.
+ * the kernel off — the card says the answer was NOT recorded and why. When no
+ * answer came, it may be recorded: the card says that it does not know and
+ * asks again. It never marks a question answered on its own authority.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-native';
@@ -82,10 +83,11 @@ export function TripCloseoutCard({ tripId, load = fetchTripCloseout, record = an
       </View>
       {c.questions.map((q) => {
         const o = outcomes[q.planId];
+        const noReply = o !== undefined && o !== 'pending' && o.result.state === 'unavailable';
         return (
           <View key={q.planId} style={s.question} testID={`trip-closeout-question-${q.planId}`}>
             <Text style={s.questionText}>{q.question}</Text>
-            {o === undefined ? (
+            {o === undefined || noReply ? (
               <View style={s.buttons}>
                 {q.answers.map((a) => (
                   <Pressable key={a} onPress={() => void answer(q.planId, a)} style={s.button} testID={`trip-closeout-answer-${q.planId}-${a}`} accessibilityRole="button">
@@ -93,8 +95,13 @@ export function TripCloseoutCard({ tripId, load = fetchTripCloseout, record = an
                   </Pressable>
                 ))}
               </View>
-            ) : o === 'pending' ? (
+            ) : null}
+            {o === undefined ? null : o === 'pending' ? (
               <ActivityIndicator size="small" color={color.signal} />
+            ) : o.result.state === 'unavailable' && o.result.sent !== false ? (
+              <Text accessibilityRole="alert" style={s.detail} testID={`trip-closeout-unconfirmed-${q.planId}`}>
+                We could not confirm that your answer was recorded. You can answer again.
+              </Text>
             ) : o.result.state === 'recorded' ? (
               <View style={s.recorded} testID={`trip-closeout-recorded-${q.planId}`}>
                 <CheckCircle2 size={14} color={color.success} />

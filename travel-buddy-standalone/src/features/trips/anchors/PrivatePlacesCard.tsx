@@ -37,7 +37,7 @@ import { Lock, CloudOff } from 'lucide-react-native';
 export const OWN_PLACE_DETAIL = 'On the trip\'s plan, map and route, your crew sees a private plan at this time, not the place.';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
-import { writeFailureText, type ApiRead } from '../shared/tripApi.ts';
+import { mayBeStored, writeFailureText, type ApiRead } from '../shared/tripApi.ts';
 import { fetchTripMapProjection, type ProjectionRead } from '../map/tripMapProjection.ts';
 import { getTripMembers, type FriendUser } from '../../../services/friends.ts';
 import {
@@ -177,7 +177,7 @@ function AnchorSharePicker({
   if (members === 'unread' || shares.state !== 'ok') {
     return (
       <Text style={[s.detail, s.indent]} testID="anchor-share-unread">
-        Who can see this place couldn't be loaded. Nothing was changed.
+        Who can see this place couldn't be loaded. {failure ?? 'Nothing was changed.'}
       </Text>
     );
   }
@@ -191,6 +191,7 @@ function AnchorSharePicker({
     const w = allowed === 'grant' ? await grant(tripId, place.id, memberId) : await revoke(tripId, place.id, memberId);
     const after = sharesAfter(w);
     if (after) setShares({ state: 'ok', data: after });
+    else if (mayBeStored(w)) { setFailure(writeFailureText(w)); setShares(await loadShares(tripId, place.id)); }
     else setFailure(w.state === 'done' ? 'The answer could not be read. Open this list again to see who can see it.' : writeFailureText(w));
     setBusy(null);
   };

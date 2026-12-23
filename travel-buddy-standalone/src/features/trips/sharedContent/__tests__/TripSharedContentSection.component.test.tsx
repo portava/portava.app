@@ -130,3 +130,80 @@ it('keeps note privacy distinct from document privacy when changing tabs', async
   await fireEvent.press(screen.getByTestId('shared-doc-add'));
   expect(c.createDocument).toHaveBeenCalledWith('t1',expect.objectContaining({ isPrivate:true }));
 });
+
+describe('a write whose answer was lost', () => {
+  const lost = { state: 'unavailable', detail: 'offline' };
+  const thenStored = (stored: unknown[]) => jest.fn().mockResolvedValueOnce({ state: 'ok', data: [] }).mockResolvedValue({ state: 'ok', data: stored });
+  const open = async (c: typeof real, tab?: string) => {
+    await render(<TripSharedContentSection tripId="t1" isHost={false} client={c} />);
+    if (tab) await fireEvent.press(screen.getByTestId(`shared-tab-${tab}`));
+  };
+  const type = async (field: string, value: string) => fireEvent.changeText(await screen.findByTestId(field), value);
+  const told = () => expect(screen.getByTestId('shared-write-error').props.children).toMatch(/could not confirm this change/);
+
+  it('note: the list is read again and shows it, and the text and the message stay', async () => {
+    const c = client({ fetchNotes: thenStored([{ id: 'n1', title: null, content: 'Bring adapters', is_private: false, author_id: 'u', created_at: '2026-09-01T00:00:00Z' }]), createNote: jest.fn().mockResolvedValue(lost) });
+    await open(c);
+    await type('shared-note-input', 'Bring adapters');
+    await fireEvent.press(screen.getByTestId('shared-note-add'));
+    await screen.findByTestId('shared-note-n1');
+    told();
+    expect(screen.getByTestId('shared-note-input').props.value).toBe('Bring adapters');
+    expect(c.createNote).toHaveBeenCalledTimes(1);
+  });
+
+  it('document: the same', async () => {
+    const c = client({ fetchDocuments: thenStored([{ id: 'd1', title: 'Visa', document_type: 'visa', is_private: true, creator_id: 'u', created_at: 'x', updated_at: null }]), createDocument: jest.fn().mockResolvedValue(lost) });
+    await open(c, 'documents');
+    await type('shared-doc-title', 'Visa');
+    await fireEvent.press(screen.getByTestId('shared-doc-add'));
+    await screen.findByTestId('shared-doc-d1');
+    told();
+    expect(screen.getByTestId('shared-doc-title').props.value).toBe('Visa');
+  });
+
+  it('checklist and its items: the same', async () => {
+    const list = (items: unknown[]) => ({ id: 'c1', title: 'Packing', createdBy: 'u', createdAt: 'x', items });
+    const c = client({
+      fetchChecklists: jest.fn().mockResolvedValueOnce({ state: 'ok', data: [] }).mockResolvedValueOnce({ state: 'ok', data: [list([])] })
+        .mockResolvedValue({ state: 'ok', data: [list([{ id: 'i1', label: 'Passport', is_done: false, assigned_to: null, due_date: null, sort_order: 0 }])] }),
+      createChecklist: jest.fn().mockResolvedValue(lost), addChecklistItem: jest.fn().mockResolvedValue(lost),
+    });
+    await open(c, 'checklists');
+    await type('shared-checklist-title', 'Packing');
+    await fireEvent.press(screen.getByTestId('shared-checklist-add'));
+    await screen.findByTestId('shared-checklist-c1');
+    told();
+    expect(screen.getByTestId('shared-checklist-title').props.value).toBe('Packing');
+    await type('shared-checklist-item-input-c1', 'Passport');
+    await fireEvent.press(screen.getByTestId('shared-checklist-item-add-c1'));
+    await screen.findByTestId('shared-checklist-item-i1');
+    told();
+    expect(screen.getByTestId('shared-checklist-item-input-c1').props.value).toBe('Passport');
+  });
+
+  it('reminder: the same, and it says that this one does not ring here', async () => {
+    const c = client({ fetchTripReminders: thenStored([{ id: 'r1', title: 'Check in', remind_at: '2099-01-01T08:00:00Z', is_sent: false, created_at: 'x' }]), createTripReminder: jest.fn().mockResolvedValue(lost) });
+    await open(c, 'reminders');
+    await type('shared-reminder-title', 'Check in');
+    await type('shared-reminder-when', '2099-01-01 08:00');
+    await fireEvent.press(screen.getByTestId('shared-reminder-add'));
+    await screen.findByTestId('shared-reminder-r1');
+    told();
+    expect(screen.getByTestId('shared-reminder-unsure')).toBeTruthy();
+    expect(screen.getByTestId('shared-reminder-title').props.value).toBe('Check in');
+  });
+
+  it.each([
+    ['refused', { state: 'refused', status: 403, reason: 'not_member', detail: 'Not a trip member' }, 'Not a trip member'],
+    ['never sent', { state: 'unavailable', detail: 'not signed in', sent: false }, 'Nothing was saved, because the change was not sent (not signed in).'],
+  ])('a write that was %s leaves the list as it is', async (_name, result, text) => {
+    const c = client({ createNote: jest.fn().mockResolvedValue(result) });
+    await open(c);
+    await type('shared-note-input', 'Bring adapters');
+    await fireEvent.press(screen.getByTestId('shared-note-add'));
+    await screen.findByText(text);
+    expect(c.fetchNotes).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('shared-notes-empty')).toBeTruthy();
+  });
+});

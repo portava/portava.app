@@ -53,6 +53,26 @@ describe('TripCloseoutCard', () => {
     expect(getByText("Not recorded — answers can't be saved yet.")).toBeTruthy();
     expect(queryByTestId('trip-closeout-recorded-p1')).toBeNull();
   });
+  it('an answer that got no reply may be recorded: the card says that it does not know, and asks again', async () => {
+    const record = jest.fn(async (): Promise<AnswerResult> => ({ state: 'recorded', planId: 'p1', answer: 'completed', duplicate: true }))
+      .mockResolvedValueOnce({ state: 'unavailable', detail: 'fetch failed' });
+    const { findByTestId, getByText, queryByText, queryByTestId } = await render(<TripCloseoutCard tripId={TRIP_ID} load={loader({ state: 'ok', closeout: closeout() })} record={record} />);
+    await fireEvent.press(await findByTestId('trip-closeout-answer-p1-completed'));
+    await findByTestId('trip-closeout-unconfirmed-p1');
+    expect(queryByText(/Not recorded/)).toBeNull();
+    expect(queryByTestId('trip-closeout-recorded-p1')).toBeNull();
+    await fireEvent.press(await findByTestId('trip-closeout-answer-p1-completed'));
+    await findByTestId('trip-closeout-recorded-p1');
+    expect(getByText('Yes, made it — recorded (already was)')).toBeTruthy();
+  });
+  it('an answer that was never sent is "Not recorded", and can be given again', async () => {
+    const record = recorder({ state: 'unavailable', detail: 'not signed in', sent: false });
+    const { findByTestId, getByText, getByTestId } = await render(<TripCloseoutCard tripId={TRIP_ID} load={loader({ state: 'ok', closeout: closeout() })} record={record} />);
+    await fireEvent.press(await findByTestId('trip-closeout-answer-p1-completed'));
+    await findByTestId('trip-closeout-not-recorded-p1');
+    expect(getByText("Not recorded — your answer couldn't be saved right now.")).toBeTruthy();
+    expect(getByTestId('trip-closeout-answer-p1-completed')).toBeTruthy();
+  });
   it('unavailable says nothing was asked; off renders nothing', async () => {
     const { findByTestId, getByText } = await render(<TripCloseoutCard tripId={TRIP_ID} load={loader({ state: 'unavailable', detail: 'not crew' })} />);
     await findByTestId('trip-closeout-unavailable');

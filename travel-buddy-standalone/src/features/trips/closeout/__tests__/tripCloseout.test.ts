@@ -53,12 +53,26 @@ describe('fetchTripCloseout / answerCloseoutQuestion', () => {
     assert.equal((calls[0]!.init?.headers as any).Authorization, 'Bearer tok');
   });
   it('the server\'s refusal is carried by name — TRIP_KERNEL_UNAVAILABLE means the answer was NOT recorded — and a network failure is unavailable', async () => {
-    respond = () => new Response(JSON.stringify({ ok: false, error: 'degraded_unavailable', reason: 'TRIP_KERNEL_UNAVAILABLE', detail: 'trip_kernel_enabled is off' }), { status: 503 });
+    respond = () => new Response(JSON.stringify({ ok: false, error: 'degraded_unavailable', reason: 'TRIP_KERNEL_UNAVAILABLE', recorded: false, detail: 'trip_kernel_enabled is off' }), { status: 503 });
     const r = await mod.answerCloseoutQuestion('trip-1', 'p1', 'skipped');
     assert.deepEqual(r, { state: 'refused', reason: 'TRIP_KERNEL_UNAVAILABLE', detail: 'trip_kernel_enabled is off' });
     respond = () => { throw new Error('offline'); };
     const n = await mod.answerCloseoutQuestion('trip-1', 'p1', 'skipped');
     assert.equal(n.state, 'unavailable');
+  });
+  it('a lost kernel reply is the same 503 and reason, but the answer may be stored: unavailable, never refused', async () => {
+    respond = () => new Response(JSON.stringify({ ok: false, error: 'degraded_unavailable', reason: 'TRIP_KERNEL_UNAVAILABLE', detail: 'fetch failed' }), { status: 503 });
+    assert.deepEqual(await mod.answerCloseoutQuestion('trip-1', 'p1', 'completed'), { state: 'unavailable', detail: 'fetch failed' });
+    respond = () => new Response('bad gateway', { status: 502 });
+    assert.equal((await mod.answerCloseoutQuestion('trip-1', 'p1', 'completed')).state, 'unavailable');
+  });
+  it('without a sign-in nothing is sent, and the result says so', async () => {
+    const { _setTestToken } = await import('../../shared/auth.ts');
+    _setTestToken(async () => null);
+    try {
+      assert.deepEqual(await mod.answerCloseoutQuestion('trip-1', 'p1', 'completed'), { state: 'unavailable', detail: 'not signed in', sent: false });
+      assert.equal(calls.length, 0);
+    } finally { _setTestToken(async () => 'tok'); }
   });
   it('a closeout that cannot be read is unavailable, and feature_disabled is off', async () => {
     respond = () => new Response(JSON.stringify({ error: 'forbidden', message: 'not crew' }), { status: 403 });

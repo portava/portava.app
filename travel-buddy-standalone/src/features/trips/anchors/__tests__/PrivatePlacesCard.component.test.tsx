@@ -99,3 +99,19 @@ it('census-trips §81.3: an UNREADABLE sharing setting is said as unreadable, no
   expect(screen.getByTestId('anchor-share-toggle-cleo').props.disabled).toBe(true);
   expect(screen.getByTestId('anchor-share-toggle-ben').props.disabled).not.toBe(true);
 });
+
+it('after a grant whose answer was lost the switch shows what the server says now, and the message stays', async () => {
+  const shares = (memberIds: string[]) => ({ state: 'ok', data: { sharingEnabled: true, memberIds } });
+  const loadShares = jest.fn().mockResolvedValueOnce(shares([])).mockResolvedValueOnce(shares(['ben'])).mockResolvedValue({ state: 'unavailable', detail: 'offline' });
+  const lost = jest.fn().mockResolvedValue({ state: 'unavailable', detail: 'offline' });
+  await render(<PrivatePlacesCard tripId="t1" currentUserId="me" load={proj(layer([anchor('h1', 'own')]))} loadMembers={members} loadShares={loadShares} grant={lost} revoke={lost} />);
+  await fireEvent.press(await screen.findByTestId('private-place-h1'));
+  await fireEvent(await screen.findByTestId('anchor-share-toggle-ben'), 'valueChange', true);
+  await waitFor(() => expect(screen.getByTestId('anchor-share-toggle-ben').props.value).toBe(true));
+  expect(screen.getByText(/could not confirm this change/)).toBeTruthy();
+  // A list that cannot be read again is not "nothing was changed".
+  await fireEvent(screen.getByTestId('anchor-share-toggle-ben'), 'valueChange', false);
+  await screen.findByTestId('anchor-share-unread');
+  expect(screen.queryByText(/Nothing was changed/)).toBeNull();
+  expect(screen.getByText(/could not confirm this change/)).toBeTruthy();
+});

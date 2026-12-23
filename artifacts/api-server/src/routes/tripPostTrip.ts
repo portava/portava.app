@@ -10,7 +10,9 @@
  * inputs (2763 outcomes, 2794 checkpoints) are read only under the
  * operational gate and named in `unread` otherwise. The answer is the one
  * write here and it is a kernel command: refused by name (503
- * TRIP_KERNEL_UNAVAILABLE) without the kernel; keyed by plan and answer, so
+ * TRIP_KERNEL_UNAVAILABLE, recorded: false) without the kernel. The same 503
+ * without `recorded` means that the kernel's reply was lost: the answer may be
+ * stored. It is keyed by plan and answer, so
  * the same answer twice is a duplicate receipt and a different answer is a
  * new outcome row — corrections are new rows (2763), never edits. plan_id
  * carries no foreign key, so the route checks the plan is this trip's before
@@ -82,7 +84,7 @@ router.post("/trips/:tripId/closeout/answers", asyncHandler(async (req, res) => 
   const parsed = AnswerSchema.safeParse(req.body ?? {});
   if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid answer"); return; }
   if (!(await isTripKernelEnabled(ctx.sc))) {
-    res.status(503).json({ ok: false, error: "degraded_unavailable", reason: "TRIP_KERNEL_UNAVAILABLE", detail: `${TRIP_KERNEL_FLAG} is off: an outcome is recorded only through the kernel` });
+    res.status(503).json({ ok: false, error: "degraded_unavailable", reason: "TRIP_KERNEL_UNAVAILABLE", recorded: false, detail: `${TRIP_KERNEL_FLAG} is off: an outcome is recorded only through the kernel` });
     return;
   }
   const { data: plan, error: pErr } = await ctx.sc.from("trip_plan_items")

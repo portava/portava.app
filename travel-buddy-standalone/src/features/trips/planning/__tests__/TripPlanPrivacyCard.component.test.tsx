@@ -12,6 +12,7 @@ import { TripPlanAttendanceCard } from '../../plans/TripPlanAttendanceCard.tsx';
 import { PRIVACY_SCOPE_LABEL, SCOPE_WRITE_LIMIT_MS } from '../tripPlanPrivacy.ts';
 import { shareCardRead } from '../shareCardRead.ts';
 import { _setTestToken } from '../../shared/auth.ts';
+import { _resetTestSupabase, _setTestSupabase } from '../../../../services/apiToken.ts';
 import { TripPlanReadError } from '../../shared/tripApi.ts';
 import type { TripPlanResult } from '../tripPlan.ts';
 
@@ -119,7 +120,7 @@ describe('while a choice whose reply was lost may still take effect', () => {
   beforeEach(() => { jest.useFakeTimers(); });
   afterEach(async () => {
     // Every wait ends here, so no test hands an open choice to the next one.
-    await act(async () => { await jest.advanceTimersByTimeAsync(10_000); });
+    await act(async () => { await jest.advanceTimersByTimeAsync(70_000); });
     jest.useRealTimers();
   });
   const lost = { state: 'unavailable' as const, detail: 'lost response' };
@@ -336,9 +337,194 @@ describe('while a choice whose reply was lost may still take effect', () => {
       expect(load).toHaveBeenCalledTimes(2);
       await wait(5_000);
       expect(load).toHaveBeenCalledTimes(3);
+      // A slow server can still store it.
+      expectOpen();
+      await wait(40_000);
+      expect(load).toHaveBeenCalledTimes(5);
       expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.public);
       expect(screen.queryByText(/may still take effect/)).toBeNull();
+      await wait(60_000);
+      expect(load).toHaveBeenCalledTimes(5);
       expect(http).toHaveBeenCalledTimes(1);
+    });
+
+    it('a slow server that stores the change after we stopped waiting is noticed, and the old audience is never called current', async () => {
+      http.mockReturnValue(new Promise(() => {}));
+      let stored = 'private';
+      const load = jest.fn(async () => reads(stored));
+      await render(<TripPlanPrivacyCard tripId="t-slow" currentUserId="me" load={load as never} />);
+      await press('public');
+      await wait(20_000);
+      expectOpen();
+      await wait(2_000);
+      stored = 'public';
+      await wait(13_000);
+      expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.public);
+      expect(screen.queryByText(/may still take effect/)).toBeNull();
+    });
+
+    it('a write that was never sent says "Not changed" at once and looks for nothing', async () => {
+      _setTestToken(async () => null);
+      const load = jest.fn().mockResolvedValue(own);
+      await render(<TripPlanPrivacyCard tripId="t-unsent" currentUserId="me" load={load} />);
+      await press('public');
+      expect(screen.getByText(/Not changed — nothing was sent \(not signed in\)/)).toBeTruthy();
+      expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.crew);
+      expect(screen.queryByText(/may still take effect|could not confirm/)).toBeNull();
+      expect(http).not.toHaveBeenCalled();
+      await wait(60_000);
+      expect(load).toHaveBeenCalledTimes(1);
+    });
+
+    describe('when an older choice arrives after a later one', () => {
+      /** A plan on a server. `slow` holds a write for that long before it is done; a write that names a changed state is refused. */
+      function planServer(scope: string, looksAtOrder: boolean) {
+        const plan = { scope, at: 0 };
+        const at = () => `2026-01-01T00:00:0${plan.at}.000+00:00`;
+        const slow: number[] = [];
+        const landed: string[] = [];
+        http.mockImplementation(async (_url: string, init: { body: string }) => {
+          const asked = JSON.parse(init.body) as { privacyScope: string; expectedUpdatedAt?: string };
+          const ms = slow.shift();
+          if (ms) await new Promise((resolve) => { setTimeout(resolve, ms); });
+          if (looksAtOrder && asked.expectedUpdatedAt && asked.expectedUpdatedAt !== at()) {
+            return answer(409, { error: 'conflict', reason: 'TRIP_PLAN_VERSION_CONFLICT', message: 'This plan was changed after you last saw it. Check it and choose again.' });
+          }
+          plan.scope = asked.privacyScope;
+          plan.at += 1;
+          landed.push(asked.privacyScope);
+          return answer(200, { id: 'p1', privacyScope: plan.scope, updatedAt: at(), ...(looksAtOrder && asked.expectedUpdatedAt ? { expectedUpdatedAtChecked: true } : {}) });
+        });
+        const load = jest.fn(async () => ({ state: 'ok' as const, data: [{ id: 'p1', title: 'Dinner', scope: plan.scope, updatedAt: at() }] }));
+        return { plan, slow, landed, load: load as never };
+      }
+
+      it('the later "Only me" is shown as saved, and stays so: the server refuses the older "Public"', async () => {
+        const server = planServer('private', true);
+        server.slow.push(22_000);
+        await render(<TripPlanPrivacyCard tripId="t-order" currentUserId="me" load={server.load} />);
+        await press('public');
+        await wait(16_000);
+        expectOpen();
+        await press('private');
+        expect(screen.getByTestId('plan-privacy-saved-p1')).toBeTruthy();
+        expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.private);
+        await wait(60_000);
+        expect(server.landed).toEqual(['private']);
+        expect(server.plan.scope).toBe('private');
+        expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.private);
+      });
+
+      it('a server that does not look at the order: nothing is called saved until the older choice had its time', async () => {
+        const server = planServer('private', false);
+        server.slow.push(22_000);
+        await render(<TripPlanPrivacyCard tripId="t-no-order" currentUserId="me" load={server.load} />);
+        await press('public');
+        await wait(16_000);
+        await press('private');
+        expectOpen();
+        await wait(4_000);
+        expectOpen();
+        await wait(15_000);
+        expect(server.landed).toEqual(['private', 'public']);
+        expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.public);
+        expect(screen.queryByTestId('plan-privacy-saved-p1')).toBeNull();
+        expect(screen.getByTestId('plan-privacy-replaced-p1')).toBeTruthy();
+      });
+
+      it('the older "Public" landed first: "Only me" is sent once more on the new state, and wins', async () => {
+        const server = planServer('private', true);
+        server.slow.push(16_500);
+        await render(<TripPlanPrivacyCard tripId="t-first" currentUserId="me" load={server.load} />);
+        await press('public');
+        await wait(16_000);
+        server.slow.push(1_000);
+        await press('private');
+        await wait(1_000);
+        expect(server.landed).toEqual(['public', 'private']);
+        expect(http).toHaveBeenCalledTimes(3);
+        expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.private);
+        expect(screen.getByTestId('plan-privacy-saved-p1')).toBeTruthy();
+      });
+
+      it.each([
+        ['is sent once more by the same person', 'private', 'me', ['private']],
+        ['is not sent again under another account', 'private', 'someone else', []],
+        ['is not sent again when it shows the plan to more people', 'public', 'me', []],
+      ] as const)('a choice that was overtaken while its card was closed %s', async (_name, scope, signedInAs, landed) => {
+        const session = { access_token: 'tok', expires_at: Math.floor(Date.now() / 1000) + 3_600, user: { id: signedInAs } };
+        _setTestSupabase({ auth: { getSession: async () => ({ data: { session } }), refreshSession: async () => ({ data: { session: null } }) } });
+        try {
+          const server = planServer('crew', true);
+          server.slow.push(2_000);
+          const view = await render(<TripPlanPrivacyCard tripId="t-closed" currentUserId="me" load={server.load} />);
+          await screen.findByTestId('plan-privacy-p1');
+          server.plan.at = 5;
+          await press(scope);
+          await view.unmount();
+          await wait(3_000);
+          expect(server.landed).toEqual(landed);
+          expect(server.plan.scope).toBe(landed[0] ?? 'crew');
+          // Nothing stays open for the next card.
+          await render(<TripPlanPrivacyCard tripId="t-closed" currentUserId="me" load={server.load} />);
+          await wait(0);
+          expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL[server.plan.scope as 'crew']);
+        } finally { _resetTestSupabase(); }
+      });
+
+      it('a choice that was overtaken by a later one of the same person is not sent again', async () => {
+        const session = { access_token: 'tok', expires_at: Math.floor(Date.now() / 1000) + 3_600, user: { id: 'me' } };
+        _setTestSupabase({ auth: { getSession: async () => ({ data: { session } }), refreshSession: async () => ({ data: { session: null } }) } });
+        try {
+          const server = planServer('crew', true);
+          server.slow.push(10_000);
+          const view = await render(<TripPlanPrivacyCard tripId="t-later" currentUserId="me" load={server.load} />);
+          await press('private');
+          await view.unmount();
+          await render(<TripPlanPrivacyCard tripId="t-later" currentUserId="me" load={server.load} />);
+          await press('public');
+          await wait(20_000);
+          expect(server.landed).toEqual(['public']);
+          expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.public);
+          expect(screen.getByTestId('plan-privacy-saved-p1')).toBeTruthy();
+        } finally { _resetTestSupabase(); }
+      });
+
+      it('a wider choice on a plan that was changed meanwhile is not sent again: it says "Not changed" and shows what is stored', async () => {
+        const server = planServer('crew', true);
+        await render(<TripPlanPrivacyCard tripId="t-wider" currentUserId="me" load={server.load} />);
+        await screen.findByTestId('plan-privacy-p1');
+        Object.assign(server.plan, { scope: 'private', at: 5 });
+        await press('public');
+        expect(http).toHaveBeenCalledTimes(1);
+        expect(screen.getByText(/Not changed — This plan was changed after you last saw it/)).toBeTruthy();
+        expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.private);
+        await press('public');
+        expect(server.plan.scope).toBe('public');
+        expect(screen.getByTestId('plan-privacy-saved-p1')).toBeTruthy();
+      });
+
+      it('a second choice after a saved one is made on the state that the first one left', async () => {
+        const server = planServer('crew', true);
+        await render(<TripPlanPrivacyCard tripId="t-twice" currentUserId="me" load={server.load} />);
+        await press('private');
+        await press('public');
+        expect(server.landed).toEqual(['private', 'public']);
+        expect(http).toHaveBeenCalledTimes(2);
+        expect(screen.getByTestId('plan-privacy-saved-p1')).toBeTruthy();
+      });
+
+      it('a refused choice is said also when the plan cannot be read again', async () => {
+        const server = planServer('crew', true);
+        const load = jest.fn(server.load as () => Promise<unknown>);
+        await render(<TripPlanPrivacyCard tripId="t-unread" currentUserId="me" load={load as never} />);
+        await screen.findByTestId('plan-privacy-p1');
+        server.plan.at = 5;
+        load.mockResolvedValue({ state: 'unavailable', detail: 'offline' });
+        await press('private');
+        expect(screen.getByTestId('plan-privacy-not-saved')).toBeTruthy();
+        expect(screen.queryByTestId('plan-privacy-saved-p1')).toBeNull();
+      });
     });
   });
 

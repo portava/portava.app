@@ -109,7 +109,16 @@ describe("POST /trips/:id/closeout/answers — §20.3 answered as RECORD_OUTCOME
     const r = await call("POST", "closeout/answers", { planId: PLAN_OPEN, answer: "completed" });
     assert.equal(r.status, 503, JSON.stringify(r.body));
     assert.equal(r.body.reason, "TRIP_KERNEL_UNAVAILABLE"); assert.match(r.body.detail, /trip_kernel_enabled/);
+    assert.equal(r.body.recorded, false);
     assert.equal(calls.length, 0);
+  });
+  it("a lost kernel reply is the same 503, but it does not say that the answer was not recorded", async () => {
+    const t = fixture(); t.feature_flags.push({ flag: "trip_kernel_enabled", enabled: true });
+    install(t, async () => ({ data: null, error: { message: "fetch failed" } }));
+    const r = await call("POST", "closeout/answers", { planId: PLAN_OPEN, answer: "completed" });
+    assert.equal(r.status, 503, JSON.stringify(r.body));
+    assert.equal(r.body.reason, "TRIP_KERNEL_UNAVAILABLE");
+    assert.equal("recorded" in r.body, false);
   });
   it("with the kernel: RECORD_OUTCOME with the answer as the outcome type, the plan, its day as occurred_at, the question as evidence, keyed by plan and answer", async () => {
     const calls: Row[] = []; const t = fixture(); t.feature_flags.push({ flag: "trip_kernel_enabled", enabled: true }); install(t, kernel(calls));

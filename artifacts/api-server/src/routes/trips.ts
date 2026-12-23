@@ -30,7 +30,7 @@ import {
 import { isMissingColumnError } from "../lib/capability/schemaCapability.js";
 import { isIanaTimeZoneName } from "../domain/trips/services/tripStageAnchors.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
-import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { withholdPrivatePlanItems, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, clearAnchorGrantsForItem, clearAnchorGrantsForMember, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer } from "../server/trips/planItemAudience.js"; import { refuseTripActionIfRestricted, readTripAcceptanceHost } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
+import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { withholdPrivatePlanItems, redactWithheldPlanItem, planScopeAdmitsCrew } from "../domain/trips/policies/privateAnchorAccess.js"; import { planItemAccessFor, readAcceptedTripMembers, privateItemEditRefusal, clearAnchorGrantsForItem, clearAnchorGrantsForMember, findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { PLAN_ITEM_AUDIENCE_MAX, selectedScopeGate, writeCreatedAudience, decidePlanPatchScope, finishAudienceWrite, audienceOnlyPatch, planPatchAnswer } from "../server/trips/planItemAudience.js"; import { readTripVersion } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { refuseTripActionIfRestricted, readTripAcceptanceHost } from "../lib/tripTrustGate.js"; import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js";
 import { logTripActivity, findTripActivityByKey } from "../domain/trips/events/tripActivityLog.js";
 import { syncTripChatMembers } from "../lib/chatSync.js";
 import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js";
@@ -1631,6 +1631,8 @@ const UpdatePlanItemSchema = z.object({
    * scope. `visibility` is derived from it below.
    */
   privacyScope:      z.enum(TRIP_PLAN_PRIVACY_SCOPES).optional(), selectedMemberIds: z.array(z.string().regex(UUID)).max(PLAN_ITEM_AUDIENCE_MAX).optional(), // census-trips §96: replaces a `selected_participants` plan's selection; its AUTHOR only
+  /** The item's `updatedAt` as the caller last saw it: a change made since then refuses this one. Omit it to write whatever was changed before. Not looked at when only the chosen people change. */
+  expectedUpdatedAt: z.string().datetime({ offset: true }).optional(),
 });
 
 const ReorderSchema = z.object({
@@ -2007,7 +2009,13 @@ router.patch("/trips/:tripId/plan/items/:itemId", async (req, res) => {
 
   const auth = await canEditPlanItem(client, tripId, itemId, user.id);
   if (!auth.permitted) { sendError(res, auth.code, auth.message); return; } const scopeDecision = await decidePlanPatchScope(audienceSc, { tripId, itemId, actorId: user.id, creatorId: auth.creatorId, privacyScope: patch.privacyScope, selectedMemberIds: patch.selectedMemberIds }, () => readAcceptedTripMembers(audienceSc, tripId)); if (!scopeDecision.ok) { res.status(scopeDecision.status).json(scopeDecision.body); return; } const audienceToWrite = scopeDecision.memberIds; // §96 (OD-1012-PRIV-5): the organizer narrows, never widens, never names people
-  const dbPatch: Record<string, any> = { updated_at: new Date().toISOString() };
+  // Two requests can arrive in the other order than they were made. The one that names the state it was made on
+  // is refused once that state is gone; `expectedUpdatedAtChecked` tells the caller that this was looked at.
+  const seenAt = patch.expectedUpdatedAt;
+  const checked = seenAt ? { expectedUpdatedAtChecked: true } : {};
+  const refuseOvertaken = (what = "This plan was changed after you last saw it.") => { res.status(409).json({ error: "conflict", reason: "TRIP_PLAN_VERSION_CONFLICT", message: `${what} Check it and choose again.` }); };
+  const now = Date.now(); // never the time it replaces, or the write before this one would still fit
+  const dbPatch: Record<string, any> = { updated_at: new Date(seenAt && Date.parse(seenAt) === now ? now + 1 : now).toISOString() };
   if (patch.title             !== undefined) dbPatch.title               = patch.title;
   if (patch.category          !== undefined) dbPatch.category            = patch.category;
   if (patch.status            !== undefined) dbPatch.status              = patch.status;
@@ -2048,20 +2056,31 @@ router.patch("/trips/:tripId/plan/items/:itemId", async (req, res) => {
     const env = readCommandEnvelope(req);
     if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
     const { updated_at: updatedAt, ...columnPatch } = dbPatch;
+    let expectedTripVersion = env.expectedTripVersion;
+    if (seenAt) {
+      // The kernel compares trip versions, and every plan command raises the version. So the version is read BEFORE
+      // the item: a change that lands after the item was read makes the kernel refuse.
+      const version = await readTripVersion(kernel, tripId);
+      const { data: same, error: sameErr } = await kernel.from("trip_plan_items").select("id").eq("id", itemId).eq("updated_at", seenAt).maybeSingle();
+      if (version === null || sameErr) { sendError(res, "degraded_unavailable", "We could not check whether this plan was changed in the meantime, so nothing was saved. Please try again shortly."); return; }
+      if (!same) { refuseOvertaken(); return; }
+      expectedTripVersion ??= version;
+    }
     const r = await executeTripCommand(kernel, {
       commandId: randomUUID(),
       tripId,
       actorUserId: user.id,
-      expectedTripVersion: env.expectedTripVersion,
+      expectedTripVersion,
       idempotencyKey: env.idempotencyKey,
       type: planCommandTypeForPatch(patch),
       payload: { item_id: itemId, patch: columnPatch, updated_at: updatedAt },
     });
+    if (!r.ok && seenAt && r.reason === "TRIP_VERSION_CONFLICT") { refuseOvertaken("This plan, or something else in this trip, was changed at the same moment, so nothing was saved."); return; }
     if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
     // §21.1 opportunity_completed_total — a §13 opportunity's plan, done.
     recordOpportunityCompletion(planCommandTypeForPatch(patch), r.result, tripId, r.duplicate);
     setTripVersionHeader(res, r.version);
-    const audienceFailed = await finishAudienceWrite(audienceSc, itemId, user.id, audienceToWrite, r.result, req.log); if (audienceFailed) { res.status(503).json(audienceFailed); return; } res.json(await answer(r.result)); // §96
+    const audienceFailed = await finishAudienceWrite(audienceSc, itemId, user.id, audienceToWrite, r.result, req.log); if (audienceFailed) { res.status(503).json(audienceFailed); return; } res.json({ ...(await answer(r.result)), ...(r.duplicate ? {} : checked) }); // §96
     return;
   }
 
@@ -2094,13 +2113,17 @@ router.patch("/trips/:tripId/plan/items/:itemId", async (req, res) => {
   }
 
   // trip-kernel:legacy-path — flag-off twin of the plan-item command above.
-  const { data: updated, error } = await client
+  const write = client
     .from("trip_plan_items")
     .update(dbPatch)
-    .eq("id", itemId)
+    .eq("id", itemId);
+  // The time is compared in the UPDATE itself, so no other change can come between the check and the write.
+  const { data: updated, error } = await (seenAt ? write.eq("updated_at", seenAt) : write)
     .select("*")
     .single();
 
+  // PGRST116: the UPDATE matched no row, so nothing was written.
+  if (seenAt && (error ? error.code === "PGRST116" : !updated)) { refuseOvertaken(); return; }
   if (error) {
     // Same reasoning as the create path: a named scope on a database without
     // 2770 is retryable and names the file that provides the column, and
@@ -2123,7 +2146,7 @@ router.patch("/trips/:tripId/plan/items/:itemId", async (req, res) => {
     idempotency_key: suppliedKey,
   });
 
-  const audienceFailed = await finishAudienceWrite(audienceSc, itemId, user.id, audienceToWrite, updated, req.log); if (audienceFailed) { res.status(503).json(audienceFailed); return; } res.json(await answer(updated)); // §96
+  const audienceFailed = await finishAudienceWrite(audienceSc, itemId, user.id, audienceToWrite, updated, req.log); if (audienceFailed) { res.status(503).json(audienceFailed); return; } res.json({ ...(await answer(updated)), ...checked }); // §96
 });
 
 // ── PATCH /trips/:tripId/plan/items/:itemId/remove — soft-delete ──────────────

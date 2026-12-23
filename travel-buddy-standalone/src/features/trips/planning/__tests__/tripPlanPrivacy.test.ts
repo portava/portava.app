@@ -95,6 +95,36 @@ describe('plan privacy scope on the client (TR116)', () => {
     assert.deepEqual(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'public'), { state: 'saved', scope: 'crew' }, 'the tap is not what is drawn; the answer is');
   });
 
+  it('a choice names the time of the state it was made on, and hears whether the server looked at it', async () => {
+    respond = () => json(200, { canEdit: true, items: [{ id: 'p1', creatorId: 'me', title: 'Dinner', privacyScope: 'crew', updatedAt: '2026-01-01T00:00:00.123456+00:00' }] });
+    const r = await mod.readOwnPlanScopes('trip-1', 'me');
+    assert.ok(r.state === 'ok');
+    assert.equal(r.data[0]!.updatedAt, '2026-01-01T00:00:00.123456+00:00');
+    calls = [];
+    respond = () => json(200, { id: 'p1', privacyScope: 'private', updatedAt: '2026-01-02T00:00:00+00:00', expectedUpdatedAtChecked: true });
+    assert.deepEqual(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'private', r.data[0]!.updatedAt), { state: 'saved', scope: 'private', updatedAt: '2026-01-02T00:00:00+00:00', ordered: true });
+    assert.deepEqual(calls[0]!.body, { privacyScope: 'private', expectedUpdatedAt: '2026-01-01T00:00:00.123456+00:00' });
+    respond = () => json(200, { id: 'p1', privacyScope: 'private' });
+    assert.deepEqual(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'private', 'x'), { state: 'saved', scope: 'private' }, 'an older server does not look at it');
+    respond = () => json(409, { error: 'conflict', reason: 'TRIP_PLAN_VERSION_CONFLICT', message: 'Changed.' });
+    assert.equal(mod.isOvertaken(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'public', 'x')), true);
+  });
+
+  it('a write without a sign-in makes no request, and its sentence says that nothing was saved', async () => {
+    const { sendTripWrite, writeFailureText, mayBeStored } = await import('../../shared/tripApi.ts');
+    const { _setTestToken } = await import('../../shared/auth.ts');
+    calls = [];
+    _setTestToken(async () => null);
+    try {
+      const w = await sendTripWrite('POST', '/api/trips/trip-1/notes', { content: 'x' });
+      assert.ok(w.state === 'unavailable');
+      assert.equal(mayBeStored(w), false);
+      assert.equal(writeFailureText(w), 'Nothing was saved, because the change was not sent (not signed in).');
+      assert.deepEqual(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'private'), { state: 'refused', status: 0, reason: 'NOT_SENT', detail: 'nothing was sent (not signed in).' });
+      assert.deepEqual(calls, []);
+    } finally { _setTestToken(async () => 'tok'); }
+  });
+
   it('a refusal arrives by name with the server\'s message; a 503 is unavailable; an unknown scope is never sent', async () => {
     respond = () => json(422, { error: 'privacy_scope_not_supported', reason: 'TRIP_PRIVACY_SCOPE_NOT_ENFORCED', message: 'Sharing a plan with selected people is not available yet.' });
     assert.deepEqual(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'selected_participants'), {

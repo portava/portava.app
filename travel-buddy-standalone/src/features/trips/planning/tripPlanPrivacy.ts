@@ -41,6 +41,13 @@
  * (OD-1012-PRIV-5) for anyone who is not the author; a refusal comes back by
  * name and is shown, never swallowed. A 5xx, or no reply within the time limit,
  * is `unavailable`: the scope may have been stored, and only a later read tells.
+ *
+ * TWO CHOICES CAN ARRIVE IN THE WRONG ORDER
+ * =========================================
+ * A choice names the `updatedAt` its plan had when it was made. The server
+ * refuses it when the plan was changed since then (isOvertaken), so an older
+ * choice that is still on its way cannot replace a later one. A server that
+ * looked at this says so (`ordered`); an older one ignores the field.
  */
 import { readTripJson, sendTripWrite, TripPlanReadError, type ApiRead } from '../shared/tripApi.ts'; import type { TripPlanResult } from './tripPlan.ts'; import { answerWithin } from '../../../lib/answerWithin.ts';
 
@@ -75,6 +82,13 @@ export interface OwnPlanItem {
   id: string;
   title: string;
   scope: TripPlanPrivacyScope | null;
+  /** When the plan was last changed, as the server wrote it; it goes back unread with a new choice. */
+  updatedAt?: string;
+}
+
+function readUpdatedAt(item: unknown): { updatedAt?: string } {
+  const at = field(item, 'updatedAt');
+  return typeof at === 'string' && at ? { updatedAt: at } : {};
 }
 
 function field(item: unknown, key: string): unknown {
@@ -97,27 +111,36 @@ export async function readOwnPlanScopes(tripId: string, viewerId: string, loadPl
     const id = field(item, 'id');
     if (typeof id !== 'string' || field(item, 'creatorId') !== viewerId) continue;
     const title = field(item, 'title');
-    out.push({ id, title: typeof title === 'string' ? title : '', scope: readPrivacyScope(item) });
+    out.push({ id, title: typeof title === 'string' ? title : '', scope: readPrivacyScope(item), ...readUpdatedAt(item) });
   }
   return { state: 'ok', data: out };
 }
 
 export type ScopeWrite =
-  | { state: 'saved'; scope: TripPlanPrivacyScope | null }
+  | { state: 'saved'; scope: TripPlanPrivacyScope | null; updatedAt?: string; /** The server refuses any earlier choice that comes after this one. */ ordered?: true }
   | { state: 'refused'; status: number; reason: string; detail: string }
-  | { state: 'unavailable'; detail: string };
+  | { state: 'unavailable'; detail: string; /** We stopped waiting: the server may still be working on it. */ timedOut?: true };
 
-/** Set one plan's scope. `saved.scope` is what the SERVER answered, read the same way as the list. */
-export async function setPlanItemPrivacyScope(tripId: string, itemId: string, scope: string): Promise<ScopeWrite> {
+/** The server did not save this choice, because the plan was changed after the person last saw it. */
+export function isOvertaken(w: ScopeWrite): boolean {
+  return w.state === 'refused' && w.reason === 'TRIP_PLAN_VERSION_CONFLICT';
+}
+
+/** Set one plan's scope. `saved.scope` is what the SERVER answered, read the same way as the list. `seenAt`: the plan's `updatedAt` that the choice was made on. */
+export async function setPlanItemPrivacyScope(tripId: string, itemId: string, scope: string, seenAt?: string): Promise<ScopeWrite> {
   if (!isTripPlanPrivacyScope(scope)) {
     return { state: 'refused', status: 0, reason: 'LOCAL_INVALID', detail: 'pick one of the offered options' };
   }
   const w = await answerWithin(
     SCOPE_WRITE_LIMIT_MS,
-    (signal) => sendTripWrite<unknown>('PATCH', `/api/trips/${tripId}/plan/items/${itemId}`, { privacyScope: scope }, { signal }),
-    { state: 'unavailable' as const, detail: 'No reply received.' },
+    (signal) => sendTripWrite<unknown>('PATCH', `/api/trips/${tripId}/plan/items/${itemId}`, { privacyScope: scope, ...(seenAt ? { expectedUpdatedAt: seenAt } : {}) }, { signal }),
+    { state: 'unavailable' as const, detail: 'No reply received.', timedOut: true as const },
   );
-  if (w.state === 'done') return { state: 'saved', scope: readPrivacyScope(w.data) };
+  if (w.state === 'done') {
+    return { state: 'saved', scope: readPrivacyScope(w.data), ...readUpdatedAt(w.data), ...(field(w.data, 'expectedUpdatedAtChecked') === true ? { ordered: true as const } : {}) };
+  }
+  // Without a request nothing can have changed, so there is nothing to look for either.
+  if (w.state === 'unavailable' && 'sent' in w) return { state: 'refused', status: 0, reason: 'NOT_SENT', detail: `nothing was sent (${w.detail}).` };
   return w;
 }
 

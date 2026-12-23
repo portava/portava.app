@@ -6,8 +6,11 @@
  * The questions are the server's, in the spec's own words ("Did you make it
  * to Hoi An?"), and the two answers are the two `trip_outcomes` types they
  * map to. An answer is RECORD_OUTCOME through the kernel; without the kernel
- * the server refuses by name (503 TRIP_KERNEL_UNAVAILABLE) and the card says
- * that the answer could not be recorded — never that it was.
+ * the server refuses by name (503 TRIP_KERNEL_UNAVAILABLE, recorded: false) and
+ * the card says that the answer could not be recorded — never that it was. Any
+ * other 5xx is `unavailable`: the answer may be stored and only its reply lost,
+ * and the same 503 and reason come back for that. Answering again is safe: the
+ * server keys an answer by plan and answer.
  */
 import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts';
 
@@ -57,19 +60,21 @@ export type AnswerResult =
   | { state: 'recorded'; planId: string; answer: CloseoutAnswer; duplicate: boolean }
   /** The server refused by name. `TRIP_KERNEL_UNAVAILABLE` means answers are not recorded on this deployment. */
   | { state: 'refused'; reason: string; detail: string }
-  | { state: 'unavailable'; detail: string };
+  /** No answer that counts. It may be recorded, unless `sent` is false: then no request was made. */
+  | { state: 'unavailable'; detail: string; sent?: false };
 
 export async function answerCloseoutQuestion(tripId: string, planId: string, answer: CloseoutAnswer, opts: { idempotencyKey?: string } = {}): Promise<AnswerResult> {
-  if (!isConfigured() || !apiBase()) return { state: 'unavailable', detail: 'not configured' };
+  if (!isConfigured() || !apiBase()) return { state: 'unavailable', detail: 'not configured', sent: false };
   const token = await bearerToken();
-  if (!token) return { state: 'unavailable', detail: 'not signed in' };
+  if (!token) return { state: 'unavailable', detail: 'not signed in', sent: false };
   try {
     const res = await fetch(`${apiBase()}/api/trips/${tripId}/closeout/answers`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ planId, answer, ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}) }),
     });
-    const body = (await res.json().catch(() => null)) as { ok?: boolean; reason?: string; detail?: string; message?: string; kernel?: { duplicate?: boolean } } | null;
+    const body = (await res.json().catch(() => null)) as { ok?: boolean; reason?: string; recorded?: boolean; detail?: string; message?: string; kernel?: { duplicate?: boolean } } | null;
+    if (res.status >= 500 && body?.recorded !== false) return { state: 'unavailable', detail: body?.detail ?? body?.message ?? `HTTP ${res.status}` };
     if (!res.ok) return { state: 'refused', reason: body?.reason ?? `HTTP_${res.status}`, detail: body?.detail ?? body?.message ?? `HTTP ${res.status}` };
     return { state: 'recorded', planId, answer, duplicate: body?.kernel?.duplicate === true };
   } catch (e: any) {

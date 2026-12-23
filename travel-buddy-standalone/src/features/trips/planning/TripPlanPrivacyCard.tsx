@@ -14,9 +14,14 @@
  * refusal is shown with its message. A lost reply triggers a fresh read
  * because a write may already have succeeded. While that read does not show the
  * change, the write may still be running: the audience is "not known" until a
- * read that starts a few seconds after the reply was lost. A retry, a later
- * choice for the same plan or opening the card again does not shorten that
- * wait. A plan read that failed is said, not drawn as a trip with no plans.
+ * read that starts a few seconds after the reply was lost, and longer when we
+ * stopped waiting for a slow server. A retry or opening the card again does not
+ * shorten that wait, and a later choice for the same plan does so only when the
+ * server says that it refuses the older one. A choice made on a plan that was
+ * changed in the meantime is not saved: "Only me", or fewer people than now, is
+ * sent once more on the new state, also when the card was closed meanwhile, and
+ * anything else is said. A plan read that failed is said, not drawn as a trip
+ * with no plans.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
@@ -25,8 +30,10 @@ import { Eye } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import { useLatestRead } from '../shared/latestRead.ts';
 import type { ApiRead } from '../shared/tripApi.ts';
+import { answerWithin } from '../../../lib/answerWithin.ts';
+import { freshToken, isCurrentSessionToken } from '../../../services/apiToken.ts';
 import {
-  readOwnPlanScopes, setPlanItemPrivacyScope, OFFERED_PRIVACY_SCOPES, PRIVACY_SCOPE_LABEL,
+  readOwnPlanScopes, setPlanItemPrivacyScope, isOvertaken, SCOPE_WRITE_LIMIT_MS, OFFERED_PRIVACY_SCOPES, PRIVACY_SCOPE_LABEL,
   type OwnPlanItem, type ScopeWrite, type SharedPlanRead, type TripPlanPrivacyScope,
 } from './tripPlanPrivacy.ts';
 
@@ -44,6 +51,8 @@ type Change = { scope: TripPlanPrivacyScope; result: ScopeWrite | 'pending' };
 
 /** How long a write whose reply was lost gets before its scope is read once more. */
 const SETTLE_MS = 5_000;
+/** The same for a write that we stopped waiting for: the server may still be working on it, so its scope is read three times. */
+const TIMED_OUT_SETTLE_MS = [SETTLE_MS, 20_000, 45_000];
 
 /**
  * A choice the server has not answered. `sending`: its card still waits for the
@@ -52,8 +61,10 @@ const SETTLE_MS = 5_000;
  * its time, and a read that starts now decides.
  * `proves`: a read that shows its audience means it was stored. Not so when the
  * plan already had that audience, or when another open choice asked for it too.
+ * `ordered`: it names the state it was made on, so a server that looks at this
+ * refuses it once a later choice is saved.
  */
-type OpenChoice = { itemId: string; scope: TripPlanPrivacyScope; state: 'sending' | 'left' | 'lost' | 'due'; proves: boolean };
+type OpenChoice = { itemId: string; scope: TripPlanPrivacyScope; state: 'sending' | 'left' | 'lost' | 'due'; proves: boolean; ordered: boolean };
 
 // Kept by viewer and trip outside the card: a write does not stop when its card closes.
 const NONE: OpenChoice[] = [];
@@ -78,9 +89,13 @@ function choiceDue(view: string, choice: OpenChoice) {
   else setOpenIn(view, openIn(view).filter((c) => c !== choice));
 }
 
-function choiceLost(view: string, choice: OpenChoice) {
+function choiceLost(view: string, choice: OpenChoice, timedOut = false) {
   choice.state = 'lost';
-  setTimeout(() => choiceDue(view, choice), SETTLE_MS);
+  const waits = timedOut ? TIMED_OUT_SETTLE_MS : [SETTLE_MS];
+  waits.forEach((ms, i) => setTimeout(() => {
+    if (i === waits.length - 1) choiceDue(view, choice);
+    else if (openIn(view).includes(choice)) openCards.get(view)?.forEach((card) => card('due'));
+  }, ms));
   openCards.get(view)?.forEach((card) => card('choices'));
 }
 
@@ -91,6 +106,17 @@ function openAfterRead(choices: OpenChoice[], due: OpenChoice[], plans: OwnPlanI
     const shown = plans.find((p) => p.id === c.itemId)?.scope;
     return c.state === 'sending' || !c.proves || left.some((o) => o.itemId === c.itemId && o.state !== 'sending' && o.scope !== shown);
   });
+}
+
+/** Whether a choice shows the plan to nobody who cannot see it now. */
+function showsNoMore(scope: TripPlanPrivacyScope, now: TripPlanPrivacyScope | null): boolean {
+  return scope === 'private' || scope === now || (scope === 'crew' && now === 'public');
+}
+
+/** Not certain is "no". */
+async function isSignedInAs(userId: string): Promise<boolean> {
+  const token = await freshToken();
+  return token !== null && isCurrentSessionToken(userId, token);
 }
 
 export function TripPlanPrivacyCard(props: Props) {
@@ -161,36 +187,53 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = read
   const checkPlanned = read?.state === 'ok' && read.data.some((item) => settlingChoices(item).some((c) => c.state !== 'left'));
   const lastLost = Object.values(changes).some(({ result }) => result !== 'pending' && result.state === 'unavailable');
   const unconfirmed = settling || lastLost;
+  const lastOvertaken = Object.values(changes).some(({ result }) => result !== 'pending' && isOvertaken(result));
 
-  const choose = useCallback(async (itemId: string, scope: TripPlanPrivacyScope, shown: TripPlanPrivacyScope | null) => {
+  const choose = useCallback(async ({ id: itemId, scope: shown, updatedAt }: OwnPlanItem, scope: TripPlanPrivacyScope) => {
     const same = openIn(view).filter((c) => c.itemId === itemId && c.scope === scope);
     for (const c of same) c.proves = false;
-    const choice: OpenChoice = { itemId, scope, state: 'sending', proves: shown !== null && shown !== scope && same.length === 0 };
+    const choice: OpenChoice = { itemId, scope, state: 'sending', proves: shown !== null && shown !== scope && same.length === 0, ordered: Boolean(updatedAt) };
     openChoices.set(view, [...openIn(view), choice]);
     setChanges((c) => ({ ...c, [itemId]: { scope, result: 'pending' } }));
-    let result: ScopeWrite;
-    try {
-      result = await setScope(tripId, itemId, scope);
-    } catch {
-      result = { state: 'unavailable', detail: 'No reply received.' };
+    const send = async (seenAt?: string): Promise<ScopeWrite> => {
+      try {
+        return await (seenAt ? setScope(tripId, itemId, scope, seenAt) : setScope(tripId, itemId, scope));
+      } catch {
+        return { state: 'unavailable', detail: 'No reply received.' };
+      }
+    };
+    let result = await send(updatedAt);
+    if (isOvertaken(result)) {
+      const fresh = await answerWithin(SCOPE_WRITE_LIMIT_MS, async () => {
+        const plans = await readScopes().catch(() => null);
+        // Leaving the page does not take the choice back, but another account must not send it.
+        return mounted.current || await isSignedInAs(currentUserId) ? plans : null;
+      }, null);
+      const now = fresh?.state === 'ok' ? fresh.data.find((p) => p.id === itemId) : undefined;
+      const latest = openIn(view).filter((c) => c.itemId === itemId).pop() === choice;
+      if (now?.updatedAt && latest && showsNoMore(scope, now.scope)) result = await send(now.updatedAt);
     }
-    if (result.state === 'unavailable') choiceLost(view, choice);
+    if (result.state === 'saved' && result.ordered) {
+      // The server refuses these from now on, so they cannot take effect any more.
+      openChoices.set(view, openIn(view).filter((c) => c === choice || c.itemId !== itemId || !c.ordered || c.state === 'sending'));
+    }
+    if (result.state === 'unavailable') choiceLost(view, choice, result.timedOut);
     else if (mounted.current) setOpenIn(view, openIn(view).filter((c) => c !== choice), thisCard.current);
     else choiceDue(view, choice);
     if (!mounted.current) return;
     setChanges((c) => ({ ...c, [itemId]: { scope, result } }));
-    if (result.state === 'unavailable') {
+    if (result.state === 'unavailable' || isOvertaken(result)) {
       setRead(undefined);
       void reload();
     } else if (result.state === 'saved') {
       // The server's answer, not the tap: if it says something else, that is what is true.
       setRead((r) => (r?.state === 'ok'
-        ? { state: 'ok', data: r.data.map((it) => (it.id === itemId ? { ...it, scope: result.scope } : it)) }
+        ? { state: 'ok', data: r.data.map((it) => (it.id === itemId ? { ...it, scope: result.scope, updatedAt: result.updatedAt } : it)) }
         : r));
       // A read that left before this save may still bring the audience from before it.
       if (readsUnderWay.current > 0) void reload();
     }
-  }, [view, tripId, setScope, reload]);
+  }, [view, tripId, currentUserId, setScope, readScopes, reload]);
 
   return (
     <View style={s.wrap} testID="trip-plan-privacy-card">
@@ -205,6 +248,11 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = read
                 : read?.state === 'ok'
                 ? 'The current settings are shown below.'
                 : 'Check who can see your plans before changing them again.'}
+            </Text>
+          ) : null}
+          {lastOvertaken && read?.state !== 'ok' ? (
+            <Text accessibilityRole="alert" style={s.detail} testID="plan-privacy-not-saved">
+              Your change was not saved, because the plan was changed after you last saw it.
             </Text>
           ) : null}
           {read === undefined ? (
@@ -241,7 +289,7 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = read
                       <Pressable
                         key={scope}
                         disabled={pending}
-                        onPress={() => void choose(item.id, scope, item.scope)}
+                        onPress={() => void choose(item, scope)}
                         style={[s.button, on && s.buttonOn, pending && { opacity: 0.5 }]}
                         testID={`plan-privacy-set-${item.id}-${scope}`}
                         accessibilityRole="button"
