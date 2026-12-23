@@ -23,7 +23,7 @@ import { tripOperationalProjectionsGate } from "../policies/tripOperationalProje
 import { randomUUID } from "node:crypto";
 import { isFlagEnabled } from "../../../lib/featureFlags.js";
 import { executeTripCommand } from "../commands/tripKernel.js";
-import { localClock } from "./TripOperationalPhase.js";
+import { localClock } from "./TripOperationalPhase.js"; import { tellSharersOfEnd } from "./TripCrewShareEndedNotice.js";
 import { planCloseout, type CloseoutInputs, type CloseoutStepPlan, type ReconciliationQuestion } from "./TripCloseout.js";
 import { buildTripMemoryProjection, buildTripPassportProjection, readPostTripInputs, type PostTripInputs } from "../projections/TripPostTripProjections.js";
 import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js";
@@ -125,12 +125,12 @@ export async function runTripCloseout(sc: any, tripId: string, opts: { now?: Dat
         .update({ status: "stopped", stopped_at: now.toISOString() })
         .eq("trip_id", tripId)
         .eq("status", "active")
-        .select("id");
+        .select("id, trip_id, user_id");
       if (stopErr) {
         log.warn({ err: stopErr.message, tripId }, "closeout: stopping live shares failed");
         steps.push({ step: step.step, status: "failed", ids: step.ids, detail: `stopping ${step.ids.length} live-share session(s) failed: ${stopErr.message}` });
       } else {
-        const ids = ((stopped ?? []) as any[]).map((s) => String(s.id));
+        const ids = ((stopped ?? []) as any[]).map((s) => String(s.id)); await tellSharersOfEnd(sc, (stopped ?? []) as any[], "trip_over");
         steps.push({ step: step.step, status: "performed", ids, detail: `${ids.length} live-share session(s) stopped at completion (§20.2)` });
       }
       continue;

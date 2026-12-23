@@ -189,11 +189,11 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
   </>) : (
     <>
       {own?.map(share => {
-        const names = share.allowedMemberIds?.map(id => visibleMembers.find(m => m.userId === id)?.name ?? 'Crew member');
+        const names = share.allowedMemberIds?.map(id => visibleMembers.find(m => m.userId === id)?.name ?? 'Crew member'), alone = names?.length === 0;
         return (
           <View key={share.sessionId}>
             <Text style={s.controlLabel}>Temporary location sharing</Text>
-            {paused ? <Text style={s.controlSub}>{PAUSED} Nobody sees this share now. If you turn sharing on again before it ends, {names?.join(', ') || 'the crew members you chose'} can see it again.</Text>
+            {alone ? <Text style={s.controlSub}>Nobody you chose is on this trip any more, so nobody can see you through this share.</Text> : paused ? <Text style={s.controlSub}>{PAUSED} Nobody sees this share now. If you turn sharing on again before it ends, {names?.join(', ') || 'the crew members you chose'} can see it again.</Text>
               : <Text style={s.controlSub}>Audience · {names?.join(', ') || 'Selected crew members'}</Text>}
             <Text style={s.controlSub}>Ends at {new Date(share.expiresAt).toLocaleTimeString()}</Text>
             {paused === null && <Text style={s.controlSub}>Could not check whether location sharing is paused in Settings.</Text>}
@@ -211,7 +211,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
       {settingsWarnings?.map(text => <Text key={text} accessibilityRole="alert">{text}</Text>)}
     </>
   );
-  if (stopOnly) return !(own?.length || notMember?.until || notMember?.unsure || unknown === 'unanswered' || startWarning || stopWarning || stopping) ? null
+  if (stopOnly) return !(own?.length || notMember?.until || notMember?.unsure || unknown === 'unanswered' || startWarning || stopWarning || sharesNotice || stopping) ? null
     : <View style={s.wrap}><View style={s.controlsCard}>{stopControls}</View></View>;
   if (!featureEnabled) {
     return (

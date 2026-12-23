@@ -228,3 +228,45 @@ describe("two full days after the last day of the trip", () => {
     }
   });
 });
+
+describe("'arrived' next to an area: only the person's own check-in says so, and only for four hours", () => {
+  const shown = (default_visibility: string) => ({ trip_crew_location_preferences: [{ trip_id: TRIP, user_id: ALICE, default_visibility, share_arrival_status: true }] });
+  const old = checkIn({ checked_in_at: at(-5 * HOUR), updated_at: at(-5 * HOUR) });
+  for (const level of ["city_only", "neighborhood", "nearby"]) {
+    it(`${level}: an hour after the check-in yes, after five hours no, and the area stays`, async () => {
+      const fresh = await cardOf(world([checkIn()], shown(level))), later = await cardOf(world([old], shown(level)));
+      assert.deepEqual([fresh.statusLabel, fresh.planCheckInStatus], ["arrived", "arrived"]);
+      assert.notEqual(later.statusLabel, "arrived");
+      assert.equal(later.planCheckInStatus, null);
+      assert.ok(later.areaLabel);
+      assert.equal(later.areaLabel, fresh.areaLabel);
+    });
+    it(`${level}: the trip owner's override without a check-in is no arrival`, async () => {
+      for (const status of ["arrived", "late"]) {
+        const card = await cardOf(world([checkIn({ status, checked_in_at: null, override_by: OWNER })], shown(level)));
+        assert.notEqual(card.statusLabel, "arrived");
+        assert.equal(card.planCheckInStatus, null);
+      }
+    });
+  }
+  it("in a live share and beside a Safe Return it is the same", () => {
+    const liveShare = { id: "s", visibilityLevel: "neighborhood" as const, expiresAt: at(HOUR) };
+    for (const over of [{ liveShare }, { hasSafeReturnActive: true }]) {
+      const card = (ownArrival: OwnArrival | null) => buildCrewCard(raw({ defaultVisibility: "city_only", shareSafeReturnStatus: true }, { ...over, checkInStatus: "arrived", ownArrival }), NOW).planCheckInStatus;
+      assert.deepEqual([card(arrival()), card(arrival({ checkedInAt: at(-5 * HOUR), updatedAt: at(-5 * HOUR) })), card(arrival({ checkedInAt: null })), card(null)], ["arrived", null, null, null]);
+    }
+  });
+  it("what says no arrival is shown as it is stored", async () => {
+    assert.equal((await cardOf(world([checkIn({ status: "on_the_way", checked_in_at: null })], shown("city_only")))).planCheckInStatus, "on_the_way");
+  });
+  it("a check-in whose point or plan cannot be read is not shown, and the map says that check-ins are missing", async () => {
+    for (const table of ["plan_checkins", "plan_geofences"]) {
+      const store = world([checkIn()], shown("city_only"));
+      assert.ok(!(await getCrewMap(store.client, TRIP, BOB, NOW)).checkInsUnreadable);
+      store.fails = (q: Query) => q.table === table;
+      const map = await getCrewMap(store.client, TRIP, BOB, NOW);
+      assert.equal(map.checkInsUnreadable, true, table);
+      assert.equal(map.members.find((m) => m.userId === ALICE)!.planCheckInStatus, null);
+    }
+  });
+});

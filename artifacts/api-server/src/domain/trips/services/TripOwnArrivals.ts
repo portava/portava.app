@@ -1,9 +1,9 @@
 /**
- * The I/O half of ownArrivalCounts (domain/trips/policies/tripPresencePolicy.ts): the newest check-in of each person who
- * chose "Arrived only". Their other trips are read too, because a later check-in there says that they are not here.
+ * The I/O half of ownArrivalCounts (domain/trips/policies/tripPresencePolicy.ts): the newest check-in of each person.
+ * Their other trips are read too, because a later check-in there says that they are not here.
  *
- * Every read binds its error. What cannot be read, or is not there, is no arrival: that person is then shown as not
- * sharing.
+ * Every read binds its error. What is not there is no arrival. Null: it could not be read, which is no arrival either, but
+ * must not be told as "has not arrived".
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../../lib/logger.js";
@@ -15,12 +15,12 @@ const PAGE = 1000;
 /** A plan item in one of these states is not going on any more. Its written hours decide nothing here. */
 const OVER = new Set(["done", "moved", "cancelled", "skipped"]);
 
-export async function readOwnArrivals(db: SupabaseClient, tripId: string, userIds: string[], nowMs: number): Promise<Map<string, OwnArrival>> {
+export async function readOwnArrivals(db: SupabaseClient, tripId: string, userIds: string[], nowMs: number): Promise<Map<string, OwnArrival> | null> {
   const found = new Map<string, OwnArrival>();
   if (userIds.length === 0) return found;
   const unread = (table: string, err: unknown) => {
-    logger.warn({ err, tripId, table }, "own arrivals could not be read: people on 'arrived only' are shown as not sharing");
-    return new Map<string, OwnArrival>();
+    logger.warn({ err, tripId, table }, "own arrivals could not be read: nobody is shown as arrived");
+    return null;
   };
 
   const checkIns = await db.from("plan_checkins")

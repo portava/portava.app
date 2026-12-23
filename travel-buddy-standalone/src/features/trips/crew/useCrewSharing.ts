@@ -68,6 +68,7 @@ const SETTINGS_OLD = 'Could not check your location settings again. If you chang
 const NOTICES = {
   start: 'Your request to share was not confirmed. Nothing is being shared now.',
   stop: 'Could not confirm that sharing stopped. It is still on. Try again.',
+  ended: 'Your location share ended before its time, so nobody can see you through it any more.',
 };
 
 function settingsWarnings(record: SharingRecord): string[] {

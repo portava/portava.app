@@ -450,8 +450,8 @@ router.get("/trips/:tripId/arrival-board", asyncHandler(async (req, res) => {
     );
     let best: { timeMs: number; time: string; label: string | null } | null = null;
     for (const r of own) {
-      // Flight arrival is the reservation's ends_at; starts_at is the fallback.
-      const iso = ((r as any).ends_at ?? (r as any).starts_at) as string | null;
+      // Flight arrival is the reservation's ends_at. starts_at is the departure, which says nothing about an arrival.
+      const iso = (r as any).ends_at as string | null;
       if (!iso) continue;
       const t = new Date(iso).getTime();
       if (!Number.isFinite(t)) continue;
@@ -473,7 +473,7 @@ router.get("/trips/:tripId/arrival-board", asyncHandler(async (req, res) => {
     tripId,
     destination,
     board,
-    note: sparse ? "Add flight reservations to populate the arrival board." : null,
+    note: sparse ? "Add flight reservations with a landing time to populate the arrival board." : null,
   });
 }));
 

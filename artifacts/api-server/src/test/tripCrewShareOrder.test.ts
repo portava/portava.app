@@ -585,3 +585,65 @@ describe("a removal takes the person off every share, whatever else writes the l
     assert.deepEqual([recorded(store, "access_revoked").length, recorded(store, "access_revoke_failed").length], [0, 1]);
   });
 });
+
+describe("a share on which nobody is left ends, and its sharer is told", () => {
+  const notices = (store: CrewStore) => (store.tables.notifications ?? []).map((n) => [n.user_id, n.event_type, n.source_id]);
+  const one = [[ALICE, "trip.live_share_ended", "s-1"]];
+  const reasons = (store: CrewStore) => store.tables[EVENTS]!.filter((e) => e.event_type === "live_share_stopped").map((e) => [e.user_id, e.metadata.reason]);
+
+  it("when the last person on it is removed", async () => {
+    const store = world({ [SESSIONS]: [share(), share({ id: "owners", user_id: OWNER, allowed_member_ids: [BOB, CAROL] })] });
+    assert.deepEqual(await revokeAccessForMember(store.client, TRIP, BOB), { endedSessionIds: ["s-1"] });
+    assert.deepEqual(running(store).map((row) => [row.id, row.allowed_member_ids]), [["owners", [CAROL]]]);
+    assert.ok(store.tables[SESSIONS]![0]!.stopped_at);
+    assert.deepEqual(reasons(store), [[ALICE, "nobody_left"]]);
+    assert.deepEqual(notices(store), one);
+    assert.match(store.tables.notifications![0]!.body, /^Nobody you chose is on your trip any more/);
+    await revokeAccessForMember(store.client, TRIP, BOB);
+    assert.deepEqual(notices(store), one, "a repeated removal tells nobody again");
+  });
+  it("not while somebody is left on it", async () => {
+    const store = world({ [SESSIONS]: [share({ allowed_member_ids: [BOB, CAROL] })] });
+    assert.deepEqual(await revokeAccessForMember(store.client, TRIP, CAROL), { endedSessionIds: [] });
+    assert.equal(running(store).length, 1);
+    assert.deepEqual(notices(store), []);
+  });
+  it("a start on its way to that person alone does not go on, and nothing is said: it never ran", async () => {
+    const store = world({ [SESSIONS]: [share({ status: "stopped" })] });
+    assert.deepEqual(await revokeAccessForMember(store.client, TRIP, BOB), { endedSessionIds: ["s-1"] });
+    assert.ok(store.tables[SESSIONS]![0]!.stopped_at);
+    assert.deepEqual(notices(store), []);
+  });
+  it("one that the sharer stopped meanwhile is not reported as ended here", async () => {
+    const store = world({ [SESSIONS]: [share()] });
+    store.before = (q) => { if (q.table === SESSIONS && q.op === "update") Object.assign(store.tables[SESSIONS]![0]!, { status: "stopped", stopped_at: ago(1) }); };
+    assert.deepEqual(await revokeAccessForMember(store.client, TRIP, BOB), { endedSessionIds: [] });
+    assert.deepEqual([reasons(store), notices(store)], [[], []]);
+  });
+  it("when the list could not be changed, the sharer is told that they can share again", async () => {
+    const store = world({ [SESSIONS]: [share({ allowed_member_ids: [BOB, CAROL] })] });
+    store.fails = (q) => q.table === SESSIONS && q.op === "update" && !!q.row.allowed_member_ids;
+    assert.deepEqual(await revokeAccessForMember(store.client, TRIP, CAROL), { endedSessionIds: ["s-1"] });
+    assert.deepEqual(notices(store), one);
+    assert.match(store.tables.notifications![0]!.body, /You can share again\.$/);
+  });
+  it("the sweep ends one that names nobody, and tells its sharer; one without a list is left alone", async () => {
+    const store = world({ [SESSIONS]: [share({ allowed_member_ids: [] }), share({ id: "owners", user_id: OWNER }), share({ id: "bobs", user_id: BOB, allowed_member_ids: null })] });
+    assert.equal(await endStrandedShares(store.client), 1);
+    assert.deepEqual(running(store).map((row) => row.id), ["owners", "bobs"]);
+    assert.deepEqual([reasons(store), notices(store)], [[[ALICE, "nobody_left"]], one]);
+    assert.equal(await endStrandedShares(store.client), 0);
+    assert.deepEqual(notices(store), one);
+  });
+  it("the sweep tells somebody who was still sharing although they may not", async () => {
+    const store = world({ [SESSIONS]: [share()], trip_members: [BOB].map((user_id) => ({ trip_id: TRIP, user_id, role: "member", status: "accepted" })) });
+    assert.equal(await endStrandedShares(store.client), 1);
+    assert.deepEqual([reasons(store), notices(store)], [[[ALICE, "not_in_standing"]], one]);
+  });
+  it("notices that cannot be stored change nothing about the ending", async () => {
+    const store = world({ [SESSIONS]: [share()] });
+    store.fails = (q) => ["notifications", "trips"].includes(q.table);
+    assert.deepEqual(await revokeAccessForMember(store.client, TRIP, BOB), { endedSessionIds: ["s-1"] });
+    assert.equal(running(store).length, 0);
+  });
+});

@@ -8,7 +8,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchBlockedSet } from "../../../lib/blocks.js";
 import { logger as rootLogger } from "../../../lib/logger.js"; import { todayInTimezone } from "../invariants/tripStatus.js";
-import { presenceFusion } from "../../../presence/fusion/store.js";
+import { presenceFusion } from "../../../presence/fusion/store.js"; import { tellSharersOfEnd } from "./TripCrewShareEndedNotice.js";
 import { withAccountStanding } from "../../../services/airport/LayoverPrivacyGuard.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 
 const logger = rootLogger.child({ service: "TripCrewSharingStanding" });
@@ -100,8 +100,8 @@ export async function sharersInView(db: SupabaseClient, tripId: string, viewerId
 
 /**
  * End every crew share of one account or of one trip, with the starts that are on their way.
- * It never throws and never holds up what ended them: a failure is logged, the readers withhold the share anyway, and the
- * sweep (endStrandedShares) tries again.
+ * It never throws and never undoes what ended them: a failure is logged, the readers withhold the share anyway, and the
+ * sweep (endStrandedShares) tries again. When a trip ends, the people who were sharing are told; the end of an account needs no notice.
  */
 export async function endLiveShares(db: SupabaseClient, of: { userId: string } | { tripId: string }, reason: string): Promise<boolean> {
   try {
@@ -112,7 +112,7 @@ export async function endLiveShares(db: SupabaseClient, of: { userId: string } |
       .eq("userId" in of ? "user_id" : "trip_id", "userId" in of ? of.userId : of.tripId)
       .or(RUNNING_OR_STARTING).select("id, trip_id, user_id");
     if (error) { logger.error({ err: error, ...of, reason }, "live shares could not be ended"); return false; }
-    await noteEnded(db, (data as any[]) ?? [], reason);
+    await noteEnded(db, (data as any[]) ?? [], reason); if ("tripId" in of) await tellSharersOfEnd(db, (data as any[]) ?? [], "trip_over");
     return true;
   } catch (err) {
     logger.error({ err, ...of, reason }, "ending live shares threw");
@@ -126,25 +126,27 @@ export async function endSharesIfOver(db: SupabaseClient, tripId: string, status
 }
 
 /**
- * The second try for every ending that failed: ends the active shares of people who may not share there any more. What
- * cannot be read is left for the next sweep. Returns how many it ended; it never throws.
+ * The second try for every ending that failed: ends the active shares of people who may not share there any more, and
+ * those that name nobody. What cannot be read is left for the next sweep. Returns how many it ended; it never throws.
  */
 export async function endStrandedShares(db: SupabaseClient, nowMs: number = Date.now()): Promise<number> {
   let ended = 0;
   try {
-    const { data, error } = await db.from("trip_crew_location_sessions").select("id, trip_id, user_id").eq("status", "active");
+    const { data, error } = await db.from("trip_crew_location_sessions").select("id, trip_id, user_id, allowed_member_ids").eq("status", "active");
     if (error) { logger.error({ err: error }, "stranded live shares could not be looked for"); return 0; }
     const byTrip = new Map<string, any[]>();
     for (const row of (data as any[]) ?? []) byTrip.set(row.trip_id, [...(byTrip.get(row.trip_id) ?? []), row]);
     for (const [tripId, rows] of byTrip) {
       const may = await inStanding(db, tripId, [...new Set(rows.map((row) => row.user_id))]);
-      const stranded = may === null ? [] : rows.filter((row) => !may.has(row.user_id));
+      const stranded = may === null ? [] : rows.filter((row) => !may.has(row.user_id) || row.allowed_member_ids?.length === 0);
       if (stranded.length === 0) continue;
       const stop = await db.from("trip_crew_location_sessions").update({ status: "stopped", stopped_at: new Date(nowMs).toISOString() })
         .in("id", stranded.map((row) => row.id)).eq("status", "active").select("id, trip_id, user_id");
       if (stop.error) { logger.error({ err: stop.error, tripId }, "stranded live shares could not be ended"); continue; }
       for (const row of stranded) presenceFusion.revokeSubjectInScope(row.user_id, { kind: "trip_crew", id: tripId });
-      await noteEnded(db, (stop.data as any[]) ?? [], "not_in_standing");
+      const stopped = (stop.data as any[]) ?? [], alone = (row: any) => may!.has(row.user_id); // still on the trip, so it named nobody
+      await noteEnded(db, stopped.filter((row) => !alone(row)), "not_in_standing"); await noteEnded(db, stopped.filter(alone), "nobody_left");
+      await tellSharersOfEnd(db, stopped.filter((row) => !alone(row)), "not_in_standing"); await tellSharersOfEnd(db, stopped.filter(alone), "nobody_left");
       ended += stop.data?.length ?? 0;
     }
   } catch (err) {

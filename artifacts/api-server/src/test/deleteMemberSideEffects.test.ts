@@ -364,7 +364,7 @@ describe("DELETE /api/trips/:tripId/members/:userId — side effects", () => {
 
   it("7. the removed member's own live share is stopped before the answer; nobody else's, and none on another trip", async () => {
     const s = baseState();
-    s.trip_crew_location_sessions.push(share("bobs", TRIP_ID, BOB_ID), share("bobs-elsewhere", "another-trip", BOB_ID));
+    s.trip_crew_location_sessions[0]!.allowed_member_ids.push(CAROL_ID); s.trip_crew_location_sessions.push(share("bobs", TRIP_ID, BOB_ID), share("bobs-elsewhere", "another-trip", BOB_ID)); // with Bob alone on it, Alice's would end too
     // The write that ends the share is held back: the answer has to wait for it.
     const real = makeFakeClient(s), held = gate(), reached = gate();
     const app = makeApp(s);

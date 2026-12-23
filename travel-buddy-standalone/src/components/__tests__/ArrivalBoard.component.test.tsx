@@ -109,4 +109,17 @@ describe('ArrivalBoard', () => {
     // After the fetch resolves to null, the component returns null
     expect(toJSON()).toBeNull();
   });
+
+  it('a landing time that has passed says when it was due, and never that somebody arrived', async () => {
+    jest.useFakeTimers({ now: new Date(2026, 11, 23, 12, 0), advanceTimers: true });
+    try {
+      const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 0).toISOString();
+      mockFetch.mockResolvedValue({ arrivals: [['u-1', 23, 10], ['u-2', 22, 23], ['u-3', 20, 9], ['u-4', 23, 14], ['u-5', 24, 1], ['u-6', 26, 9]].map(([userId, day, hour]) =>
+        ({ userId, arrival: { time: at(day as number, hour as number), label: String(userId) } })) });
+      const { getByText, queryByText } = await render(<ArrivalBoard tripId={TRIP_ID} />);
+      await waitFor(() => expect(getByText(/^Was due at 10/)).toBeTruthy());
+      for (const text of [/^Was due yesterday at 11/, 'Was due on 20 Dec', /^Today at 2/, /^Tomorrow/, 'In 3 days']) expect(getByText(text)).toBeTruthy();
+      expect(queryByText(/Arrived/)).toBeNull();
+    } finally { jest.useRealTimers(); }
+  });
 });

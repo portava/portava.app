@@ -143,3 +143,11 @@ describe('leaving a trip (D18-2)', () => {
     expect(screen.queryByTestId('trip-lifecycle-leave')).toBeNull();
   });
 });
+
+it('every action that ends the trip says that location sharing with the crew stops', () => {
+  const { ACTION_COPY } = jest.requireActual('../tripLifecycle.ts');
+  for (const [name, copy] of Object.entries<{ confirmBody?: string }>(ACTION_COPY)) {
+    const says = /Anyone still sharing their location with the crew stops sharing\./.test(JSON.stringify(copy));
+    expect([name, says]).toEqual([name, ['cancel', 'complete', 'archive', 'delete'].includes(name)]);
+  }
+});

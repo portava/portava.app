@@ -261,7 +261,7 @@ export function buildCrewCard(
       liveShareActive: true,
       liveShareExpiresAt: raw.liveShare.expiresAt,
       safeReturnActive: raw.hasSafeReturnActive && (raw.prefs?.shareSafeReturnStatus ?? false),
-      planCheckInStatus: !raw.prefs?.shareArrivalStatus ? null : raw.prefs.defaultVisibility !== "arrived_only" ? (raw.checkInStatus ?? null) : ownArrivalCounts(raw.ownArrival, now) ? "arrived" : null,
+      planCheckInStatus: checkInShown(raw, now),
     };
   }
 
@@ -281,12 +281,12 @@ export function buildCrewCard(
       areaLabel,
       exactCoords: null,
       safeReturnActive: true,
-      planCheckInStatus: raw.prefs?.shareArrivalStatus ? (raw.checkInStatus ?? null) : null,
+      planCheckInStatus: checkInShown(raw, now),
     };
   }
 
   // Arrival / check-in status
-  const checkInStatus = raw.prefs?.shareArrivalStatus ? (raw.checkInStatus ?? null) : null;
+  const checkInStatus = checkInShown(raw, now);
   if (checkInStatus === "arrived" || checkInStatus === "late") {
     const areaLabel = resolveAreaLabel(raw.locationState, visibilityToLevel(visibility));
     return { ...base, statusLabel: "arrived", areaLabel, exactCoords: null, planCheckInStatus: checkInStatus };
@@ -369,4 +369,15 @@ function arrivedOnlyCard(base: CardBase, raw: RawMemberLocation, arrived: boolea
   const card = { ...base, areaLabel: null, exactCoords: null, planCheckInStatus: arrived ? "arrived" : null };
   if (raw.hasSafeReturnActive && raw.prefs?.shareSafeReturnStatus) return { ...card, statusLabel: "safe_return_active", safeReturnActive: true };
   return arrived ? { ...card, statusLabel: "arrived" } : { ...card, statusLabel: "not_shared", presenceReason: "TRIP_PRESENCE_HIDDEN" };
+}
+
+/**
+ * What a card says about the check-in, for every setting alike: "arrived" only while the person's OWN check-in counts
+ * (ownArrivalCounts). An old one, or a mark set by the trip owner, would tell the crew that nobody has to look for them.
+ */
+function checkInShown(raw: RawMemberLocation, now: number): string | null {
+  if (!raw.prefs?.shareArrivalStatus) return null;
+  if (ownArrivalCounts(raw.ownArrival, now)) return raw.prefs.defaultVisibility === "arrived_only" ? "arrived" : raw.ownArrival!.status;
+  const stored = raw.checkInStatus ?? null;
+  return raw.prefs.defaultVisibility === "arrived_only" || stored === "arrived" || stored === "late" ? null : stored;
 }

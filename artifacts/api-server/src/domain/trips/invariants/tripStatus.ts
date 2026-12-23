@@ -131,7 +131,7 @@ export function computeTripStatus(
 
 /**
  * What an edit of a trip stores, given what computeTripStatus says after it. An edit that sets no status and changes no
- * date does not end the trip: `completed` is stored with a status that somebody sets or with dates that somebody changes,
+ * date neither ends the trip nor opens it again: `completed` is stored with a status that somebody sets or with dates that somebody changes,
  * and never because a title was corrected after the last day. What is stored stays; the readers judge the dates themselves
  * (tripStatusAtRead, tripHasEnded). A form may send every field, so what it sends is compared with what is stored.
  */
@@ -141,8 +141,11 @@ export function statusAfterEdit(
   edit: { status?: string; startDate?: string | null; endDate?: string | null },
 ): string {
   const changed = (sent: string | null | undefined, held: string | null | undefined) => sent !== undefined && (sent ?? "").slice(0, 10) !== (held ?? "").slice(0, 10);
-  if (computed !== "completed" || changed(edit.startDate, stored.start_date) || changed(edit.endDate, stored.end_date)) return computed;
-  if (edit.status !== undefined && edit.status !== stored.status) return computed;
+  const setsStatus = edit.status !== undefined && edit.status !== stored.status, changesDate = changed(edit.startDate, stored.start_date) || changed(edit.endDate, stored.end_date);
+  if (setsStatus || changesDate) return computed;
+  // Completed before its last day: the dates alone would open it again, and with it the areas of the crew.
+  if (stored.status === "completed") return "completed";
+  if (computed !== "completed") return computed;
   // A draft that gets its missing title is no draft any more. It was not ended either.
   return !stored.status || stored.status === "draft" ? "active" : stored.status;
 }

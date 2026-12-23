@@ -73,7 +73,7 @@ export interface SharingRecord {
   stopRefused: boolean;
   /** What the person learns once, until Refresh or the next choice. */
   settingsNotice: Setting | null;
-  sharesNotice: 'start' | 'stop' | null;
+  sharesNotice: 'start' | 'stop' | 'ended' | null;
   listeners: Set<(ask: boolean) => void>;
   /** What was chosen last, until a read shows it or it can no longer come. */
   wanted: Setting;
@@ -225,7 +225,15 @@ function seen(running: ActiveLiveShare[], asked: Moment): Shares {
   return { is: 'read', running, end: last && { at: last.expiresAt, left: timeGrant(last, asked)! } };
 }
 
+/** An end this much before the time that was told is no end by the clock. */
+const EARLY_MS = 10_000;
+/** A share that was last seen running is gone before its time, and nothing that this phone sent can have ended it. The person
+ * still counts on being seen. Who or what ended it is not known here: another phone of theirs, too. */
+const endedByOthers = (record: SharingRecord) => !!record.shares.end && timeLeftMs(record.shares.end.left) > EARLY_MS
+  && !record.stopWanted && !record.changes.some(c => c.kind === 'start' || c.kind === 'stop');
+
 export function sharesRead(record: SharingRecord, running: ActiveLiveShare[], asked: Moment): void {
+  const lost = !running.length && endedByOthers(record);
   const started = running.some(s => !record.sessions.has(s.sessionId));
   for (const { sessionId } of running) record.sessions.add(sessionId);
   if (started) for (const c of record.changes) if (c.kind === 'start') c.seen = true;
@@ -233,11 +241,11 @@ export function sharesRead(record: SharingRecord, running: ActiveLiveShare[], as
   drop(record, c => c.kind === 'start' && c.over);
   if (running.length) {
     record.stopped = undefined;
-    if (record.sharesNotice === 'start') record.sharesNotice = null;
+    if (record.sharesNotice !== 'stop') record.sharesNotice = null;
     if (drop(record, c => c.kind === 'stop' && c.over)) record.sharesNotice = 'stop';
   } else if (!hasStart(record)) {
     drop(record, c => c.kind === 'stop');
-    record.sharesNotice = missed && !record.stopWanted ? 'start' : record.sharesNotice === 'stop' ? null : record.sharesNotice;
+    record.sharesNotice = missed && !record.stopWanted ? 'start' : lost ? 'ended' : record.sharesNotice === 'stop' ? null : record.sharesNotice;
     record.stopWanted = record.stopAgain = false;
   }
   record.shares = seen(running, asked);

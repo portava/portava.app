@@ -35,25 +35,25 @@ export const ACTION_COPY: Record<LifecycleAction, { label: string; confirmTitle:
   cancel: {
     label: 'Cancel trip',
     confirmTitle: 'Cancel this trip?',
-    confirmBody: 'The crew is told the trip is cancelled. You can still archive it later.',
+    confirmBody: 'The crew is told the trip is cancelled. Anyone still sharing their location with the crew stops sharing. You can still archive it later.',
     done: 'Trip cancelled',
   },
   complete: {
     label: 'Mark trip as complete',
     confirmTitle: 'Mark trip as complete?',
-    confirmBody: 'Completing the trip runs its closeout: plans are reconciled and memory candidates are prepared.',
+    confirmBody: 'Completing the trip runs its closeout: plans are reconciled and memory candidates are prepared. Anyone still sharing their location with the crew stops sharing.',
     done: 'Trip completed',
   },
   archive: {
     label: 'Archive trip',
     confirmTitle: 'Archive this trip?',
-    confirmBody: 'Archived trips leave your active lists. Archiving cannot be undone from the app.',
+    confirmBody: 'Archived trips leave your active lists. Anyone still sharing their location with the crew stops sharing. Archiving cannot be undone from the app.',
     done: 'Trip archived',
   },
   delete: {
     label: 'Delete trip',
     confirmTitle: 'Delete this trip?',
-    confirmBody: 'The trip is removed from your lists (it is archived, so its history is kept). This cannot be undone from the app.',
+    confirmBody: 'The trip is removed from your lists (it is archived, so its history is kept). Anyone still sharing their location with the crew stops sharing. This cannot be undone from the app.',
     done: 'Trip deleted',
   },
   leave: {

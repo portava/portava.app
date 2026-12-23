@@ -1,7 +1,7 @@
 import React from 'react';
 import { getCrewMap } from '../tripCrewLocation.ts';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { CrewMapSection } from '../CrewMapSection.tsx';
+import { CrewMapSection } from '../CrewMapSection.tsx'; import { newRecord, sharesRead } from '../sharingRecord.ts'; import { moment } from '../../../../lib/liveShareTime.ts';
 
 // NOTE: intentionally exhaustive. No account writes.
 jest.mock('../../../../services/blocks.ts', () => ({ blockUser: jest.fn(async () => ({ ok: true })) }));
@@ -40,7 +40,7 @@ jest.mock('../../../../services/apiToken.ts', () => ({ ...jest.requireActual('..
 
 const prior = global.fetch;
 let clockAhead = false;
-let active = false;
+let active = false, sharedWith: string[] | undefined = ['a'], lasts = 60_000;
 let stopAllowed = false;
 let unreadable = false;
 let ghost = true, arrivedOnly = false;
@@ -50,17 +50,17 @@ const held = new Map<string, Promise<void>>();
 function hold(route: string) { let release!: () => void; held.set(route, new Promise<void>(done => { release = done; })); return release; }
 const calls: string[] = [];
 beforeEach(() => {
-  clockAhead = active = stopAllowed = unreadable = arrivedOnly = false; ghost = true; startReply = null; held.clear();
+  clockAhead = active = stopAllowed = unreadable = arrivedOnly = false; ghost = true; startReply = null; held.clear(); sharedWith = ['a']; lasts = 60_000;
   calls.length = 0;
   global.fetch = jest.fn(async (path: any, options?: any) => {
     const route = options.method + ' ' + String(path).split('/crew/')[1];
     calls.push(route);
-    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    const expiresAt = new Date(Date.now() + lasts).toISOString();
     if (route === 'undefined map') return { ok: true, json: async () => ({
       members: [{ userId: 'a', areaLabel: 'Cebu City', liveShareActive: true, expiresAt, exactCoords: { lat: 10.3, lng: 123.9 } }],
       totalCount: 1, featureEnabled: true,
     }) };
-    const session = { userId: 'alice', sessionId: 'share', expiresAt: clockAhead ? new Date(Date.now() - 60_000).toISOString() : expiresAt, allowedMemberIds: ['a'] };
+    const session = { userId: 'alice', sessionId: 'share', expiresAt: clockAhead ? new Date(Date.now() - 60_000).toISOString() : expiresAt, allowedMemberIds: sharedWith };
     const answer = (data: unknown, status = 200) => ({ ok: status === 200, status, json: async () => data });
     if (route === 'undefined live-shares') return answer({ liveShares: active ? [session] : [] });
     if (route === 'undefined location-preferences' && !unreadable) {
@@ -193,4 +193,76 @@ it('"Arrived only" says what the crew sees', async () => {
   arrivedOnly = true;
   await render(<CrewMapSection tripId="trip" />);
   expect(await screen.findByText('Only shows that you arrived, after you check in')).toBeTruthy();
+});
+
+const ENDED = 'Your location share ended before its time, so nobody can see you through it any more.';
+it('a share that is gone before its time is said to have ended, until the next look', async () => {
+  active = true;
+  await render(<CrewMapSection tripId="trip" />);
+  await screen.findByText('Stop sharing');
+  expect(screen.queryByText(ENDED)).toBeNull();
+  active = false; // the trip was ended, or the last recipient left
+  await fireEvent.press(screen.getByLabelText('Refresh crew map'));
+  expect(await screen.findByText(ENDED)).toBeTruthy();
+  expect(screen.getByText('Share location temporarily')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Refresh crew map'));
+  await waitFor(() => expect(screen.queryByText(ENDED)).toBeNull());
+});
+
+it('nothing is said after the own Stop, at the end by the clock, or when nothing ran', async () => {
+  active = stopAllowed = true;
+  await render(<CrewMapSection tripId="trip" />);
+  await fireEvent.press(await screen.findByText('Stop sharing'));
+  await screen.findByText('Share location temporarily');
+  await fireEvent.press(screen.getByLabelText('Refresh crew map'));
+  await act(async () => {});
+  expect(screen.queryByText(ENDED)).toBeNull();
+  active = true; lasts = 5_000;
+  await fireEvent.press(screen.getByLabelText('Refresh crew map'));
+  await screen.findByText('Stop sharing');
+  active = false;
+  await fireEvent.press(screen.getByLabelText('Refresh crew map'));
+  await screen.findByText('Share location temporarily');
+  expect(screen.queryByText(ENDED)).toBeNull();
+});
+
+it('the notice goes when a new share starts, and does not come back when that one ends by the clock', async () => {
+  active = true;
+  await render(<CrewMapSection tripId="trip" />);
+  await screen.findByText('Stop sharing');
+  active = false;
+  await fireEvent.press(screen.getByLabelText('Refresh crew map'));
+  await screen.findByText(ENDED);
+  await fireEvent.press(screen.getByText('Share location temporarily'));
+  lasts = 600;
+  await fireEvent.press(screen.getByLabelText('Start sharing'));
+  await screen.findByText('Stop sharing');
+  expect(screen.queryByText(ENDED)).toBeNull();
+  active = false;
+  expect(await screen.findByText('Share location temporarily', {}, { timeout: 4_000 })).toBeTruthy();
+  expect(screen.queryByText(ENDED)).toBeNull();
+});
+
+it('a share on which nobody is left says so, and one without a list still names the crew that was chosen', async () => {
+  active = true; sharedWith = [];
+  const { unmount } = await render(<CrewMapSection tripId="trip" />);
+  expect(await screen.findByText('Nobody you chose is on this trip any more, so nobody can see you through this share.')).toBeTruthy();
+  expect(screen.queryByText(/Audience/)).toBeNull();
+  expect(screen.getByText('Stop sharing')).toBeTruthy();
+  await unmount();
+  sharedWith = undefined;
+  await render(<CrewMapSection tripId="trip" />);
+  expect(await screen.findByText(/Audience .*Selected crew members/)).toBeTruthy();
+});
+
+it('a share that another phone starts takes the notice away for good', () => {
+  const record = newRecord({ isCurrent: () => true });
+  const share = (sessionId: string, ms: number) => ({ userId: 'alice', sessionId, visibilityLevel: '', startedAt: '', expiresAt: new Date(Date.now() + ms).toISOString() });
+  sharesRead(record, [share('first', 60_000)], moment());
+  sharesRead(record, [], moment());
+  expect(record.sharesNotice).toBe('ended');
+  sharesRead(record, [share('second', 5_000)], moment());
+  expect(record.sharesNotice).toBeNull();
+  sharesRead(record, [], moment()); // this one ended by the clock
+  expect(record.sharesNotice).toBeNull();
 });

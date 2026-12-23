@@ -746,7 +746,7 @@ describe("Trip Crew Location — lib unit tests (buildCrewCard)", () => {
       avatarUrl: null,
       prefs: { defaultVisibility: "neighborhood", ghostModeEnabled: false, shareArrivalStatus: true, shareSafeReturnStatus: false },
       locationState: { city: "Cebu City", district: "IT Park", country: "PH", updatedAt: null },
-      checkInStatus: "arrived",
+      checkInStatus: "arrived", ownArrival: { status: "arrived", checkedInAt: new Date(Date.now() - 3_600_000).toISOString(), updatedAt: new Date(Date.now() - 3_600_000).toISOString(), opensAt: null },
       hasSafeReturnActive: false,
       liveShare: null,
     });

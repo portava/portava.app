@@ -11,7 +11,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { Avatar } from '../../../components/ui/Avatar.tsx';
-import { Clock, CheckCircle2, CalendarClock } from 'lucide-react-native';
+import { Clock, CalendarClock } from 'lucide-react-native';
 import { color, space, radius, type as t, dot} from '../../../theme/tokens.ts';
 import { fetchArrivalBoard } from '../../../services/tripIntel.ts';
 import { UserIdentityLink } from '../../../components/interaction/UserIdentityLink.tsx';
@@ -35,7 +35,8 @@ type BoardResponse = {
 
 /**
  * Humanise an ISO arrival time string relative to now.
- * Returns "Today at H:mm am/pm", "In N day(s)", or "Arrived" for past times.
+ * Returns "Today at H:mm am/pm", "In N day(s)", or "Was due …" for past times: it is the time of a booking, and nobody
+ * has seen anybody land. That somebody has arrived is said on their crew card, from their own check-in.
  */
 function humaniseArrival(isoTime: string): string {
   const arrival = new Date(isoTime);
@@ -46,34 +47,30 @@ function humaniseArrival(isoTime: string): string {
   const arrivalMidnight = new Date(arrival.getFullYear(), arrival.getMonth(), arrival.getDate());
   const dayDiff = Math.round((arrivalMidnight.getTime() - todayMidnight.getTime()) / 86_400_000);
 
-  if (arrival < now) {
-    return 'Arrived';
-  }
-
   const hours = arrival.getHours();
   const minutes = arrival.getMinutes();
   const ampm = hours >= 12 ? 'pm' : 'am';
   const h12 = hours % 12 || 12;
   const timeStr = minutes === 0 ? `${h12}${ampm}` : `${h12}:${String(minutes).padStart(2, '0')}${ampm}`;
 
+  if (arrival < now) {
+    if (dayDiff === 0) return `Was due at ${timeStr}`;
+    if (dayDiff === -1) return `Was due yesterday at ${timeStr}`;
+    return `Was due on ${arrival.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+  }
   if (dayDiff === 0) return `Today at ${timeStr}`;
   if (dayDiff === 1) return `Tomorrow at ${timeStr}`;
-  if (dayDiff > 1) return `In ${dayDiff} days`;
-  return 'Arrived';
-}
-
-function isArrived(isoTime: string): boolean {
-  return new Date(isoTime) < new Date();
+  return `In ${dayDiff} days`;
 }
 
 // ── Status dot ────────────────────────────────────────────────────────────────
 
-function StatusDot({ arrived }: { arrived: boolean }) {
+function StatusDot() {
   return (
     <View
       style={[
         s.statusDot,
-        { backgroundColor: arrived ? color.success : color.faint },
+        { backgroundColor: color.faint },
       ]}
     />
   );
@@ -92,7 +89,6 @@ function MemberAvatar({ member }: { member: CrewMemberCard }) {
 function ArrivalRow({ row, member }: { row: ArrivalRow; member?: CrewMemberCard }) {
   if (!row.arrival) return null;
 
-  const arrived = isArrived(row.arrival.time);
   const timeLabel = humaniseArrival(row.arrival.time);
   const memberLabel = member?.name ?? member?.handle ?? row.arrival.label ?? 'Member';
 
@@ -109,12 +105,8 @@ function ArrivalRow({ row, member }: { row: ArrivalRow; member?: CrewMemberCard 
             <View style={s.rowBody}>
               <Text style={s.memberName} numberOfLines={1}>{memberLabel}</Text>
               <View style={s.timeRow}>
-                {arrived ? (
-                  <CheckCircle2 size={11} color={color.success} />
-                ) : (
-                  <Clock size={11} color={color.mute} />
-                )}
-                <Text style={[s.timeText, arrived && s.timeTextArrived]}>{timeLabel}</Text>
+                <Clock size={11} color={color.mute} />
+                <Text style={s.timeText}>{timeLabel}</Text>
               </View>
             </View>
           </UserIdentityLink>
@@ -124,16 +116,12 @@ function ArrivalRow({ row, member }: { row: ArrivalRow; member?: CrewMemberCard 
             handle={row.handle ?? null}
             style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 }}
           >
-            <StatusDot arrived={arrived} />
+            <StatusDot />
             <View style={s.rowBody}>
               <Text style={s.memberName} numberOfLines={1}>{memberLabel}</Text>
               <View style={s.timeRow}>
-                {arrived ? (
-                  <CheckCircle2 size={11} color={color.success} />
-                ) : (
-                  <Clock size={11} color={color.mute} />
-                )}
-                <Text style={[s.timeText, arrived && s.timeTextArrived]}>{timeLabel}</Text>
+                <Clock size={11} color={color.mute} />
+                <Text style={s.timeText}>{timeLabel}</Text>
               </View>
             </View>
           </UserIdentityLink>
@@ -261,10 +249,6 @@ const s = StyleSheet.create({
     ...t.small,
     color: color.mute,
     fontSize: 11,
-  },
-  timeTextArrived: {
-    color: color.success,
-    fontWeight: '700',
   },
   noteWrap: {
     flexDirection: 'row',

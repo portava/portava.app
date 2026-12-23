@@ -4,13 +4,13 @@
  *
  * Run: node --import tsx/esm --test src/test/tripCrewShareEndings.test.ts
  */
-import { after, before, it } from "node:test";
+import { after, before, beforeEach, it } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
 
 import { _setTestClient } from "../lib/http.js";
-import { _setTestServiceClient } from "../lib/supabase.js";
+import { _setTestServiceClient } from "../lib/supabase.js"; import { _setTestFetch } from "../lib/push.js"; import { _resetTripPushBudget } from "../domain/trips/policies/tripPush.js";
 import profileRouter from "../routes/profile.js";
 import tripsRouter from "../routes/trips.js";
 import tripsExpansionRouter from "../routes/trips-expansion.js";
@@ -110,4 +110,78 @@ it("what an edit stores: only 'completed' is held back, and a draft that is comp
   assert.equal(statusAfterEdit("completed", { ...stored, status: "completed" }, {}), "completed");
   assert.equal(statusAfterEdit("completed", { ...stored, status: "draft" }, {}), "active");
   for (const computed of ["draft", "planning", "upcoming", "active", "cancelled", "archived"]) assert.equal(statusAfterEdit(computed, stored, {}), computed);
+});
+
+// ── What the people who were sharing are told ────────────────────────────────
+const CAM = "cccccccc-cccc-4ccc-8ccc-cccccccccccc", pushed: any[] = [];
+const told = (store: CrewStore) => (store.tables.notifications ?? []).filter((n) => n.event_type === "trip.live_share_ended").map((n) => [n.user_id, n.source_id]).sort();
+/** Cam is on the trip too and shares nothing. */
+function sharing(status: string, trip: object = {}): CrewStore {
+  const store = world(status, trip);
+  store.tables.trip_members!.push({ trip_id: TRIP, user_id: CAM, role: "member", status: "accepted" });
+  store.tables.profiles = [ME, BEN, CAM].map((id) => ({ id, account_status: "active", user_account_states: [], expo_push_token: `ExponentPushToken[${id[0]}]` }));
+  store.tables.feature_flags = [{ flag: "push_notifications_enabled", enabled: true }];
+  const others = store.client.rpc;
+  store.client.rpc = async (name: string, args: any) => { // the database stores a notice in a function of its own
+    if (name !== "notification_insert_unless_duplicate") return others(name, args);
+    const { data, error } = await store.client.from("notifications").insert(args.p_row).select("*").single();
+    return { data: error ? null : { outcome: "created", row: { created_at: new Date().toISOString(), ...data } }, error };
+  };
+  return store;
+}
+const settled = () => new Promise((ok) => setTimeout(ok, 25));
+before(() => _setTestFetch((async (_url: unknown, init: RequestInit) => {
+  const sent = [JSON.parse(String(init.body))].flat(); pushed.push(...sent);
+  return new Response(JSON.stringify({ data: sent.map(() => ({ status: "ok", id: "ticket" })) }), { status: 200 });
+}) as typeof fetch));
+after(() => _setTestFetch(null));
+beforeEach(() => { pushed.length = 0; _resetTripPushBudget(); });
+
+for (const [status, method, path, body, left] of WAYS.filter(([was]) => was === "active")) {
+  const ends = left === elsewhere;
+  it(`${method} ${path.replace(TRIP, ":id")} ${JSON.stringify(body ?? {})}: ${ends ? "each of the two who were sharing is told once, nobody else" : "nobody is told"}`, async () => {
+    const store = sharing(status), expected = ends ? [[ME, "mine"], [BEN, "bens"]] : [];
+    for (let time = 0; time < 2; time++) { // the second time there is nothing left to end
+      const answer = await ask(store, method, path, body);
+      if (time === 0) assert.ok(answer < 300, String(answer));
+      await settled();
+      assert.deepEqual(told(store), expected);
+      assert.deepEqual(pushed.filter((p) => p.data.type === "trip_share_ended").map((p) => [p.to, p.data.tripId]).sort(), expected.map(([id]) => [`ExponentPushToken[${id![0]}]`, TRIP]));
+    }
+    for (const notice of store.tables.notifications?.filter((n) => n.event_type === "trip.live_share_ended") ?? []) assert.match(notice.body, /^Cebu has ended, so your location share with the crew stopped early\.$/);
+  });
+}
+it("a notice that cannot be stored holds nothing up, and the push still goes", async () => {
+  const store = sharing("active");
+  store.fails = (q) => q.table === "notifications";
+  assert.ok(await ask(store, "POST", `/trips/${TRIP}/cancel`) < 300);
+  await settled();
+  assert.deepEqual(running(store), elsewhere);
+  assert.equal(pushed.filter((p) => p.data.type === "trip_share_ended").length, 2);
+});
+
+// ── A trip that was completed before its last day ─────────────────────────────
+for (const path of PATHS) {
+  const route = `PATCH ${path.replace(TRIP, ":id")}, completed before the last day`;
+  it(`${route}: a new title does not open it again`, async () => {
+    for (const body of [{ title: "Bohol" }, { title: "Bohol", status: "completed" }]) {
+      const store = world("completed");
+      assert.equal(await ask(store, "PATCH", path, body), 200);
+      assert.deepEqual([store.tables.trips![0]!.status, store.tables.trips![0]!.title], ["completed", "Bohol"]);
+    }
+  });
+  it(`${route}: a changed last day decides as before`, async () => {
+    const store = world("completed"), day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    assert.equal(await ask(store, "PATCH", path, { endDate: day(9) }), 200);
+    assert.notEqual(store.tables.trips![0]!.status, "completed");
+  });
+}
+it("what an edit stores for a completed trip: 'completed', unless a status or a date is changed", () => {
+  const stored = { status: "completed", start_date: "2026-12-01", end_date: "2026-12-30" };
+  for (const computed of ["planning", "upcoming", "active", "completed"]) {
+    assert.equal(statusAfterEdit(computed, stored, {}), "completed");
+    assert.equal(statusAfterEdit(computed, stored, { startDate: "2026-12-01", endDate: "2026-12-30", status: "completed" }), "completed", "the form sends what is stored");
+    assert.equal(statusAfterEdit(computed, stored, { endDate: "2026-12-31" }), computed);
+  }
+  assert.equal(statusAfterEdit("active", stored, { status: "active" }), "active");
 });

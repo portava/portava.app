@@ -380,16 +380,16 @@ export async function getCrewMap(
   // claim about a person, made from a query that failed. `null` is kept, and
   // `checkInsUnreadable` travels with the response so the caller can render
   // "unknown" instead of "not arrived".
-  const checkInsUnreadable = Boolean(checkinsRes.error);
+  let checkInsUnreadable = Boolean(checkinsRes.error);
   if (checkInsUnreadable) {
     logger.warn({ err: checkinsRes.error, tripId },
       "getCrewMap: plan_checkins unreadable — arrival status is UNKNOWN, not 'not arrived'");
   }
   const checkinMap = new Map<string, string>(
     ((checkinsRes.data as any[]) ?? []).map((c) => [c.user_id, c.status]),
-  );
+  ), storedAsArrived = new Set(((checkinsRes.data as any[]) ?? []).filter((c) => c.status === "arrived" || c.status === "late").map((c) => c.user_id)); // whether it counts is asked next
 
-  const passiveOver = passiveAreaIsOver(ownerRes.data as any, nowMs); /* two days after the last day: no area without a share, and no arrival */ const ownArrivals = await readOwnArrivals(db, tripId, allUserIds.filter((id) => !passiveOver && prefsMap.get(id)?.default_visibility === "arrived_only"), nowMs); // 6. Load active safe-return sessions
+  const passiveOver = passiveAreaIsOver(ownerRes.data as any, nowMs); /* two days after the last day: no area without a share, and no arrival */ const ownArrivals = await readOwnArrivals(db, tripId, allUserIds.filter((id) => !passiveOver && (storedAsArrived.has(id) || prefsMap.get(id)?.default_visibility === "arrived_only")), nowMs); if (ownArrivals === null) checkInsUnreadable = true; // 6. Load active safe-return sessions
   const srRes = await db
     .from("safe_return_sessions")
     .select("user_id")
@@ -492,7 +492,7 @@ export async function getCrewMap(
         accuracyMeters: typeof loc.accuracy_meters === "number" ? loc.accuracy_meters : null,
       } : null,
       hotelBlurEnabled: hotelBlurUnreadable || hotelBlur,
-      checkInStatus: passiveOver ? null : checkinMap.get(uid) ?? null, ownArrival: ownArrivals.get(uid) ?? null,
+      checkInStatus: passiveOver ? null : checkinMap.get(uid) ?? null, ownArrival: ownArrivals?.get(uid) ?? null,
       hasSafeReturnActive: activeSRSet.has(uid),
       liveShare: liveShare ? {
         id: liveShare.id,

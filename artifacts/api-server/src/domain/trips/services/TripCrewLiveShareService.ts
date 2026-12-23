@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto"; import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../../lib/logger.js";
 import { CHANGE_TOO_LATE, CrewMapUnavailableError } from "./TripCrewLocationService.js";
-import { presenceFusion } from "../../../presence/fusion/store.js"; import { RUNNING_OR_STARTING, isOnTrip, sharersInView, whoMayReceive, type SharingRefusal } from "./TripCrewSharingStanding.js";
+import { presenceFusion } from "../../../presence/fusion/store.js"; import { tellSharersOfEnd } from "./TripCrewShareEndedNotice.js"; import { RUNNING_OR_STARTING, isOnTrip, sharersInView, whoMayReceive, type SharingRefusal } from "./TripCrewSharingStanding.js";
 import { CREW_LIVE_SHARE_PURPOSE, SharePurposeUnreadableError, admitSharesForPurpose, isPurposeColumnAbsent } from "../../../lib/locationSharePurpose.js";
 
 const logger = rootLogger.child({ service: "TripCrewLiveShareService" });
@@ -263,14 +263,15 @@ const REVOKE_ROUNDS = 3;
  *
  * Another removal, or a start, may write the same list. So each write finds the row only while the list is the one that
  * was read, and the shares are read again until none names this person. A share that still does after REVOKE_ROUNDS is
- * ended: the sharer can start a new one, but the removed person must not go on seeing them. The answer names those.
+ * ended: the sharer can start a new one, but the removed person must not go on seeing them. A share on which nobody is
+ * left ends too, because its sharer would go on believing that somebody sees them. The answer names both, and their sharers are told.
  */
 export async function revokeAccessForMember(
   db: SupabaseClient,
   tripId: string,
   removedUserId: string,
 ): Promise<{ endedSessionIds: string[] }> {
-  let naming: any[] = [];
+  let naming: any[] = []; const alone: any[] = []; // the shares that ended because nobody was left on them
   for (let round = 0; round <= REVOKE_ROUNDS; round++) {
     // This read's error was unchecked, and it is the defect: supabase-js RESOLVES
     // on a database error rather than throwing, so `data` is null both when the
@@ -280,7 +281,7 @@ export async function revokeAccessForMember(
     // fail-open reads in this service that is the one with a physical consequence.
     const { data, error: readError } = await db
       .from("trip_crew_location_sessions")
-      .select("id, user_id, allowed_member_ids")
+      .select("id, trip_id, user_id, status, allowed_member_ids")
       .eq("trip_id", tripId)
       .or(RUNNING_OR_STARTING);
 
@@ -305,15 +306,23 @@ export async function revokeAccessForMember(
     for (const row of naming) {
       const current: string[] = row.allowed_member_ids;
       // A write that fails, or finds a changed list, leaves the name on the row, and the next read finds it.
-      const { error: updateError } = await db
+      const left = current.filter((id: string) => id !== removedUserId), ends = left.length === 0;
+      const write = db
         .from("trip_crew_location_sessions")
-        .update({ allowed_member_ids: current.filter((id: string) => id !== removedUserId) })
+        .update({ allowed_member_ids: left, ...(ends ? { status: "stopped", stopped_at: new Date().toISOString() } : {}) })
         .eq("id", row.id).eq("allowed_member_ids", `{${current.join(",")}}`);
+      const { data: written, error: updateError } = ends ? await write.or(RUNNING_OR_STARTING).select("id") : { data: null, error: (await write).error };
+      if ((written as any[] | null)?.length) alone.push(row);
       if (updateError) logger.error({ err: updateError, tripId, removedUserId, sessionId: row.id }, "revokeAccessForMember: session update failed");
     }
   }
 
-  const endedSessionIds: string[] = [], failedSessionIds: string[] = [];
+  const endedSessionIds: string[] = [], failedSessionIds: string[] = [], unchanged: any[] = [];
+  for (const row of alone) {
+    endedSessionIds.push(row.id as string);
+    presenceFusion.revokeSubjectInScope(row.user_id, { kind: "trip_crew", id: tripId });
+    await logEvent(db, tripId, row.user_id, "live_share_stopped", { sessionId: row.id, reason: "nobody_left" });
+  }
   for (const row of naming) {
     const { error: endError } = await db
       .from("trip_crew_location_sessions")
@@ -327,8 +336,11 @@ export async function revokeAccessForMember(
     endedSessionIds.push(row.id as string);
     presenceFusion.revokeSubjectInScope(row.user_id, { kind: "trip_crew", id: tripId });
     logger.error({ tripId, removedUserId, sessionId: row.id }, "revokeAccessForMember: the removed person could not be taken off this share, so it was ended");
-    await logEvent(db, tripId, row.user_id, "live_share_stopped", { sessionId: row.id, reason: "removed_member_could_not_be_taken_off" });
+    await logEvent(db, tripId, row.user_id, "live_share_stopped", { sessionId: row.id, reason: "removed_member_could_not_be_taken_off" }); unchanged.push(row);
   }
+  // A start that was still on its way answers for itself: its sharer was never told that anybody sees them.
+  const ran = (rows: any[]) => rows.filter((row) => row.status === "active").map((row) => ({ id: row.id, trip_id: tripId, user_id: row.user_id }));
+  await tellSharersOfEnd(db, ran(alone), "nobody_left"); await tellSharersOfEnd(db, ran(unchanged), "list_not_changed");
 
   if (failedSessionIds.length > 0) {
     await logEvent(db, tripId, removedUserId, "access_revoke_failed", {
