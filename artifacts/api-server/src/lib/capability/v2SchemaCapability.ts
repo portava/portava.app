@@ -434,7 +434,7 @@ const dependencies: Record<string, readonly string[]> = {
     "rent_buddy_offers.rab_gap_plan",
   ],
   trip_operational_projections_enabled: [
-    "event_menu_kernel_add()",
+    "discovery_menu_visits.kind", "discovery_menu_visits.place_id", "event_menu_kernel_add()",
     "trip_cancel_reviewed_reservation()",
     "trip_invitation_response_once()",
   ],

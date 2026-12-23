@@ -16,7 +16,7 @@ import { mediaAccountAllowsAccess } from "../lib/mediaAccess.js";
  *  - TODO: server-side thumbnail generation (currently the client uploads a thumbnail frame).
  */
 import { Router, type Request, type Response as ExpressResponse } from 'express';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { requireUser, sendError, safeSecretEquals, tripExists, isAcceptedTripMember } from '../lib/http.js'; import { isAdmin } from '../lib/requireAdmin.js';
 import { getServiceClient } from '../lib/supabase.js';
@@ -254,16 +254,19 @@ const createPostcardSchema = z.object({
   eventId: z.string().uuid().optional(), layoverSessionId: z.string().uuid().optional(), // census-layover L275: a postcard of the caller's COMPLETED layover; the place then comes from the layover (resolveLayoverPostcardPlace, at the tail)
 });
 
-// The keyed path must fail closed on an older server that ignores unknown body fields.
+// The keyed path /postcards/drafts/:requestId is retired (owner decision of 2026-12-22, D27-2). No released app used
+// it, and its shell was not a draft. The app sends `operationId` instead, which makes a repeat safe.
 router.post('/postcards', createPostcard);
-router.post('/postcards/drafts/:requestId', createPostcard);
 async function createPostcard(req: Request, res: ExpressResponse) {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const { user } = auth;
 
   const sc = getServiceClient();
-  if (!sc) { sendError(res, 'server_not_configured', 'Service client not ready'); return; }
+  if (!sc) {
+    sendError(res, 'server_not_configured', 'Service client not ready');
+    return;
+  }
 
   // Emergency posting stop. POST /posts has always honoured this; the postcard
   // shell is a post row by another name and did not, so engaging the switch
@@ -274,17 +277,14 @@ async function createPostcard(req: Request, res: ExpressResponse) {
     return;
   }
 
-  const key = req.params.requestId;
-  if (key !== undefined && (typeof key !== 'string' || !/^[A-Za-z0-9_-]{8,96}$/.test(key))) {
-    sendError(res, 'invalid_payload', 'Invalid postcard request.');
-    return;
-  }
   const parsed = createPostcardSchema.safeParse(req.body);
   if (!parsed.success) {
     sendError(res, 'invalid_payload', parsed.error.issues[0]?.message ?? 'Invalid payload');
     return;
   }
-  const p = parsed.data; const layover = p.layoverSessionId === undefined ? null : await resolveLayoverPostcardPlace(sc, user.id, p, req); if (layover && !layover.ok) { sendLayoverPostcardRefusal(res, layover); return; } // census-layover L275 — refused BEFORE any write
+  const p = parsed.data;
+  // census-layover L275 — refused BEFORE any write
+  const layover = p.layoverSessionId === undefined ? null : await resolveLayoverPostcardPlace(sc, user.id, p, req); if (layover && !layover.ok) { sendLayoverPostcardRefusal(res, layover); return; }
 
   // Trip-attached: verify existence + accepted membership BEFORE writing.
   // Identical gate to POST /api/posts — the postcard shell is a posts row by
@@ -348,19 +348,6 @@ async function createPostcard(req: Request, res: ExpressResponse) {
   // compile. Regenerating the types removes this cast; until then keep baseRow
   // itself strictly checked and widen only here.
   async function insertPost(db: NonNullable<typeof sc>) {
-    if (key !== undefined) {
-      // Use the parsed schema order and defaults, including the event and layover
-      // bindings that are not columns on posts. Never store another caption copy.
-      const fingerprint = createHash('sha256').update(JSON.stringify([p, baseRow.location_city, baseRow.location_country])).digest('hex');
-      const {data, error} = await (db as any).rpc('create_postcard_once', {
-        p_key: key, p_fingerprint: fingerprint,
-        p_post: { ...baseRow, canonical_location_id: p.canonicalLocationId ?? null },
-      });
-      if (error || !isValidUuid(data?.id) || typeof data.replayed !== 'boolean') {
-        return { data: null, error: error ?? { code: 'invalid_receipt' } };
-      }
-      return { data, error: null };
-    }
     let ins = await db
       .from('posts')
       .insert((p.canonicalLocationId
@@ -378,29 +365,33 @@ async function createPostcard(req: Request, res: ExpressResponse) {
       typeof ins.error.message === 'string' &&
       ins.error.message.includes('canonical_location_id')
     ) {
-      req.log.warn({ err: ins.error }, 'postcards: canonical_location_id column missing — posting without it (apply migration 0128)');
+      req.log.warn(
+        { err: ins.error },
+        'postcards: canonical_location_id column missing — posting without it (apply migration 0128)',
+      );
       ins = await db.from('posts').insert(baseRow).select('id').single();
     }
 
     return ins;
   }
   const { data: post, error: postErr } = await insertPost(sc);
-  if (postErr?.code === 'P4338') {
-    sendError(res, 'conflict', 'This draft has changed or is no longer available. Check your postcards.');
-    return;
-  }
-
   if (postErr) {
     // Full technical detail stays server-side; the client gets a readable
     // sentence, never a raw database error string.
     req.log.error({ err: postErr }, 'postcards: failed to create post');
-    sendError(res, "db_error", "We couldn't create your postcard. Please try again.", { exposeDetail: true });
+    sendError(
+      res,
+      "db_error",
+      "We couldn't create your postcard. Please try again.",
+      { exposeDetail: true },
+    );
     return;
   }
 
   const postId = (post as any).id as string;
 
-  if (post.replayed === true) { res.status(201).json({ id: postId }); return; }
+  // A repeat with the same operationId was answered above, before anything was
+  // written, so this is always a new post.
 
   // Fire-and-forget: link post to a Portava Event if eventId was provided.
   // Errors here (e.g. unknown event_id, migration not yet applied) must never
@@ -411,7 +402,10 @@ async function createPostcard(req: Request, res: ExpressResponse) {
         .insert({ post_id: postId, event_id: p.eventId })
     ).then(({ error: linkErr }: { error: any }) => {
       if (linkErr) {
-        req.log.warn({ err: linkErr, postId, eventId: p.eventId }, 'postcards: failed to insert post_event_links row (non-fatal)');
+        req.log.warn(
+          { err: linkErr, postId, eventId: p.eventId },
+          'postcards: failed to insert post_event_links row (non-fatal)',
+        );
       }
     }).catch(() => {});
   }
@@ -440,10 +434,16 @@ router.post('/postcards/:id/media/upload-url', async (req, res) => {
   const { user } = auth;
   const { id: postId } = req.params;
 
-  if (!isValidUuid(postId)) { sendError(res, 'invalid_payload', 'Invalid postcard id'); return; }
+  if (!isValidUuid(postId)) {
+    sendError(res, 'invalid_payload', 'Invalid postcard id');
+    return;
+  }
 
   const sc = getServiceClient();
-  if (!sc) { sendError(res, 'server_not_configured', 'Service client not ready'); return; }
+  if (!sc) {
+    sendError(res, 'server_not_configured', 'Service client not ready');
+    return;
+  }
 
   // Emergency media kill switch AND the per-user upload rate limit, both from
   // lib/mediaPipeline so this transport draws on the same budget as

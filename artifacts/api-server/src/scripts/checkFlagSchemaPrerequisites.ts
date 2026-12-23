@@ -514,10 +514,10 @@ export const KNOWN: Record<string, Known> = {
   trip_operational_projections_enabled: {
     classification: "guarded",
     objects: [
-      "event_menu_kernel_add()", "trip_cancel_reviewed_reservation()",
+      "discovery_menu_visits", "discovery_menu_visits.kind", "discovery_menu_visits.place_id", "event_menu_kernel_add()", "trip_cancel_reviewed_reservation()",
       "trip_invitation_response_once()",
     ],
-    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts.",
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. discovery_menu_visits (4265) is read only after the 4335 view answered; a refused read counts as nothing ever reviewed (ReviewedVenueHours.ts).",
   },
   // ── STRUCK OFF 2026-09-20: COMPASS_ENABLED ─────────────────────────────────
   //

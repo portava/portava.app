@@ -111,6 +111,22 @@ describe("4335 reviewed venue hours", { skip: !HAVE_DB && "no LOCAL_DB_URL" }, (
     try { const r = await check(); assert.ok(!r.ok && r.unread); } finally { exec(`GRANT SELECT ON public.${VIEW} TO service_role`); }
   });
 
+  it("a park is refused once it is closed, withheld or merged, or its review is no longer current (D5-1)", async () => {
+    const idea = randomUUID();
+    const proposal = { status: "pending", payload_json: { source: "replan", op: "add", title: "Park", experienceId: `fw:A:B:${idea}`, plan: { starts_at: iso(60), ends_at: iso(150) } } };
+    const check = (at: string) => checkProposedVenue(service({ trip_proposals: proposal, trip_saved_places: { id: idea, place_id: at, place_name: "Park", place_type: "park" } }), randomUUID(), randomUUID(), Date.now());
+    // The neighbour was never reviewed, so only its registry state can refuse it.
+    assert.deepEqual(await check(neighbour), { ok: true });
+    for (const [change, undo] of [["status='temporarily_closed'", "status='active'"], ["moderation_status='withheld'", "moderation_status='visible'"], [`merged_into_place_id='${survivor}'`, "merged_into_place_id=NULL"]]) {
+      exec(`UPDATE public.places SET ${change} WHERE id='${neighbour}'`);
+      try { const r = await check(neighbour); assert.ok(!r.ok && !r.unread, change); } finally { exec(`UPDATE public.places SET ${undo} WHERE id='${neighbour}'`); }
+    }
+    assert.deepEqual(await check(neighbour), { ok: true });
+    publish(hours(-30, 300)); assert.deepEqual(await check(place), { ok: true });
+    exec(`UPDATE public.discovery_menu_visits SET terms=jsonb_set(terms,'{until_s}',to_jsonb(floor(extract(epoch FROM now()))::bigint)) WHERE object_id='${place}'`);
+    const expired = await check(place); assert.ok(!expired.ok && !expired.unread);
+  });
+
   it("only the service role reads it, nobody writes it, and a lost grant is unread rather than empty", async () => {
     for (const who of ["anon", "authenticated"]) assert.equal(scalar(`SELECT has_table_privilege('${who}','public.${VIEW}','SELECT')`), "f", who);
     assert.throws(() => asUser(viewer, `SELECT * FROM public.${VIEW};`), /permission denied/);

@@ -232,6 +232,40 @@ describe("a schedule that changes between display and acceptance", () => {
     } finally { mock.timers.setTime(NOW.getTime()); }
   });
 
+  it("an open-air place is offered and accepted without a review only if it was never reviewed and the registry still lists it (D5-1)", async () => {
+    const PROPOSAL = "dddddddd-dddd-4ddd-8ddd-ddddddddddde";
+    let n = 0;
+    const take = () => call("POST", "commands", { type: "ACCEPT_PROPOSAL", idempotency_key: `park${n++}`, payload: { proposal_id: PROPOSAL } });
+    const place = (over: Row = {}): Row => ({ id: VENUE, status: "active", moderation_status: "visible", merged_into_place_id: null, ...over });
+    const visit = { kind: "place", object_id: VENUE, place_id: VENUE };
+    const setUp = (places: Row[], visits: Row[], reviews: Row[] = []) => {
+      tables = trip([idea(IDEA, { place_type: "park" })], reviews);
+      Object.assign(tables, { places: [...tables.places!, ...places], discovery_menu_visits: visits, trip_proposals: [{ id: PROPOSAL, trip_id: TRIP, status: "pending",
+        payload_json: { source: "replan", op: "add", title: "Park", experienceId: `fw:A:B:${IDEA}`, plan: { title: "Park", starts_at: T("13:00"), ends_at: T("14:30") } } }] });
+    };
+    for (const [name, places, visits, reviews] of [["never reviewed", [place()], [], []], ["not in the registry", [], [], []], ["only never confirmed", [place({ status: "unverified" })], [], []],
+      ["reviewed now, without hours", [place()], [visit], [review(null)]]] as [string, Row[], Row[], Row[]][]) {
+      setUp(places, visits, reviews);
+      assert.equal((await compileTrip(makeClient(tables))).get(IDEA)?.verdict, "EXECUTABLE", name);
+      install(); assert.equal((await take()).status, 200, name);
+    }
+    written.length = 0;
+    for (const [name, places, visits, reviews] of [["closed", [place({ status: "closed" })], [], []], ["closed for now", [place({ status: "temporarily_closed" })], [], []],
+      ["withheld", [place({ moderation_status: "withheld" })], [], []], ["merged", [place({ merged_into_place_id: NEIGHBOUR })], [], []],
+      ["review withdrawn", [place()], [visit], []], ["review expired", [place()], [visit], [review(null, { until_s: NOW.getTime() / 1000 })]]] as [string, Row[], Row[], Row[]][]) {
+      setUp(places, visits, reviews);
+      const shown = (await compileTrip(makeClient(tables))).get(IDEA)!;
+      assert.notEqual(shown.verdict, "EXECUTABLE", name); assert.ok(shown.reasonCodes.includes("EXPERIENCE_HOURS_UNKNOWN"), name);
+      install(); const r = await take();
+      assert.equal(r.status, 409, name); assert.equal(r.body.reason, "TRIP_PROPOSAL_VENUE_CHANGED", name);
+    }
+    for (const table of ["places", "discovery_menu_visits"]) {
+      setUp([place()], []); install(makeClient(tables, [table]));
+      const r = await take(); assert.equal(r.status, 503, table); assert.equal(r.body.reason, "TRIP_PROPOSAL_VENUE_UNREAD", table);
+    }
+    assert.deepEqual(written, []);
+  });
+
   it("accepting a replan's fallback rereads its venue: changed, withdrawn and unreadable schedules write nothing", async () => {
     const PROPOSAL = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
     const proposal = (over: Row = {}, payload: Row = {}) => ({ id: PROPOSAL, trip_id: TRIP, status: "pending", ...over,

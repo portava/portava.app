@@ -192,14 +192,14 @@ export interface AdminBookingPayment {
   inPayout: boolean;
 }
 
-export function listBookingPayments(bookingId: string): Promise<AdminApiResult<{ payments: AdminBookingPayment[]; choiceRequired: boolean }>> {
+export function listBookingPayments(bookingId: string): Promise<AdminApiResult<{ payments: AdminBookingPayment[]; choiceRequired: boolean; ownBooking: boolean }>> {
   return adminGet(`/api/admin/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/payments`);
 }
 
 /** Support's refund of one named payment. The same `requestKey` again is the same refund. */
 export function refundBookingPayment(bookingId: string, r: { paymentId: string; amountMinor: number; seenRemainingMinor: number; seenFailedRefundIds: readonly string[]; requestKey: string }): Promise<AdminApiResult<{ message?: string }>> {
   return sharedAdminPost(`/api/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/payment/refund`,
-    { trigger: 'support_decision', paymentId: r.paymentId, amountMinor: r.amountMinor, seenRemainingMinor: r.seenRemainingMinor, seenFailedRefundIds: r.seenFailedRefundIds }, { ...FORBIDDEN, requestKey: r.requestKey });
+    { trigger: 'support_decision', paymentId: r.paymentId, amountMinor: r.amountMinor, seenRemainingMinor: r.seenRemainingMinor, seenFailedRefundIds: r.seenFailedRefundIds }, { requestKey: r.requestKey });
 }
 
 /**

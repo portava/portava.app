@@ -23,6 +23,7 @@ import { guardPaymentProvider, type WebhookDelivery } from "../services/payments
 import { enforcePaymentPolicy } from "../services/payments/providerRegistry.js";
 import { createFakeTaxProvider } from "../services/payments/TaxProvider.js";
 import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps.js";
+import { repeatFailedRefund } from "../services/payments/bookingPayments/failedRefunds.js";
 import { requestBookingRefund } from "../services/payments/bookingPayments/refunds.js";
 import type { PayoutFinance } from "../services/payments/bookingPayments/payoutReconciliation.js";
 import { createMemoryLedger, createMemoryStore, partyIdFor, type MemoryLedger, type MemoryStore } from "./helpers/memoryBookingPayments.js";
@@ -44,6 +45,9 @@ const payoutFinance: PayoutFinance = {
 let server: http.Server;
 let base = "";
 
+/** The bookings and Buddy profiles that name an administrator, by table. A list that cannot be read is null. */
+let onBookings: Record<string, Record<string, unknown>[] | null> = {};
+
 /** Auth, profiles (role, account_status), feature_flags and the bookings a person is on (nobody here has one) — all the routes read through supabase. */
 function authClient() {
   return {
@@ -51,7 +55,12 @@ function authClient() {
     from(table: string) {
       const f: Record<string, unknown> = {};
       const q: any = {
-        select: () => q, order: () => q, limit: async () => ({ data: [], error: null }),
+        select: () => q, order: () => q, in: (c: string, v: unknown[]) => { f[c] = v; return q; },
+        limit: async () => {
+          const rows = table in onBookings ? onBookings[table]! : [];
+          if (rows === null) return { data: null, error: { message: "stub" } };
+          return { data: rows.filter((r) => Object.entries(f).every(([c, v]) => (Array.isArray(v) ? v.includes(r[c]) : r[c] === v))), error: null };
+        },
         eq: (c: string, v: unknown) => { f[c] = v; return q; },
         maybeSingle: async () => {
           if (table === "feature_flags") return { data: { flag: f["flag"], enabled: !!flags[String(f["flag"])] }, error: null };
@@ -110,6 +119,7 @@ after(() => {
 });
 
 beforeEach(() => {
+  onBookings = {};
   flags = { rent_buddy_enabled: true };
   fake = createFakePaymentProvider({ env: LOCAL });
   const tax = createFakeTaxProvider({ env: LOCAL });
@@ -603,6 +613,59 @@ describe("support chooses the payment that is refunded", () => {
     store.refunds.set(row!.id, { ...row!, idempotencyKey: `rab-refund:${SECOND}:support_decision:req:segment/booking-1` });
     const again = await review();
     assert.deepEqual([again.httpStatus < 300, again.body["refundId"], store.refunds.size], [true, row!.id, 1], JSON.stringify(again.body));
+  });
+
+  it("an administrator does not refund a booking of their own, as its traveller, group lead or Buddy; another one does, and an unreadable list refunds nothing", async () => {
+    await paid(1);
+    const row = { id: "booking-1", traveler_id: "traveler-1", group_lead_id: null, buddy_id: "bp-1" };
+    const mine = { traveller: { rent_buddy_bookings: [{ ...row, traveler_id: "admin-1" }] }, lead: { rent_buddy_bookings: [{ ...row, group_lead_id: "admin-1" }] },
+      buddy: { rent_buddy_bookings: [row], rent_buddy_profiles: [{ id: "bp-1", user_id: "admin-1" }] } };
+    for (const [as, rows] of Object.entries(mine)) for (const body of [{ paymentId: FIRST, amountMinor: 500 }, { trigger: "service_unavailable", amountMinor: undefined }, { trigger: "safety_issue_upheld", amountMinor: undefined }]) {
+      onBookings = rows;
+      const r = await refund(body);
+      assert.deepEqual([r.status, r.body.error, store.refunds.size], [403, "own_booking", 0], `${as}: ${JSON.stringify(r.body)}`);
+    }
+    onBookings = { rent_buddy_bookings: null };
+    const unread = await refund({ paymentId: FIRST, amountMinor: 500 });
+    assert.deepEqual([unread.status >= 500, store.refunds.size], [true, 0]);
+    onBookings = mine.traveller;
+    const shown = async (who: string) => { const r = await call("GET", LIST, who); return [r.status, r.body.ownBooking, r.body.payments.length]; };
+    assert.deepEqual([await shown("t-admin"), await shown("t-second")], [[200, true, 1], [200, false, 1]]);
+    const other = await call("POST", REFUND, "t-second", { trigger: "support_decision", amountMinor: 500, paymentId: FIRST, seenRemainingMinor: 4400 });
+    assert.equal(other.status, 202, JSON.stringify(other.body));
+  });
+
+  it("a refund that another administrator asked for is not asked for again by one whose booking it is", async () => {
+    await paid(1);
+    const ask = (who: string) => call("POST", REFUND, who, { trigger: "support_decision", amountMinor: 500, paymentId: FIRST, seenRemainingMinor: 4400 }, "asked-by-another");
+    onBookings = { rent_buddy_bookings: [{ id: "booking-1", traveler_id: "admin-1", group_lead_id: null, buddy_id: "bp-1" }] };
+    const first = await ask("t-second"), before = structuredClone([...store.refunds.values()]);
+    const own = await ask("t-admin");
+    assert.deepEqual([first.status, own.status, own.body.error, [...store.refunds.values()]], [202, 403, "own_booking", before]);
+    assert.equal((await ask("t-second")).body.refundId, first.body.refundId);
+  });
+
+  for (const [who, person, trigger] of [["traveller", "traveler-1", "cancelled_before_service"], ["Buddy", "buddy-user-1", "provider_cancelled"]] as const) {
+    it(`the ${who} of a booking who is also an administrator still cancels it as everyone may`, async () => {
+      await paid(1);
+      ROLES[person] = "admin";
+      onBookings = { rent_buddy_bookings: [{ id: "booking-1", traveler_id: "traveler-1", group_lead_id: null, buddy_id: "bp-1" }], rent_buddy_profiles: [{ id: "bp-1", user_id: "buddy-user-1" }] };
+      try {
+        const token = person === "traveler-1" ? "t-traveler" : "t-buddy";
+        assert.equal((await call("POST", REFUND, token, { trigger: "support_decision", amountMinor: 500, paymentId: FIRST, seenRemainingMinor: 4400 })).body.error, "own_booking");
+        const r = await call("POST", REFUND, token, { trigger });
+        assert.deepEqual([r.status, refunds().length, [...store.refunds.values()][0]!.requestedByRole], [202, 1, person === "traveler-1" ? "traveler" : "buddy"], JSON.stringify(r.body));
+      } finally { ROLES[person] = "user"; }
+    });
+  }
+
+  it("a failed refund is not repeated by an administrator whose booking it is", async () => {
+    const booking = { bookingId: "Booking-1", provider: "fake" } as any, asked: string[] = [];
+    const stub = { ...deps, store: new Proxy({}, { get: (_t, name) => async () => { asked.push(String(name)); return { ok: false, reason: "stub" }; } }) } as any;
+    const load = async () => ({ ok: true, value: { refund: { id: "r", provider: "fake", state: "failed", idempotencyKey: "k" }, payment: booking } }) as any;
+    const own = await repeatFailedRefund(stub, { load }, "r", new Set(["booking-1"]));
+    assert.deepEqual([own.httpStatus, own.body["error"], asked], [403, "own_booking", []]);
+    assert.notEqual((await repeatFailedRefund(stub, { load }, "r", new Set())).body["error"], "own_booking");
   });
 
   it("a payment is named also where there is only one; a payment of no such booking, a wrong id and a choice for a full refund are refused", async () => {

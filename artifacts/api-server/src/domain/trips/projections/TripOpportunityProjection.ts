@@ -364,7 +364,7 @@ export async function buildTripOpportunityProjection(
   // or requirements in the shared portfolio, decision ledger or diagnostics.
   type Grant = { viewer:string; starts_s:number; ends_s:number; requirements:string[] };
   let grants:Grant[]=[];
-  let reviews:VenueReviews={access:new Map(),schedules:new Map(),unread:new Set()};
+  let reviews:VenueReviews={access:new Map(),schedules:new Map(),unread:new Set(),lapsed:new Set()};
   if (candidates.length && freedom.windows.length) {
     const result=await sc.from("trip_opportunity_access").select("viewer, starts_s, ends_s, requirements").eq("trip",tripId).limit(257);
     if (result.error || !Array.isArray(result.data) || result.data.length>256)
@@ -390,7 +390,7 @@ export async function buildTripOpportunityProjection(
     candidate.reviewedAccess=reviews.access.get(id) ?? null;
     const hours=reviews.schedules.get(id);
     if (hours) candidate.reviewedHours=hours;
-    candidate.hoursUnread=reviews.unread.has(id);
+    candidate.hoursUnread=reviews.unread.has(id); candidate.reviewLapsed=reviews.lapsed.has(id);
   }
 
   // 4. compile per open window, current-or-next first

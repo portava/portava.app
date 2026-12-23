@@ -20,7 +20,6 @@ import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { adminPostcardWithdrawalReceipt } from './helpers/postcardWithdrawalFixture.js';
 import http from 'node:http';
-import { readFileSync } from 'node:fs';
 import app from '../app.js';
 import { _setTestClient } from '../lib/http.js';
 import sharp from 'sharp';
@@ -106,9 +105,7 @@ let failNextPostsInsert: { code: string; message: string } | null = null;
 // missing stamp_overlay column → PGRST204). Consumed by builder.then().
 let failNextMediaUpdate: { code: string; message: string } | null = null;
 
-const shellReceipts = new Map<string, { fingerprint: string; id: string }>();
 function resetDb() {
-  shellReceipts.clear(); shellSql = SHELL_4338;
   posts = {
     [POST_ID]: {
       id: POST_ID, author_id: OWNER_ID, status: 'active', visibility: 'public',
@@ -276,18 +273,6 @@ function buildFakeClient(tokenToId: Record<string, string>) {
   return {
     async rpc(name: string, args: any) {
       if (name === "account_recovery_status") return activeMediaAccountRead(name, args);
-      if (name === 'create_postcard_once') {
-        const { p_key, p_fingerprint, p_post } = args;
-        assert.match(p_fingerprint, /^[0-9a-f]{64}$/);
-        const slot = JSON.stringify([p_post.author_id, p_key]);
-        const prior = shellReceipts.get(slot);
-        if (prior && (prior.fingerprint !== p_fingerprint || !posts[prior.id])) return { data: null, error: { code: 'P4338' } };
-        if (prior) return { data: { id: prior.id, replayed: true }, error: null };
-        const id = globalThis.crypto.randomUUID();
-        posts[id] = { ...shellRow(p_post), id };
-        shellReceipts.set(slot, { id, fingerprint: p_fingerprint });
-        return { data: { id, replayed: false }, error: null };
-      }
       if (name !== 'withdraw_postcard_media') return { data: null, error: { message: 'unhandled RPC' } };
       const row = allPostMedia.find(r => r.id === args.p_media && r.post_id === args.p_post);
       if (!row || row.moderation_status !== args.p_expected_moderation) return { data: false, error: null };
@@ -433,36 +418,11 @@ beforeEach(() => {
 
 // ── POST /api/postcards ───────────────────────────────────────────────────────
 
-describe('postcard shell receipt', () => {
-  const path = '/postcards/drafts/pu_same_12345';
-  const input = { visibility: 'private', caption: 'First post', placeId: 'place-1' };
-  it('replays the same original id after losing the first reply, isolated by author', async () => {
-    const first = await apiReq('POST', path, input, TOKEN_OWNER);
-    assert.equal(first.status, 201);
-    const retry = await apiReq('POST', path, { placeId: 'place-1', ...{ caption: 'First post', visibility: 'private' }, addToPassport: true }, TOKEN_OWNER);
-    assert.equal(retry.status, 201);
-    assert.deepEqual(retry.body, first.body);
-    assert.equal(Object.values(posts).filter(p => p.content === input.caption).length, 1);
-    const other = await apiReq('POST', path, input, TOKEN_OTHER);
-    assert.equal(other.status, 201);
-    assert.notEqual(first.body.id, other.body.id);
-    assert.equal(posts[other.body.id].author_id, OTHER_ID);
-  });
-  it('refuses changed audience, event, location, caption and a removed original', async () => {
-    const first = await apiReq('POST', path, input, TOKEN_OWNER);
-    assert.equal(first.status, 201);
-    for (const change of [{visibility: 'public'}, { eventId: '57c07db8-66ab-4c28-a036-bad304bfa624' }, {placeId:'other'}, {caption:'changed'}]) {
-      assert.equal((await apiReq('POST', path, {...input,...change}, TOKEN_OWNER)).status, 409);
-    }
-    delete posts[first.body.id];
-    assert.equal((await apiReq('POST', path, input, TOKEN_OWNER)).status, 409);
-    assert.equal(Object.values(posts).filter(p => p.content === input.caption).length, 0);
-  });
-  it('rejects untrusted keys and unsigned requests before a write', async () => {
-    assert.equal((await apiReq('POST', '/postcards/drafts/bad', input, TOKEN_OWNER)).status, 400);
-    assert.equal((await apiReq('POST', path, input)).status, 401);
-    assert.equal(shellReceipts.size, 0);
-  });
+it('the retired keyed address creates nothing (D27-2)', async () => {
+  const before = Object.keys(posts).length;
+  const r = await apiReq('POST', '/postcards/drafts/pu_same_12345', { visibility: 'private', caption: 'First post' }, TOKEN_OWNER);
+  assert.equal(r.status, 404);
+  assert.equal(Object.keys(posts).length, before);
 });
 
 describe('POST /api/postcards', () => {
@@ -2387,46 +2347,5 @@ describe('DELETE /api/postcards/:id/media/:mediaId — 2098 moderation pin (409,
     assert.equal(allPostMedia.length, 1, 'the now-flagged row survives');
     assert.deepEqual(removed, []);
     assert.equal(posts[POST_ID].media_count, 1);
-  });
-});
-
-// The fake create_postcard_once stores ONLY the columns the SQL function's INSERT names, as the database does.
-// A fake that kept the whole payload hid D27-2: the route sent the draft fields and the function dropped them.
-const SHELL_4338 = readFileSync(new URL('../migrations/4338_postcard_shell_receipts.sql', import.meta.url), 'utf8');
-const SHELL_PROPOSED = readFileSync(new URL('./db/fixtures/postcardShellDraftProposal.sql', import.meta.url), 'utf8');
-let shellSql: string;
-function shellRow(post: any) {
-  const columns = /INSERT INTO public\.posts\(([^)]*)\)/.exec(shellSql)![1]!.split(',').map((c) => c.trim());
-  return { post_status: 'published', postcard_draft_state: null, postcard_publish_on_complete: false, ...Object.fromEntries(Object.entries(post).filter(([k]) => columns.includes(k))) };
-}
-
-describe('the keyed postcard shell and its draft fields (D27-2)', () => {
-  const create = async (key: string) => {
-    const made = await apiReq('POST', `/postcards/drafts/${key}`, { visibility: 'public', caption: 'Keyed' }, TOKEN_OWNER);
-    assert.equal(made.status, 201);
-    return posts[made.body.id];
-  };
-  it('4338 alone stores no draft: this is why the proposal is needed before the keyed route is used', async () => {
-    const row = await create('pu_4338_12345');
-    assert.deepEqual([row.visibility, row.post_status, row.postcard_draft_state, row.postcard_requested_visibility], ['private', 'published', null, undefined]);
-  });
-  it('with the proposal, every lifecycle field the route sends is stored', async () => {
-    shellSql = SHELL_PROPOSED;
-    const row = await create('pu_next_12345');
-    assert.deepEqual([row.visibility, row.post_status, row.postcard_draft_state, row.postcard_requested_visibility, row.postcard_publish_on_complete, row.postcard_draft_operation_id],
-      ['private', 'draft', 'draft', 'public', true, null]);
-  });
-  it('retains a deferred request through retry and rejects a change to automatic publication', async () => {
-    shellSql = SHELL_PROPOSED;
-    const path = '/postcards/drafts/pu_deferred_12345';
-    const input = { visibility: 'public', caption: 'Deferred', deferPublication: true };
-    const first = await apiReq('POST', path, input, TOKEN_OWNER);
-    assert.equal(first.status, 201);
-    const row = posts[first.body.id];
-    assert.deepEqual([row.visibility, row.postcard_requested_visibility, row.postcard_publish_on_complete], ['private', 'public', false]);
-    const retry = await apiReq('POST', path, input, TOKEN_OWNER);
-    assert.equal(retry.status, 201);
-    assert.deepEqual(retry.body, first.body);
-    assert.equal((await apiReq('POST', path, { ...input, deferPublication: false }, TOKEN_OWNER)).status, 409);
   });
 });

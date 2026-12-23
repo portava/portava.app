@@ -14,15 +14,17 @@ const payment = (n: number, over: object = {}) => ({
   currency: 'USD', amountMinor: 4400, refundedMinor: 0, refundNotReportedMinor: 0, paidOutsideMinor: 0, refundUnderWay: false, underWayMinor: 0, failedRefunds: [], remainingMinor: 4400, inPayout: false, ...over,
 });
 const answer = (status: number, body: unknown) => ({ ok: status < 400, status, headers: { get: () => null }, json: async () => body });
+let ownBooking = false;
 let payments: object[], refund: () => unknown, alert: jest.SpyInstance;
 const refunds = () => mockFetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url, init]) => ({ url, body: JSON.parse(init.body), key: init.headers['Idempotency-Key'] }));
 const confirm = async () => { const buttons = alert.mock.calls.at(-1)![2]; await act(async () => { buttons.find((b: { text: string }) => b.text === 'Refund').onPress(); }); };
 
 beforeEach(async () => {
+  ownBooking = false;
   await AsyncStorage.clear();
   payments = [payment(1), payment(2, { refundedMinor: 1100, remainingMinor: 3300, method: { kind: 'card', brand: null } })];
   refund = () => answer(202, { message: 'Refund issued.' });
-  mockFetch.mockReset().mockImplementation(async (_url: string, init?: { method?: string }) => (init?.method === 'POST' ? refund() : answer(200, { payments, choiceRequired: payments.length > 1 })));
+  mockFetch.mockReset().mockImplementation(async (_url: string, init?: { method?: string }) => (init?.method === 'POST' ? refund() : answer(200, { payments, choiceRequired: payments.length > 1, ownBooking })));
   global.fetch = mockFetch as never;
   alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
@@ -117,7 +119,7 @@ it('an answer that does not say whether the refund was made keeps it open, and o
   refund = () => answer(503, { error: 'refund_failed', message: 'Not confirmed.', unresolved: 'refund_outcome_unknown' });
   await fireEvent.press(ui.getByTestId('refund-payment'));
   await confirm();
-  for (const [status, body] of [[409, { error: 'refund_failed', unresolved: 'refund_outcome_unknown' }], [409, { error: 'refund_in_progress' }], [422, { error: 'refund_failed', unresolved: 'refund_outcome_unknown' }], [409, { error: 'prior_payout_review', unresolved: 'refund_outcome_unknown' }], [403, { error: 'forbidden' }], [401, { error: 'unauthorized' }], [500, {}], [409, {}]] as const) {
+  for (const [status, body] of [[409, { error: 'refund_failed', unresolved: 'refund_outcome_unknown' }], [409, { error: 'refund_in_progress' }], [422, { error: 'refund_failed', unresolved: 'refund_outcome_unknown' }], [409, { error: 'prior_payout_review', unresolved: 'refund_outcome_unknown' }], [403, { error: 'forbidden' }], [403, { error: 'own_booking' }], [401, { error: 'unauthorized' }], [500, {}], [409, {}]] as const) {
     refund = () => answer(status, body);
     await fireEvent.press(await ui.findByTestId('ask-again'));
     await waitFor(() => expect(ui.getByText('Ask again')).toBeTruthy());
@@ -126,7 +128,7 @@ it('an answer that does not say whether the refund was made keeps it open, and o
   await fireEvent.press(ui.getByTestId('ask-again'));
   await waitFor(() => expect(ui.queryByTestId('ask-again')).toBeNull());
   expect(ui.getByText('Nothing was refunded.')).toBeTruthy();
-  expect([refunds().length, new Set(refunds().map((r) => r.key)).size, new Set(refunds().map((r) => JSON.stringify(r.body))).size]).toEqual([10, 1, 1]);
+  expect([refunds().length, new Set(refunds().map((r) => r.key)).size, new Set(refunds().map((r) => JSON.stringify(r.body))).size]).toEqual([11, 1, 1]);
 });
 
 it("the provider's final no to a refund that was asked about again closes it, and another one can be made", async () => {
@@ -173,6 +175,33 @@ it('a failed refund is shown with what was refunded since, is part of the questi
   expect(alert.mock.calls[0][1]).toContain('perhaps in its place');
   await confirm();
   expect(refunds()[0]!.body.seenFailedRefundIds).toEqual(['f1']);
+});
+
+it('a booking of the administrator is refused in the words of the server, and leaves nothing open', async () => {
+  refund = () => answer(403, { error: 'own_booking', message: 'Another administrator has to refund it.' });
+  const ui = await render(<BookingRefundPanel bookingId="b1" />);
+  await fireEvent.press(await ui.findByTestId('payment-00000000-0000-4000-8000-000000000001'));
+  await fireEvent.changeText(ui.getByLabelText('Amount to refund'), '5');
+  await fireEvent.press(ui.getByTestId('refund-payment'));
+  await confirm();
+  expect(ui.getByText('Another administrator has to refund it.')).toBeTruthy();
+  expect(ui.queryByTestId('ask-again')).toBeNull();
+});
+
+it('a booking of the administrator: the payments are shown, the reason is given, and neither a refund nor asking again is offered', async () => {
+  ownBooking = true;
+  const open = JSON.stringify({ paymentId: 'p', amountMinor: 500, currency: 'USD', seenRemainingMinor: 4400, seenFailedRefundIds: [], requestKey: 'refund-of-another' });
+  for (const kept of [null, open]) {
+    if (kept) await AsyncStorage.setItem('rab.openRefund.v1:b1', kept);
+    const ui = await render(<BookingRefundPanel bookingId="b1" />);
+    expect(await ui.findByText('This is a booking of your own. Another administrator has to refund it.')).toBeTruthy();
+    await fireEvent.press(ui.getByTestId('payment-00000000-0000-4000-8000-000000000001'));
+    expect([ui.queryByTestId('refund-payment') !== null, ui.queryByTestId('ask-again') !== null]).toEqual([false, false]);
+    expect(ui.queryByText(/Another administrator has to ask again about it/) !== null).toBe(kept !== null);
+    await ui.unmount();
+  }
+  expect(await AsyncStorage.getItem('rab.openRefund.v1:b1')).toBe(open);
+  expect(refunds()).toEqual([]);
 });
 
 it('payments that cannot be read are an error, not a booking without payments', async () => {

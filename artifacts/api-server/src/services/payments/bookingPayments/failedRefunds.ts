@@ -5,7 +5,7 @@
  * A bank can turn a refund down days after the provider took it. The money comes back to the Buddy's balance, and the
  * traveller is still owed it. It is held there and kept out of payouts until one of two things is done:
  *
- *   ASK AGAIN. The decision stands, so any administrator may, as for any refund. It is sent once, under a key of its own,
+ *   ASK AGAIN. The decision stands, so any administrator may, as for any refund, except on a booking of their own. It is sent once, under a key of its own,
  *   also when the charge's payout has left, as long as the money that came back is still there.
  *   GIVE IT UP. The traveller was paid some other way, or is owed nothing. Only a Finance operator decides that, with a
  *   reason, the amount they were shown, and how much of it the traveller was paid outside the provider: no later refund of
@@ -19,14 +19,17 @@ import type { Read } from "./model.js";
 import { admitOperator, financeRead, isFinanceOperator, type RefundFinance } from "./refundReconciliation.js";
 import { repeatRefund } from "./refunds.js";
 
+/** Owner, 2026-12-22: "Block administrators from refunding their own bookings". */
+export const OWN_BOOKING = refusal(403, "own_booking", "This is a booking of your own. Another administrator has to refund it. Nothing was refunded.");
 const NOT_FOUND = refusal(404, "not_found", "Refund not found.");
 const UNREADABLE = refusal(503, "degraded_unavailable", "The refund could not be read. Nothing was changed.");
 
-export async function repeatFailedRefund(deps: PaymentSliceDeps, finance: Pick<RefundFinance, "load">, refundId: string): Promise<SliceOutcome> {
+export async function repeatFailedRefund(deps: PaymentSliceDeps, finance: Pick<RefundFinance, "load">, refundId: string, own: ReadonlySet<string>): Promise<SliceOutcome> {
   const held = await finance.load(refundId);
   if (!held.ok) return UNREADABLE;
   if (!held.value) return NOT_FOUND;
   const { refund, payment } = held.value;
+  if (own.has(payment.bookingId.toLowerCase())) return OWN_BOOKING;
   if (refund.provider !== deps.provider.id || payment.provider !== deps.provider.id) return refusal(409, "other_provider", "This refund was made through another payment provider than the one configured.");
   return repeatRefund(deps, payment, refund);
 }

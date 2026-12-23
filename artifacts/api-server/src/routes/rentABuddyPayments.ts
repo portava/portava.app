@@ -53,7 +53,7 @@ import { refreshRecipient, startRecipientOnboarding } from "../services/payments
 import { executePlannedPayouts, holdOrReleasePayout, payoutPolicyFromEnv, planMonthlyPayouts } from "../services/payments/bookingPayments/payouts.js";
 import { comparePayouts, reconcilePayout, supabasePayoutFinance, type PayoutFinance } from "../services/payments/bookingPayments/payoutReconciliation.js";
 import { reconcileRefund, supabaseRefundFinance, type RefundFinance } from "../services/payments/bookingPayments/refundReconciliation.js";
-import { giveUpFailedRefund, repeatFailedRefund, supabaseFailedRefundFinance } from "../services/payments/bookingPayments/failedRefunds.js";
+import { giveUpFailedRefund, OWN_BOOKING, repeatFailedRefund, supabaseFailedRefundFinance } from "../services/payments/bookingPayments/failedRefunds.js";
 import { readDebt, settleDispute, supabaseDisputeFinance, writeOffDebt, writeOffFareLoss, type DisputeFinance } from "../services/payments/bookingPayments/disputeReconciliation.js";
 import { refusal } from "../services/payments/bookingPayments/deps.js";
 import { processPaymentWebhook } from "../services/payments/bookingPayments/webhookProcessor.js";
@@ -204,6 +204,10 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     if (trigger === "service_unavailable" || trigger === "safety_issue_upheld" || trigger === "support_decision") {
       const admin = await requireAdmin(req, res);
       if (!admin) return;
+      // Owner, 2026-12-22: the same for every booking of their own, whatever is on it, and before anything about it is read.
+      const own = await ownBookingsOr500(req, res, admin.sc, admin.userId);
+      if (!own) return;
+      if (own.has(String(req.params.bookingId).toLowerCase())) return send(res, OWN_BOOKING);
       actorIsAdmin = true;
     }
     // A double-submitted refund is ONE refund: the provider key carries the
@@ -237,7 +241,11 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
   router.get("/admin/rent-a-buddy/bookings/:bookingId/payments", asyncHandler(async (req, res) => {
     const admin = await requireAdmin(req, res);
     if (!admin) return;
-    send(res, await listRefundChoices(makeDeps(admin.sc), String(req.params.bookingId)));
+    const own = await ownBookingsOr500(req, res, admin.sc, admin.userId);
+    if (!own) return;
+    const list = await listRefundChoices(makeDeps(admin.sc), String(req.params.bookingId));
+    // Shown all the same; the refund itself is refused above.
+    send(res, list.httpStatus === 200 ? { ...list, body: { ...list.body, ownBooking: own.has(String(req.params.bookingId).toLowerCase()) } } : list);
   }));
 
   router.post("/admin/rent-a-buddy/payouts/plan", asyncHandler(async (req, res) => {
@@ -289,13 +297,14 @@ export function createRentABuddyPaymentsRouter(makeDeps: (sc: any) => PaymentSli
     send(res, await reconcileRefund(makeDeps(admin.sc), makeFinance(admin.sc), { refundId, operatorUserId: admin.userId, reason: req.body?.reason, reference: req.body?.reference }));
   }));
 
-  // The refund was decided before. Asking again needs no new decision, so any administrator may.
+  // The refund was decided before. Asking again needs no new decision, so any administrator may, but not for a booking of their own.
   router.post("/admin/rent-a-buddy/refunds/:refundId/repeat", asyncHandler(async (req, res) => {
     const admin = await requireAdmin(req, res);
     if (!admin) return;
     const refundId = String(req.params.refundId);
     if (!UUID.test(refundId)) return sendError(res, "invalid_payload", "Invalid refund id");
-    send(res, await repeatFailedRefund(makeDeps(admin.sc), makeFinance(admin.sc), refundId));
+    const own = await ownBookingsOr500(req, res, admin.sc, admin.userId);
+    if (own) send(res, await repeatFailedRefund(makeDeps(admin.sc), makeFinance(admin.sc), refundId, own));
   }));
 
   // Also Finance operators only (4393). The operator always comes from the verified token.

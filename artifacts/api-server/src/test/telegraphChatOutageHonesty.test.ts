@@ -330,11 +330,13 @@ for (const [path, label] of [
 /** A message whose intent `services/telegraphIntent.ts` detects at 0.85. */
 const INTENT_MSG = "let's meet up tomorrow";
 const WITH_MSG = `${SUGGESTIONS}?message=${encodeURIComponent(INTENT_MSG)}`;
+const SENT = "77777777-0000-4000-8000-000000000008";
+const sent = () => [{ id: SENT, thread_id: THREAD, sender_id: A, msg_type: "text", body: INTENT_MSG, created_at: new Date().toISOString(), deleted_at: null }];
 
 describe("a suggestion INSERT that failed is not an empty suggestions list", () => {
   it("CONTROL — on a healthy tree the cards are actually inserted", async () => {
-    const c = use(store({ telegraph_chat_suggestions: [] }));
-    const r = await call(harness.base, "GET", WITH_MSG, A);
+    const c = use(store({ telegraph_chat_suggestions: [], messages: sent() }));
+    const r = await call(harness.base, "POST", SUGGESTIONS, A, { messageId: SENT });
     assert.equal(r.status, 200);
     assert.ok(
       c._observed.inserts.filter((i) => i.table === "telegraph_chat_suggestions").length >= 1,
@@ -343,10 +345,10 @@ describe("a suggestion INSERT that failed is not an empty suggestions list", () 
   });
 
   it("an INSERT outage REFUSES rather than answering that there are none", async () => {
-    const c = use(store({ telegraph_chat_suggestions: [] }), {
+    const c = use(store({ telegraph_chat_suggestions: [], messages: sent() }), {
       errors: { telegraph_chat_suggestions: { ...down("telegraph_chat_suggestions"), ops: ["insert"] } },
     });
-    const r = await call(harness.base, "GET", WITH_MSG, A);
+    const r = await call(harness.base, "POST", SUGGESTIONS, A, { messageId: SENT });
     assert.equal(r.body?.error, "degraded_unavailable",
       "cards the handler had just decided to show cannot come back as `you have none`");
     assert.equal(r.status, 503);
@@ -354,6 +356,16 @@ describe("a suggestion INSERT that failed is not an empty suggestions list", () 
       c._observed.inserts.filter((i) => i.table === "telegraph_chat_suggestions").length, 1,
       "the insert must have been ATTEMPTED — a case that refused before reaching it tests nothing",
     );
+  });
+
+  it("text in the web address of an older app creates nothing and only stored cards come back (D43-4)", async () => {
+    for (const [stored, shown] of [[[], 0], [undefined, 1]] as const) {
+      const c = use(store(stored ? { telegraph_chat_suggestions: [...stored] } : {}));
+      const r = await call(harness.base, "GET", WITH_MSG, A);
+      assert.equal(r.status, 200);
+      assert.equal(r.body.suggestions.length, shown);
+      assert.equal(c._observed.inserts.length, 0);
+    }
   });
 
   it("the SELECT still works in that case — the failure is isolated to the insert", async () => {

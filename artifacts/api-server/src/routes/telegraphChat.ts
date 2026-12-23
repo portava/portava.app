@@ -170,7 +170,7 @@ const listSuggestions: RequestHandler<{threadId: string}> = async (req, res) => 
   const membership = await verifyThreadMember(client, threadId, user.id);
   if (refuseUnlessMember(res, membership, "You are not an active member of this thread")) return;
 
-  let messageText = typeof req.query.message === "string" ? req.query.message : null;
+  let messageText: string | null = null; // GET only returns stored cards; ?message= from older apps is ignored (D43-4).
   if (req.method === "POST") {
     const input = z.object({messageId: z.string().regex(UUID)}).strict().safeParse(req.body);
     if (!input.success || req.query.message !== undefined) {

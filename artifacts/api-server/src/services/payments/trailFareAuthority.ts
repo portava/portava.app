@@ -1420,7 +1420,7 @@ export async function trailDeparture(scope:FareScope,version:string,attending:bo
     const instruction=records.find(row=>row.id===fare.instruction);
     const status=instruction ? await paymentStatus(instruction,owners?.payments??getPaymentProvider()):null;
     funded=!!proof && proof.p.issuer===fare.issuer && proof.p.booking===fare.booking && proof.p.receipt===fare.receipt &&
-      status?.state==='captured' && 'captured' in status && status.captured===fare.amount && 'refunded' in status && status.refunded===0 && !instruction?.returned_outside_minor;
+      status?.state==='captured' && 'captured' in status && status.captured===fare.amount && 'refunded' in status && status.refunded===0 && !instruction?.returned_outside_minor && stillPaid(instruction?.disputes);
   }
   if(!isDeepStrictEqual(first,await rpc('trail_departure_facts',args)) ||
     !isDeepStrictEqual(services,await confirmedServices(first.plan,scope,owners)))return unknown;
@@ -1629,4 +1629,10 @@ export async function recoverTrailFareIntent(provider:PaymentProvider,event:Paym
       p:{operation:m.operation,kind:m.kind,minor:m.amount.amountMinor,currency:m.amount.currency,journal_key:journalKey}})) return 'posting_pending';
   }
   return 'linked';
+}
+
+/** Owner, 22 Dec 2026 (D32-2): a fare lost to the payer's bank is not paid, so the group cannot depart. An open dispute
+ * does not stop it. A list that was not read proves neither. */
+export function stillPaid(disputes:{state:string}[]|undefined) {
+  return disputes!==undefined && !disputes.some(d=>d.state==='lost');
 }
