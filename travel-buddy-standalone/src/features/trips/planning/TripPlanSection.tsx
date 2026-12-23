@@ -17,7 +17,7 @@ import { TripPlanSettingsSheet } from './TripPlanSettingsSheet.tsx';
 import { SafeReturnSetupSheet } from '../../../components/safeReturn/SafeReturnSetupSheet.tsx';
 import { ActiveSafeReturnCard } from '../../../components/safeReturn/ActiveSafeReturnCard.tsx';
 import { MissedCheckinPrompt } from '../../../components/safeReturn/MissedCheckinPrompt.tsx';
-import { getSuggestion, getActiveSession } from '../../../services/safeReturn.ts';
+import { getSuggestion } from '../../../services/safeReturn.ts';
 import { RouteBuilderSheet, type RouteStopDraft } from '../../../components/RouteBuilderSheet.tsx';
 
 // ── Category filter data ───────────────────────────────────────────────────────
@@ -245,6 +245,7 @@ function mergePlanItems(
 // ── Main section ──────────────────────────────────────────────────────────────
 
 export function TripPlanSection({
+  safeReturn,
   loadPlans = fetchTripPlan,
   tripId,
   currentUserId,
@@ -254,6 +255,7 @@ export function TripPlanSection({
   tripEndDate,
   pageScrollRef,
 }: {
+  safeReturn: ReturnType<typeof import('./useTripSafeReturn').useTripSafeReturn>;
   loadPlans?: typeof fetchTripPlan;
   tripId: string;
   currentUserId: string;
@@ -281,8 +283,10 @@ export function TripPlanSection({
   const [safeReturnSetupOpen, setSafeReturnSetupOpen] = useState(false);
   const [safeReturnChecking, setSafeReturnChecking] = useState(false);
   const [safeReturnSlowCheck, setSafeReturnSlowCheck] = useState(false);
-  const [activeSafeReturnSession, setActiveSafeReturnSession] = useState<import('../../../services/safeReturn').SafeReturnSession | null>(null);
-  const [showMissedPrompt, setShowMissedPrompt] = useState(false);
+  // The page already displays a timer for this trip or one without a trip.
+  // Keep a different trip's timer reachable here as before, without a second poll.
+  const activeSafeReturnSession = safeReturn.session?.tripId && safeReturn.session.tripId !== tripId
+    ? safeReturn.session : null;
   const [routeBuilderOpen, setRouteBuilderOpen] = useState(false);
   const router = useRouter();
 
@@ -434,27 +438,8 @@ export function TripPlanSection({
   const handleSafeReturnStarted = useCallback(() => {
     setSafeReturnSetupOpen(false);
     setSafeReturnSetupItem(null);
-    getActiveSession()
-      .then((r) => { if (!r.unavailable) setActiveSafeReturnSession(r.session); }) // a failed read is not "no session"
-      .catch(() => {});
-  }, []);
-
-  // Poll active Safe Return session every 60 s.
-  // Auto-show MissedCheckinPrompt when the backend flags the session as 'missed'.
-  useEffect(() => {
-    let cancelled = false;
-    async function pollSession() {
-      try {
-        const r = await getActiveSession();
-        if (cancelled || r.unavailable) return; // a 503 used to clear the running session's card until the next poll
-        setActiveSafeReturnSession(r.session ?? null);
-        if (r.session?.status === 'missed') setShowMissedPrompt(true);
-      } catch { /* advisory — silently ignore */ }
-    }
-    pollSession();
-    const iv = setInterval(pollSession, 60_000);
-    return () => { cancelled = true; clearInterval(iv); };
-  }, []);
+    void safeReturn.refresh();
+  }, [safeReturn.refresh]);
 
   const handleItemPress = useCallback((item: TripPlanItem) => {
     setDetailStartInEditMode(false);
@@ -656,8 +641,8 @@ export function TripPlanSection({
       {activeSafeReturnSession && (
         <ActiveSafeReturnCard
           session={activeSafeReturnSession}
-          onSessionEnded={() => setActiveSafeReturnSession(null)}
-          onSessionUpdated={(s) => setActiveSafeReturnSession(s)}
+          onSessionEnded={() => safeReturn.update(null)}
+          onSessionUpdated={(s) => safeReturn.update(s)}
         />
       )}
 
@@ -665,16 +650,14 @@ export function TripPlanSection({
           timer expires and the backend marks the session as 'missed'. */}
       {activeSafeReturnSession && activeSafeReturnSession.status === 'missed' && (
         <MissedCheckinPrompt
-          visible={showMissedPrompt}
+          visible={safeReturn.asking}
           session={activeSafeReturnSession}
-          onDismiss={() => setShowMissedPrompt(false)}
+          onDismiss={safeReturn.dismiss}
           onSafe={() => {
-            setShowMissedPrompt(false);
-            setActiveSafeReturnSession(null);
+            safeReturn.update(null);
           }}
           onExtended={(s) => {
-            setShowMissedPrompt(false);
-            setActiveSafeReturnSession(s);
+            safeReturn.update(s);
           }}
         />
       )}

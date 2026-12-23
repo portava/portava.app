@@ -184,8 +184,12 @@ describe('the trip screens poll through a failed read without clearing the card'
     const root = join(__dirname, '../../..');
     const trip = readFileSync(join(root, 'app/trip/[id].tsx'), 'utf8');
     const plan = readFileSync(join(root, 'src/features/trips/planning/TripPlanSection.tsx'), 'utf8');
-    expect(trip).toMatch(/try \{ r = await getActiveSession\(\); \} catch \{ return; \}\s*if \(cancelled \|\| r\.unavailable\) return;/);
-    expect(plan).toMatch(/const r = await getActiveSession\(\);\s*\n\s*if \(cancelled \|\| r\.unavailable\) return;/);
-    expect(plan).toMatch(/\.then\(\(r\) => \{ if \(!r\.unavailable\) setActiveSafeReturnSession\(r\.session\); \}\)/);
+    const poll = readFileSync(join(root, 'src/features/trips/planning/useTripSafeReturn.ts'), 'utf8');
+    expect(trip).toContain('safeReturn={safeReturn}');
+    expect(trip).toContain('onStarted={safeReturn.refresh}');
+    expect(plan).toContain('void safeReturn.refresh()');
+    expect(plan).not.toContain('getActiveSession(');
+    expect(poll).toContain('try { result = await getActiveSession(); } catch { return; }');
+    expect(poll).toContain('request !== revision.current || result.unavailable) return;');
   });
 });
