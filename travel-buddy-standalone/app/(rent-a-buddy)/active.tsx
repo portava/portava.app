@@ -368,11 +368,11 @@ export default function RentABuddyActive() {
     Alert.alert(title, `${told ? `${told.said} ` : ''}${text} ${DANGER}`, [{ text: 'OK' }, ...(told?.another.length ? told.another : cancel ? [{ text: 'Open the booking', onPress: () => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } }) }] : []), callForHelp]);
   };
 
-  /** Ends the session after an alert. `told`: it was asked for together with the alert. Without it the person pressed a button for it, and is told when it is done. */
+  /** Ends the session after an alert, and says what became of it. `told`: the news of the alert, which this dialog can push away, so it is said again. */
   const endAfterAlert = async (told?: Told | null) => {
     const res = await endBookingEarly(bookingId, 'unsafe_behavior').catch(() => ({ ok: false as const, error: 'no_answer' }));
     // Over, or over without this second report: the alert says why.
-    if (res.ok || res.error === 'report_not_stored' || res.error === 'exit_report_unconfirmed') { if (told === undefined) { Alert.alert('The session has ended', DANGER, [{ text: 'OK' }, callForHelp]); void load(); } return; }
+    if (res.ok || res.error === 'report_not_stored' || res.error === 'exit_report_unconfirmed') { Alert.alert('The session has ended', `${told ? `${told.said} ` : ''}${DANGER}`, [{ text: 'OK' }, ...(told?.another ?? []), callForHelp]); void load(); return; }
     if (res.error === 'invalid_transition') { await sayWhyNotEnded(told); return; }
     Alert.alert('The session may still be open', `${told ? `${told.said} ` : ''}We could not make sure that it ended. You can end it with "End session". ${DANGER}`, [{ text: 'OK' }, ...(told?.another ?? []), callForHelp]);
   };

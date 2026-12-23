@@ -81,6 +81,7 @@ jest.mock('../../../src/services/safeReturn', () => ({
 }));
 
 import ActiveSessionScreen from '../active';
+import { getBooking } from '../../../src/services/rentABuddy';
 
 /** The enum's labels, read from the migrations that define and extend it. */
 function checkinTypeLabels(): string[] {
@@ -212,19 +213,38 @@ describe('Buddy live location', () => {
 });
 
 it.each([
-  [true, false, 'Safety alert recorded', 'may still be active'],
-  [false, true, 'Safety alert not confirmed', 'session has ended'],
-  [true, true, 'Safety alert recorded', 'session has ended'],
-  [false, false, 'Safety alert not confirmed', 'may still be active'],
-] as const)('reports the alert (%s) and exit (%s) independently', async (alerted, ended, title, detail) => {
+  [true, false, 'The session may still be open', /^Our safety team has your alert\. We could not make sure that it ended/],
+  [false, true, 'The session has ended', /^Our safety team did not get your alert\. If you are in danger/],
+  [true, true, 'The session has ended', /^Our safety team has your alert\. If you are in danger/],
+  [false, false, 'The session may still be open', /^Our safety team did not get your alert\. We could not make sure that it ended/],
+] as const)('reports the alert (%s) and the end of the session (%s) independently', async (alerted, ended, title, said) => {
   const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   try {
     mockUnsafe.mockResolvedValue({ok:alerted});
     mockExit.mockResolvedValue({ok:ended});
     const {screen} = await mountAndFindSafeReturnSwitch();
     await fireEvent.press(screen.getByText('I feel unsafe'));
-    const confirm = alert.mock.calls.at(-1)?.[2]?.find(button => button.style === 'destructive');
-    await act(async () => { await confirm?.onPress?.(); });
-    expect(alert).toHaveBeenLastCalledWith(title, expect.stringContaining(detail), expect.any(Array));
+    const notify = alert.mock.calls.at(-1)?.[2]?.find(button => button.text === 'Notify safety team');
+    await act(async () => { await notify?.onPress?.(); });
+    await waitFor(() => expect(alert).toHaveBeenLastCalledWith(title, expect.stringMatching(said), expect.any(Array)));
+    expect(alert.mock.calls.map(call => call[0])).toEqual(['Are you feeling unsafe?', alerted ? 'Safety team notified' : 'Could not notify', title]);
+  } finally { alert.mockRestore(); }
+});
+
+it('after an end the session is read again, so the page does not offer to end it once more', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    mockUnsafe.mockResolvedValue({ok:true});
+    mockExit.mockResolvedValue({ok:true});
+    const {screen} = await mountAndFindSafeReturnSwitch();
+    const reads = jest.mocked(getBooking).mock.calls.length;
+    jest.mocked(getBooking).mockResolvedValueOnce({ok: true, data: {booking: {id: 'booking-1', city: 'Lisbon', status: 'completed', hours: 2}}} as never);
+    await fireEvent.press(screen.getByText('I feel unsafe'));
+    expect(alert.mock.calls.at(-1)?.[1]).toContain('and end the session');
+    await act(async () => { await alert.mock.calls.at(-1)?.[2]?.find(button => button.text === 'Notify safety team')?.onPress?.(); });
+    await waitFor(() => expect(getBooking).toHaveBeenCalledTimes(reads + 1));
+    await fireEvent.press(screen.getByText('I feel unsafe'));
+    expect(alert.mock.calls.at(-1)?.[0]).toBe('Are you feeling unsafe?');
+    expect(alert.mock.calls.at(-1)?.[1]).not.toContain('and end the session');
   } finally { alert.mockRestore(); }
 });
