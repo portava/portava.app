@@ -334,7 +334,8 @@ describe('Trip Detail — WP-10 surfaces', () => {
     for (const id of ['wp10-ballots', 'wp10-transport', 'wp10-lifecycle', 'wp10-join', 'wp10-shared', 'wp10-geofence']) {
       expect(screen.getByTestId(id)).toBeTruthy();
     }
-    expect(props('wp10-ballots')).toEqual({ tripId: 'trip-abc', isOwner: true });
+    expect(props('wp10-ballots')).toEqual({ tripId: 'trip-abc', isOwner: true, load: 'fn' });
+    expect(props('wp10-transport').load).toBe('fn');
     expect(props('wp10-join').tripId).toBe('trip-abc');
     expect(props('wp10-lifecycle')).toMatchObject({ tripId: 'trip-abc', isOwner: true, storedStatus: 'planning', exclude: ['complete'] });
     expect(props('wp10-shared')).toEqual({ tripId: 'trip-abc', isHost: true });

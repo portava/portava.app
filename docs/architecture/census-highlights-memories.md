@@ -6511,7 +6511,7 @@ faked network), not production.
    - An unreadable pre-read refuses `degraded_unavailable` before any write. A deleted Memory does not count.
 2. **The trip screen read every failure as "no Memory"** (Memories from trips, client).
    - A 503 or a dropped connection showed the owner "Create a memory from this trip", and everybody else "No memory for this trip yet".
-   - The section moved verbatim to its own module. The trip screen now mounts it from there (`travel-buddy-standalone/app/trip/[id].tsx:60#TripMemorySection`).
+   - The section moved verbatim to its own module. The trip screen now mounts it from there (`travel-buddy-standalone/app/trip/[id].tsx:64#TripMemorySection`).
    - Only `not_found` now means none (`travel-buddy-standalone/src/features/memories/TripMemorySection.tsx:48#res.kind === 'not_found'`). Anything else is an error with Try again (`travel-buddy-standalone/src/features/memories/TripMemorySection.tsx:87#trip-memory-error`).
    - `getTripMemory` and `createTripMemory` now carry `kind`. The create sends the §19 key, and a blind retry reuses it (`travel-buddy-standalone/src/services/memories.ts:532#CREATE_MEMORY_FROM_TRIP`). These edits are line-neutral, because census-media cites `travel-buddy-standalone/src/services/memories.ts:627#export async function addMemoryItemFromUrl(`.
 3. **A refused report was thanked as sent** (view and react).

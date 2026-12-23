@@ -33,6 +33,10 @@ import { ReviewsSection } from '../../src/components/ReviewsSection';
 import { TripBudgetSection } from '../../src/components/trip/TripBudgetSection';
 import { DailyBriefCard } from '../../src/components/DailyBriefCard';
 import { TripReadinessCard } from '../../src/components/trip/TripReadinessCard';
+import { fetchTripPlan } from '../../src/features/trips/planning/tripPlan';
+import { shareCardRead } from '../../src/features/trips/planning/shareCardRead';
+import { fetchTripFeasibility } from '../../src/features/trips/planning/tripFeasibility';
+import { fetchTripDecisions } from '../../src/features/trips/planning/tripDecisions';
 import { TripFeasibilityCard } from '../../src/features/trips/planning/TripFeasibilityCard'; import { TripTransportPolicyCard } from '../../src/features/trips/planning/TripTransportPolicyCard.tsx'; import { TripBallotsCard } from '../../src/features/trips/planning/TripBallotsCard.tsx';
 import { TripCrewPresenceCard } from '../../src/features/trips/crew/TripCrewPresenceCard'; import { TripGeofenceCard } from '../../src/features/trips/crew/TripGeofenceCard.tsx'; import { JoinRequestsList } from '../../src/features/trips/joinRequests/JoinRequestsList.tsx';
 import { TripDecisionsCard } from '../../src/features/trips/planning/TripDecisionsCard'; import { TripDecisionComposer } from '../../src/features/trips/planning/TripDecisionComposer.tsx'; // census-trips TR85/TR86: the product writer for decision tasks and risks
@@ -93,6 +97,11 @@ function TripDetailScreen() {
   // §17.2's mode as the Today card last read it; §17.3's entry mounts under it when not NORMAL.
   const [attentionMode, setAttentionMode] = useState<string | null>(null); const [canonicalTripPlace, setCanonicalTripPlace] = useState<CanonicalPlace | null>(null);
   const { data: realTrip, accessRevision, loading, error: tripError, reload: reloadTrip } = useTrip(live ? id : undefined); const { todayDate, windowEnded, displayStatus } = useTripClock(realTrip);
+  const cardReads = React.useMemo(() => live && userId ? {
+    feasibility: shareCardRead(fetchTripFeasibility),
+    decisions: shareCardRead(fetchTripDecisions),
+    plan: shareCardRead(fetchTripPlan),
+  } : undefined, [live, userId, eventOwnerEpoch, id, accessRevision]);
   // An invite can replace the only route. Keep prior history when it exists.
   const returnFromTrip = useCallback(() => {
     if (router.canGoBack()) router.back(); else router.replace('/(tabs)/trips' as any);
@@ -701,7 +710,7 @@ function TripDetailScreen() {
             Only INFEASIBLE is a proof — the card draws the other verdicts as
             what they are, and renders itself rather than vanishing when the
             check could not run. */}
-        {live && trip.id ? <TripFeasibilityCard tripId={trip.id} /> : null}{live && trip.id ? <TripTransportPolicyCard tripId={trip.id} isOwner={realTrip.ownerId === userId} /> : null}
+        {live && trip.id ? <TripFeasibilityCard tripId={trip.id} load={cardReads?.feasibility} /> : null}{live && trip.id ? <TripTransportPolicyCard tripId={trip.id} load={cardReads?.feasibility} isOwner={realTrip.ownerId === userId} /> : null}
 
         {/* ── §10 crew presence ────────────────────────────────────────────
             The first reader §10 has ever had: five migrations built presence
@@ -715,14 +724,14 @@ function TripDetailScreen() {
             feasibility, risk register, recommendation — reaching a screen for
             the first time. INSUFFICIENT_BASIS renders as itself; the card's
             whole discipline is not letting it look like approval. */}
-        {live && trip.id ? <React.Fragment key={`decisions-${decisionsKey}`}><TripDecisionsCard tripId={trip.id} /></React.Fragment> : null}{live && trip.id ? <TripDecisionComposer tripId={trip.id} onAdded={() => setDecisionsKey((k) => k + 1)} /> : null}{live && trip.id ? <View onLayout={e => { sectionY.current.poll = e.nativeEvent.layout.y; }}><TripBallotsCard tripId={trip.id} isOwner={realTrip.ownerId === userId} /></View> : null}
+        {live && trip.id ? <React.Fragment key={`decisions-${decisionsKey}`}><TripDecisionsCard tripId={trip.id} load={cardReads?.decisions} /></React.Fragment> : null}{live && trip.id ? <TripDecisionComposer tripId={trip.id} onAdded={() => setDecisionsKey((k) => k + 1)} /> : null}{live && trip.id ? <View onLayout={e => { sectionY.current.poll = e.nativeEvent.layout.y; }}><TripBallotsCard tripId={trip.id} load={cardReads?.decisions} isOwner={realTrip.ownerId === userId} /></View> : null}
 
         {/* ── §5.1 stage spine ─────────────────────────────────────────────
             Stages, legs and plan attendance reaching a screen for the first
             time. Orphaned references are DISPLAYED rather than tidied away:
             the FKs make them impossible, which is exactly why silence about
             one would be a dropped row. */}
-        {live && trip.id ? <React.Fragment key={`stages-${stagesKey}`}><TripStageSpineCard tripId={trip.id} /></React.Fragment> : null}{live && trip.id ? <TripStructureComposer tripId={trip.id} tripTimezone={tripTimezoneOf(realTrip)} onAdded={(kind) => (kind === 'goal' ? setDecisionsKey((k) => k + 1) : setStagesKey((k) => k + 1))} /> : null}{live && trip.id ? <TripStageControls tripId={trip.id} refreshKey={stagesKey} onChanged={() => setStagesKey((k) => k + 1)} /> : null}
+        {live && trip.id ? <React.Fragment key={`stages-${stagesKey}`}><TripStageSpineCard tripId={trip.id} /></React.Fragment> : null}{live && trip.id ? <TripStructureComposer tripId={trip.id} loadDecisions={cardReads?.decisions} tripTimezone={tripTimezoneOf(realTrip)} onAdded={(kind) => (kind === 'goal' ? setDecisionsKey((k) => k + 1) : setStagesKey((k) => k + 1))} /> : null}{live && trip.id ? <TripStageControls tripId={trip.id} refreshKey={stagesKey} onChanged={() => setStagesKey((k) => k + 1)} /> : null}
 
         {/* ── §14.1 TripMapProjection ──────────────────────────────────────
             The projection's SHAPE, not its geometry: what this trip has to put
@@ -769,6 +778,7 @@ function TripDetailScreen() {
             onPublished={()=>refreshEventMenu(n=>n+1)}/>}
           {live && userId && !isPendingInvite && <WholeTrailReviews key={trip.id + userId + eventOwnerEpoch} tripId={trip.id} zone={realTrip.timezone}/>}
           <TripPlanSection
+            loadPlans={cardReads?.plan}
             tripId={trip.id}
             currentUserId={userId ?? ''}
             isOwner={realTrip ? userId === realTrip.ownerId : false}
@@ -777,7 +787,7 @@ function TripDetailScreen() {
             tripEndDate={realTrip?.endDate ?? undefined}
             pageScrollRef={pageScrollRef}
           />
-        </View>{live && trip.id && userId ? <TripPlanPrivacyCard tripId={trip.id} currentUserId={userId} /> : null}{/* census-trips TR116: §6.3 scope, read and set */}{live && trip.id && userId ? <TripPlanAttendanceCard tripId={trip.id} currentUserId={userId} /> : null}{/* census-trips TR149: §9.1 attendance */}
+        </View>{live && trip.id && userId ? <TripPlanPrivacyCard tripId={trip.id} currentUserId={userId} /> : null}{/* census-trips TR116: §6.3 scope, read and set */}{live && trip.id && userId ? <TripPlanAttendanceCard tripId={trip.id} currentUserId={userId} loadPlans={cardReads?.plan} /> : null}{/* census-trips TR149: §9.1 attendance */}
         {live && trip.id ? (
           <><TripReservationsSection tripId={trip.id} zone={realTrip.timezone} /><TripGeofenceCard tripId={trip.id} isOwner={realTrip.ownerId === userId} isMember={realTrip.ownerId === userId || (!!memberRole && memberRole !== 'invited' && !isPendingInvite)} /></>
         ) : null}

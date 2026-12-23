@@ -245,6 +245,7 @@ function mergePlanItems(
 // ── Main section ──────────────────────────────────────────────────────────────
 
 export function TripPlanSection({
+  loadPlans = fetchTripPlan,
   tripId,
   currentUserId,
   isOwner,
@@ -253,6 +254,7 @@ export function TripPlanSection({
   tripEndDate,
   pageScrollRef,
 }: {
+  loadPlans?: typeof fetchTripPlan;
   tripId: string;
   currentUserId: string;
   isOwner: boolean;
@@ -307,7 +309,7 @@ export function TripPlanSection({
     setLoading(true);
     setAccessDenied(false);
     try {
-      const result = await fetchTripPlan(tripId);
+      const result = await loadPlans(tripId);
       setItems(result.items);
       setCanEdit(result.canEdit);
     } catch (e: any) {
@@ -318,7 +320,7 @@ export function TripPlanSection({
     } finally {
       setLoading(false);
     }
-  }, [tripId]);
+  }, [tripId, loadPlans]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
