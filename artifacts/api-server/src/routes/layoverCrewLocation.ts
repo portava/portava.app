@@ -51,7 +51,7 @@ import {
 } from "../services/airport/LayoverSessionService.js";
 import { publishableUserIds, publishableInGoodStanding } from "../services/airport/LayoverPrivacyGuard.js";
 import { activeCrewForUser, crewMembers, type CrewRow } from "../services/layover/LayoverCrewStore.js";
-import { landsideSuppressionFor } from "../services/layover/LayoverCheckpointStore.js";
+import { firstReentrySince } from "../services/layover/LayoverCheckpointStore.js";
 import {
   CREW_SHARE_MAX_MINUTES,
   crewLocationViewOf,
@@ -97,27 +97,27 @@ function sessionLive(session: LayoverSession): boolean {
   return (LAYOVER_LIVE_SESSION_STATUSES as readonly string[]).includes(session.status as string);
 }
 
-/** The latest a NEW share by this viewer could run to: the ceiling, the crew's end, their boarding. */
-function shareEndsBy(session: LayoverSession, crew: CrewRow, nowMs: number): string {
-  const bounds = [nowMs + CREW_SHARE_MAX_MINUTES * 60_000, Date.parse(crew.expiresAt), Date.parse(session.boardingTime ?? session.departureTime)]
-    .filter((n) => Number.isFinite(n));
-  return new Date(Math.min(...bounds)).toISOString();
+/**
+ * The latest a NEW share by this viewer could run to, and what sets that: the longest share, the crew's end, their
+ * boarding time, or their departure while no boarding time is known. The app names it before anything is shared, so it
+ * has to be the end that `planCrewLocationShare` and `crewShareSignalsFor` use.
+ */
+function shareEnd(session: LayoverSession, crew: CrewRow, nowMs: number): Pick<ViewBody, "shareEndsBy" | "shareEndsWith"> {
+  const limits: Array<[ShareLimit, number]> = [
+    ["longest", nowMs + CREW_SHARE_MAX_MINUTES * 60_000],
+    session.boardingTime ? ["boarding", Date.parse(session.boardingTime)] : ["departure", Date.parse(session.departureTime)],
+    ["crew_ends", Date.parse(crew.expiresAt)],
+  ];
+  const [first] = limits.filter(([, at]) => Number.isFinite(at)).sort((a, b) => a[1] - b[1]);
+  return { shareEndsBy: new Date(first[1]).toISOString(), shareEndsWith: first[0] };
 }
 
-/** A re-entry the sharer reported, as an instant; null: none. "unknown": it could not be checked, which ends no share. */
-async function reentryAtMs(sc: SupabaseClient, sessionId: string, nowMs: number): Promise<number | null | "unknown"> {
-  if ((await readFlagState(sc, "layover_decision_persistence_enabled")) === "unknown") return "unknown"; // the next line would take it for off, so for no report
-  const s = await landsideSuppressionFor(sc, sessionId, nowMs);
-  if (s.state === "unknown") return "unknown";
-  if (s.state === "open") return null;
-  const at = Date.parse(s.reportedAt);
-  return Number.isFinite(at) ? at : "unknown";
-}
+type ShareLimit = "longest" | "crew_ends" | "boarding" | "departure";
 
 type ViewBody = {
   crewId: string;
   maxShareMinutes: number;
-  shareEndsBy: string;
+  shareEndsBy: string; shareEndsWith: ShareLimit; /** Whether "I'm back at the airport" can be reported here, which ends a share. */ endsOnAirportReturn: boolean;
   preciseControl: { enabled: boolean } | null;
   mine: CrewLocationView | null;
   crewmates: Array<CrewLocationView & { handle: string | null; name: string | null }>;
@@ -140,7 +140,7 @@ async function crewLocationBody(sc: SupabaseClient, viewerId: string, session: L
   const liveMemberIds = new Set(members.value.map((m) => m.userId));
   const reentry = new Map<string, number | null>(), unchecked = new Set<string>();
   for (const g of grants.value) {
-    if (liveMemberIds.has(g.userId)) { const at = await reentryAtMs(sc, g.sessionId, nowMs); if (at === "unknown") unchecked.add(g.userId); else reentry.set(g.userId, at); }
+    if (liveMemberIds.has(g.userId)) { const at = await firstReentrySince(sc, g.sessionId, g.grantedAt, nowMs); if (at === "unknown") unchecked.add(g.userId); else reentry.set(g.userId, at); }
   }
   const others = grants.value.map((g) => g.userId).filter((id) => id !== viewerId);
   const blocks = await readBlockExclusions(sc, viewerId, { among: others });
@@ -192,7 +192,7 @@ async function crewLocationBody(sc: SupabaseClient, viewerId: string, session: L
     body: {
       crewId: crew.id,
       maxShareMinutes: CREW_SHARE_MAX_MINUTES,
-      shareEndsBy: shareEndsBy(session, crew, nowMs),
+      ...shareEnd(session, crew, nowMs), endsOnAirportReturn: (await readFlagState(sc, "layover_decision_persistence_enabled")) === "on",
       preciseControl: control.ok ? { enabled: control.value } : null,
       mine: projected.mine,
       crewmates,

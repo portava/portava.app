@@ -22,7 +22,7 @@ import express from "express";
 import { _setTestClient } from "../../../lib/http.js"; import { logger as rootLogger } from "../../../lib/logger.js";
 import crewLocationRouter from "../../../routes/layoverCrewLocation.js";
 import { createClient } from "@supabase/supabase-js";
-import { deleteOwnGrants, upsertCrewGrant, writePreciseControl } from "../LayoverCrewLocationStore.js";
+import { deleteOwnGrants, readPreciseControl, upsertCrewGrant, writePreciseControl } from "../LayoverCrewLocationStore.js";
 import { makeLayoverDb, airportRow, sessionRow } from "../../../test/helpers/fakeLayoverDb.js";
 
 let server: http.Server;
@@ -552,10 +552,10 @@ describe("a Stop that comes while an earlier share is still being worked on", ()
     from(name: string) {
       const q = db.from(name);
       let hit = false;
-      const start = q[op], end = q.maybeSingle;
+      const start = q[op], end = q.maybeSingle, list = q.then, first = async () => { if (hit) { hit = false; const run = during; during = async () => {}; await run(); } };
       if (name === table) {
         q[op] = (...a: unknown[]) => { hit = true; return start(...a); };
-        q.maybeSingle = async () => { if (hit) { hit = false; const run = during; during = async () => {}; await run(); } return end(); };
+        q.maybeSingle = async () => { await first(); return end(); }; q.then = (ok: any, no: any) => first().then(() => new Promise((r) => { list(r, r); })).then(ok, no); // read as one row or as a list
       }
       return q;
     },
@@ -1078,4 +1078,78 @@ describe("what could not be read ends nobody's share", () => {
       assert.equal((await post()).status, 503);
     });
   }
+
+  it("back at the airport ends a share for good, also when leaving again was reported before anybody read; a new share runs", async () => {
+    for (const reader of ["b", "a"] as const) {
+      const { tables } = stage({ grants: [grantRow("a", { granted_at: iso(Date.now() - H) }), grantRow("b")] });
+      on(tables);
+      tables.layover_checkpoints = [report("a", { id: "cp-a0", observed_at: iso(Date.now() - 2 * H) }), report("a", { observed_at: iso(Date.now() - 2 * MIN) }), report("a", { id: "cp-a2", checkpoint_type: "LANDSIDE_EXIT", observed_at: iso(Date.now() - MIN) })];
+      const { body } = await call(TOKENS[reader], "GET", loc(SESS[reader]));
+      assert.equal(JSON.stringify(body).includes("Night market"), false);
+      assert.deepEqual([body.crewmatesWithheld, kept(tables)], [null, ["Gate B12"]]);
+      assert.equal((await post()).status, 200);
+      assert.deepEqual((await call(TOKENS.b, "GET", loc(SESS.b))).body.crewmates.map((c: any) => c.label), ["Old town"]);
+      assert.equal((await call(TOKENS.a, "GET", loc(SESS.a))).body.mine.label, "Old town");
+    }
+  });
+
+  it("when the reports cannot be read after leaving again, the share is withheld and not removed", async () => {
+    const { tables } = stage({ grants: both(), failures: { "layover_checkpoints:select": { message: "boom" } } });
+    on(tables);
+    tables.layover_checkpoints = [report("a"), report("a", { id: "cp-a2", checkpoint_type: "LANDSIDE_EXIT", observed_at: iso(Date.now()) })];
+    notChecked(tables, (await call(TOKENS.b, "GET", loc(SESS.b))).body);
+  });
+
+  it("an empty 404 for the exact switch is told as unknown and refuses a share; no row is off", async () => {
+    const answering = (reply: () => Response) => createClient("http://db.invalid", "k", { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (async () => reply()) as typeof fetch } }) as any;
+    const rows = (body: unknown) => () => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    assert.deepEqual(await readPreciseControl(answering(() => new Response("", { status: 404 })), CREW, USERS.a), { ok: false, reason: "read_failed" });
+    assert.deepEqual(await readPreciseControl(answering(rows([])), CREW, USERS.a), { ok: true, value: false });
+    assert.deepEqual(await readPreciseControl(answering(rows([{ precise_sharing_enabled: true }])), CREW, USERS.a), { ok: true, value: true });
+
+    const { tables } = stage({ controls: [{ crew_id: CREW, user_id: USERS.a, precise_sharing_enabled: true }], wrap: emptied("layover_crew_location_controls", "select") });
+    assert.equal((await call(TOKENS.a, "GET", loc(SESS.a))).body.preciseControl, null);
+    const exact = await call(TOKENS.a, "POST", loc(SESS.a), { label: "Old town", precision: "exact", minutes: 60 });
+    assert.deepEqual([exact.status, exact.body.reason, tables.layover_crew_location_grants.length], [503, undefined, 0]);
+    stage();
+    assert.deepEqual((await call(TOKENS.a, "GET", loc(SESS.a))).body.preciseControl, { enabled: false });
+  });
+});
+
+describe("the end that is named before sharing is the one that counts", () => {
+  const FLAG = "layover_decision_persistence_enabled";
+  const at = (ms: number) => iso(Date.now() + ms);
+  const cases: Array<[string, Record<string, any>, number | null, string, string, number]> = [
+    ["the departure, while no boarding time is known", { departure_time: at(2 * H) }, null, "departure", "departure", 2 * H],
+    ["the boarding time, when it is known", { departure_time: at(2 * H), boarding_time: at(80 * MIN) }, null, "boarding", "boarding", 80 * MIN],
+    ["the crew's end, when that is first", { departure_time: at(2 * H) }, H, "crew_ends", "crew_ends", H],
+    ["the longest share, when the layover goes on for longer", {}, null, "longest", "requested", 4 * H],
+  ];
+  for (const [what, session, crewEnds, named, because, left] of cases) {
+    it(what, async () => {
+      const { tables } = stage({ sessionOver: { a: session } });
+      if (crewEnds !== null) tables.layover_crews[0].expires_at = at(crewEnds);
+      const { body } = await call(TOKENS.a, "GET", loc(SESS.a));
+      assert.equal(body.shareEndsWith, named);
+      assert.ok(Math.abs(Date.parse(body.shareEndsBy) - Date.now() - left) < 10_000, body.shareEndsBy);
+      const share = await call(TOKENS.a, "POST", loc(SESS.a), { label: "Old town", minutes: 240 });
+      assert.equal(share.body.endsBecause, because);
+      assert.ok(Math.abs(Date.parse(share.body.mine.endsAt) - Date.parse(body.shareEndsBy)) < 10_000);
+    });
+  }
+
+  it("whether the word that I am back at the airport can end it: only when these reports are switched on", async () => {
+    for (const [enabled, said] of [[true, true], [false, false], [null, false]] as const) {
+      const { tables } = stage();
+      if (enabled !== null) tables.feature_flags.push({ flag: FLAG, enabled });
+      assert.equal((await call(TOKENS.a, "GET", loc(SESS.a))).body.endsOnAirportReturn, said);
+    }
+  });
+
+  it("a share asked for after the departure names no boarding that nobody knows of", async () => {
+    stage({ sessionOver: { a: { departure_time: at(-MIN) } } });
+    const share = await call(TOKENS.a, "POST", loc(SESS.a), { label: "Old town", minutes: 60 });
+    assert.deepEqual([share.status, share.body.reason], [409, "layover_ending"]);
+    assert.match(share.body.message, /^The boarding or departure time of your flight has passed, or your crew has ended/);
+  });
 });

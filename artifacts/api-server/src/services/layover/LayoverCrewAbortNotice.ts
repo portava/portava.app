@@ -601,7 +601,7 @@ import { evaluateCrewLocationShare } from "../airport/LayoverCrewService.js"; //
 
 import { crewShareSignalsFor, type CrewGrantRow } from "./LayoverCrewLocation.js";
 import { readSharerSessions } from "./LayoverCrewLocationStore.js";
-import { landsideSuppressionFor } from "./LayoverCheckpointStore.js";
+import { firstReentrySince } from "./LayoverCheckpointStore.js";
 
 /** Standing authorization ends at the same boundaries as the live location card, even before its next purge. */
 async function abortCrewShareSignals(
@@ -610,8 +610,8 @@ async function abortCrewShareSignals(
   row: Record<string, any>,
 ) {
   const sessions = await readSharerSessions(db, [input.sessionId]);
-  const suppression = await landsideSuppressionFor(db, input.sessionId, input.nowMs);
-  const reentryAtMs = suppression.state === "unknown" ? input.nowMs : suppression.state === "suppressed" ? Date.parse(suppression.reportedAt) : null;
+  const reported = await firstReentrySince(db, input.sessionId, String(row.granted_at), input.nowMs);
+  const reentryAtMs = reported === "unknown" ? input.nowMs : reported; // what could not be checked authorizes nobody
   const grant: CrewGrantRow = {
     crewId: row.crew_id, userId: row.user_id, sessionId: row.session_id, purpose: row.purpose,
     precision: row.precision, label: row.label, lat: row.lat, lng: row.lng, grantedAt: row.granted_at, expiresAt: row.expires_at,
@@ -619,6 +619,6 @@ async function abortCrewShareSignals(
   return crewShareSignalsFor({
     grant, crew: input.crew, membershipLive: true, nowMs: input.nowMs,
     sharerSession: sessions.ok ? sessions.value.get(input.sessionId) ?? null : null,
-    reentryAtMs: reentryAtMs !== null && !Number.isFinite(reentryAtMs) ? input.nowMs : reentryAtMs,
+    reentryAtMs,
   });
 }

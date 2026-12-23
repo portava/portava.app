@@ -2165,7 +2165,7 @@ export type LayoverCheckpointReport =
 
 /**
  * census L173 — report one checkpoint. `operationId` is the CALLER's and must
- * be reused on a retry of the same tap, so a lost response is one row.
+ * be reused on a retry of the same tap, so a lost response is one row; a later press has its own.
  */
 export async function reportLayoverCheckpoint(
   sessionId: string,

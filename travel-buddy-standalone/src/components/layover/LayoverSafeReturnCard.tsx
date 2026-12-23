@@ -40,7 +40,7 @@ import {
   summarizeCertification,
   type PostureTone,
 } from './layoverReturnFacts.ts';
-import { fmtClock, fmtDur } from './layoverFormat.ts'; import { LayoverCheckpointControl, checkpointCapability } from './LayoverCheckpointControl.tsx'; import { LayoverCrewAbortToggle } from './LayoverCrewAbortToggle.tsx'; // census-layover L144; same line, so no cited line moves
+import { fmtClock, fmtDur } from './layoverFormat.ts'; import { LayoverCheckpointControl, checkpointCapability, reportFor, type KeptReport } from './LayoverCheckpointControl.tsx'; import { LayoverCrewAbortToggle } from './LayoverCrewAbortToggle.tsx'; // census-layover L144; same line, so no cited line moves
 
 interface Props {
   overview: LayoverOverview;
@@ -346,13 +346,13 @@ import { ActiveSafeReturnCard } from '../safeReturn/ActiveSafeReturnCard.tsx';
 import { getLayoverSafeReturnProduct, reportLayoverCheckpoint, type LayoverSafeReturnProductState } from '../../services/layover.ts';
 function LayoverReturnProduct({sessionId,initial}:{sessionId:string;initial:LayoverSafeReturnProductState}) {
   const [state,setState]=React.useState(initial), [setup,setSetup]=React.useState(false), [error,setError]=React.useState<string|null>(null);
-  const alive=React.useRef(true), arrivalOperation=React.useRef<string|null>(null);
+  const alive=React.useRef(true), arrival=React.useRef<KeptReport>(null);
   React.useEffect(() => {setState(initial);},[initial]);
   React.useEffect(() => {alive.current=true;return () => {alive.current=false;};},[]);
   const refresh=async () => {try {const next=await getLayoverSafeReturnProduct(sessionId);if(alive.current){setState(next);setError(null);}} catch {if(alive.current)setError('Safe Return could not be checked. Open it again to retry.');}};
   const arrive=async () => {
-    arrivalOperation.current ??= `safe-return-arrival-${Date.now()}`;
-    const result=await reportLayoverCheckpoint(sessionId,'AIRPORT_REENTRY',arrivalOperation.current);
+    arrival.current=reportFor(arrival.current,'AIRPORT_REENTRY');
+    const result=await reportLayoverCheckpoint(sessionId,'AIRPORT_REENTRY',arrival.current.id); if(result.ok) arrival.current=null; // stored, also when the timer could not be closed
     if(!result.ok || result.safeReturn?.ok!==true || result.safeReturn.closed!==true){if(alive.current)setError('Your return timer could not be closed. Please retry the airport check-in.');return {ok:false};}
     // The server's receipt is enough. The read that follows has no time limit, and nothing waits for it.
     if(alive.current){setError(null);setState(s=>s.session?{...s,session:{...s.session,status:'safe'}}:s);}

@@ -11,8 +11,8 @@
  * The same window list (`SCOPED_LOCATION_MINUTES`, never past the server's
  * four-hour ceiling), the same default (one hour), the same precision ladder
  * opening on "Approximate area". What is added is the layover's own end: the
- * server cuts a share at the traveller's boarding time and at the crew's end,
- * and says so.
+ * server cuts a share at the boarding time, or at the departure while no boarding
+ * time is known, and at the crew's end. It says which, and the card names that.
  *
  * ── "EXACT" IS A SEPARATE SWITCH, OFF BY DEFAULT (L166) ─────────────────────
  * Telegraph's sheet offers Exact as a second tap. Spec §17.1 asks more of crew
@@ -98,7 +98,7 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
   const refresh = useCallback(async () => {
     if (activeSession.current !== sessionId || (only === 'known' && !shareUnsettled(memory))) return; if (last.current?.crew && elapsedMs(last.current.at) >= KEEP_LAST_POSITIONS_MS) forget(); // e.g. the phone slept: a timer stands still then
     const mine = ++ticket.current, asked = moment(), open = shareMayArrive(memory), over = memory.open.filter((a) => !mayArrive(a)), changeOpen = unsure.current?.late ? mayArrive(unsure.current.late) : open; // judged when the question leaves
-    const answer = await getCrewLocation(sessionId); if (answer.ok) await beforeAnswer(memory, LATE_UNKNOWN_MS, answer.available && answer.inCrew && answer.mine !== null); const r = answer.ok && !answer.available && shareUnsettled(memory) ? NOT_SAID : withoutEndedShares(answer, asked);
+    const answer = await getCrewLocation(sessionId); if (answer.ok) await beforeAnswer(memory, LATE_UNKNOWN_MS, answer.available && answer.inCrew && answer.mine !== null, answer.available ? null : asked); const r = answer.ok && !answer.available && shareUnsettled(memory) ? NOT_SAID : withoutEndedShares(answer, asked);
     if (mine !== ticket.current) return; if (r.ok && !(r.available && r.inCrew && r.mine) && askedBefore(memory, asked)) return refresh(); redraw(); if (!r.ok && r.reason !== 'refused' && last.current?.sessionId === sessionId && !last.current.changed && elapsedMs(last.current.at) < KEEP_LAST_POSITIONS_MS) { setStale(true); return; } last.current = r.ok ? { sessionId, at: asked, crew: r.available && r.inCrew } : null; setStale(false);
     setRead(r); if (r.ok) { const now = r.available && r.inCrew ? r : null; setCrewKnown(now !== null); let early: boolean; if (now) { lateMs.current = lateMsOf(now); early = shareSeen(memory, now.mine && ownShare(now.mine, asked, now.maxShareMinutes), over, asked, lateMs.current); } else early = shareGone(memory); setEnded((was) => !now?.mine && (was || early)); const text = unsure.current?.settle(now, changeOpen); if (text !== undefined) { setNotice(text); if (text === null) unsure.current = null; } if (!unsure.current && !memory.open.length) setLate(null); } // a failed read keeps what the server last said
     onReadRef.current?.(r); void cacheCrewProximity(sessionId, answer, asked.wall); /* census L154 (LAYOVER 165, lane B2-CREW): label + bucket + end only; a failed read writes nothing */
@@ -130,7 +130,7 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
     if (!out.ok) { setNotice(out.message); if (out.reason === 'unreachable') { const change = { at: moment(), ms: lateMs.current }; unsure.current = { settle, late: key === 'share' ? null : change }; setLate(change); void refresh(); } else unsure.current = { settle: (now) => (settle(now, true) === null ? null : undefined), late: { at: moment(), ms: 0 } }; /* a refusal goes once a read shows what was asked for */ return; } // it may have been saved, or may still be: only a read that begins now can tell
     after?.(); if (last.current) last.current.changed = true; // what was read before is out of date
     await refresh();
-  }, [refresh, say, memory]); const stop = () => { const over = memory.open.filter((a) => !mayArrive(a)); stopsPressed.current += 1; memory.arrived = false; memory.stopPressed = true; void run('stop', () => stopCrewLocation(sessionId), (now) => (now?.mine ? 'You are still sharing. Please press Stop again.' : null), () => { setRead((now) => (now?.ok && now.available && now.inCrew ? { ...now, mine: null } : now)); stopAnswered(memory, over); if (shareMayArrive(memory)) setLate({ ...memory.open.at(-1)! }); }); }, sharing = own !== null && timeLeftMs(own.grant) > 0;
+  }, [refresh, say, memory]); const stop = () => { const over = memory.open.filter((a) => !mayArrive(a)); stopsPressed.current += 1; Object.assign(memory, { arrived: false, stopPressed: true, stopAnsweredAt: null }); void run('stop', () => stopCrewLocation(sessionId), (now) => (now?.mine ? 'You are still sharing. Please press Stop again.' : null), () => { setRead((now) => (now?.ok && now.available && now.inCrew ? { ...now, mine: null } : now)); stopAnswered(memory, over); if (shareMayArrive(memory)) setLate({ ...memory.open.at(-1)! }); }); }, sharing = own !== null && timeLeftMs(own.grant) > 0;
 
   const stopped = afterStop(memory), told = [stopped && (stopped !== 'arrived' || (read?.ok && read.available && read.inCrew && read.mine)) ? AFTER_STOP[stopped] : null, ended && ENDED_EARLY, notice].filter(Boolean).join('\n\n'); const unsettled = own ? <UnconfirmedShare busy={busy === 'stop'} onStop={stop} notice={told} /> : stopped ? <Text style={styles.notice} testID="layover-crew-location-notice">{told}</Text> : null; if (only) return <OwnShareOnly share={read?.ok && read.available && read.inCrew && sharing ? read.mine : null} may={own !== null} told={told} timezone={timezone} busy={busy === 'stop'} onStop={stop} />; if (read === null) return unsettled && <View style={styles.block}>{unsettled}</View>;
   if (!read.ok) { if (read.reason === 'refused' && !crewKnown) return null; if (!crewKnown) return <LayoverCrewProximityOffline sessionId={sessionId} timezone={timezone} onlyLiveShares />; // a failed read is not the server saying the feature is on or that this traveller is in a crew: draw nothing, as for feature off; once it has said so, the quiet line below
@@ -168,7 +168,7 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
         <Text style={styles.heading}>Where the crew is</Text>
       </View>
       <Text style={styles.note}>
-        Only your crew sees a share, and only until it ends — at most {durationLabel(read.maxShareMinutes)}, and never past your boarding time.
+        Only your crew sees a share, and only until it ends — at most {durationLabel(read.maxShareMinutes)}{lastEnd(read, timezone)}.
       </Text>
 
       <View style={styles.switchRow}>
@@ -265,7 +265,7 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
               </Pressable>
             ))}
           </View>
-          <Text style={styles.note}>Ends by itself after {durationLabel(minutes)}, when you board, or when you tell us that you are back at the airport — whichever is first.</Text>
+          <Text style={styles.note}>Ends by itself after {durationLabel(minutes)}{lastEnd(read, timezone) || ' at the latest'}.{read.endsOnAirportReturn ? ' If you report that you left the airport, it also ends when you report that you are back.' : ''}</Text>
           <View style={styles.actions}>
             <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={reset} style={styles.secondaryBtn}>
               <Text style={styles.secondaryText}>Cancel</Text>
@@ -480,7 +480,7 @@ const STAY = 'Portava can check only while this screen is open, so please stay u
 const AFTER_STOP: Record<NonNullable<ReturnType<typeof afterStop>>, string> = {
   may_arrive: `Sharing was stopped. Your earlier request to share had no answer and may still arrive. ${STAY}`,
   unchecked: 'Sharing was stopped, but your earlier request to share may have arrived after that. Portava could not check it yet. Please press Stop again.',
-  arrived: 'Your earlier request to share arrived after Stop, so you are sharing. Please press Stop again.',
+  arrived: 'You are sharing, although you pressed Stop. Your earlier request to share may have arrived after that. If you do not want to share, please press Stop again.',
   before_start: `${BEFORE_START} may still arrive. ${STAY}`,
   may_arrive_before_start: `Sharing was stopped. ${BEFORE_START} may still arrive. ${STAY}`,
   unchecked_before_start: `Sharing was stopped. ${BEFORE_START} may have arrived after that. Portava could not check it yet. Please press Stop again.`,
@@ -583,4 +583,14 @@ function OwnShareOnly({ share, may, told, timezone, ...stop }: { share: CrewShar
       {told ? <Text style={styles.notice} testID="layover-crew-location-notice">{told}</Text> : null}
     </View>
   );
+}
+
+const LAST_END = { boarding: 'your boarding time', departure: 'your scheduled departure', crew_ends: 'when your crew ends' };
+/**
+ * The end that no share outlasts, as the server counts it. Empty when an older server does not say what it is, and when
+ * the layover lasts longer than the longest share: then only the length counts.
+ */
+function lastEnd(now: CrewNow, timezone: string | null): string {
+  const what = now.shareEndsWith && now.shareEndsWith !== 'longest' ? LAST_END[now.shareEndsWith] : null;
+  return what && Number.isFinite(Date.parse(now.shareEndsBy ?? '')) ? `, and at the latest at ${fmtClock(now.shareEndsBy, timezone)}, ${what}` : '';
 }

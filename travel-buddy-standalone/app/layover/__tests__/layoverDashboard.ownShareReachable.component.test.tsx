@@ -233,7 +233,7 @@ it('2. "may still arrive" stays when the crew is folded away, and so does the sh
   expect(notice()).toMatch(STOPPED);
   server.mine = mine();
   await later(5_000);
-  expect(notice()).toMatch(/arrived after Stop, so you are sharing/);
+  expect(notice()).toMatch(/^You are sharing, although you pressed Stop\. Your earlier request to share may have arrived after that/);
   expect(stopShown()).toBe(true);
 });
 

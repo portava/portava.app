@@ -43,7 +43,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
-import { isFlagEnabled } from "../../lib/featureFlags.js";
+import { isFlagEnabled, readFlagState } from "../../lib/featureFlags.js";
 
 const logger = rootLogger.child({ service: "LayoverCheckpointStore" });
 
@@ -255,4 +255,30 @@ export function landsideSuppressionWire(s: LandsideSuppression): { reason: "airp
   if (s.state === "suppressed") return { reason: "airport_reentered", reportedAt: s.reportedAt };
   if (s.state === "unknown") return { reason: "checkpoints_unreadable", reportedAt: null };
   return null;
+}
+
+/**
+ * When the traveller first reported being back at the airport, at or after `sinceIso`. A crew location share that began
+ * then has ended with that report for good. The newest report alone would bring it back once they report leaving again.
+ * Null: no such report. "unknown": it could not be checked.
+ */
+export async function firstReentrySince(db: SupabaseClient, sessionId: string, sinceIso: string, nowMs: number): Promise<number | null | "unknown"> {
+  const reports = await readFlagState(db, "layover_decision_persistence_enabled");
+  if (reports !== "on") return reports === "off" ? null : "unknown";
+  const { data, error } = await db
+    .from("layover_checkpoints")
+    .select("observed_at")
+    .eq("checkpoint_type", "AIRPORT_REENTRY")
+    .eq("session_id", sessionId)
+    .gte("observed_at", sinceIso)
+    .gt("expires_at", new Date(nowMs).toISOString()) // six hours after the report at the earliest, so later than any share ends
+    .order("observed_at", { ascending: true })
+    .limit(1);
+  if (error || !data) { // an empty 404 has neither
+    logger.warn({ err: error, sessionId }, "airport re-entry reports unreadable — the share is not known to go on");
+    return "unknown";
+  }
+  if (data.length === 0) return null;
+  const at = Date.parse(String((data[0] as { observed_at: unknown }).observed_at));
+  return Number.isFinite(at) ? at : "unknown";
 }

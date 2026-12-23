@@ -142,7 +142,7 @@ export type CrewSharePlan =
       ok: true;
       grant: PlannedCrewGrant;
       /** Why the share ends when it does. */
-      endsBecause: "requested" | "crew_ends" | "boarding";
+      endsBecause: "requested" | "crew_ends" | "boarding" | "departure";
       /** Set when less was stored than was asked for, and why. */
       downgraded: null | "protected_zone" | "zones_unreadable";
     }
@@ -190,14 +190,14 @@ export function planCrewLocationShare(body: unknown, ctx: CrewShareContext): Cre
   const crewEndMs = Date.parse(ctx.crewExpiresAt);
   const boardingMs = Date.parse(ctx.sharerBoardingAt ?? ctx.sharerDepartureAt);
   let endMs = requestedMs;
-  let endsBecause: "requested" | "crew_ends" | "boarding" = "requested";
+  let endsBecause: "requested" | "crew_ends" | "boarding" | "departure" = "requested";
   if (!Number.isFinite(crewEndMs) || !Number.isFinite(boardingMs)) {
     return refuse(409, "layover_ending", "Your layover's end could not be read, so nothing is shared.");
   }
-  if (boardingMs < endMs) { endMs = boardingMs; endsBecause = "boarding"; }
+  if (boardingMs < endMs) { endMs = boardingMs; endsBecause = "boarding"; } if (endsBecause === "boarding" && !ctx.sharerBoardingAt) endsBecause = "departure"; // no boarding time is known
   if (crewEndMs < endMs) { endMs = crewEndMs; endsBecause = "crew_ends"; }
   if (endMs <= ctx.nowMs) {
-    return refuse(409, "layover_ending", "Your flight is boarding or your crew has ended, so there is nothing left to share for.");
+    return refuse(409, "layover_ending", "The boarding or departure time of your flight has passed, or your crew has ended, so there is nothing left to share for.");
   }
 
   // ── what is stored ─────────────────────────────────────────────────────

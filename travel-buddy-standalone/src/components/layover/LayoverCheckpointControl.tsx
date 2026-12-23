@@ -18,7 +18,7 @@
  * Inside, the server's own `available: false` is honoured the same way.
  *
  * A failed read is a failure with a retry, never "you have reported nothing".
- * A failed report keeps its operation id, so the retry is the same report.
+ * A failed report keeps its operation id for two minutes, so the retry is the same report (`reportFor`).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -43,6 +43,18 @@ function newOperationId(): string {
   return `cp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+export type KeptReport = { type: TravellerCheckpointType; id: string; at: number } | null;
+const SAME_REPORT_MS = 2 * 60_000;
+/**
+ * The report that this press makes. One without an answer keeps its id for a short time: tried again it is the same
+ * report, and the server keeps one row. Later it is a new one. The person may have been out again since and have shared
+ * a place with the crew, and only a report made after that ends the share.
+ */
+export function reportFor(kept: KeptReport, type: TravellerCheckpointType): NonNullable<KeptReport> {
+  const now = Date.now();
+  return kept?.type === type && Math.abs(now - kept.at) < SAME_REPORT_MS ? kept : { type, id: newOperationId(), at: now };
+}
+
 const LABEL: Record<TravellerCheckpointType, string> = {
   LANDSIDE_EXIT: "I've left the airport",
   AIRPORT_REENTRY: "I'm back at the airport",
@@ -59,7 +71,7 @@ export function LayoverCheckpointControl({ sessionId, canReport, timezone }: Pro
   const [read, setRead] = useState<LayoverCheckpointsRead | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const pendingOp = useRef<{ type: TravellerCheckpointType; id: string } | null>(null);
+  const pendingOp = useRef<KeptReport>(null);
   const ticket = useRef(0);
 
   const load = useCallback(async () => {
@@ -71,8 +83,7 @@ export function LayoverCheckpointControl({ sessionId, canReport, timezone }: Pro
   useEffect(() => { void load(); }, [load]);
 
   const report = useCallback(async (type: TravellerCheckpointType) => {
-    // Same tap retried → same operation id → same row on the server.
-    if (!pendingOp.current || pendingOp.current.type !== type) pendingOp.current = { type, id: newOperationId() };
+    pendingOp.current = reportFor(pendingOp.current, type);
     setBusy(true);
     setNotice(null);
     try {

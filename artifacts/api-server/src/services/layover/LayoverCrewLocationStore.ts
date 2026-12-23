@@ -177,12 +177,12 @@ export async function readPreciseControl(db: SupabaseClient, crewId: string, use
     .select("precise_sharing_enabled")
     .eq("crew_id", crewId)
     .eq("user_id", userId)
-    .maybeSingle();
-  if (error) {
-    logger.warn({ err: error.message, crewId }, "precise-sharing control unreadable — exact sharing is not offered");
+    .limit(1);
+  if (error || !data) { // read as a list, so that an empty 404 is not taken for "no row"
+    logger.warn({ err: error?.message, crewId }, "precise-sharing control unreadable — exact sharing is not offered");
     return { ok: false, reason: "read_failed" };
   }
-  return { ok: true, value: (data as { precise_sharing_enabled?: unknown } | null)?.precise_sharing_enabled === true };
+  return { ok: true, value: (data as { precise_sharing_enabled?: unknown }[])[0]?.precise_sharing_enabled === true };
 }
 
 export async function writePreciseControl(

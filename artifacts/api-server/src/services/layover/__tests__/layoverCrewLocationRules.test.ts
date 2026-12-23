@@ -140,7 +140,7 @@ describe("L158 — scoped to the session: the share ends with the layover, not o
     assert.equal(r.ok, true);
     if (!r.ok) return;
     assert.equal(r.grant.expiresAt, iso(dep));
-    assert.equal(r.endsBecause, "boarding");
+    assert.equal(r.endsBecause, "departure");
   });
 
   it("is cut at the crew's end", () => {

@@ -6411,6 +6411,24 @@
       "name": "confidence"
     },
     {
+      "file": "src/services/layover/LayoverCheckpointStore.ts",
+      "line": 268,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "layover_checkpoints",
+      "name": "layover_checkpoints"
+    },
+    {
+      "file": "src/services/layover/LayoverCheckpointStore.ts",
+      "line": 268,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_checkpoints",
+      "name": "observed_at"
+    },
+    {
       "file": "src/services/layover/LayoverConstraintService.ts",
       "line": 292,
       "via": null,
@@ -16527,6 +16545,42 @@
       "name": "session_id"
     },
     {
+      "file": "src/services/layover/LayoverCheckpointStore.ts",
+      "line": 268,
+      "via": null,
+      "kind": "filter",
+      "method": "order",
+      "table": "layover_checkpoints",
+      "name": "observed_at"
+    },
+    {
+      "file": "src/services/layover/LayoverCheckpointStore.ts",
+      "line": 268,
+      "via": null,
+      "kind": "filter",
+      "method": "gt",
+      "table": "layover_checkpoints",
+      "name": "expires_at"
+    },
+    {
+      "file": "src/services/layover/LayoverCheckpointStore.ts",
+      "line": 268,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_checkpoints",
+      "name": "session_id"
+    },
+    {
+      "file": "src/services/layover/LayoverCheckpointStore.ts",
+      "line": 268,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_checkpoints",
+      "name": "checkpoint_type"
+    },
+    {
       "file": "src/services/layover/LayoverConstraintService.ts",
       "line": 292,
       "via": null,
@@ -21245,6 +21299,15 @@
       ]
     },
     {
+      "file": "src/services/layover/LayoverCheckpointStore.ts",
+      "line": 268,
+      "via": null,
+      "table": "layover_checkpoints",
+      "variants": [
+        "observed_at"
+      ]
+    },
+    {
       "file": "src/services/layover/LayoverConstraintService.ts",
       "line": 292,
       "via": null,
@@ -22208,6 +22271,14 @@
       "table": "rent_buddy_bookings",
       "column": "category",
       "literal": "layover",
+      "op": "eq"
+    },
+    {
+      "file": "src/services/layover/LayoverCheckpointStore.ts",
+      "line": 268,
+      "table": "layover_checkpoints",
+      "column": "checkpoint_type",
+      "literal": "AIRPORT_REENTRY",
       "op": "eq"
     },
     {

@@ -5,6 +5,7 @@
  * `services/layoverCrewLocation.ts` does the I/O and re-exports this.
  */
 export type CrewSharePrecision = 'area' | 'venue' | 'exact';
+export type CrewShareLimit = 'longest' | 'crew_ends' | 'boarding' | 'departure';
 export type CrewProximity = 'together' | 'close' | 'same_area' | 'far';
 
 export interface GeoPoint { lat: number; lng: number }
@@ -39,6 +40,10 @@ export type CrewLocationRead =
       crewId: string;
       maxShareMinutes: number;
       shareEndsBy: string | null;
+      /** What sets `shareEndsBy`. Missing from an older server, which may mean the boarding time or the departure. */
+      shareEndsWith?: CrewShareLimit;
+      /** The traveller can report being back at the airport here, and that ends a share. */
+      endsOnAirportReturn?: true;
       /** L166: null when the server could not read it — exact is then not offered. */
       preciseControl: { enabled: boolean } | null;
       mine: CrewShareView | null;
@@ -66,6 +71,7 @@ export const PRECISION_TEXT: Record<CrewSharePrecision, string> = {
 };
 
 const PRECISIONS: readonly CrewSharePrecision[] = ['area', 'venue', 'exact'];
+const LIMITS: readonly CrewShareLimit[] = ['longest', 'crew_ends', 'boarding', 'departure'];
 const PROXIMITIES: readonly CrewProximity[] = ['together', 'close', 'same_area', 'far'];
 
 export function isRecord(v: unknown): v is Record<string, unknown> {
@@ -141,6 +147,8 @@ export function parseCrewLocation(status: number, json: unknown): CrewLocationRe
     mine: r.mine === null || r.mine === undefined ? null : shareOf(r.mine),
     crewmates,
     crewmatesWithheld: str(r, 'crewmatesWithheld'),
+    ...(LIMITS.includes(r.shareEndsWith as CrewShareLimit) ? { shareEndsWith: r.shareEndsWith as CrewShareLimit } : {}),
+    ...(r.endsOnAirportReturn === true ? { endsOnAirportReturn: true as const } : {}),
     ...(r.acceptsMinutes === true ? { acceptsMinutes: true as const } : {}),
     ...(typeof r.lateWriteSeconds === 'number' && r.lateWriteSeconds >= 0 && Number.isFinite(r.lateWriteSeconds) ? { lateWriteSeconds: r.lateWriteSeconds } : {}),
   };

@@ -107,3 +107,15 @@ describe('mayHaveBeenSaved', () => {
   ];
   for (const [what, status, json, expected] of cases) it(`${what}: ${expected}`, () => { assert.equal(mayHaveBeenSaved(status, json), expected); });
 });
+
+describe('the end that is named before sharing', () => {
+  it('only what the server says and this app knows; an older server says neither', () => {
+    const read = (over: Record<string, unknown>) => {
+      const r = parseCrewLocation(200, { ok: true, available: true, inCrew: true, crewId: 'crew-1', shareEndsBy: ENDS, crewmates: [], ...over });
+      assert.ok(r.ok && r.available && r.inCrew);
+      return [r.shareEndsWith, r.endsOnAirportReturn];
+    };
+    for (const end of ['longest', 'crew_ends', 'boarding', 'departure']) assert.deepEqual(read({ shareEndsWith: end, endsOnAirportReturn: true }), [end, true]);
+    for (const over of [{}, { shareEndsWith: 'gate_closes', endsOnAirportReturn: 'yes' }, { shareEndsWith: null, endsOnAirportReturn: false }]) assert.deepEqual(read(over), [undefined, undefined]);
+  });
+});

@@ -321,7 +321,7 @@ On "Live from the terminal" (`AirportConditionsCard`):
      with "Off by default. Area and venue shares never need it.". Press "Share where I am"
      (`layover-crew-location-share-open`). Only "area" and "venue" precisions are offered
      (`layover-crew-location-precision-area|venue`), not "exact".
-   - **L132:** the note says "at most <4 h>, and never past your boarding time". No duration chip goes past it
+   - **L132:** the note says "at most <4 hours>, and at the latest at HH:MM, your boarding time". It says "your scheduled departure" when no boarding time is known, "when your crew ends" when that is first, and no time when all are more than four hours away
      (`layover-crew-location-duration-<m>`). Type a label (`layover-crew-location-label`) and press "Share"
      (`layover-crew-location-send`). Observe "You are sharing: <label> · <precision> · until HH:MM"
      (`layover-crew-location-mine`).

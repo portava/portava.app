@@ -862,3 +862,52 @@ test('booked Buddy choice resets on session change and partial timeout remains u
  await act(async()=>fireEvent.press(screen.getByTestId('abort-tell-buddy-toggle')));await act(async()=>fireEvent.press(screen.getByTestId('return-to-airport-btn')));
  await waitFor(()=>expect(screen.getByTestId('abort-buddy-notice').props.children).toBe('Your Buddy notice could not be confirmed in time.'));expect(screen.getByTestId('contract-hard-time')).toBeTruthy();
 });
+
+describe('a report of being back has an id of its own', () => {
+  const ids = () => checkpointCalls('POST').map(([, init]: any) => JSON.parse(init.body).operationId);
+  const later = (ms: number) => jest.spyOn(Date, 'now').mockReturnValue(Date.now() + ms);
+  afterEach(() => { jest.mocked(Date.now).mockRestore?.(); });
+
+  test('one that got no answer keeps it for two minutes, and is a new report after that', async () => {
+    fetchSpy.mockImplementation(async (url: string, init?: any) => String(url).includes('/checkpoints') && init?.method !== 'POST'
+      ? jsonResponse(200, { ok: true, available: true, checkpoints: [], airportPresence: 'unreported' })
+      : jsonResponse(503, { error: 'degraded_unavailable', message: 'Your checkpoint was not saved. Please try again.' }));
+    await render(<CardUnderTest overview={{ ...overviewFixture(), persisted: GATE_ON }} nowMs={CERTIFIED_MS} canAbort />);
+    await waitFor(() => expect(screen.getByTestId('layover-checkpoint-left')).toBeTruthy());
+    const press = async (count: number) => {
+      await act(async () => { fireEvent.press(screen.getByTestId('layover-checkpoint-left')); });
+      await waitFor(() => expect(ids()).toHaveLength(count));
+    };
+    await press(1);
+    later(110_000);
+    await press(2);
+    later(20_000);
+    await press(3);
+    const [first, second, third] = ids();
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
+  });
+
+  test('on the Safe Return card: a stored one does not lend it to the next press, though the timer could not be closed', async () => {
+    mockToken = observedOwnerAccessToken('traveler', 'session');
+    setDiscoveryViewerFromSession('traveler');
+    seedObservedOwnerSession('traveler', 'session');
+    let answer: () => Response = () => jsonResponse(503, { error: 'degraded_unavailable', message: 'Not saved.' });
+    fetchSpy.mockImplementation(async (url: string, init?: any) => String(url).includes('/checkpoints') && init?.method === 'POST' ? answer() : jsonResponse(404, {}));
+    const overview = overviewFixture();
+    overview.safeReturnProduct = { available: true, reason: null, certifiedDeadline: HARD_RETURN, session: { id: 'timer', status: 'active', timerEndAt: HARD_RETURN } as any };
+    await render(<CardUnderTest overview={overview} nowMs={CERTIFIED_MS} canAbort />);
+    const press = async (count: number) => {
+      await act(async () => { fireEvent.press(screen.getByLabelText("I'm back at the airport")); });
+      await waitFor(() => expect(ids()).toHaveLength(count));
+      await waitFor(() => expect(screen.getByText('Your return timer could not be closed. Please retry the airport check-in.')).toBeTruthy());
+    };
+    await press(1);
+    answer = () => jsonResponse(201, { ok: true, checkpoint: { id: 'cp-1', type: 'AIRPORT_REENTRY', observedAt: CERTIFIED_AT }, duplicate: false, airportPresence: 'airside', safeReturn: { ok: false, reason: 'unavailable' } });
+    await press(2);
+    await press(3);
+    const [first, second, third] = ids();
+    expect(second).toBe(first);
+    expect(third).not.toBe(second);
+  });
+});

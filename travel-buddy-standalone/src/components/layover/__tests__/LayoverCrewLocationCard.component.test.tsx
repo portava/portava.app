@@ -612,8 +612,10 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
       expect(notice()).toBeUndefined();
       return;
     }
-    expect(notice()).toBe('Your earlier request to share arrived after Stop, so you are sharing. Please press Stop again.');
+    expect(notice()).toBe('You are sharing, although you pressed Stop. Your earlier request to share may have arrived after that. If you do not want to share, please press Stop again.');
     await press('layover-crew-location-stop');
+    expect(notice()).toMatch(STOPPED); // that share may have come from another phone
+    await later(LATE_MS + CREW_LOCATION_LATE_READ_MS);
     expect(notice()).toBeUndefined();
     expect(screen.queryByTestId('layover-crew-location-stop')).toBeNull();
   });
@@ -706,7 +708,7 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
     };
   }
   const STOPPED = /^Sharing was stopped\. Your earlier request to share had no answer and may still arrive/;
-  const ARRIVED = 'Your earlier request to share arrived after Stop, so you are sharing. Please press Stop again.';
+  const ARRIVED = 'You are sharing, although you pressed Stop. Your earlier request to share may have arrived after that. If you do not want to share, please press Stop again.';
 
   it('15y. two shares without an answer: the first to arrive does not stand for the second, so Stop does not hide it', async () => {
     const state = { mine: null as unknown };
@@ -726,14 +728,43 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
     expect(notice()).toBeUndefined();
   });
 
-  it('15z. one share without an answer that a read has shown is settled: Stop is final', async () => {
+  it('15z. one share without an answer that a read has shown runs without a warning; after its limit Stop is final', async () => {
+    for (const wait of [0, LATE_MS]) {
+      const state = { mine: null as unknown };
+      const view = await open(silentShares(state, 19_000), state);
+      await write();
+      await later(CREW_LOCATION_ANSWER_MS + 100);
+      await later(4_000 + CREW_LOCATION_LATE_READ_MS);
+      expect(screen.getByText(/You are sharing: Share 1/)).toBeTruthy();
+      expect(notice()).toBeUndefined();
+      await later(wait);
+      await press('layover-crew-location-stop');
+      if (wait === 0) expect(notice()).toMatch(STOPPED); else expect(notice()).toBeUndefined(); // before the limit, that share may have come from another phone
+      await later(LATE_MS);
+      expect(notice()).toBeUndefined();
+      expect(screen.queryByTestId('layover-crew-location-stop')).toBeNull();
+      await act(async () => { view.unmount(); });
+      jest.mocked(globalThis.fetch).mockRestore();
+    }
+  });
+
+  it('15za. a share from another phone, seen after the app gave up on mine, does not settle mine: Stop warns of it, and it is found when it arrives', async () => {
     const state = { mine: null as unknown };
-    await open(silentShares(state, 19_000), state);
+    await open(silentShares(state, null), state);
     await write();
     await later(CREW_LOCATION_ANSWER_MS + 100);
-    await later(4_000 + CREW_LOCATION_LATE_READ_MS);
-    expect(screen.getByText(/You are sharing: Share 1/)).toBeTruthy();
+    state.mine = running(); // the same place, precision and length, but made on another phone
+    await later(CREW_LOCATION_LATE_READ_MS);
+    expect(screen.getByTestId('layover-crew-location-mine')).toBeTruthy();
     await press('layover-crew-location-stop');
+    expect(notice()).toMatch(STOPPED);
+    await later(3_000);
+    state.mine = running();
+    await later(CREW_LOCATION_LATE_READ_MS);
+    expect(notice()).toBe(ARRIVED);
+    expect(screen.getByTestId('layover-crew-location-stop')).toBeTruthy();
+    await press('layover-crew-location-stop');
+    await later(LATE_MS + CREW_LOCATION_LATE_READ_MS);
     expect(notice()).toBeUndefined();
   });
 
@@ -785,6 +816,8 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
       await later(25_000 - CREW_LOCATION_ANSWER_MS);
       expect(notice()).toBe(ARRIVED);
       await press('layover-crew-location-stop');
+      expect(notice()).toMatch(STOPPED); // that share may have come from another phone
+      await later(LATE_MS + CREW_LOCATION_LATE_READ_MS);
       expect(notice()).toBeUndefined();
       await leave(again);
       await comeBack('left-1');
@@ -957,6 +990,8 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
     await later(28_000 - CREW_LOCATION_ANSWER_MS + CREW_LOCATION_LATE_READ_MS);
     expect(notice()).toMatch(new RegExp(`^${ARRIVED}`));
     await press('layover-crew-location-stop');
+    expect(notice()).toMatch(STOPPED); // that share may have come from another phone
+    await later(LATE_MS + CREW_LOCATION_LATE_READ_MS);
     expect(notice()).toBeUndefined();
   });
 
@@ -1388,6 +1423,88 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
       });
     });
 
+    const FIVE = 5 * 60_000; // as long as a request can arrive when no server has named a limit
+    it.each(['off', '404'] as const)('15gs. told "%s", with a storage that never answers, "may still be sharing" ends when no request can arrive any more', async (kind) => {
+      for (const stop of [false, true]) {
+        const id = `slow-4-${kind}-${stop}`;
+        failing({ mine: null, says: kind });
+        _forgetShareMemoryForTests(); // the app starts now
+        await slowStorage(null, async () => {
+          const view = await show(id);
+          await later(2_000);
+          expect(may()).toBeTruthy();
+          expect(stopShown()).toBe(true);
+          if (stop) await press('layover-crew-location-stop');
+          await act(async () => { view.unmount(); });
+          const again = await show(id);
+          await later(FIVE - 10_000);
+          expect(notice()).toMatch(stop ? STOPPED_BEFORE : BEFORE);
+          await later(10_000 + CREW_LOCATION_LATE_READ_MS + 2_000);
+          expect(may()).toBeNull();
+          expect(stopShown()).toBe(false);
+          expect(notice()).toBeUndefined();
+          await later(CREW_LOCATION_REREAD_MS * 2);
+          expect(may()).toBeNull();
+          await closeApp(again);
+        });
+        expect(await stored(id)).toBeNull(); // and the next start does not read it as a record
+      }
+    });
+
+    it('15gu. what was only taken for there is never stored, also not by a Stop just before the app is closed', async () => {
+      failing({ mine: null, says: 'off' });
+      _forgetShareMemoryForTests(); // the app starts now
+      await slowStorage(null, async () => {
+        const view = await show('slow-6');
+        await later(2_000);
+        expect(may()).toBeTruthy();
+        await press('layover-crew-location-stop');
+        await closeApp(view);
+      });
+      expect(await stored('slow-6')).toBeNull();
+      await later(3_600_000);
+      await show('slow-6');
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(may()).toBeNull();
+      expect(stopShown()).toBe(false);
+    });
+
+    it('15gv. nor is a record erased that the storage has not handed over yet', async () => {
+      const state: State = { mine: running() };
+      failing(state);
+      await closeApp(await show('slow-7'));
+      const record = await stored('slow-7');
+      expect(record).not.toBeNull();
+      Object.assign(state, { mine: null, says: 'off' });
+      await slowStorage(null, async () => {
+        const view = await show('slow-7');
+        await later(2_000);
+        await press('layover-crew-location-stop');
+        await closeApp(view);
+      });
+      expect(await stored('slow-7')).toEqual(record);
+    });
+
+    it.each([['at once', 0], ['after six minutes', 6 * 60_000]])('15gt. a record that is read %s keeps its Stop for as long as that share can run, although the server says "off"', async (_when, ms) => {
+      const state: State = { mine: running() }, id = `slow-5-${ms}`;
+      failing(state);
+      await closeApp(await show(id));
+      state.says = 'off';
+      await slowStorage(ms, async () => {
+        await show(id);
+        for (let at = 0; at < FIVE + 30_000; at += 30_000) await later(30_000); // in steps: the card starts its timers between them
+        expect(stopShown()).toBe(ms === 0);
+        await later(30_000);
+        await later(CREW_LOCATION_LATE_READ_MS);
+        expect(may()).toBeTruthy();
+        expect(stopShown()).toBe(true);
+      });
+      expect(await stored(id)).not.toBeNull();
+      await later(3_600_000);
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(may()).toBeNull();
+    });
+
     it.each([[true, true], [true, false], [false, true], [false, false]])('15gr. a storage that answers after four seconds decides (something stored: %s, my share shown: %s)', async (was, shown) => {
       const state: State = { mine: running() }, id = `slow-3-${was}-${shown}`;
       failing(state);
@@ -1519,11 +1636,22 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
     const ENDED = 'The location share that was shown here has ended.';
     const twice = (state: State) => says(state, async () => jsonResponse(200, { ok: true }));
 
-    it('18a. before sharing, every end is named: the length, boarding, and the word that I am back at the airport', async () => {
-      twice({ mine: null });
-      await show();
+    it.each([
+      ['departure', { shareEndsWith: 'departure', endsOnAirportReturn: true }, ', and at the latest at 12:40 AM, your scheduled departure', true],
+      ['boarding time', { shareEndsWith: 'boarding', endsOnAirportReturn: false }, ', and at the latest at 12:40 AM, your boarding time', false],
+      ['crew', { shareEndsWith: 'crew_ends', endsOnAirportReturn: true }, ', and at the latest at 12:40 AM, when your crew ends', true],
+      ['longest share', { shareEndsWith: 'longest', endsOnAirportReturn: true }, null, true],
+      ['older server', {}, null, false],
+      ['an end this app does not know', { shareEndsWith: 'gate_closes', endsOnAirportReturn: 'yes' }, null, false],
+      ['a time that cannot be read', { shareEndsWith: 'departure', shareEndsBy: '?' }, null, false],
+    ])('18a. before sharing, the ends that count here are named, and no other (%s)', async (_what, over, last, back) => {
+      route({ read: () => crewBody({ crewmates: [], shareEndsBy: '2026-12-23T16:40:00.000Z', ...over }) });
+      await render(<LayoverCrewLocationCard sessionId="sess-1" timezone="Asia/Taipei" />);
+      await later(0);
       await press('layover-crew-location-share-open');
-      expect(screen.getByText('Ends by itself after 1 hour, when you board, or when you tell us that you are back at the airport — whichever is first.')).toBeTruthy();
+      expect(screen.getByText(`Only your crew sees a share, and only until it ends — at most 4 hours${last ?? ''}.`)).toBeTruthy();
+      expect(screen.getByText(`Ends by itself after 1 hour${last ?? ' at the latest'}.${back ? ' If you report that you left the airport, it also ends when you report that you are back.' : ''}`)).toBeTruthy();
+      expect(screen.queryByText(/when you board/)).toBeNull();
     });
 
     it('18b. gone before its end without my Stop: said once by the read that is answered, not by one that fails, and not when I share again', async () => {
@@ -1588,6 +1716,64 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
         await act(async () => { view.unmount(); });
         jest.mocked(globalThis.fetch).mockRestore();
       }
+    });
+
+    it('18g. a share seen after an answered Stop is told when it ends early, once; one that the next Stop ended is not', async () => {
+      const state: State = { mine: running() };
+      twice(state);
+      await show();
+      state.mine = null;
+      await press('layover-crew-location-stop');
+      expect(notice()).toBeUndefined();
+      state.mine = running(); // made on another phone
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(stopShown()).toBe(true);
+      state.mine = null;
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(notice()).toBe(ENDED);
+      expect(stopShown()).toBe(false);
+      state.mine = running();
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(notice()).toBeUndefined();
+      let answer = () => {};
+      says(state, () => new Promise((resolve) => { answer = () => resolve(jsonResponse(200, { ok: true })); }));
+      await later(CREW_LOCATION_REREAD_MS - 1_000);
+      await press('layover-crew-location-stop'); // not answered yet, and first a read still shows the share
+      await later(1_000);
+      state.mine = null;
+      await later(CREW_LOCATION_ANSWER_MS - 2_000);
+      answer();
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(notice()).toBeUndefined();
+      expect(stopShown()).toBe(false);
+    });
+
+    it('18h. an earlier answered Stop does not count for the next one, whose effect is seen before its answer', async () => {
+      const state: State = { mine: running() };
+      let answer = () => {}, wait = false;
+      says(state, (method) => new Promise((resolve) => {
+        answer = () => resolve(jsonResponse(200, { ok: true }));
+        if (!wait) { state.mine = method === 'POST' ? running() : null; answer(); }
+      }));
+      await show();
+      await press('layover-crew-location-stop');
+      state.says = 'nothing'; // the new share is saved, but no read shows it
+      await write();
+      expect(stopShown()).toBe(true);
+      wait = true;
+      await later(CREW_LOCATION_REREAD_MS - 1_000);
+      await press('layover-crew-location-stop');
+      state.says = undefined;
+      await later(1_000);
+      expect(screen.getByTestId('layover-crew-location-mine')).toBeTruthy();
+      Object.assign(state, { mine: null });
+      onAppState?.('background'); onAppState?.('active');
+      await later(1_000);
+      expect(notice()).toBeUndefined();
+      answer();
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(notice()).toBeUndefined();
+      expect(stopShown()).toBe(false);
     });
 
     it.each([['no share', { mine: null }], ['no crew', { mine: null, says: 'no crew' }]] as const)('18f. an answer "%s" that was asked for before my share was saved, by a card opened meanwhile, does not end it', async (what, before) => {
