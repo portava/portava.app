@@ -14,7 +14,7 @@ interface Props {
   asking: boolean;
   onAskingClosed: () => void;
   onUpdated: (session: SafeReturnSession) => void;
-  onEnded: () => void;
+  onEnded: (timerId: string) => void;
   children: React.ReactNode;
 }
 

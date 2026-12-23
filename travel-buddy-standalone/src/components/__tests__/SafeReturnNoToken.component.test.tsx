@@ -48,7 +48,7 @@ const timer = (status: 'active' | 'missed') => ({
   id: 'timer-1', status, escalationLevel: 1, timerStartAt: '2026-12-17T00:00:00.000Z',
   timerEndAt: new Date(Date.now() + (status === 'active' ? 30 : -5) * 60_000).toISOString(),
   trustedCircleEnabled: true, liveShareEnabled: false, notifyHostEnabled: false, notifyTripCrewEnabled: false,
-  planItemId: null, tripId: null, triggerReason: null, emergencyNote: null, closedAt: null,
+  planItemId: null, tripId: null, layover: null, triggerReason: null, emergencyNote: null, closedAt: null,
   createdAt: '2026-12-17T00:00:00.000Z', updatedAt: '2026-12-17T00:01:00.000Z',
 }) as unknown as SafeReturnSession;
 

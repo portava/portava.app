@@ -184,7 +184,7 @@ it('keeps the prompt open after an unconfirmed extension and accepts a later con
   expect(dismiss).toHaveBeenCalledTimes(1);
 });
 
-it('ignores a late reply after dismissal and blocks competing timer actions', async () => {
+it('tells the page of a late success after dismissal, and blocks competing timer actions', async () => {
   const dismiss = jest.fn();
   const safe = jest.fn();
   let finish!: (value: unknown) => void;
@@ -199,5 +199,5 @@ it('ignores a late reply after dismissal and blocks competing timer actions', as
   await view.rerender(<MissedCheckinPrompt visible={false} {...props} />);
   await act(async () => { finish({ok:true, session:session({status:'safe'})}); });
   expect(dismiss).not.toHaveBeenCalled();
-  expect(safe).not.toHaveBeenCalled();
+  expect(safe.mock.calls).toEqual([['sess-1']]);
 });

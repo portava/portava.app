@@ -35,11 +35,19 @@ jest.mock('expo-router', () => ({
   useFocusEffect: (cb: () => (() => void) | void) => {
     const React = require('react');
     React.useEffect(() => {
-      const cleanup = cb();
-      return typeof cleanup === 'function' ? cleanup : undefined;
+      let stop = cb();
+      const entry = {
+        blur: () => { if (typeof stop === 'function') stop(); stop = undefined; },
+        focus: () => { stop = cb(); },
+      };
+      mockFocused.add(entry);
+      return () => { mockFocused.delete(entry); entry.blur(); };
     }, []);
   },
 }));
+const mockFocused = new Set<{ blur: () => void; focus: () => void }>();
+/** The page goes behind another one, or comes back. */
+const pageFocus = (now: 'blur' | 'focus') => act(async () => { mockFocused.forEach(effect => effect[now]()); });
 
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/hooks/useNavBarCollapse', () => ({
@@ -213,12 +221,16 @@ jest.mock('../../../src/features/trips/crew/TripGeofenceCard.tsx', () => ({ Trip
 jest.mock('../../../src/features/trips/closeout/TripPostTripCard.tsx', () => ({ TripPostTripCard: mockMarker('wp10-posttrip') }));
 
 import TripDetail from '../[id].tsx';
+import { OwnSafeReturnTimer } from '../../../src/components/safeReturn/OwnSafeReturnTimer.tsx';
+import { useTripSafeReturn } from '../../../src/features/trips/planning/useTripSafeReturn.ts';
 
-type Timer = { status: string; tripId?: string | null };
+type Timer = { status: string; tripId?: string | null; layover?: { id: string; live: boolean } | null };
 const PATH = '/api/me/safe-return/sessions';
 const originalFetch = global.fetch, originalBase = process.env.EXPO_PUBLIC_API_BASE_URL;
 let timer: Timer | null;
 let refuse: boolean;
+/** The server's refusal of a confirmation or an extension, with its reason. */
+let refusal: [number, string] | null = null;
 /** What the server says about the viewer's own location share on this trip; null: it is not asked about here. */
 let crew: 'member' | 'not a member' | null = null, sharing = false;
 const share = () => ({ sessionId: 'share', userId: 'u1', visibilityLevel: 'nearby', startedAt: '', allowedMemberIds: ['host'], expiresAt: new Date(Date.now() + 1_800_000).toISOString() });
@@ -256,16 +268,18 @@ describe('Trip Detail — Safe Return without the trip', () => {
     mockToken = observedOwnerAccessToken('u1', 'session-u1');
     setDiscoveryViewerFromSession('u1'); seedObservedOwnerSession('u1', 'session-u1');
     process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
-    requests.length = 0; mockCheckStamps.mockReset(); mockPreview.mockReset(); refuse = false; crew = null; sharing = false;
+    requests.length = 0; mockCheckStamps.mockReset(); mockPreview.mockReset(); mockPush.mockReset(); refuse = false; refusal = null; crew = null; sharing = false;
     timer = { status: 'missed' };
     global.fetch = jest.fn(async (url: unknown, init: RequestInit = {}) => {
       const path = new URL(String(url), 'https://api.test').pathname;
       const answer = (body: unknown, status = 200) => ({ status, ok: status < 300, json: async () => body });
       if (path === '/api/trips/trip-abc/crew/live-shares' && crew) return crew === 'member' ? answer({ liveShares: sharing ? [share()] : [] }) : answer({ error: 'not_member', ownShare: sharing ? share() : null }, 403);
       if (path === '/api/trips/trip-abc/crew/live-share/stop' && crew) { sharing = false; requests.push('stop sharing'); return answer({ ok: true }); }
+      if (path === '/api/airport/sessions/layover-1/checkpoints') { requests.push('arrival'); timer = null; return answer({ ok: true, safeReturn: { ok: true, closed: true } }); }
       if (!path.startsWith(PATH)) return answer({ error: 'not_played' }, 404);
       requests.push(`${init.method ?? 'GET'} ${path.slice(PATH.length)}`);
-      if (path === `${PATH}/active`) return answer({ session: timer && session(timer) });
+      if (path === `${PATH}/active`) return answer({ session: timer && { ...session(timer), ...(timer.layover !== undefined && { layover: timer.layover }) } });
+      if (refusal && /confirm|extend/.test(path)) return answer({ error: refusal[1], reason: refusal[1], message: 'x' }, refusal[0]);
       if (refuse) return answer({ error: 'degraded_unavailable' }, 503);
       const next = { confirm: 'safe', extend: 'active', cancel: 'cancelled' }[path.split('/').at(-1)!];
       if (!next || !path.startsWith(`${PATH}/timer/`)) return answer({ error: 'not_found' }, 404);
@@ -320,6 +334,133 @@ describe('Trip Detail — Safe Return without the trip', () => {
     await press("✓  I'm Safe");
     expect(requests).toEqual(['GET /active', 'POST /timer/confirm']);
     expect(screen.queryByText(CARD)).toBeNull();
+  });
+
+  it('the timer of a running layover is closed by the arrival: in the question and on the card (no "I\'m Safe", no extension)', async () => {
+    for (const where of ['question', 'card']) {
+      timer = { status: 'missed', tripId: null, layover: { id: 'layover-1', live: true } };
+      const view = await open('gone');
+      if (where === 'card') await press('Dismiss for now');
+      expect(screen.queryByText(/I'm Safe/)).toBeNull();
+      expect(screen.queryByText(/\+15 min|Extend 15 minutes/)).toBeNull();
+      expect(screen.getAllByText('Open your layover')).toHaveLength(where === 'question' ? 2 : 1);
+      await press(where === 'question' ? "✓  I'm back at the airport" : "I'm back at the airport");
+      expect(requests).toEqual(['GET /active', 'arrival']);
+      expect(screen.queryByText(PROMPT)).toBeNull();
+      expect(screen.queryByText(CARD)).toBeNull();
+      await view.unmount(); requests.length = 0;
+    }
+  });
+
+  it('the question leads to the layover', async () => {
+    timer = { status: 'missed', tripId: null, layover: { id: 'layover-1', live: true } };
+    await open('gone');
+    await act(async () => { await fireEvent.press(screen.getAllByText('Open your layover').at(-1)!); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 400)); });
+    expect(mockPush).toHaveBeenCalledWith('/layover/layover-1');
+    expect(screen.queryByText(PROMPT)).toBeNull();
+    expect(screen.getByText(CARD)).toBeTruthy();
+  });
+
+  it('the timer of an ended layover is closed by "I\'m Safe" and offers no extension', async () => {
+    timer = { status: 'missed', tripId: null, layover: { id: 'layover-1', live: false } };
+    await open('gone');
+    expect(screen.queryByText(/\+15 min|Extend 15 minutes/)).toBeNull();
+    await press("✓  I'm Safe");
+    expect(requests).toEqual(['GET /active', 'POST /timer/confirm']);
+    expect(screen.queryByText(CARD)).toBeNull();
+  });
+
+  it.each([
+    [403, 'record_airport_arrival_on_layover', 'Timer not closed', /belongs to your layover.*back at the airport/],
+    [503, 'layover_unavailable', 'Timer not closed', /could not check the layover/],
+    [503, 'airport_presence_unavailable', 'Timer not closed', /could not check the layover/],
+    [503, 'layover_safe_return_unavailable', 'Timer not closed', /could not check the layover/],
+  ] as const)('a refusal (%s %s) is told with its reason, in the question and on the card, and the timer stays', async (status, reason, title, body) => {
+    refusal = [status, reason];
+    await open('gone');
+    for (const button of ["✓  I'm Safe", "I'm Safe"]) {
+      if (button === "I'm Safe") await press('Dismiss for now');
+      jest.mocked(Alert.alert).mockClear();
+      await press(button);
+      expect(Alert.alert).toHaveBeenCalledTimes(1);
+      expect(Alert.alert).toHaveBeenCalledWith(title, expect.stringMatching(body));
+      expect(screen.getByText(CARD)).toBeTruthy();
+    }
+  });
+
+  it('what the refusal has shown changes the buttons: the arrival takes the place of "I\'m Safe"', async () => {
+    timer = { status: 'missed', tripId: null };
+    refusal = [403, 'record_airport_arrival_on_layover'];
+    await open('gone');
+    timer = { ...timer, layover: { id: 'layover-1', live: true } };
+    await press("✓  I'm Safe");
+    expect(screen.queryByText(/I'm Safe/)).toBeNull();
+    expect(screen.getByText("✓  I'm back at the airport")).toBeTruthy();
+  });
+
+  /** Another page of the app with the same timer, as /safety-history over this one. */
+  function OtherPage({ viewer = 'u1' }: { viewer?: string }) {
+    const other = useTripSafeReturn(viewer, null);
+    return <OwnSafeReturnTimer timer={other} />;
+  }
+  it.each([["I'm Safe", null], ['+15 min', 'Active'], ['Cancel Safe Return', null]] as const)('an answer to "%s" on another page counts here at once', async (button, left) => {
+    timer = { status: button === 'Cancel Safe Return' ? 'active' : 'missed' };
+    mockTripRead = 'gone'; mockPreview.mockResolvedValue(null);
+    await render(<><TripDetail /><OtherPage /></>);
+    await act(async () => {});
+    const onOther = () => screen.getAllByText(button).at(-1)!;
+    await act(async () => { await fireEvent.press(onOther()); });
+    if (button === 'Cancel Safe Return') await act(async () => { await jest.mocked(Alert.alert).mock.calls.at(-1)?.[2]?.find((b) => b.style === 'destructive')?.onPress?.(); });
+    expect(screen.queryByText(PROMPT)).toBeNull();
+    expect(screen.queryAllByText(CARD)).toHaveLength(0);
+    expect(screen.queryAllByText('Active')).toHaveLength(left ? 2 : 0);
+  });
+
+  it('an answer in the question here counts on the other page at once', async () => {
+    mockTripRead = 'gone'; mockPreview.mockResolvedValue(null);
+    await render(<><TripDetail /><OtherPage /></>);
+    await act(async () => {});
+    expect(screen.getAllByText(CARD)).toHaveLength(2);
+    await press("✓  I'm Safe");
+    expect(screen.queryAllByText(CARD)).toHaveLength(0);
+    expect(screen.queryByText('Your own Safe Return timer')).toBeNull();
+  });
+
+  it('reads the timer again when the page comes back to the front', async () => {
+    await open('gone');
+    await pageFocus('blur');
+    timer = null; // answered on another phone
+    expect(screen.getByText(CARD)).toBeTruthy();
+    await pageFocus('focus');
+    expect(requests).toEqual(['GET /active', 'GET /active']);
+    expect(screen.queryByText(PROMPT)).toBeNull();
+    expect(screen.queryByText(CARD)).toBeNull();
+  });
+
+  it.each(['question', 'card'])('a timer that is closed already is called closed, without a warning about contacts (%s)', async where => {
+    await open('gone');
+    if (where === 'card') await press('Dismiss for now');
+    timer = null; refusal = [404, 'x'];
+    await press(where === 'question' ? "✓  I'm Safe" : "I'm Safe");
+    expect(jest.mocked(Alert.alert).mock.calls).toEqual([['Timer closed', expect.not.stringMatching(/contacts/)]]);
+    expect(screen.queryByText(PROMPT)).toBeNull();
+    expect(screen.queryByText(CARD)).toBeNull();
+  });
+
+  it('"I\'m Safe" that is confirmed after the question was put away still ends the timer on the page', async () => {
+    await open('gone');
+    const played = global.fetch as unknown as (url: string, init?: RequestInit) => Promise<Response>;
+    let answer!: () => void;
+    const held = new Promise<void>(resolve => { answer = resolve; });
+    global.fetch = jest.fn(async (url: string, init?: RequestInit) => { if (String(url).endsWith('/confirm')) await held; return played(url, init); }) as unknown as typeof fetch;
+    await act(async () => { void fireEvent.press(screen.getByText("✓  I'm Safe")); }); // not awaited: it ends with the answer
+    await press('Dismiss for now');
+    expect(screen.getByText(CARD)).toBeTruthy();
+    await act(async () => { answer(); await new Promise(resolve => setTimeout(resolve, 50)); });
+    expect(screen.queryByText(CARD)).toBeNull();
+    expect(requests).toEqual(['GET /active', 'POST /timer/confirm']);
+    expect(mockCheckStamps).toHaveBeenCalledTimes(1);
   });
 
   it('another login takes both away at once, although the page is still the old one', async () => {

@@ -8,7 +8,7 @@ import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import {
   View, Text, ScrollView, StyleSheet, Pressable,
-  ActivityIndicator, AppState, RefreshControl,
+  ActivityIndicator, RefreshControl,
 } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Shield, CheckCircle, AlertCircle, Clock, X, ChevronLeft } from 'lucide-react-native';
@@ -17,7 +17,7 @@ import { color, space, radius, type as t, avatar } from '../src/theme/tokens';
 import { getHistory, type SafeReturnSession, type SafeReturnSessionEvents } from '../src/services/safeReturn';
 import { SafeReturnSetupSheet } from '../src/components/safeReturn/SafeReturnSetupSheet';
 import { OwnSafeReturnTimer } from '../src/components/safeReturn/OwnSafeReturnTimer';
-import { useTripSafeReturn } from '../src/features/trips/planning/useTripSafeReturn';
+import { useTimerReadOnReturn, useTripSafeReturn } from '../src/features/trips/planning/useTripSafeReturn';
 import { useSession } from '../src/context/SessionContext';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
@@ -170,14 +170,7 @@ export default function SafetyHistoryScreen() {
   // The timer is read on its own, by the login. The history below starts over when Discovery changes.
   const timer = useTripSafeReturn(configured && isAuthed ? userId : null, null);
   const { refresh: refreshTimer } = timer;
-  const away = useRef(AppState.currentState === 'background');
-  usePrivateFocusEffect(useCallback(() => {
-    if (away.current) void refreshTimer();
-    away.current = false;
-    return () => { away.current = true; };
-  }, [refreshTimer]));
-  const [answers, setAnswers] = useState(0);
-  const handleAnswered = useCallback(() => setAnswers(n => n + 1), []);
+  useTimerReadOnReturn(refreshTimer);
   if (!configured || !isAuthed || !userId) {
     return (
       <View style={styles.root}>
@@ -191,8 +184,8 @@ export default function SafetyHistoryScreen() {
   return (
     <View style={styles.root}>
       <AppHeader variant="detail" title="Safe Return History" onBack={router.back} />
-      <OwnSafeReturnTimer timer={timer} onAnswered={handleAnswered} />
-      <PrivateHistory key={JSON.stringify([scope, userId])} userId={userId} answers={answers} onTimerCheck={refreshTimer}
+      <OwnSafeReturnTimer timer={timer} />
+      <PrivateHistory key={JSON.stringify([scope, userId])} userId={userId} answers={timer.answers} onTimerCheck={refreshTimer}
         setupRequested={setupRequested} onSetupRequestEnded={endSetupRequest} />
     </View>
   );
@@ -200,7 +193,7 @@ export default function SafetyHistoryScreen() {
 
 function PrivateHistory({ userId, answers, onTimerCheck, setupRequested, onSetupRequestEnded }: {
   userId: string;
-  /** Goes up with every answer to the timer above, which changes its row here. */
+  /** Goes up with every answer to the person's timer, here or on another page, which changes its row here. */
   answers: number;
   onTimerCheck: () => void;
   setupRequested: boolean; onSetupRequestEnded: () => void;

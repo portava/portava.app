@@ -15,6 +15,12 @@ import { Shield, Clock, AlertCircle } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { confirmSafe, extendTimer, type SafeReturnSession } from '../../services/safeReturn.ts';
 import { captureMessagingLogin } from '../../services/messagingOwnerRequest.ts';
+import { forgetShareStarts } from '../../services/safeReturnShareReceipt.ts';
+import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
+import { LayoverNote } from './LayoverNote.tsx';
+import { tellTimerAnswer } from './timerAnswers.ts';
+import { ARRIVED, layoverRule, SAFE, useLayoverArrival, withinArrivalLimit, withKnownLayover, type ArrivalResult } from './timerLayover.ts';
+import { readTimerNow, refusalWords } from './timerRefusal.ts';
 import { showAlert } from '../../lib/showAlert.ts';
 import { useOneAtATime } from '../../hooks/useOneAtATime.ts';
 import { EmergencyHelpSheet } from './EmergencyHelpSheet.tsx';
@@ -23,7 +29,8 @@ interface Props {
   visible: boolean;
   session: SafeReturnSession;
   onDismiss: () => void;
-  onSafe?: () => void;
+  /** Also called when the question has been put away while its answer was on the way. */
+  onSafe?: (timerId: string) => void;
   onExtended?: (session: SafeReturnSession) => void;
   onShareLocation?: () => void;
   onAlertContacts?: () => void;
@@ -37,7 +44,8 @@ export function MissedCheckinPrompt(props: Props) {
  * Like the running card's own actions, the answer goes by the login. A failed token refresh makes Discovery
  * anonymous, not the person, and the press itself can bring the Discovery viewer back by renewing the token.
  * So the question does not start over then: a press goes out and its failure is told as long as the login
- * lasts. The page is called only while the question is still on it.
+ * lasts. A confirmed answer reaches the page also when the question has been put away meanwhile. A layover's timer
+ * is closed by the arrival at the airport, as on the card.
  */
 function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareLocation, onAlertContacts }: Props) {
   const [loading, setLoading] = useState<string | null>(null);
@@ -52,6 +60,9 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
     return () => { live.current = false; };
   }, []);
 
+  const arrive = useLayoverArrival(session);
+  const closeLabel = arrive ? ARRIVED : SAFE;
+
   const submit = (action: 'safe' | 'extend') => once(async () => {
     const login = asked ?? captureMessagingLogin();
     // Of its own, because a request can end the owner it is given, and the person must still be told.
@@ -63,17 +74,45 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
     const isCurrent = () => login.isCurrent();
     setLoading(action);
     try {
-      const result = action === 'safe' ? await confirmSafe(session.id, {owner, isCurrent})
-        : await extendTimer(session.id, 15, {owner, isCurrent});
-      if (!isCurrent()) return;
-      if (result.ok && result.session) {
-        if (!live.current) return;
-        if (action === 'safe') onSafe?.();
-        else onExtended?.(result.session);
-        onDismiss();
-        return;
+      let closed = false;
+      const ended = () => {
+        closed = true;
+        onSafe?.(session.id);
+        if (live.current) onDismiss();
+      };
+      let reason: string | undefined;
+      if (action === 'extend') {
+        const result = await extendTimer(session.id, 15, {owner, isCurrent});
+        if (!isCurrent()) return;
+        if (result.ok && result.session) {
+          onExtended?.(withKnownLayover(result.session, session));
+          if (live.current) onDismiss();
+          return;
+        }
+        reason = result.reason;
+      } else {
+        const confirm = async (): Promise<ArrivalResult> => {
+          const result: ArrivalResult = await (arrive ? arrive() : confirmSafe(session.id, {owner, isCurrent})).catch(() => ({ok: false}));
+          if (result.ok && arrive) void forgetShareStarts(login.ownerId, session.id);
+          if (result.ok && isCurrent()) {
+            ended();
+            if (arrive) tellTimerAnswer(login, { kind: 'closed', timerId: session.id });
+          }
+          return result;
+        };
+        const result = await (arrive ? withinArrivalLimit(confirm()) : confirm());
+        if (result.ok || !isCurrent()) return;
+        reason = result.reason;
       }
-      showAlert('Timer update not confirmed', 'Check Safe Return before trying again. Your contacts may still be alerted.');
+      const now = await readTimerNow(session, isCurrent, reason);
+      if (!isCurrent() || closed) return;
+      if (now.state === 'closed') ended();
+      else if (now.state === 'open' && now.session.status !== 'missed') {
+        // Answered elsewhere: the question is over, and the page shows the timer as it runs.
+        onExtended?.(now.session);
+        if (live.current) onDismiss();
+      }
+      showAlert(...refusalWords(action, now, reason, session));
     } finally {
       if (live.current) setLoading(null);
     }
@@ -91,14 +130,14 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
 
             <Text style={styles.headline}>We couldn't confirm you're safe</Text>
             <Text style={styles.sub}>
-              Your Safe Return timer has expired. Please let us know you're okay,
-              or use one of the options below.
+              {arrive ? 'Your return time to the airport has passed. When you are back there, tell us below.'
+                : "Your Safe Return timer has expired. Please let us know you're okay, or use one of the options below."}
             </Text>
 
             {/* Level 0+ actions */}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="I'm Safe"
+              accessibilityLabel={closeLabel}
               accessibilityState={{ busy: Boolean(loading === 'safe') }}
               style={[styles.btn, styles.btnPrimary, loading === 'safe' && styles.btnDisabled]}
               onPress={() => submit('safe')}
@@ -106,11 +145,11 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
             >
               {loading === 'safe'
                 ? <ActivityIndicator color="#fff" />
-                : <Text style={styles.btnPrimaryText}>✓  I'm Safe</Text>
+                : <Text style={styles.btnPrimaryText}>✓  {closeLabel}</Text>
               }
             </Pressable>
 
-            <Pressable
+            {layoverRule(session) === 'none' ? <Pressable
               accessibilityRole="button"
               accessibilityLabel="Extend 15 minutes"
               accessibilityState={{ busy: Boolean(loading === 'extend') }}
@@ -125,7 +164,7 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
                     <Text style={styles.btnSecondaryText}>Extend 15 minutes</Text>
                   </>
               }
-            </Pressable>
+            </Pressable> : <LayoverNote session={session} disabled={!!loading} onOpenLayover={(path) => closeThenNavigate(onDismiss, path)} />}
 
             {/* Level 1+: Alert Trusted Circle */}
             {session.escalationLevel >= 1 && session.trustedCircleEnabled && onAlertContacts && ( // no handler = no button: an alert that goes nowhere is worse than none

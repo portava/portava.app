@@ -9,8 +9,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, Pressable, Modal, ScrollView, StyleSheet, Alert, ActivityIndicator,
 } from 'react-native';
-import { closeThenRun } from '../../lib/deferredNavigate.ts'; import { showAlert } from '../../lib/showAlert.ts';
-import { useRouter } from 'expo-router';
+import { closeThenNavigate, closeThenRun } from '../../lib/deferredNavigate.ts'; import { showAlert } from '../../lib/showAlert.ts';
+import { router as appRouter, useRouter } from 'expo-router';
 // NOTE — deliberate exception to the app-wide Portava share icon.
 // The Share2 usages below are Safe Return *live-location* actions ("Share
 // Location" / "Share Location Now"): a safety broadcast of the traveller's
@@ -38,14 +38,20 @@ import { forgetShareStarts } from '../../services/safeReturnShareReceipt.ts';
 import { SessionShares } from './LiveShareStatusCard.tsx';
 import { EmergencyHelpSheet } from './EmergencyHelpSheet.tsx'; import { liveShareNoticeCopy, LIVE_SHARE_NOT_STARTED } from '../../lib/liveShareRecipient.ts';
 import { SafeReturnPendingReview } from './SafeReturnPendingReview.tsx';
+import { LayoverNote } from './LayoverNote.tsx';
+import { tellTimerAnswer, type TimerAnswer } from './timerAnswers.ts';
+import { ARRIVED, layoverRule, SAFE, useLayoverArrival, withinArrivalLimit, withKnownLayover, type ArrivalResult } from './timerLayover.ts';
+import { readTimerNow, refusalWords } from './timerRefusal.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface Props {
   session: SafeReturnSession;
-  onSessionEnded?: () => void;
+  onSessionEnded?: (timerId: string) => void;
   onSessionUpdated?: (session: SafeReturnSession) => void;
-  compact?: boolean; deadlineLocked?: boolean; onConfirmArrival?: () => Promise<{ok:boolean}>;
+  compact?: boolean;
+  /** Both for the layover's own page. Everywhere else the timer says itself whether it belongs to a layover. */
+  deadlineLocked?: boolean; onConfirmArrival?: () => Promise<ArrivalResult>;
 }
 
 // ── Countdown hook ────────────────────────────────────────────────────────────
@@ -92,6 +98,7 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const CANCEL_NOT_CONFIRMED = ['Not cancelled', 'Safe Return could not confirm the cancellation. Your timer may still be running. Check it and try again.'] as const;
+const CLOSED_AFTER_ALL = ['Timer closed', 'This timer is closed. There is nothing more to cancel.'] as const;
 const ALREADY_CLOSED = ['Timer already closed', 'This timer was already closed, so there was nothing to cancel.'] as const;
 
 /** The server closes a missed timer only by "I'm Safe". A cancellation of it is always refused. */
@@ -109,17 +116,6 @@ export function ActiveSafeReturnCard(props: Props) {
   return <RunningTimer key={id} cardKey={key} {...props} />;
 }
 
-/**
- * The report of an arrival has no time limit of its own. On a stalled connection the person would get no answer,
- * and every button of the timer would stay locked. An answer that comes later still closes the timer.
- */
-const ARRIVAL_LIMIT_MS = 20_000;
-async function withinArrivalLimit(arrival: Promise<boolean>): Promise<boolean> {
-  let limit: ReturnType<typeof setTimeout> | undefined;
-  const tooLong = new Promise<false>(resolve => { limit = setTimeout(() => resolve(false), ARRIVAL_LIMIT_MS); });
-  try { return await Promise.race([arrival, tooLong]); } finally { clearTimeout(limit); }
-}
-
 interface TimerActions {
   /** One of the writes below is on its way. */
   loading: boolean;
@@ -132,10 +128,13 @@ interface TimerActions {
  * anonymous, not the person, so these three go by the login. The card starts over when the Discovery
  * viewer comes back, which the press itself can cause by renewing the token. Its write and the answer
  * must survive that, also on a page that puts this card away then: a press goes out and its failure is
- * told as long as the login lasts. Only the page is not touched any more once the card has gone.
+ * told as long as the login lasts. Only the page is not called any more once the card has gone: it hears
+ * of the answer by itself (timerAnswers.ts).
  */
 function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
-  const { session, onSessionEnded, onSessionUpdated, onConfirmArrival } = props;
+  const { session, onSessionEnded, onSessionUpdated } = props;
+  const layoverArrival = useLayoverArrival(session);
+  const onConfirmArrival = props.onConfirmArrival ?? layoverArrival;
   const [loading, setLoading] = useState(false);
   const live = React.useRef(true);
   React.useLayoutEffect(() => {
@@ -157,29 +156,40 @@ function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
     }
     const isCurrent = () => login.isCurrent();
     setLoading(true);
+    let reason: string | undefined;
     try {
       if (action === 'safe') {
-        const confirm = async () => {
-          const r = await (onConfirmArrival ? onConfirmArrival() : confirmSafe(session.id, {owner, isCurrent})).catch(() => ({ok:false}));
+        const confirm = async (): Promise<ArrivalResult> => {
+          const r: ArrivalResult = await (onConfirmArrival ? onConfirmArrival() : confirmSafe(session.id, {owner, isCurrent})).catch(() => ({ok:false}));
           // confirmSafe does this itself. An arrival may already have closed this card.
           if (r.ok && onConfirmArrival) void forgetShareStarts(owner.ownerId, session.id);
           if (r.ok && isCurrent()) {
             closed.current = true;
-            if (live.current) { onEnded(); onSessionEnded?.(); }
+            if (live.current) { onEnded(); onSessionEnded?.(session.id); }
+            if (onConfirmArrival) tellTimerAnswer(login, { kind: 'closed', timerId: session.id });
           }
-          return r.ok;
+          return r;
         };
-        const confirmed = await (onConfirmArrival ? withinArrivalLimit(confirm()) : confirm());
-        if (confirmed || !isCurrent()) return;
+        const answer = await (onConfirmArrival ? withinArrivalLimit(confirm()) : confirm());
+        if (answer.ok || !isCurrent()) return;
+        reason = answer.reason;
       } else {
         const r = await extendTimer(session.id, 15, {owner, isCurrent});
         if (!isCurrent()) return;
         if (r.ok && r.session) {
-          if (live.current) onSessionUpdated?.(r.session);
+          if (live.current) onSessionUpdated?.(withKnownLayover(r.session, session));
           return;
         }
+        reason = r.reason;
       }
-      showAlert('Timer update not confirmed', 'Check Safe Return before trying again. Your contacts may still be alerted.');
+      const now = await readTimerNow(session, isCurrent, reason);
+      // An arrival can also have been answered late, while the timer was read.
+      if (!isCurrent() || closed.current) return;
+      if (now.state === 'closed') {
+        closed.current = true;
+        if (live.current) { onEnded(); onSessionEnded?.(session.id); }
+      } else if (now.state === 'open' && live.current) onSessionUpdated?.(now.session);
+      showAlert(...refusalWords(action, now, reason, session));
     } finally {
       if (live.current) setLoading(false);
     }
@@ -191,16 +201,20 @@ function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
     if (!context.isCurrent()) return;
     // Safe Return is switched off for now: that was the refusal, and it says nothing about this timer.
     if (featureEnabled === false) { showAlert(...CANCEL_NOT_CONFIRMED); return; }
-    const answer = onConfirmArrival ? "I'm back at the airport" : "I'm Safe";
+    const known = now?.id === session.id ? withKnownLayover(now, session) : session;
+    const answer = props.onConfirmArrival || layoverRule(known) === 'live' ? ARRIVED : SAFE;
     if (now?.id === session.id) {
-      if (live.current) onSessionUpdated?.(now);
+      if (live.current) onSessionUpdated?.(known);
+      tellTimerAnswer(context.owner, { kind: 'open', session: known });
       if (now.status === 'missed') showAlert('Not cancelled', `The check-in time has passed, so this timer can no longer be cancelled. Press "${answer}" to close it. Until then your contacts may be alerted.`);
       else showAlert('Not cancelled', 'Your timer is still running. Check it and try again.');
     } else if (unavailable) {
       showAlert('Not cancelled', `This timer can no longer be cancelled. If its check-in was missed, press "${answer}" to close it. Until then your contacts may be alerted.`);
     } else {
       closed.current = true;
-      if (live.current) { onEnded(); onSessionEnded?.(); }
+      if (live.current) { onEnded(); onSessionEnded?.(session.id); }
+      tellTimerAnswer(context.owner, { kind: 'closed', timerId: session.id });
+      if (now) tellTimerAnswer(context.owner, { kind: 'open', session: now });
       showAlert(...ALREADY_CLOSED);
     }
   };
@@ -230,11 +244,19 @@ function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
                 if (!isCurrent()) return;
                 if (r.ok) {
                   closed.current = true;
-                  if (live.current) { onEnded(); onSessionEnded?.(); }
+                  if (live.current) { onEnded(); onSessionEnded?.(session.id); }
                 } else if (closed.current) showAlert(...ALREADY_CLOSED); // By an arrival whose answer came late.
                 else if (r.error === 'not_open') await tellNotOpen({ owner, isCurrent }, onEnded);
                 // A failed cancel must not look like one that worked: the timer may still alert people.
-                else showAlert(...CANCEL_NOT_CONFIRMED);
+                else {
+                  const now = await readTimerNow(session, isCurrent);
+                  if (!isCurrent()) return;
+                  if (now.state === 'closed') {
+                    closed.current = true;
+                    if (live.current) { onEnded(); onSessionEnded?.(session.id); }
+                  }
+                  if (closed.current) showAlert(...CLOSED_AFTER_ALL); else showAlert(...CANCEL_NOT_CONFIRMED);
+                }
               } finally {
                 if (live.current) setLoading(false);
               }
@@ -246,19 +268,45 @@ function RunningTimer({ cardKey, ...props }: Props & { cardKey: string }) {
     );
   };
 
-  return <ActiveCard key={cardKey} {...props} loading={loading} submitTimer={submitTimer} cancelTimer={cancelTimer} />;
+  return <ActiveCard key={cardKey} {...props} onConfirmArrival={onConfirmArrival} deadlineLocked={props.deadlineLocked || layoverRule(session) !== 'none'}
+    ownPage={!!props.onConfirmArrival || !!props.deadlineLocked} loading={loading} submitTimer={submitTimer} cancelTimer={cancelTimer} />;
 }
 
 function PendingCard({ session, onSessionEnded, onSessionUpdated, compact = false, onConfirmArrival }: Props) {
   const [expanded, setExpanded] = useState(false);
+  const layoverArrival = useLayoverArrival(session);
+  const arrive = onConfirmArrival ?? layoverArrival;
+  /** For every other place that shows this timer. `login` is the one that acted. */
+  const tell = (login: MessagingOwnerRequest | null, answer: TimerAnswer) => { if (login?.isCurrent()) tellTimerAnswer(login, answer); };
+  // The review itself leaves an arrival to its page.
+  const arrival = arrive && (async () => {
+    const login = captureMessagingLogin();
+    const result = await arrive();
+    if (result.ok && login?.isCurrent()) {
+      if (!onConfirmArrival) onSessionEnded?.(session.id);
+      tell(login, { kind: 'closed', timerId: session.id });
+    }
+    return result;
+  });
   const review = (
-    <SafeReturnPendingReview
-      session={session}
-      linkedCard
-      onStarted={(started) => onSessionUpdated?.(started)}
-      onEnded={() => onSessionEnded?.()}
-      onConfirmArrival={onConfirmArrival}
-    />
+    <>
+      <SafeReturnPendingReview
+        session={session}
+        linkedCard
+        onStarted={(started) => {
+          const open = withKnownLayover(started, session);
+          onSessionUpdated?.(open);
+          tell(captureMessagingLogin(), { kind: 'open', session: open });
+        }}
+        onEnded={() => {
+          onSessionEnded?.(session.id);
+          tell(captureMessagingLogin(), { kind: 'closed', timerId: session.id });
+        }}
+        onConfirmArrival={arrival}
+      />
+      {!onConfirmArrival && layoverRule(session) === 'live'
+        ? <LayoverNote session={session} onOpenLayover={(path) => closeThenNavigate(() => setExpanded(false), path)} /> : null}
+    </>
   );
   if (!compact) return review;
   return (
@@ -286,7 +334,7 @@ function PendingCard({ session, onSessionEnded, onSessionUpdated, compact = fals
   );
 }
 
-function ActiveCard({ session, compact = false, deadlineLocked = false, onConfirmArrival, loading, submitTimer, cancelTimer }: Props & TimerActions) {
+function ActiveCard({ session, compact = false, deadlineLocked = false, onConfirmArrival, ownPage, loading, submitTimer, cancelTimer }: Props & TimerActions & { /** On the layover's own page, which explains itself. */ ownPage: boolean }) {
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
   const [showEmergency, setShowEmergency] = useState(false);
@@ -387,6 +435,9 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
 
   const shareControls = focused && session.liveShareEnabled && ['pending', 'active', 'missed'].includes(session.status)
     ? <SessionShares key={shareRevision} sessionId={session.id} /> : null;
+  const layoverNote = ownPage ? null : (
+    <LayoverNote session={session} disabled={loading} onOpenLayover={(path) => { if (expanded) closeThenNavigate(collapse, path); else appRouter.push(path as never); }} />
+  );
   const statusColor = STATUS_COLOR[session.status] ?? color.mute;
   const statusLabel = STATUS_LABEL[session.status] ?? session.status;
 
@@ -414,7 +465,7 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
             shareControls={shareControls}
             onClose={() => setExpanded(false)}
             onConfirmSafe={handleConfirmSafe}
-            onExtend={handleExtend} deadlineLocked={deadlineLocked} confirmationLabel={onConfirmArrival ? "I'm back at the airport" : "I'm Safe"}
+            onExtend={handleExtend} deadlineLocked={deadlineLocked} confirmationLabel={onConfirmArrival ? ARRIVED : SAFE} layoverNote={layoverNote}
             onCancel={handleCancel}
             onEmergency={() => setShowEmergency(true)}
             onShareLocation={handleShareLocation}
@@ -445,13 +496,13 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
         <View style={styles.actions}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={onConfirmArrival ? "I'm back at the airport" : "I'm Safe"}
+            accessibilityLabel={onConfirmArrival ? ARRIVED : SAFE}
             accessibilityState={{ busy: Boolean(loading) }}
             style={styles.primaryBtn} onPress={handleConfirmSafe} disabled={loading}>
             {loading ? <ActivityIndicator color="#fff" size="small" /> : (
               <>
                 <CheckCircle size={16} color="#fff" />
-                <Text style={styles.primaryBtnText}>{onConfirmArrival ? "I'm back at the airport" : "I'm Safe"}</Text>
+                <Text style={styles.primaryBtnText}>{onConfirmArrival ? ARRIVED : SAFE}</Text>
               </>
             )}
           </Pressable>
@@ -463,6 +514,7 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
           </Pressable>
         </View>
 
+        {layoverNote}
         {/* Quick-action row */}
         <View style={styles.quickActions}>
           <Pressable accessibilityRole="button" accessibilityLabel="Share Location" accessibilityState={{busy:shareLoading,disabled:shareLoading}}
@@ -494,8 +546,8 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
 
 // ── Full-screen expand modal ──────────────────────────────────────────────────
 
-function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading, shareLoading, shareControls, onClose, onConfirmSafe, onExtend, onCancel, onEmergency, onShareLocation, onMessageCircle, deadlineLocked, confirmationLabel }: {
-  session: SafeReturnSession; deadlineLocked?: boolean; confirmationLabel?: string;
+function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading, shareLoading, shareControls, onClose, onConfirmSafe, onExtend, onCancel, onEmergency, onShareLocation, onMessageCircle, deadlineLocked, confirmationLabel, layoverNote }: {
+  session: SafeReturnSession; layoverNote?: React.ReactNode; deadlineLocked?: boolean; confirmationLabel?: string;
   countdown: string;
   statusLabel: string;
   statusColor: string;
@@ -557,6 +609,7 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
           {!deadlineLocked ? <Pressable style={styles.modalSecondaryBtn} onPress={onExtend} disabled={loading}>
             <Text style={styles.modalSecondaryBtnText}>Extend 15 minutes</Text>
           </Pressable> : null}
+          {layoverNote}
           <Pressable accessibilityRole="button" accessibilityLabel="Share Location Now" accessibilityState={{busy:shareLoading,disabled:shareLoading}}
             style={[styles.modalSecondaryBtn, styles.modalActionBtn]} onPress={onShareLocation} disabled={shareLoading}>
             {shareLoading

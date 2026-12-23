@@ -56,7 +56,7 @@ const originalURL = process.env.EXPO_PUBLIC_API_BASE_URL;
 
 const reply = (status: number, body: unknown) => ({ ok: status < 300, status, url: '', redirected: false, json: async () => body });
 const publicRow = (r: Row) => ({ id: r.id, status: r.status, escalationLevel: 0, timerStartAt: r.timerStartAt, timerEndAt: r.timerEndAt,
-  trustedCircleEnabled: false, liveShareEnabled: false, notifyHostEnabled: false, notifyTripCrewEnabled: false, planItemId: null, tripId: null,
+  trustedCircleEnabled: false, liveShareEnabled: false, notifyHostEnabled: false, notifyTripCrewEnabled: false, planItemId: null, tripId: null, layover: null,
   triggerReason: null, emergencyNote: null, closedAt: ['cancelled', 'safe'].includes(r.status) ? new Date().toISOString() : null,
   createdAt: '2026-12-17T00:00:00.000Z', updatedAt: '2026-12-17T00:01:00.000Z' });
 const ownerOf = (init: RequestInit) => {
@@ -741,6 +741,16 @@ describe("a running timer's own actions", () => {
     await release();
     await waitFor(() => expect(told()).toEqual(['Timer update not confirmed', 'Timer already closed']));
     expect(onEnded).toHaveBeenCalledTimes(1);
+  });
+
+  test('a cancellation whose answer was lost is told as a closed timer, without a warning, and closes the card', async () => {
+    const timer = await showRunning();
+    lose.push('/cancel');
+    await choose('Cancel Safe Return');
+    await done('/cancel');
+    expect(timer.status).toBe('cancelled');
+    await waitFor(() => expect(told()).toEqual(['Timer closed']));
+    expect(posts('/cancel')).toBe(1);
   });
 
   test('a cancel of a timer that was closed elsewhere says so and closes the card', async () => {

@@ -8,6 +8,7 @@ import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { supabase } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
+import { tellTimerAnswer } from '../components/safeReturn/timerAnswers.ts';
 
 const API_BASE = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -93,6 +94,12 @@ export interface SafeReturnSession {
   updatedAt: string;
   /** Per-session event counts, included in history responses. */
   events?: SafeReturnSessionEvents | null;
+  /**
+   * The layover this timer belongs to, null for none. Only the owner's own reading of the open timer says it; the
+   * answers to a start, an extension or an end do not. Absent, or `layoverUnread`: not known.
+   */
+  layover?: { id: string; live: boolean } | null;
+  layoverUnread?: true;
 }
 
 export interface SafeReturnContactInput {
@@ -167,7 +174,16 @@ export async function startSession(sessionId: string, context: OwnedApiContext =
 export async function getActiveSession(context?: OwnedApiContext): Promise<{ session: SafeReturnSession | null; featureEnabled?: boolean; unavailable?: true }> { // unavailable: the read FAILED (503 degraded_unavailable, network) — callers keep what they last knew
   const data = await apiRead<{ session?: SafeReturnSession | null; featureEnabled?: boolean }>('/api/me/safe-return/sessions/active', context); // was apiFetch, which handed a 503 body back as `{ session: null }`:
   if (!data || (data.session !== null && !openTimer(data.session))) return { session: null, unavailable: true };
-  return { session: data.session, featureEnabled: data.featureEnabled };
+  return { session: withCheckedLayover(data.session), featureEnabled: data.featureEnabled };
+}
+
+/** A layover that is not what the server promises counts as one that could not be read, never as "none". */
+function withCheckedLayover(session: SafeReturnSession | null): SafeReturnSession | null {
+  if (!session || session.layover == null) return session;
+  const { id, live } = session.layover as { id?: unknown; live?: unknown };
+  if (typeof id === 'string' && id.trim() && typeof live === 'boolean') return session;
+  const { layover: _unclear, ...rest } = session;
+  return { ...rest, layoverUnread: true };
 }
 
 type TimerReview = OwnedApiContext & {
@@ -176,7 +192,7 @@ type TimerReview = OwnedApiContext & {
 };
 
 async function changeTimer(sessionId: string, action: 'extend' | 'confirm', minutes?: number, review?: TimerReview):
-  Promise<{ ok: boolean; session?: SafeReturnSession; error?: string }> {
+  Promise<{ ok: boolean; session?: SafeReturnSession; error?: string; /** Why the server refused, when it said so. Nothing was changed then. */ reason?: string }> {
   const owner = review?.owner ?? captureMessagingOwnerRequest();
   const failed = {ok:false, error:'timer_unconfirmed'};
   if (!owner) return failed;
@@ -197,6 +213,7 @@ async function changeTimer(sessionId: string, action: 'extend' | 'confirm', minu
         await new Promise(resolve => setTimeout(resolve, 500));
         continue;
       }
+      if ((response.status === 403 || response.status === 503) && typeof result?.reason === 'string') return { ...failed, reason: result.reason };
       const saved = result?.session;
       if (!response.ok || result?.ok !== true || saved?.id !== sessionId) return failed;
       const confirmed = action === 'confirm'
@@ -204,7 +221,10 @@ async function changeTimer(sessionId: string, action: 'extend' | 'confirm', minu
         : saved.status === 'active' && Number.isFinite(Date.parse(saved.timerEndAt)) &&
           (reviewedTimer ? Date.parse(saved.timerEndAt) === Date.parse(reviewedTimer.endsAt) + minutes! * 60000
             : Date.parse(saved.timerEndAt) > Date.now());
-      if (confirmed && action === 'confirm') void forgetShareStarts(owner.ownerId, sessionId); return confirmed ? { ok: true, session: saved } : failed;
+      if (!confirmed) return failed;
+      if (action === 'confirm') void forgetShareStarts(owner.ownerId, sessionId);
+      tellTimerAnswer(owner, action === 'confirm' ? { kind: 'closed', timerId: sessionId } : { kind: 'open', session: saved });
+      return { ok: true, session: saved };
     }
   } catch { /* The write may have succeeded. Do not send it again. */ }
   return failed;
@@ -226,7 +246,7 @@ export async function cancelSession(sessionId: string, context?: OwnedApiContext
   try {
     const response = await fetchOwnedApi(`/api/me/safe-return/sessions/${encodeURIComponent(sessionId)}/cancel`, { ...context, method: 'POST', body: reviewedStatus ? { reviewedStatus } : undefined });
     const data = await response.json();
-    if (response.ok && data?.ok === true && data.session?.id === sessionId && data.session.status === 'cancelled') { if (context.owner) void forgetShareStarts(context.owner.ownerId, sessionId);
+    if (response.ok && data?.ok === true && data.session?.id === sessionId && data.session.status === 'cancelled') { if (context.owner) { void forgetShareStarts(context.owner.ownerId, sessionId); tellTimerAnswer(context.owner, { kind: 'closed', timerId: sessionId }); }
       return { ok: true, session: data.session };
     }
     return { ok: false, error: response.status === 404 ? 'not_open' : 'unconfirmed' };

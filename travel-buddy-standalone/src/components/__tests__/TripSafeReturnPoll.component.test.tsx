@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { useTripSafeReturn } from '../../features/trips/planning/useTripSafeReturn.ts';
+import { tellTimerAnswer } from '../safeReturn/timerAnswers.ts';
 import { openDiscoveryLease, setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerSession, seedObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
 
@@ -92,5 +93,52 @@ it('keeps the timer and the question when a token refresh fails, and reads on fo
   expect(mockRead).toHaveBeenLastCalledWith({owner: expect.objectContaining({ownerId: 'a', sessionId: 'one'})});
   await act(async () => { setDiscoveryViewerFromSession('a'); });
   expect(view.result.current.session).toEqual(missed);
+  await view.unmount();
+});
+
+const me = {ownerId: 'a', sessionId: 'one'};
+it('hears an answer about its own timer only, and only of its own login', async () => {
+  mockRead.mockResolvedValue({session: missed});
+  const view = await renderHook(() => useTripSafeReturn('a', 't'));
+  for (const login of [{ownerId: 'b', sessionId: 'one'}, {ownerId: 'a', sessionId: 'two'}]) {
+    await act(async () => { tellTimerAnswer(login, {kind: 'closed', timerId: 'first'}); });
+    await act(async () => { tellTimerAnswer(login, {kind: 'open', session: {...active, id: 'foreign'} as never}); });
+  }
+  await act(async () => { tellTimerAnswer(me, {kind: 'closed', timerId: 'older'}); });
+  expect(view.result.current.session).toEqual(missed);
+  expect(view.result.current.asking).toBe(true);
+  await act(async () => { view.result.current.update(null, 'older'); });
+  expect(view.result.current.session).toEqual(missed);
+  await act(async () => { tellTimerAnswer(me, {kind: 'closed', timerId: 'first'}); });
+  expect(view.result.current.session).toBeNull();
+  await act(async () => { tellTimerAnswer(me, {kind: 'open', session: active as never}); }); // the late answer to an earlier extension
+  expect(view.result.current.session).toBeNull();
+  expect(mockRead).toHaveBeenCalledTimes(1);
+  await view.unmount();
+});
+
+it('does not let a reading that was on its way bring back a timer closed meanwhile', async () => {
+  let finish!: (r: unknown) => void;
+  mockRead.mockReturnValueOnce(new Promise(resolve => { finish = resolve; })).mockResolvedValue({session: null});
+  const view = await renderHook(() => useTripSafeReturn('a', 't'));
+  await act(async () => { tellTimerAnswer(me, {kind: 'closed', timerId: 'first'}); });
+  await act(async () => { finish({session: missed}); });
+  expect(view.result.current.session).toBeNull();
+  expect(view.result.current.reading).toBe(false);
+  await view.unmount();
+});
+
+it('keeps the known layover of a timer through an answer that does not name it', async () => {
+  const layover = {id: 'l', live: true};
+  mockRead.mockResolvedValue({session: {...missed, layover}});
+  const view = await renderHook(() => useTripSafeReturn('a', 't'));
+  await act(async () => { view.result.current.update(active as never); });
+  expect(view.result.current.session).toEqual({...active, layover});
+  mockRead.mockResolvedValue({session: {...active, layoverUnread: true}});
+  await act(async () => view.result.current.refresh());
+  expect(view.result.current.session).toEqual({...active, layover});
+  mockRead.mockResolvedValue({session: {...active, layover: {id: 'l', live: false}}});
+  await act(async () => view.result.current.refresh());
+  expect(view.result.current.session?.layover).toEqual({id: 'l', live: false});
   await view.unmount();
 });

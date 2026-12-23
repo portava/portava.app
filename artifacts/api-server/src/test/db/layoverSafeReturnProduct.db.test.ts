@@ -200,4 +200,21 @@ describe("B2-BUDDY L272 Safe Return product integration", { skip: PRESSED_SKIP_R
     try {await db.exec("INSERT INTO public.airport_fact_observations(airport_ref,fact_type,fact_class,value,observer_kind,observer_id,source_ref,observed_at,expires_at) VALUES('SIN','security_wait_minutes','FAST_LIVE',90,'official','feed:safe-return-security','fixture:official-security',now(),now()+interval '20 minutes')");const {prepareLayoverSafeReturn}=await import('../../services/airport/LayoverSafeReturnService.js');const context=await prepareLayoverSafeReturn(db.client,u.id,s.id);assert.ok(context.ok,JSON.stringify(context));if(!context.ok)return;assert.ok(context.record.inputs.liveConditions);assert.ok(context.record.deadline.breakdown.liveExtra>0);const c=await create(u,s.id);assert.equal(c.status,201,JSON.stringify(c.body));assert.equal(Date.parse(c.body.session.timerEndAt),Date.parse(context.deadline));}
     finally {await db.setFlags({layover_live_signals_enabled:false});await db.exec("DELETE FROM public.airport_fact_observations WHERE source_ref='fixture:official-security'");}
   });
+  it("S12 a timer whose layover has ended is named as such, cannot be extended, and is closed by the ordinary confirmation", async () => {
+    const { u, s } = await context(true, 1); const c = await create(u, s.id); assert.equal(c.status, 201, JSON.stringify(c.body)); const id = c.body.session.id;
+    assert.equal((await call(`/sessions/${id}/start`, u)).status, 200);
+    assert.equal((await call(`/sessions/${id}/trigger-missed`, u)).status, 200);
+    const layover = async () => {
+      const r = await fetch(`${base}/api/me/safe-return/sessions/active`, { headers: { authorization: `Bearer ${u.token}` } });
+      const body = await r.json() as any; assert.equal(r.status, 200, JSON.stringify(body)); assert.equal(body.session?.id, id);
+      return body.session.layover;
+    };
+    assert.deepEqual(await layover(), { id: s.id, live: true });
+    const early = await call(`/sessions/${id}/confirm`, u); assert.equal(early.status, 403); assert.equal(early.body.reason, "record_airport_arrival_on_layover");
+    await db.exec(`UPDATE public.layover_sessions SET status='expired', departure_time=now()-interval '1 minute' WHERE id='${s.id}'`);
+    assert.deepEqual(await layover(), { id: s.id, live: false });
+    const longer = await call(`/sessions/${id}/extend`, u, { minutes: 15 }); assert.equal(longer.status, 403); assert.equal(longer.body.reason, "layover_deadline_cannot_extend");
+    const safe = await call(`/sessions/${id}/confirm`, u); assert.equal(safe.status, 200, JSON.stringify(safe.body)); assert.equal(safe.body.session.status, "safe");
+    assert.equal((await call("/sessions", u, { timerMinutes: 30 })).status, 201);
+  });
 });

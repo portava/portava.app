@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import { captureObservedOwnerSnapshot, onObservedLoginChange, type MessagingOwnerRequest } from '../../services/observedOwnerSnapshot.ts';
+import { loginKey } from './timerAnswers.ts';
 
 /**
  * The login a person's own timer belongs to: account and sign-in. A failed token refresh, a block or a
@@ -9,7 +10,7 @@ import { captureObservedOwnerSnapshot, onObservedLoginChange, type MessagingOwne
  */
 export function timerLogin(): string | null {
   const login = captureObservedOwnerSnapshot({ loginOnly: true });
-  return login ? JSON.stringify([login.ownerId, login.sessionId]) : null;
+  return login ? loginKey(login) : null;
 }
 
 function subscribe(changed: () => void): () => void {

@@ -64,12 +64,16 @@ let timer: Record<string, unknown> | null | 'fails';
 /** The layover part of the server. `null` is a failed read. */
 let layover: { live: string | null; product?: unknown } | null;
 const sent: Array<[string, unknown]> = [];
+/** What the server answers instead, by the end of the path. */
+let refusals: Record<string, [number, unknown]> = {};
 const historyReads = () => (global.fetch as jest.Mock).mock.calls.filter(([url]) => String(url).includes('/safe-return/history'));
 const timerReads = () => (global.fetch as jest.Mock).mock.calls.filter(([url]) => String(url).endsWith('/sessions/active') && !String(url).includes('/airport/'));
 async function serve(url: string, init: RequestInit = {}): Promise<unknown> {
   const path = new URL(url).pathname;
   if (path.endsWith('/safe-return/history')) return response();
   if (init.method === 'POST') sent.push([path, init.body ? JSON.parse(String(init.body)) : undefined]);
+  const refused = Object.entries(refusals).find(([end]) => path.endsWith(end))?.[1];
+  if (refused) return wire(refused[1], refused[0]);
   if (path === '/api/airport/sessions/active') return layover ? wire({ session: layover.live && { id: layover.live } }) : wire({}, 503);
   if (path === '/api/airport/sessions/layover-1/safe-return') return layover?.product ? wire(layover.product) : wire({}, 503);
   if (path === '/api/airport/sessions/layover-1/checkpoints') { timer = null; return wire({ ok: true, safeReturn: { ok: true, closed: true } }); }
@@ -92,6 +96,7 @@ beforeEach(() => {
   timer = null;
   layover = { live: null };
   sent.length = 0;
+  refusals = {};
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   global.fetch = jest.fn(serve) as unknown as typeof fetch;
 });
@@ -328,6 +333,12 @@ describe("the person's own timer above the history", () => {
       expect(timerReads()).toHaveLength(2);
     });
 
+  it('says whose timer it is', async () => {
+    timer = open();
+    await show();
+    expect(screen.getByText('Your own Safe Return timer')).toBeTruthy();
+  });
+
   it('extends a missed timer, and offers no cancellation the server would refuse', async () => {
     timer = open({ status: 'missed', timerEndAt: '2026-12-09T15:00:00Z' });
     await show();
@@ -527,6 +538,79 @@ describe("the person's own timer above the history", () => {
       layover = { live: null };
       await press(AGAIN);
       expect(screen.getByText('+15 min')).toBeTruthy();
+    });
+
+    const askedLayover = () => (global.fetch as jest.Mock).mock.calls.some(([url]) => String(url).endsWith('/airport/sessions/active'));
+    const words = () => jest.mocked(Alert.alert).mock.calls.at(-1)?.slice(0, 2).join(': ') ?? '';
+
+    it('lets the timer of an ended layover be closed, and offers no extension', async () => {
+      timer = open({ status: 'missed', layover: { id: 'layover-1', live: false } });
+      await show();
+      expect(screen.queryByText('+15 min')).toBeNull();
+      expect(screen.queryByText("I'm back at the airport")).toBeNull();
+      expect(screen.getByText(/belongs to a layover that is over/)).toBeTruthy();
+      expect(askedLayover()).toBe(false);
+      await press("I'm Safe");
+      expect(sent.map(([path]) => path)).toEqual(['/api/me/safe-return/sessions/timer-1/confirm']);
+      expect(screen.queryByText("I'm Safe")).toBeNull();
+    });
+
+    it('believes the server that a timer has no layover, also beside one nobody has left the airport on', async () => {
+      timer = open({ layover: null });
+      layover = { live: 'layover-1', product: product(null, { available: false, reason: 'report_landside_exit_first' }) };
+      await show();
+      expect(screen.getByText('+15 min')).toBeTruthy();
+      expect(screen.queryByText(/whether it belongs to a layover/)).toBeNull();
+      expect(askedLayover()).toBe(false);
+    });
+
+    it('takes no running layover for no answer when the server could not read the layover of the timer', async () => {
+      timer = open({ layoverUnread: true });
+      await show();
+      expect(screen.queryByText('+15 min')).toBeNull();
+      expect(screen.getByText("I'm Safe")).toBeTruthy();
+      expect(screen.getByText(/whether it belongs to a layover/)).toBeTruthy();
+      timer = open({ layover: null });
+      await press(AGAIN);
+      expect(screen.getByText('+15 min')).toBeTruthy();
+    });
+
+    it('keeps the layover when a later reading cannot tell it, and through the answer to a start', async () => {
+      timer = open({ status: 'pending', layover: { id: 'layover-1', live: true } });
+      await show();
+      timer = open({ status: 'active' });
+      await routeFocus('blur');
+      await routeFocus('focus');
+      await settle();
+      expect(screen.getByText('Active')).toBeTruthy();
+      expect(screen.getByText("I'm back at the airport")).toBeTruthy();
+      expect(screen.queryByText('+15 min')).toBeNull();
+      expect(askedLayover()).toBe(false);
+    });
+
+    it('an older server that refuses the extension: the reason is told, and it is not offered again', async () => {
+      timer = open({ status: 'missed' });
+      await show();
+      refusals = { '/extend': [403, { error: 'layover_deadline_cannot_extend' , reason: 'layover_deadline_cannot_extend' }] };
+      await press('+15 min');
+      expect(words()).toMatch(/^Timer not extended: .*cannot be extended.*report that you are back at the airport/);
+      expect(screen.queryByText('+15 min')).toBeNull();
+      expect(screen.getByText("I'm Safe")).toBeTruthy();
+      timer = open({ status: 'missed' });
+      await press(AGAIN);
+      expect(screen.queryByText('+15 min')).toBeNull();
+    });
+
+    it('an arrival refused because the layover has ended leaves "I\'m Safe" as the way out, also when nothing can be read', async () => {
+      timer = open({ status: 'missed', layover: { id: 'layover-1', live: true } });
+      await show();
+      timer = 'fails';
+      refusals = { '/checkpoints': [409, { error: 'conflict' }] };
+      await press("I'm back at the airport");
+      expect(words()).toMatch(/^Timer not closed: This layover has ended.*Press "I'm Safe"/);
+      timer = open({ status: 'missed' });
+      await press("I'm Safe");
+      expect(sent.map(([path]) => path)).toEqual(['/api/airport/sessions/layover-1/checkpoints', '/api/me/safe-return/sessions/timer-1/confirm']);
     });
 
     it('asks no layover about a timer of a trip', async () => {

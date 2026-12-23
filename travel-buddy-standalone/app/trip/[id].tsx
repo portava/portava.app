@@ -21,7 +21,7 @@ import { ActiveSafeReturnCard } from '../../src/components/safeReturn/ActiveSafe
 import { TripHeartbeatCard } from '../../src/components/compass/TripHeartbeatCard';
 import { SafeReturnSetupSheet } from '../../src/components/safeReturn/SafeReturnSetupSheet';
 import { SafeReturnFrame } from '../../src/components/safeReturn/SafeReturnFrame';
-import { useTripSafeReturn } from '../../src/features/trips/planning/useTripSafeReturn';
+import { useTimerReadOnReturn, useTripSafeReturn } from '../../src/features/trips/planning/useTripSafeReturn';
 import { useTripPlanFocus } from '../../src/features/trips/planning/useTripPlanFocus';
 import {TripContinuity} from '../../src/features/trips/planning/TripContinuity.tsx';
 import { WholeTrailReviews } from '../../src/features/trips/planning/WholeTrailReviews';
@@ -174,6 +174,7 @@ function TripDetailScreen() {
   const [gapDays, setGapDays] = useState<string[]>([]);
   const [gapDestination, setGapDestination] = useState('');
   const safeReturn = useTripSafeReturn(live ? userId ?? null : null, id);
+  useTimerReadOnReturn(safeReturn.refresh);
   const activeSafeReturnSession = safeReturn.session && (safeReturn.session.tripId === id || safeReturn.session.tripId === null)
     ? safeReturn.session : null;
   const [safeReturnSetupOpen, setSafeReturnSetupOpen] = useState(false);
@@ -338,7 +339,7 @@ function TripDetailScreen() {
       setShareLoading(false);
     });
   }
-  const endSafeReturn = () => { safeReturn.update(null); checkForNewStamps(2000); }; const withSafeReturn = (page: React.ReactElement, cardOnPage = false) => <SafeReturnFrame session={activeSafeReturnSession} cardOnPage={cardOnPage} asking={safeReturn.asking} onAskingClosed={safeReturn.dismiss} onUpdated={safeReturn.update} onEnded={endSafeReturn}>{page}</SafeReturnFrame>; // every answer below for somebody signed in goes through it: a missed check-in must not depend on the trip
+  const endSafeReturn = (timerId: string) => { safeReturn.update(null, timerId); checkForNewStamps(2000); }; const withSafeReturn = (page: React.ReactElement, cardOnPage = false) => <SafeReturnFrame session={activeSafeReturnSession} cardOnPage={cardOnPage} asking={safeReturn.asking} onAskingClosed={safeReturn.dismiss} onUpdated={safeReturn.update} onEnded={endSafeReturn}>{page}</SafeReturnFrame>; // every answer below for somebody signed in goes through it: a missed check-in must not depend on the trip
   if (!configured) {
     return <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={color.signal} /></View>;
   }
@@ -871,10 +872,7 @@ function TripDetailScreen() {
         {activeSafeReturnSession ? (
           <ActiveSafeReturnCard
             session={activeSafeReturnSession}
-            onSessionEnded={() => {
-              safeReturn.update(null);
-              checkForNewStamps(2000);
-            }}
+            onSessionEnded={endSafeReturn}
             onSessionUpdated={safeReturn.update}
           />
         ) : (
