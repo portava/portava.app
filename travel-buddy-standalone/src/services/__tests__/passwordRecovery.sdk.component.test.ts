@@ -130,3 +130,53 @@ it('keeps a new session if the prior sign-out response is delayed', async () => 
     await supabase.auth.stopAutoRefresh();
   }
 });
+
+// D38-1, review N66: the recovery sign-out removes the push registration first. Whenever no sign-out follows, the
+// registration is asked for again.
+it('asks for the push registration again when the sign-out after the removal throws', async () => {
+  const { supabase } = require('../../lib/supabase.ts') as typeof import('../../lib/supabase.ts');
+  const { observeRecovery, presentRecovery, recoverySnapshot, submitRecovery } = require('../passwordRecovery.ts') as typeof import('../passwordRecovery.ts');
+  const { onPushRegistrationRequested } = require('../pushTokenService.ts') as typeof import('../pushTokenService.ts');
+  let asked = 0; const stop = onPushRegistrationRequested(() => { asked += 1; });
+  const observer = observeRecovery(() => presentRecovery('first'));
+  const thrown = jest.spyOn(supabase.auth, 'signOut').mockRejectedValueOnce(new Error('offline'));
+  try {
+    await observer.handleLink('travelbuddy://update-password#type=recovery&access_token=' + first + '&refresh_token=fixture');
+    await submitRecovery(recoverySnapshot().grant!, 'fixture-value');
+    expect([asked, recoverySnapshot().phase]).toEqual([1, 'retrySignOut']);
+    expect(calls.some(call => call.includes('logout'))).toBe(false);
+  } finally {
+    stop(); thrown.mockRestore(); observer.dispose();
+    await supabase.auth.signOut(); await supabase.auth.stopAutoRefresh();
+  }
+});
+
+it('asks for the push registration again when the grant is replaced during the removal, and does not sign the new session out', async () => {
+  const { supabase } = require('../../lib/supabase.ts') as typeof import('../../lib/supabase.ts');
+  const { observeRecovery, presentRecovery, recoverySnapshot, submitRecovery } = require('../passwordRecovery.ts') as typeof import('../passwordRecovery.ts');
+  const { onPushRegistrationRequested, _setTestTokenProvider } = require('../pushTokenService.ts') as typeof import('../pushTokenService.ts');
+  let asked = 0; const stop = onPushRegistrationRequested(() => { asked += 1; });
+  const observer = observeRecovery(() => presentRecovery('first'));
+  let release!: (v: string | null) => void; let reached!: () => void;
+  const inRemoval = new Promise<void>(resolve => { reached = resolve; });
+  // The removal step reads the leaving account from the token: holding that read holds the step.
+  _setTestTokenProvider(() => new Promise<string | null>(resolve => { release = resolve; reached(); }));
+  try {
+    await observer.handleLink('travelbuddy://update-password#type=recovery&access_token=' + first + '&refresh_token=fixture');
+    const mutation = submitRecovery(recoverySnapshot().grant!, 'fixture-value');
+    await inRemoval;
+    // Another account signs in on this phone while the removal is under way: the grant is no longer the one that asked.
+    const login = await supabase.auth.setSession({ access_token: second, refresh_token: 'other-fixture' });
+    expect(!!login.error).toBe(false);
+    expect(recoverySnapshot().phase).toBe('expired');
+    release(null);
+    await mutation;
+    expect(asked).toBe(1);
+    expect(calls.some(call => call.includes('logout'))).toBe(false);
+    expect((await supabase.auth.getSession()).data.session?.user.id).toBe('second');
+  } finally {
+    stop(); _setTestTokenProvider(null); observer.dispose();
+    await supabase.auth.signOut(); await supabase.auth.stopAutoRefresh();
+  }
+});
+
