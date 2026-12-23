@@ -152,7 +152,7 @@ export const TRIP_PUSH_EVENT_PROFILES: Readonly<Record<string, Omit<AttentionEve
   trip_join_approved:         { significance: "high",   affectsViewer: true,  actionable: false },
   trip_join_declined:         { significance: "high",   affectsViewer: true,  actionable: false }, trip_member_left: { significance: "high", affectsViewer: true, actionable: false }, // the organizer's crew is smaller
   // Changes the recipient's plans.
-  trip_cancelled:             { significance: "critical", affectsViewer: true, actionable: false }, trip_share_ended: { significance: "critical", affectsViewer: true, actionable: true, unbudgeted: true }, trail_payment_pending: { significance: "critical", affectsViewer: true, actionable: true, unbudgeted: true }, // money they may still be charged after the trip, and somebody who thinks that they are being watched home or their place on it, ended
+  trip_cancelled:             { significance: "critical", affectsViewer: true, actionable: false }, trip_share_ended: { significance: "critical", affectsViewer: true, actionable: true, unbudgeted: true }, trail_payment_pending: { significance: "critical", affectsViewer: true, actionable: true, unbudgeted: true }, // a share that ended: they think that they are being watched home; a payment: money they may still be charged after the trip, or their place on it, ended
   trip_24h_reminder:          { significance: "high",   affectsViewer: true,  actionable: true },
   // Informational; the trip's own surfaces carry it. §21.3: not screen time.
   trip_archived:              { significance: "medium", affectsViewer: true,  actionable: false },

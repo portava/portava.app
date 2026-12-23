@@ -183,7 +183,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
       : notMember.unsure ? 'You are not a member of this trip. Could not check whether your location share is still running.'
       : until ? `You are no longer a member of this trip. Your share should have been stopped. It ends at ${until} at the latest.`
       : 'Location sharing is for people who have joined this trip.'}</Text>
-    {[startWarning, stopWarning].map(text => text ? <Text key={text} accessibilityRole="alert">{text}</Text> : null)}
+    {[sharesNotice, startWarning, stopWarning].map(text => text ? <Text key={text} accessibilityRole="alert">{text}</Text> : null)}
     {notMember.stopRefused && !notMember.running ? (until || notMember.unsure ? <Text style={s.controlSub}>It cannot be stopped here.</Text> : null)
       : until || notMember.unsure || startWarning || stopWarning || stopping ? stopButton : null}
   </>) : (

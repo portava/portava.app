@@ -9,7 +9,8 @@ import { answerWithin } from '../../../lib/answerWithin.ts';
 import { moment, timeLeftMs } from '../../../lib/liveShareTime.ts';
 import type { CrewShareInView } from '../../../services/map.ts';
 import { stopLiveShare } from './tripCrewLocation.ts';
-import { ANSWER_LIMIT_MS } from './useCrewSharing.ts';
+import { recordFor } from './sharingRecord.ts';
+import { ANSWER_LIMIT_MS, sendStop } from './useCrewSharing.ts';
 
 /** `shares`: null when nobody could say whether one is in view. */
 export function CrewSharesInView({ shares }: { shares: CrewShareInView[] | null }) {
@@ -42,7 +43,8 @@ function Share({ share }: { share: CrewShareInView }) {
   if (over) return null;
   const press = async () => {
     setStop('sent');
-    const result = await answerWithin(ANSWER_LIMIT_MS, signal => stopLiveShare(share.tripId, signal), null);
+    const record = recordFor(share.tripId); // the trip learns of this Stop too; there is none while nobody is known to be signed in
+    const result = record ? await sendStop(share.tripId, record) : await answerWithin(ANSWER_LIMIT_MS, signal => stopLiveShare(share.tripId, signal), null);
     setStop(result?.ok && result.data?.ok === true ? 'done' : 'unsure');
   };
   return (

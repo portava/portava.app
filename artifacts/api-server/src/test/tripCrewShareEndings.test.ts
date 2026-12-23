@@ -14,6 +14,7 @@ import { _setTestServiceClient } from "../lib/supabase.js"; import { _setTestFet
 import profileRouter from "../routes/profile.js";
 import tripsRouter from "../routes/trips.js";
 import tripsExpansionRouter from "../routes/trips-expansion.js";
+import { endLiveShares, endStrandedShares } from "../domain/trips/services/TripCrewSharingStanding.js"; import { runTripCloseout } from "../domain/trips/services/TripCloseoutService.js";
 import { statusAfterEdit } from "../domain/trips/invariants/tripStatus.js";
 import { crewStore, type CrewStore } from "./helpers/crewStore.js";
 
@@ -184,4 +185,99 @@ it("what an edit stores for a completed trip: 'completed', unless a status or a 
     assert.equal(statusAfterEdit(computed, stored, { endDate: "2026-12-31" }), computed);
   }
   assert.equal(statusAfterEdit("active", stored, { status: "active" }), "active");
+});
+
+// ── Somebody who is taken off the trip while they share ──────────────────────
+const remove = (store: CrewStore, who: string) => ask(store, "DELETE", `/trips/${TRIP}/members/${who}`);
+const bodies = (store: CrewStore) => (store.tables.notifications ?? []).filter((n) => n.event_type === "trip.live_share_ended").map((n) => n.body);
+const phones = () => pushed.filter((p) => p.data.type === "trip_share_ended").map((p) => p.to);
+const change = (store: CrewStore, id: string, to: object) => Object.assign(store.tables[SESSIONS]!.find((row) => row.id === id)!, to);
+const rowOf = (store: CrewStore, id: string) => store.tables[SESSIONS]!.find((row) => row.id === id)!;
+
+it("whoever is removed while they share is told once that it ended, and only then", async () => {
+  const store = sharing("active");
+  assert.equal(await remove(store, BEN), 200); await settled();
+  assert.deepEqual(running(store), ["mine", ...elsewhere], "their shares on other trips go on");
+  assert.deepEqual([told(store), phones()], [[[BEN, "bens"]], ["ExponentPushToken[b]"]]);
+  assert.deepEqual(bodies(store), ["Your location share with the crew of Cebu stopped early."]);
+  assert.equal(await remove(store, BEN), 404); await settled();
+  assert.deepEqual([told(store), phones()], [[[BEN, "bens"]], ["ExponentPushToken[b]"]], "a second removal tells nobody");
+
+  const quiet = sharing("active"); pushed.length = 0;
+  assert.equal(await remove(quiet, CAM), 200); await settled();
+  assert.deepEqual([running(quiet), told(quiet), phones()], [all, [], []], "who shares nothing is told nothing");
+});
+it("a removal whose share could not be ended tells nobody; the sweep ends it and tells them once", async () => {
+  const store = sharing("active");
+  store.fails = (q) => q.table === SESSIONS;
+  assert.equal(await remove(store, BEN), 200); await settled();
+  assert.deepEqual([running(store), told(store)], [all, []]);
+  store.fails = () => false;
+  store.tables[SESSIONS] = store.tables[SESSIONS]!.filter((row) => row.trip_id === TRIP);
+  assert.equal(await endStrandedShares(store.client), 1); assert.equal(await endStrandedShares(store.client), 0); await settled();
+  assert.deepEqual([running(store), told(store)], [["mine"], [[BEN, "bens"]]]);
+});
+
+// ── A share that was over anyway, never ran, or belongs to an account that ended ─
+const ENDINGS: Array<[string, (store: CrewStore) => Promise<unknown>]> = [
+  ["the trip is cancelled", (store) => ask(store, "POST", `/trips/${TRIP}/cancel`)], ["the trip is completed", (store) => ask(store, "POST", `/trips/${TRIP}/complete`)],
+  ["they are removed", (store) => remove(store, BEN)], ["the last person they chose is removed", (store) => { change(store, "bens", { allowed_member_ids: [CAM] }); return remove(store, CAM); }],
+  ["the sweep finds nobody on it", (store) => { change(store, "bens", { allowed_member_ids: [] }); store.tables[SESSIONS] = [rowOf(store, "bens")]; return endStrandedShares(store.client); }],
+];
+for (const [what, end] of ENDINGS) it(`${what}: "stopped early" is said of a share that ran and had time left`, async () => {
+  const about = async (to: object) => {
+    const store = sharing("active"); change(store, "bens", to); pushed.length = 0;
+    await end(store); await settled();
+    assert.ok(rowOf(store, "bens").status !== "active" && rowOf(store, "bens").stopped_at, "it is closed for good");
+    return [told(store).filter(([id]) => id === BEN).length, phones().filter((to) => to === "ExponentPushToken[b]").length];
+  };
+  assert.deepEqual(await about({}), [1, 1], "control");
+  assert.deepEqual(await about({ expires_at: new Date(Date.now() - 1_000).toISOString() }), [0, 0], "its time was over");
+  if (!what.startsWith("the sweep")) assert.deepEqual(await about({ status: "stopped", stopped_at: null }), [0, 0], "it never went on");
+});
+it("the sweep ends the share of an account that ended and tells it nothing; when the account cannot be read, it tells", async () => {
+  for (const ended of ["deactivated", "pending_deletion"]) {
+    const store = sharing("active");
+    Object.assign(store.tables.profiles!.find((p) => p.id === BEN)!, { account_status: ended });
+    store.tables[SESSIONS] = [rowOf(store, "bens")];
+    assert.equal(await endStrandedShares(store.client), 1); await settled();
+    assert.deepEqual([running(store), told(store), phones()], [[], [], []], ended);
+  }
+  const store = sharing("active"); let reads = 0;
+  change(store, "bens", { allowed_member_ids: [] }); store.tables[SESSIONS] = [rowOf(store, "bens")];
+  store.fails = (q) => q.table === "profiles" && ++reads === 2; // the sweep reads it first, then the notice
+  assert.equal(await endStrandedShares(store.client), 1); await settled();
+  assert.deepEqual(told(store), [[BEN, "bens"]]);
+});
+it("one of the two writes that end a trip's shares fails: the other still counts, and the failure is not hidden", async () => {
+  for (const [broken, left, heard] of [["starts", elsewhere, [[ME, "mine"], [BEN, "bens"]]], ["running", all, []]] as const) {
+    const store = sharing("active"); let writes = 0;
+    store.fails = (q) => q.table === SESSIONS && ++writes === (broken === "starts" ? 1 : 2);
+    assert.equal(await endLiveShares(store.client, { tripId: TRIP }, "trip_cancelled"), false); await settled();
+    assert.deepEqual([running(store), told(store)], [[...left], heard]);
+  }
+});
+it("the closing of a trip asks for the end of each share, and judges it by its own time", async () => {
+  /** The shares come back with the columns that were asked for, and no others, as from the database. */
+  const asAsked = (store: CrewStore): CrewStore => {
+    const from = store.client.from;
+    store.client.from = (table: string) => {
+      const query = from(table);
+      if (table !== SESSIONS) return query;
+      let only: string[] | null = null;
+      const q: any = new Proxy(query, { get: (t, k) => {
+        if (k === "then") return (done: any, failed: any) => t.then((r: any) => ({ ...r, data: only && Array.isArray(r.data) ? r.data.map((row: any) => Object.fromEntries(only!.map((c) => [c, row[c]]))) : r.data })).then(done, failed);
+        return (...a: any[]) => { if (k === "select" && /^[\w, ]+$/.test(a[0] ?? "")) only = a[0].split(",").map((c: string) => c.trim()); const r = t[k](...a); return r === query ? q : r; };
+      } });
+      return q;
+    };
+    return store;
+  };
+  const MINUTE = 60_000, close = async (minutesLeft: number, minutesLater: number) => {
+    const store = asAsked(sharing("completed")); change(store, "bens", { expires_at: new Date(Date.now() + minutesLeft * MINUTE).toISOString() });
+    await runTripCloseout(store.client, TRIP, { now: new Date(Date.now() + minutesLater * MINUTE) }); await settled();
+    assert.deepEqual(running(store), elsewhere);
+    return told(store).filter(([id]) => id === BEN).length;
+  };
+  assert.deepEqual([await close(30, 0), await close(-1, 0), await close(30, 60)], [1, 0, 0]);
 });

@@ -8,6 +8,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../../lib/logger.js";
 import { NotificationService } from "../../../services/notifications/NotificationService.js";
+import { withAccountStanding } from "../../../services/airport/LayoverPrivacyGuard.js";
 import { sendTripPush } from "../policies/tripPush.js";
 
 const logger = rootLogger.child({ service: "TripCrewShareEndedNotice" });
@@ -21,10 +22,19 @@ const BODY: Record<ShareEnd, (trip: string) => string> = {
   not_in_standing: (trip) => `Your location share with the crew of ${trip} stopped early.`,
 };
 
-/** `rows`: the shares that were really ended, so that a repeated ending tells nobody twice. */
-export async function tellSharersOfEnd(db: SupabaseClient, rows: Array<{ id: string; trip_id: string; user_id: string }>, why: ShareEnd): Promise<void> {
-  if (rows.length === 0) return;
+/** What a write that ends shares has to give back for this. */
+export const ENDED_SHARE = "id, trip_id, user_id, expires_at";
+
+/**
+ * `ended`: the shares that ran and were really ended, so that a repeated ending tells nobody twice. One whose time was
+ * over already did not stop early, and an account that has ended is told nothing. If that cannot be read, the person is told.
+ */
+export async function tellSharersOfEnd(db: SupabaseClient, ended: Array<{ id: string; trip_id: string; user_id: string; expires_at: string }>, why: ShareEnd, nowMs: number = Date.now()): Promise<void> {
+  const early = ended.filter((row) => !(Date.parse(row.expires_at) <= nowMs));
+  if (early.length === 0) return;
   try {
+    const standing = await withAccountStanding(db, [...new Set(early.map((row) => row.user_id))], []);
+    const rows = standing.kind === "degraded" ? early : early.filter((row) => standing.value.allowed.includes(row.user_id));
     const { data: trips, error } = await db.from("trips").select("id, title").in("id", [...new Set(rows.map((row) => row.trip_id))]);
     if (error) logger.warn({ err: error }, "share ended: the title of the trip could not be read; the notice goes without it");
     const titles = new Map(((trips as any[]) ?? []).map((trip) => [trip.id, trip.title])), notices = new NotificationService(db);

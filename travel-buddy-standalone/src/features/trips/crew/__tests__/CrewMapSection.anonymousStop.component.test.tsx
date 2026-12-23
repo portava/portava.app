@@ -6,7 +6,7 @@
 import React from 'react';
 import { AppState } from 'react-native';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react-native';
-import { CrewMapSection } from '../CrewMapSection.tsx';
+import { CrewMapSection, OwnCrewShare } from '../CrewMapSection.tsx'; import { CrewSharesInView } from '../CrewSharesInView.tsx';
 import { startLiveShare, stopLiveShare } from '../tripCrewLocation.ts';
 import { useCrewSharing } from '../useCrewSharing.ts';
 import { freshToken } from '../../../../services/apiToken.ts';
@@ -1382,5 +1382,49 @@ describe('what a press could not do is said until Refresh', () => {
     expect(screen.queryByText(/^Could not check your sign-in/)).toBeNull();
     expect(screen.getByText(unchecked)).toBeTruthy();
     expect(screen.getByText('Stop sharing')).toBeTruthy();
+  });
+});
+
+describe('a share that is gone when the trip is looked at again', () => {
+  const ENDED = 'Your location share ended before its time, so nobody can see you through it any more.';
+  /** The removal has stopped the share, and a newer server says that none runs. */
+  const takenOff = () => { reply('not_member', all); ownShare = null; };
+  const show = async (what: React.ReactElement) => { const view = await render(what); await pass(0); return view; };
+
+  it.each(['the crew section', 'the trip screen that shows no trip'])('%s tells somebody who was taken off the trip while they shared', async (where) => {
+    const view = await open();
+    expect(screen.getByText('Stop sharing')).toBeTruthy();
+    takenOff();
+    if (where === 'the crew section') await pass(30_000);
+    else { await view.unmount(); await show(<OwnCrewShare tripId="trip" />); }
+    expect(screen.getByText(ENDED)).toBeTruthy();
+    expect(screen.queryByText('Stop sharing')).toBeNull();
+  });
+
+  it.each(['after their own Stop', 'after the end by the clock', 'who shared nothing', 'whose share could not be read'])('somebody who was taken off the trip %s is not told that it ended early', async (when) => {
+    if (when === 'after the end by the clock') ends = Date.now() + 20_000;
+    if (when === 'who shared nothing') sharing.delete('me');
+    await open();
+    if (when === 'after their own Stop') { await press('Stop sharing'); await pass(0); }
+    takenOff();
+    if (when === 'whose share could not be read') { ownShare = undefined; newer = { ownShareUnread: true }; }
+    await pass(30_000);
+    expect(screen.getByText(/^(Location sharing is for people who have joined this trip|You are not a member of this trip)\./)).toBeTruthy();
+    expect(screen.queryByText(ENDED)).toBeNull();
+  });
+
+  it.each([null, 'lost', 'refused'] as const)('a Stop in Settings is the own Stop: nothing is said to have ended early (its answer: %s)', async (how) => {
+    const view = await open();
+    await view.unmount();
+    const settings = await show(<CrewSharesInView shares={[{ tripId: 'trip', tripTitle: 'Cebu', expiresAt: new Date(ends).toISOString(), secondsRemaining: 3_600 }]} />);
+    nextStop = how;
+    await press('Stop sharing'); await pass(0);
+    expect(stops).toEqual(['me']);
+    expect(screen.queryAllByText('Your location share on your trip “Cebu” was stopped.')).toHaveLength(how ? 0 : 1);
+    expect(screen.queryAllByText('Could not confirm that sharing stopped. It may still be on. Try again.')).toHaveLength(how ? 1 : 0);
+    await settings.unmount();
+    await open();
+    expect(screen.queryByText(ENDED)).toBeNull();
+    expect(screen.queryAllByText('Temporary location sharing')).toHaveLength(how === 'refused' ? 1 : 0);
   });
 });

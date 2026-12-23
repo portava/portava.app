@@ -281,7 +281,7 @@ export async function revokeAccessForMember(
     // fail-open reads in this service that is the one with a physical consequence.
     const { data, error: readError } = await db
       .from("trip_crew_location_sessions")
-      .select("id, trip_id, user_id, status, allowed_member_ids")
+      .select("id, trip_id, user_id, status, allowed_member_ids, expires_at")
       .eq("trip_id", tripId)
       .or(RUNNING_OR_STARTING);
 
@@ -339,7 +339,7 @@ export async function revokeAccessForMember(
     await logEvent(db, tripId, row.user_id, "live_share_stopped", { sessionId: row.id, reason: "removed_member_could_not_be_taken_off" }); unchanged.push(row);
   }
   // A start that was still on its way answers for itself: its sharer was never told that anybody sees them.
-  const ran = (rows: any[]) => rows.filter((row) => row.status === "active").map((row) => ({ id: row.id, trip_id: tripId, user_id: row.user_id }));
+  const ran = (rows: any[]) => rows.filter((row) => row.status === "active").map((row) => ({ id: row.id, trip_id: tripId, user_id: row.user_id, expires_at: row.expires_at }));
   await tellSharersOfEnd(db, ran(alone), "nobody_left"); await tellSharersOfEnd(db, ran(unchanged), "list_not_changed");
 
   if (failedSessionIds.length > 0) {

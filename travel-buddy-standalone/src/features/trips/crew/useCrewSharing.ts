@@ -41,15 +41,18 @@ type Answer = { ok: true; data: { ok?: boolean } } | { ok: false; temporary?: bo
 const howItEnded = (result: Answer) => (result?.ok ? (result.data?.ok === true ? 'done' : 'unclear') : result && !result.temporary && !result.unheard ? 'refused' : 'unclear');
 const isNotMember = (result: Answer) => result?.ok === false && result.code === 'not_member';
 
-async function sendStop(tripId: string, record: SharingRecord): Promise<void> {
+/** Every Stop goes through here, also one that is pressed outside the crew section (CrewSharesInView): a share that the
+ * record saw running and that is gone without a Stop is told as ended by somebody else. */
+export async function sendStop(tripId: string, record: SharingRecord): Promise<Answer> {
   const change = sharing.sent(record, { kind: 'stop' });
   sharing.tell(record);
   const result = await answerWithin(ANSWER_LIMIT_MS, signal => stopLiveShare(tripId, signal), null);
-  if (!record.login.isCurrent()) return;
+  if (!record.login.isCurrent()) return null;
   if (isNotMember(result)) { sharing.stopTurnedAway(record, change); sharing.notMember(record, undefined, moment()); }
   else sharing.ended(record, change, howItEnded(result));
   if (record.stopAgain) { record.stopAgain = false; stopItself(tripId, record, true); }
   sharing.tell(record, true);
+  return result;
 }
 
 /** Stop was the person's last word, but the start may have come after it. `now`: that start has just ended. */
@@ -235,6 +238,8 @@ export function useCrewSharing(tripId: string) {
     : shares.is === 'not_member' ? { notMember: true, until: shares.end?.at, running: shares.running.length > 0, unsure: shares.unsure === true && !held, stopRefused: record.stopRefused } : null;
   const stops = record.changes.filter(c => c.kind === 'stop'), starting = sharing.hasStart(record);
   const stopping = stops.some(sharing.onItsWay), idle = own?.length === 0 && !starting && !stops.length;
+  /** Who was taken off the trip counts on being seen as much as a member does. */
+  const goneOutside = record.sharesNotice === 'ended' && shares.is === 'not_member' && !shares.running.length && !shares.unsure && !starting && !stops.length;
   return {
     prefs: record.prefs, own, unknown, loading, warning, stopping, /** Settings hide this person: true, false, null (could not be checked), or undefined (an older server, or no answer). */ paused: record.paused,
     saving: record.changes.some(c => sharing.isSetting(c) && sharing.onItsWay(c)),
@@ -242,7 +247,7 @@ export function useCrewSharing(tripId: string) {
     /** A request to share may still arrive. */
     startWarning: starting ? (record.stopWanted ? START_STOPPED : START_OPEN) : '',
     stopWarning: signInWarning || (stops.length && !stopping ? 'Could not confirm that sharing stopped. Sharing may still be on. Try again.' : ''),
-    sharesNotice: record.sharesNotice && (record.sharesNotice === 'stop' ? shares.running.length > 0 : idle && shares.is === 'read') ? NOTICES[record.sharesNotice] : '',
+    sharesNotice: record.sharesNotice && (record.sharesNotice === 'stop' ? shares.running.length > 0 : goneOutside || (idle && shares.is === 'read')) ? NOTICES[record.sharesNotice] : '',
     /** Nothing runs, and nothing that was sent can change that. */ idle,
     /** Ghost Mode is on, and no change can have turned it off. */
     ghostSure: record.prefs?.ghostModeEnabled === true && !record.prefsOld && !sharing.unsettled(record).some(c => c.kind === 'ghostModeEnabled'),
