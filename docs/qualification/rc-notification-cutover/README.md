@@ -916,6 +916,14 @@ Nothing is sent with the outgoing account's credentials after sign-out.
   of `app.ts` like every route.
 - A server that gives no key (older) leaves the app as before: one try at
   sign-out, nothing later.
+- Reviewer's point: once the server leaves out a phone whose session ended,
+  a phone that signs in again and whose new registration does not get through
+  would stay silent, help alerts included. The hook therefore tries the
+  registration again (15 s, 1 min, then every 5 min, and on return to the
+  front) until the server confirms it. A build from before this change tries
+  once per sign-in or start, as before; with the server check installed that
+  build can stay silent until its next start. LIMIT, for the rollout: install
+  the migration only when the app version with the retry is the minimum.
 - Tests: `pushDeviceRemoval.test.ts` (10),
   `pushTokenService.signOutUnregister.test.ts` (9 new). The hook's own effect
   is not tested; no phone has run it.

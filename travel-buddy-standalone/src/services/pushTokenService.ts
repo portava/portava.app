@@ -100,6 +100,9 @@ export async function saveDeviceTimezone(
  *   - EXPO_PUBLIC_API_BASE_URL is not set
  *   - The user session cannot be resolved to an access token
  *   - The network request fails (errors are swallowed — registration is best-effort)
+ *
+ * Answers whether the server confirmed the registration, so the caller can try again (D38-1: the server leaves out a
+ * phone whose registering session has ended, so a phone that signed in again must get its registration through).
  */
 export async function savePushToken(
   pushToken: string,
@@ -119,9 +122,9 @@ export async function savePushToken(
      */
     iosTimeSensitive?: boolean;
   },
-): Promise<void> {
+): Promise<boolean> {
   const base = opts?.baseUrl ?? apiBase();
-  if (!base) return;
+  if (!base) return false;
 
   // Resolve auth token — use the injected test provider or the real Supabase session.
   let token: string | null;
@@ -133,14 +136,14 @@ export async function savePushToken(
     token = await freshToken();
   }
 
-  if (!token) return;
+  if (!token) return false;
 
   const doFetch = opts?.fetchImpl ?? fetch;
   const registration = await doFetch(`${base}/api/me/devices`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(await cryptoDeviceHeader(opts)) },
     body: JSON.stringify({ pushToken, platform: 'expo', ...(typeof opts?.iosTimeSensitive === 'boolean' ? { capabilities: { iosTimeSensitive: opts.iosTimeSensitive } } : {}) }),
-  }).catch(() => null); await rememberRegisteredDevice(registration); // TM-social PLAT-F20: sign-out needs this device's row id
+  }).catch(() => null); await rememberRegisteredDevice(registration); return (registration as { ok?: boolean } | null)?.ok === true; // TM-social PLAT-F20: sign-out needs this device's row id
 }
 
 // ── Device unregistration on sign-out — TM-social PLAT-F20 ───────────────────

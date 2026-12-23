@@ -253,6 +253,15 @@ describe('D38-1: a removal that fails at sign-out is finished later, and a resta
     assert.equal(await finishPendingPushRemoval({ baseUrl: 'http://api', fetchImpl: removals(200).fetchImpl }), 'none');
   });
 
+  it('a registration says whether the server confirmed it, so the caller can try again', async () => {
+    assert.equal(await savePushToken('ExponentPushToken[x]', { baseUrl: 'http://api', fetchImpl: fakeFetch(201, { ok: true, deviceId: 'dev-a' }) }), true);
+    assert.equal(await savePushToken('ExponentPushToken[x]', { baseUrl: 'http://api', fetchImpl: fakeFetch(500, { error: 'db_error' }) }), false);
+    const offline = (async () => { throw new Error('offline'); }) as unknown as typeof fetch;
+    assert.equal(await savePushToken('ExponentPushToken[x]', { baseUrl: 'http://api', fetchImpl: offline }), false);
+    _setTestTokenProvider(async () => null);
+    assert.equal(await savePushToken('ExponentPushToken[x]', { baseUrl: 'http://api', fetchImpl: fakeFetch(201, { ok: true, deviceId: 'dev-b' }) }), false);
+  });
+
   it('storage that fails changes no outcome', async () => {
     _setTestRegistrationStore({ get: async () => { throw new Error('keychain locked'); }, set: async () => { throw new Error('keychain locked'); }, clear: async () => { throw new Error('keychain locked'); } });
     await register('dev-9', 'key-9');
