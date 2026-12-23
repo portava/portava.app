@@ -239,6 +239,33 @@ describe('the panel and the network', () => {
     expect((onDrawn.mock.calls.at(-1)![0] as Set<string>).size).toBe(0);
   });
 
+  it('a failed read keeps the statuses of the last answer, "Need help" among them, and can be tried again', async () => {
+    mockedFetch.mockResolvedValueOnce({ ok: true, data: response({ state: 'ACTIVE' }) }).mockResolvedValue({ ok: false, error: 'network' } as any);
+    const view = await render(<CoordinationPanel threadId="t1" refreshKey="m1" />);
+    expect(await screen.findByTestId('telegraph-coordination-panel')).toBeTruthy(); expect(screen.queryByTestId('telegraph-coordination-retry')).toBeNull();
+    await view.rerender(<CoordinationPanel threadId="t1" refreshKey="m2" />);
+    expect(await screen.findByTestId('telegraph-coordination-failed')).toBeTruthy(); expect(screen.queryByTestId('telegraph-coordination-panel')).toBeNull();
+    await fireEvent.press(screen.getByTestId('telegraph-quick-state-NEED_HELP'));
+    expect(mockedQuick).toHaveBeenCalledWith('t1', 'NEED_HELP');
+    await act(async () => {}); // the panel reads again after the call, and fails again
+    expect(screen.getByTestId('telegraph-quick-state-NEED_HELP')).toBeTruthy();
+
+    let finish!: (value: any) => void; mockedFetch.mockClear(); mockedFetch.mockReturnValueOnce(new Promise(done => { finish = done; }));
+    await fireEvent.press(screen.getByTestId('telegraph-coordination-retry')); await fireEvent.press(screen.getByTestId('telegraph-coordination-retry'));
+    expect(mockedFetch).toHaveBeenCalledTimes(1); expect(screen.getByTestId('telegraph-coordination-retry').props.accessibilityState).toEqual({ disabled: true, busy: true });
+    expect(screen.getByTestId('telegraph-quick-state-NEED_HELP')).toBeTruthy();
+    await act(async () => { finish({ ok: true, data: response({ state: 'RETURNING' }) }); });
+    expect(screen.queryByTestId('telegraph-coordination-failed')).toBeNull(); expect(screen.getByTestId('telegraph-coordination-returning')).toBeTruthy();
+  });
+
+  it('a first read that failed knows no status to offer, and can be tried again', async () => {
+    mockedFetch.mockResolvedValueOnce({ ok: false, error: 'network' } as any).mockResolvedValueOnce({ ok: true, data: response({ state: 'ACTIVE' }) });
+    await render(<CoordinationPanel threadId="t1" />);
+    expect(await screen.findByTestId('telegraph-coordination-failed')).toBeTruthy(); expect(screen.queryByTestId(/telegraph-quick-state-/)).toBeNull();
+    await fireEvent.press(screen.getByTestId('telegraph-coordination-retry'));
+    expect(await screen.findByTestId('telegraph-quick-state-NEED_HELP')).toBeTruthy(); expect(screen.queryByTestId('telegraph-coordination-failed')).toBeNull();
+  });
+
   it('R1: the panel tells the screen exactly the open decisions and commitments it draws', async () => {
     const onDrawn = jest.fn();
     const decision = (id: string, resolved: boolean) => ({

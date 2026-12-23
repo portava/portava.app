@@ -358,6 +358,31 @@ function PlanCoordination({
       {stateError}
     </Text>
   ) : null;
+  // Also beside a failed read: the last answer still says which statuses fit, and a call for help must not wait for the next one.
+  const affordances = data?.coordination.state ? STATE_AFFORDANCES[data.coordination.state] : [];
+  const stateChips = affordances.length > 0 ? (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+      {affordances.map((s) => {
+        const busy = s === 'NEED_HELP' ? askingForHelp : stateBusy;
+        return (
+        <Pressable
+          key={s}
+          testID={`telegraph-quick-state-${s}`}
+          accessibilityRole="button"
+          accessibilityLabel={quickStateLabel(s)}
+          accessibilityState={{ disabled: busy, busy }}
+          disabled={busy}
+          onPress={() => void declare(s)}
+          style={[styles.chip, s === 'NEED_HELP' ? styles.chipAttention : null]}
+        >
+          <Text style={[styles.chipText, s === 'NEED_HELP' ? styles.chipTextAttention : null]}>
+            {s === 'NEED_HELP' && busy ? 'Asking for help…' : quickStateLabel(s)}
+          </Text>
+        </Pressable>
+        );
+      })}
+    </ScrollView>
+  ) : null;
   // A failed read draws no panel: an empty coordination panel would say "the
   // plan is not happening", which is a different and wrong statement. It SAYS
   // it could not load (R1) — a person who saw a vote here should not see it
@@ -367,7 +392,13 @@ function PlanCoordination({
     return (
       <View style={styles.wrap} testID="telegraph-coordination-failed">
         <Text style={styles.meta}>Couldn't load plans and votes for this conversation.</Text>
+        {stateChips}
         {stateFailure}
+        <View style={styles.chipRow}>
+          <Pressable testID="telegraph-coordination-retry" accessibilityRole="button" accessibilityLabel="Try to load plans and votes again" accessibilityState={{ disabled: loading, busy: loading }} disabled={loading} onPress={() => void load()} style={styles.chip}>
+            <Text style={styles.chipText}>{loading ? 'Loading…' : 'Try again'}</Text>
+          </Pressable>
+        </View>
       </View>
     );
   }
@@ -431,8 +462,6 @@ function PlanCoordination({
   ) : null;
 
   const planUnread = c.planKnown === false ? <View style={styles.wrap} testID="telegraph-coordination-plan-unread"><Text style={styles.meta}>Couldn't load plans for this conversation.</Text></View> : null; if (!c.coordinating && !hasDecisionsOrCommitments) return planUnread || stateFailure ? <>{closeoutCard}{planUnread}{stateFailure ? <View style={styles.wrap}>{stateFailure}</View> : null}</> : closeoutCard;
-
-  const affordances = c.state ? STATE_AFFORDANCES[c.state] : [];
 
   return (
     <>
@@ -543,29 +572,7 @@ function PlanCoordination({
         </View>
       ) : null}
 
-      {affordances.length > 0 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-          {affordances.map((s) => {
-            const busy = s === 'NEED_HELP' ? askingForHelp : stateBusy;
-            return (
-            <Pressable
-              key={s}
-              testID={`telegraph-quick-state-${s}`}
-              accessibilityRole="button"
-              accessibilityLabel={quickStateLabel(s)}
-              accessibilityState={{ disabled: busy, busy }}
-              disabled={busy}
-              onPress={() => void declare(s)}
-              style={[styles.chip, s === 'NEED_HELP' ? styles.chipAttention : null]}
-            >
-              <Text style={[styles.chipText, s === 'NEED_HELP' ? styles.chipTextAttention : null]}>
-                {s === 'NEED_HELP' && busy ? 'Asking for help…' : quickStateLabel(s)}
-              </Text>
-            </Pressable>
-            );
-          })}
-        </ScrollView>
-      ) : null}
+      {stateChips}
       {stateFailure}
 
       {c.quickStates.length > 0 ? (
