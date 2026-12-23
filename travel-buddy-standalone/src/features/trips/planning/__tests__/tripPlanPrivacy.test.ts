@@ -127,8 +127,7 @@ describe('plan privacy scope on the client (TR116)', () => {
     const { sendTripWrite, writeFailureText } = await import('../../shared/tripApi.ts');
     respond = () => json(500, { error: 'db_error', message: 'Trip kernel unavailable', reason: 'TRIP_KERNEL_UNAVAILABLE' });
     const lost = await sendTripWrite('POST', '/api/trips/trip-1/cancel');
-    assert.equal(lost.state, 'unavailable');
-    assert.ok(lost.state !== 'done');
+    assert.ok(lost.state === 'unavailable');
     assert.match(writeFailureText(lost), /could not confirm/);
     assert.match(writeFailureText(lost), /Trip kernel unavailable/);
     assert.doesNotMatch(writeFailureText(lost), /not saved/i);
@@ -143,16 +142,16 @@ describe('plan privacy scope on the client (TR116)', () => {
     try {
       let signal: AbortSignal | null | undefined;
       respond = (_url, _method, given) => { signal = given; return new Promise<Response>(() => {}); };
-      let result: Awaited<ReturnType<Mod['setPlanItemPrivacyScope']>> | undefined;
-      const write = mod.setPlanItemPrivacyScope('trip-1', 'p1', 'private').then((r) => { result = r; });
+      const results: Array<Awaited<ReturnType<Mod['setPlanItemPrivacyScope']>>> = [];
+      const write = mod.setPlanItemPrivacyScope('trip-1', 'p1', 'private').then((r) => { results.push(r); });
       for (let i = 0; i < 20; i++) await Promise.resolve();
       mock.timers.tick(mod.SCOPE_WRITE_LIMIT_MS - 1);
       for (let i = 0; i < 20; i++) await Promise.resolve();
-      assert.equal(result, undefined);
+      assert.equal(results.length, 0);
       assert.equal(signal?.aborted, false);
       mock.timers.tick(1);
       await write;
-      assert.equal(result?.state, 'unavailable');
+      assert.deepEqual(results.map((r) => r.state), ['unavailable']);
       assert.equal(signal?.aborted, true);
     } finally { mock.timers.reset(); }
   });
