@@ -5,7 +5,7 @@ import {Button} from '../../eventMenu/controls.tsx';
 import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
 import {displayAmount} from '../../eventMenu/api.ts';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
-import {fetchOwnedApi} from '../../../services/ownedApiRequest.ts';
+import {fetchOwnedApi, requestNotSent} from '../../../services/ownedApiRequest.ts';
 
 const id = z.string().uuid();
 const n = z.number().int().nonnegative().safe();
@@ -99,7 +99,7 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false
             const said=z.object({reason:z.literal('already_charged')}).safeParse(await Promise.resolve().then(()=>saved.json()).catch(()=>null));
             notice=said.success ? 'This payment was already charged, so it cannot be withdrawn. Only a refund can return the money.' : 'The fare decision was refused. Review the current details.';
           }
-        } catch {notice='The reply was interrupted. Check the recorded status below.';}
+        } catch(error) {notice=requestNotSent(error) ? 'Your request was not sent, so nothing was changed. Check the recorded status below before trying again.' : 'The reply was interrupted. Check the recorded status below.';}
       }
       if(!owner.isCurrent()) return;
       const search=requestedPage?'?'+new URLSearchParams(requestedPage).toString():'';

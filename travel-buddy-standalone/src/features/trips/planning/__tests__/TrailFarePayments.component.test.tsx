@@ -6,7 +6,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { captureMessagingOwnerRequest } from '../../../../services/messagingOwnerRequest.ts';
-import { fetchOwnedApi } from '../../../../services/ownedApiRequest.ts';
+import { fetchOwnedApi, RequestNotSentError } from '../../../../services/ownedApiRequest.ts';
 import { noteDiscoveryViewer } from '../../../../services/discoveryViewerScope.ts';
 import { TripFareFollowup, TrailFarePayments } from '../TrailFarePayments.tsx';
 
@@ -28,6 +28,7 @@ const writes = () => call.mock.calls.filter(([, o]) => o?.method === 'POST').map
 const reads = () => call.mock.calls.filter(([, o]) => o?.method !== 'POST').length;
 const button = (name: string | RegExp) => screen.findByRole('button', { name });
 const PAY = 'Pay held fare USD 12.00', HISTORY = 'My fare payment history', LOST = 'The reply was interrupted. Check the recorded status below.';
+const UNSENT = 'Your request was not sent, so nothing was changed. Check the recorded status below before trying again.';
 const pay = { action: 'capture', instruction: held.id };
 /** Two taps before the screen can render the first. */
 const twice = (on: Parameters<typeof fireEvent.press>[0]) => act(async () => { void fireEvent.press(on); void fireEvent.press(on); });
@@ -82,6 +83,25 @@ it('a lost reply reads the record first, and offers Pay again only when the reco
   call.mockResolvedValueOnce(ok(held) as never);
   await fireEvent.press(await button(HISTORY));
   expect(await button(PAY)).toBeTruthy();
+  expect(writes()).toEqual([pay]);
+});
+
+it('a payment that was never sent says so, is not sent again by itself, and can be paid after the read', async () => {
+  await open(held);
+  call.mockRejectedValueOnce(new RequestNotSentError('Request timed out. Try again.')).mockResolvedValueOnce(ok(held) as never);
+  await fireEvent.press(await button(PAY));
+  expect(await screen.findByText(UNSENT)).toBeTruthy();
+  expect(screen.queryByText(LOST)).toBeNull();
+  expect(await button(PAY)).toBeTruthy();
+  expect(writes()).toEqual([pay]);
+});
+
+it('when a payment was never sent and the read after it fails, nothing can be paid until a read succeeds', async () => {
+  await open(held);
+  call.mockRejectedValueOnce(new RequestNotSentError('Request timed out. Try again.')).mockRejectedValueOnce(new Error('offline'));
+  await fireEvent.press(await button(PAY));
+  await screen.findByText(/Current fare details are unavailable/);
+  expect(screen.queryByRole('button', { name: PAY })).toBeNull();
   expect(writes()).toEqual([pay]);
 });
 
