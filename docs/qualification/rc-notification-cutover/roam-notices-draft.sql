@@ -7,7 +7,7 @@
 -- group are told that it stopped.
 --
 -- It installs ON TOP of Codex's rehearsal fixtures, which it does not change:
---   src/test/db/fixtures/bookingRoamExpiryRehearsal.sql    (roam_core_jobs.enqueued_at, roam_end_unsubmitted)
+--   src/test/db/fixtures/bookingRoamExpiryRehearsal.sql    (roam_core_jobs.enqueued_at, unsent_reason, roam_end_unsubmitted)
 --   src/test/db/fixtures/bookingPairedExpiryRehearsal.sql  (trail_mixed_recoveries.stopped_for) (required)
 -- Migrations 4253, 4257 and 4391 are not edited: the reader is patched in place,
 -- the way 4391 patches its functions, and the patch refuses to install when the
@@ -17,7 +17,7 @@
 --   hosts_changed          the hosts of an outing changed and an admitted group must confirm again
 --   request_expired        to the sender: the request to join was not sent within its 15 minutes
 --   request_revoked        to the sender: the hosts or the trip's coordinator changed before it was sent
---                          (written only where the reason is stored: a paired request)
+--                          (written only where the reason is stored)
 --   request_unfinished     to the sender: the request ended unsent and the reason is not stored (review N71)
 --   request_review         to the sender: a paired request stopped after something had already happened
 --   group_request_stopped  to the other members of the group, for all three reasons
@@ -45,6 +45,16 @@ BEGIN
    WHERE attrelid='public.trail_mixed_recoveries'::regclass
      AND attname='stopped_for' AND NOT attisdropped AND atttypid='text'::regtype) THEN
    RAISE EXCEPTION 'roam_notices_require_paired_expiry';
+ END IF;
+ IF NOT EXISTS (SELECT FROM pg_catalog.pg_attribute
+   WHERE attrelid='public.roam_core_jobs'::regclass
+     AND attname='unsent_reason' AND NOT attisdropped AND atttypid='text'::regtype) THEN
+   RAISE EXCEPTION 'roam_notices_require_unsent_reason';
+ END IF;
+ IF NOT EXISTS (SELECT FROM pg_catalog.pg_attribute
+   WHERE attrelid='public.trail_mixed_recoveries'::regclass
+     AND attname='roam_approval_reset' AND NOT attisdropped AND atttypid='boolean'::regtype) THEN
+   RAISE EXCEPTION 'roam_notices_require_approval_reset_evidence';
  END IF;
 END $prerequisite$;
 
@@ -135,24 +145,13 @@ BEGIN
 END $stopped$;
 REVOKE ALL ON FUNCTION public.roam_notify_stopped(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 
--- A request that is not paired with a payment stores no reason (review N71).
--- A job that left 'queued' for 'needs_review' without a receipt was ended by
--- roam_end_unsubmitted (Codex's fixture) OR by a worker that was refused, which
--- also leaves no receipt: the same coordinator renewed ends that way, with every
--- approval still standing. So this trigger never says "revoked".
---  * "expired" only when the 15 minutes are over AND no worker held the job:
---    that is the claim function ending it before it leases it.
---  * everything else is 'unknown': the neutral notice, which claims neither a
---    reason nor that nothing was requested.
--- The exact repair is Codex's: roam_end_unsubmitted is told why and passes it on
--- (PERFORM public.roam_notify_stopped(operation, reason)); then this trigger goes.
+-- N71. Use the decision recorded by the operation that actually stopped the job.
+-- Refused workers do not establish why. Never infer a reason from the clock.
 CREATE FUNCTION public.roam_notice_unsent_job() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $unsent$
-DECLARE enqueued timestamptz := (to_jsonb(NEW)->>'enqueued_at')::timestamptz;
 BEGIN
  IF EXISTS(SELECT FROM public.trail_mixed_recoveries m WHERE m.roam=NEW.operation) THEN RETURN NULL; END IF; -- the pair says why itself
- PERFORM public.roam_notify_stopped(NEW.operation,
-   CASE WHEN OLD.lease IS NULL AND (enqueued IS NULL OR enqueued+interval '15 minutes'<=clock_timestamp()) THEN 'expired' ELSE 'unknown' END);
+ PERFORM public.roam_notify_stopped(NEW.operation,coalesce(NEW.unsent_reason,'unknown'));
  RETURN NULL;
 END $unsent$;
 REVOKE ALL ON FUNCTION public.roam_notice_unsent_job() FROM PUBLIC,anon,authenticated,service_role;
@@ -164,7 +163,10 @@ CREATE TRIGGER roam_notice_unsent_job AFTER UPDATE OF state ON public.roam_core_
 CREATE FUNCTION public.roam_notice_stopped_pair() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $pair$
 BEGIN
- PERFORM public.roam_notify_stopped((to_jsonb(NEW)->>'roam')::uuid,to_jsonb(NEW)->>'stopped_for');
+ -- A Buddy contract change or renewal after lapse can leave Roam consent intact.
+ PERFORM public.roam_notify_stopped(NEW.roam,
+   CASE WHEN NEW.stopped_for='revoked' AND NEW.roam_approval_reset IS NOT TRUE
+        THEN 'unknown' ELSE NEW.stopped_for END);
  RETURN NULL;
 END $pair$;
 REVOKE ALL ON FUNCTION public.roam_notice_stopped_pair() FROM PUBLIC,anon,authenticated,service_role;

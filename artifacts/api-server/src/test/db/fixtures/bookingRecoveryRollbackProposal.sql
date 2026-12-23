@@ -40,7 +40,7 @@ DECLARE src text; n bigint;
 BEGIN
  -- Order: this script removes all three layers, so all three must be there, and nobody may have
  -- amended the co-host function since the proposal (restoring over an amendment would lose it).
- IF to_regprocedure('public.roam_end_unsubmitted(uuid)') IS NULL
+ IF to_regprocedure('public.roam_end_unsubmitted(uuid,text)') IS NULL
     OR to_regprocedure('public.rab_expire_standalone_hold()') IS NULL
     OR to_regprocedure('public.roam_review_changed_hosts()') IS NULL
  THEN RAISE EXCEPTION 'booking_recovery_rollback_refused'
@@ -100,10 +100,10 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.roam_core_claim(uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.roam_core_claim(uuid,uuid) TO service_role;
-DROP FUNCTION public.roam_end_unsubmitted(uuid);
+DROP FUNCTION public.roam_end_unsubmitted(uuid,text);
 -- Reapplying the forward change adds this column again, empty, and its installation step then closes
 -- whatever is queued: an enqueue time is never invented.
-ALTER TABLE public.roam_core_jobs DROP COLUMN enqueued_at;
+ALTER TABLE public.roam_core_jobs DROP COLUMN enqueued_at, DROP COLUMN unsent_reason;
 
 -- 3. Layer 1: the Buddy release triggers and their functions.
 DROP TRIGGER rab_expire_standalone_hold ON public.rent_buddy_bookings;

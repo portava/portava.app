@@ -131,12 +131,22 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
     assert.deepEqual(await seenBy(s), { booker: [], guest: [], outsider: [] });
   });
 
-  it("the trip's coordinator is taken away before the request was sent: no stored reason, so the sender gets the neutral notice and the other member 'stopped'", async () => {
+  it("the trip's coordinator is taken away before the request was sent: the sender gets the reason and the other member 'stopped'", async () => {
     await flag(true);
     const s = await r.stop();
     await w.root.all("DELETE FROM public.roam_trip_coordinators WHERE trip=$1", [s.trip]);
-    assert.deepEqual(await written(s), ["booker:request_unfinished", "guest:group_request_stopped"]);
-    assert.deepEqual(await seenBy(s), { booker: ["request_unfinished"], guest: ["group_request_stopped"], outsider: [] });
+    assert.deepEqual(await written(s), ["booker:request_revoked", "guest:group_request_stopped"]);
+    assert.deepEqual(await seenBy(s), { booker: ["request_revoked"], guest: ["group_request_stopped"], outsider: [] });
+  });
+
+  it("N71 coordinator removal after the deadline but before claim requires new approvals, not a simple retry", async () => {
+    await flag(true);
+    const s = await r.stop();
+    await age(w, "roam_core_jobs", "operation=$1", [s.operation], 16 * MINUTE);
+    await w.root.all("DELETE FROM public.roam_trip_coordinators WHERE trip=$1", [s.trip]);
+    assert.deepEqual((await s.durable()).consented, []);
+    assert.deepEqual(await written(s), ["booker:request_revoked", "guest:group_request_stopped"]);
+    assert.deepEqual(await seenBy(s), { booker: ["request_revoked"], guest: ["group_request_stopped"], outsider: [] });
   });
 
   it("review N71: the same coordinator is renewed and the worker is refused; every approval stands, and nobody is told that hosts or coordinator changed", async () => {
@@ -153,7 +163,7 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
     const over = await r.stop(), retired = await r.stop();
     for (const s of [over, retired]) {
       await w.root.all("DELETE FROM public.roam_trip_coordinators WHERE trip=$1", [s.trip]);
-      assert.deepEqual(await seenBy(s), { booker: ["request_unfinished"], guest: ["group_request_stopped"], outsider: [] });
+      assert.deepEqual(await seenBy(s), { booker: ["request_revoked"], guest: ["group_request_stopped"], outsider: [] });
     }
     await age(w, "roam_occurrences", "id=$1", [over.outing], 400 * 24 * 60 * MINUTE);
     assert.equal(await w.root.one<boolean>("SELECT ends_at<=clock_timestamp() FROM public.roam_occurrences WHERE id=$1", [over.outing]), true);
@@ -162,11 +172,11 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
     assert.deepEqual(await seenBy(retired), { booker: [], guest: [], outsider: [] });
   });
 
-  it("the hosts change before the group was admitted: the unsent request gets the neutral notice, and nobody is asked to confirm a place they do not have", async () => {
+  it("the hosts change before the group was admitted: the sender is told to renew approvals without a separate hosts notice a place they do not have", async () => {
     await flag(true);
     const s = await r.stop();
     await cohosts(s).add(s.outsider);
-    assert.deepEqual(await written(s), ["booker:request_unfinished", "guest:group_request_stopped"]);
+    assert.deepEqual(await written(s), ["booker:request_revoked", "guest:group_request_stopped"]);
   });
 
   it("the hosts change after the group was admitted: every member is told to confirm again, also after only one has approved; once confirmed the notice goes and a later meeting move does not bring it back", async () => {
@@ -362,6 +372,11 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
       ["expired", "request_expired", "16 minutes", "", ""],
       ["revoked", "request_revoked", "1 minute", "", `UPDATE roam_trip_coordinators SET expires_at=now() WHERE trip='${trip}';
         UPDATE roam_trip_coordinators SET expires_at='2030-01-01' WHERE trip='${trip}';`],
+      ["revoked", "request_unfinished", "1 minute", "",
+        `UPDATE rab_source_contracts SET enabled=false WHERE subject='${booker}' AND kind='coordinator';`],
+      ["revoked", "request_unfinished", "1 minute",
+        `UPDATE roam_trip_coordinators SET expires_at=now()-interval '1 minute' WHERE trip='${trip}';`,
+        `UPDATE roam_trip_coordinators SET expires_at='2030-01-01' WHERE trip='${trip}';`],
       ["reconciliation", "request_review", "16 minutes", `UPDATE trail_mixed_recoveries SET roam_dispatch_claim=gen_random_uuid() WHERE id='${next.id}';`, ""],
     ];
     for (const [reason, topic, age_, change, revoke] of cases) {

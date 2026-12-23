@@ -1,10 +1,11 @@
 -- Transaction-only rehearsal for paired jobs. Never infer an original enqueue
 -- time from due, which is rewritten for every lease.
 ALTER TABLE public.trail_mixed_recoveries ADD COLUMN enqueued_at timestamptz,
+ ADD COLUMN roam_approval_reset boolean NOT NULL DEFAULT false,
  ADD COLUMN stopped_for text CHECK (stopped_for IN ('expired','revoked','reconciliation'));
 ALTER TABLE public.trail_mixed_recoveries ALTER COLUMN enqueued_at SET DEFAULT clock_timestamp();
 
-CREATE FUNCTION public.trail_stop_pair(target uuid,revoked boolean DEFAULT false) RETURNS boolean
+CREATE FUNCTION public.trail_stop_pair(target uuid,revoked boolean DEFAULT false,reset_approval boolean DEFAULT false) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $stop$
 DECLARE x public.trail_mixed_recoveries; a public.rab_owner_operations; b public.rent_buddy_bookings;
  j public.roam_core_jobs; l public.roam_trip_links; facts jsonb; untouched boolean; expired boolean;
@@ -47,10 +48,11 @@ BEGIN
    DELETE FROM public.roam_delegations WHERE link=j.link AND principal=j.principal AND review=j.review;
  END IF;
  UPDATE public.trail_mixed_recoveries SET status='review_required',lease=NULL,due='infinity',
+   roam_approval_reset=revoked AND reset_approval AND untouched IS TRUE,
    stopped_for=CASE WHEN revoked AND untouched IS TRUE THEN 'revoked' WHEN expired AND untouched IS TRUE THEN 'expired' ELSE 'reconciliation' END WHERE id=x.id;
  RETURN true;
 END $stop$;
-REVOKE ALL ON FUNCTION public.trail_stop_pair(uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.trail_stop_pair(uuid,boolean,boolean) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Keep terminal evidence even when the ordinary claim function runs again.
 CREATE FUNCTION public.trail_pair_clock() RETURNS trigger
@@ -110,20 +112,21 @@ $claim$;
 -- authority must decide both sides while their original evidence is available.
 CREATE FUNCTION public.trail_pair_revoke() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $revoke$
-DECLARE target uuid;
+DECLARE target uuid; decision_time timestamptz:=clock_timestamp(); renew boolean;
 BEGIN
  IF TG_TABLE_NAME='roam_trip_coordinators' THEN
    IF TG_OP='UPDATE' AND NEW.principal=OLD.principal AND NEW.trip=OLD.trip
-      AND OLD.expires_at>clock_timestamp() AND NEW.expires_at>=OLD.expires_at THEN RETURN NULL; END IF;
+      AND OLD.expires_at>decision_time AND NEW.expires_at>=OLD.expires_at THEN RETURN NULL; END IF;
+   renew:=TG_OP='UPDATE' AND NEW.principal=OLD.principal AND NEW.trip=OLD.trip
+     AND OLD.expires_at<=decision_time;
    FOR target IN SELECT id FROM public.trail_mixed_recoveries WHERE trip=OLD.trip AND principal=OLD.principal
      AND status<>'completed' AND stopped_for IS NULL ORDER BY id LOOP
-     PERFORM public.trail_stop_pair(target,true);
+     PERFORM public.trail_stop_pair(target,true,NOT renew);
    END LOOP;
    -- The members approved the earlier coordinator. A renewal after the permission
    -- ran out keeps their approval; a sent request belongs to the admission owner.
    -- Links of pairs that stopped earlier are included. The pair is locked first.
-   IF TG_OP='UPDATE' AND NEW.principal=OLD.principal AND NEW.trip=OLD.trip
-      AND OLD.expires_at<=clock_timestamp() THEN RETURN NULL; END IF;
+   IF renew THEN RETURN NULL; END IF;
    FOR target IN SELECT DISTINCT l.id FROM public.trail_mixed_recoveries x
      JOIN public.roam_core_jobs j ON j.operation=x.roam JOIN public.roam_trip_links l ON l.id=j.link
      WHERE x.trip=OLD.trip AND l.receipt IS NULL AND l.retired_by_request IS NULL ORDER BY l.id LOOP

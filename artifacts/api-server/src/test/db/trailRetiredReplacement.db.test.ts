@@ -270,7 +270,7 @@ it("missing Roam evidence or a changed price cannot authorize automatic release"
 it("the paired cutover function cannot be invoked directly by a client or worker", {skip: !HAVE_DB}, () => {
   assert.deepEqual(exec(`BEGIN;
     ${pairedExpiry}
-    SELECT role_name,has_function_privilege(role_name,'public.trail_stop_pair(uuid,boolean)','EXECUTE')
+    SELECT role_name,has_function_privilege(role_name,'public.trail_stop_pair(uuid,boolean,boolean)','EXECUTE')
     FROM unnest(ARRAY['anon','authenticated','service_role']) role_name;
     ROLLBACK;`), ["anon|f","authenticated|f","service_role|f"]);
 });

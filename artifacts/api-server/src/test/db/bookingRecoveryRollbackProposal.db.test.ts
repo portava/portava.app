@@ -55,6 +55,7 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
       'roam_refuse_late_submission','roam_end_removed_permission','roam_end_unsubmitted','rab_expire_standalone_hold','rab_retire_cancelled_holds','rab_retire_coordinator_holds')),
     'triggers', (SELECT count(*)::int FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('roam_review_changed_hosts','roam_close_expired_review',
       'roam_refuse_late_submission','roam_end_removed_permission','rab_expire_standalone_hold','rab_retire_cancelled_holds','rab_retire_coordinator_holds')),
+    'reason', EXISTS(SELECT FROM information_schema.columns WHERE table_schema='public' AND table_name='roam_core_jobs' AND column_name='unsent_reason'),
     'column', EXISTS(SELECT FROM information_schema.columns WHERE table_schema='public' AND table_name='roam_core_jobs' AND column_name='enqueued_at'))`);
   const claim = () => w.root.one<Json>(`SELECT jsonb_build_object('text',prosrc,'grants',proacl::text,'definer',prosecdef,'settings',proconfig::text)
     FROM pg_proc WHERE oid='public.roam_core_claim(uuid,uuid)'::regprocedure`);
@@ -72,7 +73,7 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
   const jobs = async (s: Stop) => (await s.durable()).jobs.map((j) => j.state);
 
   it("1. before: the release as it is lets a co-host change, an old job and a lapsed hold pass", async () => {
-    assert.deepEqual(await installed(), { functions: 0, triggers: 0, column: false });
+    assert.deepEqual(await installed(), { functions: 0, triggers: 0, reason: false, column: false });
     claimBefore = await claim();
     // A co-host joins after the party was admitted: nothing asks the party again.
     const s = await r.stop();
@@ -97,7 +98,7 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
     lapsed = await heldAndLapsed(660);
     const before = await admitted.durable();
     await forward();
-    assert.deepEqual(await installed(), { functions: 8, triggers: 7, column: true });
+    assert.deepEqual(await installed(), { functions: 8, triggers: 7, reason: true, column: true });
     // Installing a second time changes nothing in the proposal's own layer.
     await reinstallHostFunction();
     const f = await x.facts(admitted), now = await admitted.durable();
@@ -124,11 +125,11 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
     await r.killedAt(leased, "roam_core_claim", "after");
     assert.deepEqual((await leased.durable()).jobs.map((j) => [j.state, j.leased]), [["queued", true]]);
     await assert.rejects(rollback(), REFUSED);
-    assert.deepEqual(await installed(), { functions: 8, triggers: 7, column: true });
+    assert.deepEqual(await installed(), { functions: 8, triggers: 7, reason: true, column: true });
     // Fed to plain psql, which goes on after an error, the refusal still stops everything: the script is its own transaction.
     const plain = spawnSync("psql", ["-X", "-q", "-At", w.url], { input: fixture("bookingRecoveryRollbackProposal"), encoding: "utf8", timeout: 60_000 });
     assert.match(plain.stderr, /booking_recovery_rollback_refused/);
-    assert.deepEqual(await installed(), { functions: 8, triggers: 7, column: true });
+    assert.deepEqual(await installed(), { functions: 8, triggers: 7, reason: true, column: true });
     // The worker is gone for good and its lease runs out. The job it held is still queued.
     await leased.leaseDue();
     // Another worker died while its request was with the admission owner: the request was made, the job does not know.
@@ -138,7 +139,7 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
     await sent.leaseDue();
     assert.deepEqual(await jobs(sent), ["queued"]);
     await assert.rejects(rollback(), REFUSED);
-    assert.deepEqual(await installed(), { functions: 8, triggers: 7, column: true });
+    assert.deepEqual(await installed(), { functions: 8, triggers: 7, reason: true, column: true });
     assert.deepEqual([await jobs(leased), await jobs(sent)], [["queued"], ["queued"]]);
     // One worker pass reconciles it on its receipt. Nothing is requested twice.
     assert.equal(await x.dispatch(sent), "submitted");
@@ -150,7 +151,7 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
   it("5. the rollback refuses when the co-host function is not the proposed one", async () => {
     await w.root.all(`CREATE OR REPLACE FUNCTION public.roam_review_changed_hosts() RETURNS trigger LANGUAGE plpgsql AS $$ /* admitted_party_reconfirmation */ BEGIN RETURN NEW; END $$`);
     await assert.rejects(rollback(), REFUSED);
-    assert.deepEqual(await installed(), { functions: 8, triggers: 7, column: true });
+    assert.deepEqual(await installed(), { functions: 8, triggers: 7, reason: true, column: true });
     await reinstallHostFunction();
   });
 
@@ -158,7 +159,7 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
     const overdue = await heldAndLapsed(660), inside = await heldAndLapsed(300);
     const party = await x.facts(admitted), consented = (await admitted.durable()).consented;
     await rollback();
-    assert.deepEqual(await installed(), { functions: 0, triggers: 0, column: false });
+    assert.deepEqual(await installed(), { functions: 0, triggers: 0, reason: false, column: false });
     assert.deepEqual(await claim(), claimBefore);
     // The job a dead worker left queued is closed for review, not handed back to the old rules.
     assert.deepEqual(await jobs(staleJob), ["needs_review"]);
@@ -193,7 +194,7 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
     const meanwhile = await r.stop(), party = await r.stop();
     await x.admit(party);
     await forward();
-    assert.deepEqual(await installed(), { functions: 8, triggers: 7, column: true });
+    assert.deepEqual(await installed(), { functions: 8, triggers: 7, reason: true, column: true });
     assert.deepEqual(await jobs(meanwhile), ["needs_review"]);
     assert.equal(await meanwhile.request(), null);
     await x.cohosts(party).add(party.outsider);
@@ -204,7 +205,7 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
     await x.once(meanwhile);
     // And it rolls back a second time.
     await rollback();
-    assert.deepEqual(await installed(), { functions: 0, triggers: 0, column: false });
+    assert.deepEqual(await installed(), { functions: 0, triggers: 0, reason: false, column: false });
     assert.deepEqual(await claim(), claimBefore);
   });
 });

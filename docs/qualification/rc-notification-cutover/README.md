@@ -1021,7 +1021,7 @@ any Roam activity topic today, and none is added here.
 |---|---|---|---|
 | `hosts_changed` | every member of an admitted group that must confirm again | Hosts changed: confirm again | The hosts of this outing changed. Everyone in your group must confirm again. The outing allows a limited time for this; after it your group is no longer on the outing. |
 | `request_expired` | the sender | Request not sent | Your request to join was not sent in time, so nothing was requested or charged. Send it again from your trip. |
-| `request_revoked` | the sender, only where the reason is stored (a paired request) | Request stopped | The hosts or your trip's coordinator changed before your request was sent, so nothing was requested or charged. Everyone in your group needs to approve again. |
+| `request_revoked` | the sender, only where the reason is stored | Request stopped | The hosts or your trip's coordinator changed before your request was sent, so nothing was requested or charged. Everyone in your group needs to approve again. |
 | `request_review` | the sender | Request needs a check | Your request to join stopped part-way and we could not confirm how it ended. Do not send it again yet. Check the outing and your payment in your trip; if something is wrong, contact support. |
 | `request_unfinished` | the sender, where no reason is stored | Request not completed | Your request to join was not completed. Open the outing to see where it stands before you send it again. |
 | `group_request_stopped` | the other members, for every reason | Group request stopped | Your group's request to join this outing was stopped. Open the outing to see whether you need to approve again. |
@@ -1050,16 +1050,13 @@ Open, and said plainly:
   all three enabled triggers and exercises the paired path without reinstalling
   the draft. The revised cases still need a GitHub run. Keep that order when
   numbering the migrations.
-- A request without a payment carries no stored reason, and a refused worker
-  ends it the same way as a removed coordinator (review N71). The draft says
-  "not sent in time" only when the 15 minutes are over and no worker held the
-  job; every other case gets the neutral "Request not completed", which names
-  no reason and does not claim that nothing was requested. The exact repair is
-  Codex's: `roam_end_unsubmitted` is told why and passes it on.
-- If the coordinator is removed after the 15 minutes but before a worker looks
-  at the job, the sender reads "not sent in time, send it again", although the
-  members' approvals are needed again. It goes away when Codex passes the
-  reason.
+- N71 now records the standalone stop reason in the same update that ends
+  the job. A coordinator removal before claim requires fresh approvals even
+  after the deadline. A worker refusal without an established reason stays
+  neutral. Paired revocations tell the sender to renew approvals only when
+  the stop also resets Roam consent. A Buddy contract change or renewal after
+  lapse alone uses the neutral wording. These cases and rollback still need
+  GitHub database evidence.
 - A job that ends as `fenced` tells nobody (review N76).
 - The [N77 inverse](roam-notices-rollback-fixture.sql) is restricted to the isolated test clone. It removes the six draft topics and restores only the two edits to the reader. Restoring the old 4257 definition directly would undo the 4343 membership check. Hosted replay and a deployment rollback remain pending.
 - A member's own withdrawal that puts the group on hold is not driven by a

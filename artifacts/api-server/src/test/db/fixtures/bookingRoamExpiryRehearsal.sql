@@ -1,8 +1,9 @@
 -- Disposable standalone coordinator rehearsal. Paired jobs have a different owner.
-ALTER TABLE public.roam_core_jobs ADD COLUMN enqueued_at timestamptz;
+ALTER TABLE public.roam_core_jobs ADD COLUMN enqueued_at timestamptz,
+ ADD COLUMN unsent_reason text CHECK (unsent_reason IN ('expired','revoked'));
 ALTER TABLE public.roam_core_jobs ALTER COLUMN enqueued_at SET DEFAULT clock_timestamp();
 
-CREATE FUNCTION public.roam_end_unsubmitted(target uuid) RETURNS boolean
+CREATE FUNCTION public.roam_end_unsubmitted(target uuid,stop_reason text DEFAULT NULL) RETURNS boolean
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $end$
 DECLARE j public.roam_core_jobs; l public.roam_trip_links; answer jsonb;
 BEGIN
@@ -17,10 +18,12 @@ BEGIN
    answer:=public.roam_coordinate(l.booker,l.id,'undelegate','{}');
    IF answer IS DISTINCT FROM '{"delegated":false}'::jsonb THEN RAISE EXCEPTION 'grant_withdrawal_failed'; END IF;
  END IF;
- UPDATE public.roam_core_jobs SET state='needs_review',lease=NULL WHERE operation=target;
+ UPDATE public.roam_core_jobs SET state='needs_review',lease=NULL,
+   unsent_reason=CASE WHEN l.receipt IS NULL AND j.receipt IS NULL THEN stop_reason END
+ WHERE operation=target;
  RETURN true;
 END $end$;
-REVOKE ALL ON FUNCTION public.roam_end_unsubmitted(uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.roam_end_unsubmitted(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 
 -- A missing original enqueue time cannot be inferred from a renewable lease.
 DO $cutover$
@@ -41,7 +44,7 @@ BEGIN
  ORDER BY c.due,c.operation LIMIT 1 FOR UPDATE OF l,c SKIP LOCKED;
  IF NOT FOUND OR EXISTS(SELECT FROM public.trail_mixed_recoveries m WHERE m.roam=j.operation) THEN RETURN '{}'; END IF;
  IF j.enqueued_at IS NULL OR j.enqueued_at+interval '15 minutes'<=clock_timestamp() THEN
-   IF public.roam_end_unsubmitted(j.operation) THEN RETURN '{}'; END IF;
+   IF public.roam_end_unsubmitted(j.operation,CASE WHEN j.enqueued_at IS NOT NULL THEN 'expired' END) THEN RETURN '{}'; END IF;
  END IF;
  UPDATE public.roam_core_jobs SET lease=claim,due=clock_timestamp()+interval '30 seconds' WHERE operation=j.operation;
  RETURN jsonb_build_object('operation',j.operation,'review',j.review,'link',j.link);
@@ -52,19 +55,22 @@ END $claim$;
 -- also one the booker had not handed over. A plain renewal keeps them.
 CREATE FUNCTION public.roam_end_removed_permission() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $revoke$
-DECLARE j record;
+DECLARE j record; decision_time timestamptz:=clock_timestamp();
 BEGIN
  IF TG_OP='UPDATE' AND OLD.trip=NEW.trip AND OLD.principal=NEW.principal
-    AND OLD.expires_at>clock_timestamp() AND NEW.expires_at>=OLD.expires_at THEN RETURN NEW; END IF;
+    AND OLD.expires_at>decision_time AND NEW.expires_at>=OLD.expires_at THEN RETURN NEW; END IF;
  FOR j IN SELECT c.operation FROM public.roam_core_jobs c
    JOIN public.roam_trip_links l ON l.id=c.link JOIN public.trip_plan_items s ON s.id=l.stop_id
    WHERE c.state='queued' AND c.principal=OLD.principal AND s.trip_id=OLD.trip
    AND NOT EXISTS(SELECT FROM public.trail_mixed_recoveries m WHERE m.roam=c.operation)
    ORDER BY c.link,c.operation LOOP
-   PERFORM public.roam_end_unsubmitted(j.operation);
+   -- Renewal after lapse can leave approvals intact. Do not tell the sender to collect them again.
+   PERFORM public.roam_end_unsubmitted(j.operation,
+     CASE WHEN TG_OP='UPDATE' AND OLD.trip=NEW.trip AND OLD.principal=NEW.principal
+       AND OLD.expires_at<=decision_time THEN NULL ELSE 'revoked' END);
  END LOOP;
  IF TG_OP='UPDATE' AND OLD.trip=NEW.trip AND OLD.principal=NEW.principal
-    AND OLD.expires_at<=clock_timestamp() THEN RETURN NULL; END IF;
+    AND OLD.expires_at<=decision_time THEN RETURN NULL; END IF;
  -- The paired trigger does the same for its links after it has stopped the pair.
  FOR j IN SELECT l.id FROM public.roam_trip_links l JOIN public.trip_plan_items s ON s.id=l.stop_id
    WHERE s.trip_id=OLD.trip AND l.receipt IS NULL AND l.retired_by_request IS NULL
@@ -132,9 +138,9 @@ BEGIN
    FOR j IN SELECT operation FROM public.roam_core_jobs WHERE link=l.id AND state='queued'
             ORDER BY operation FOR UPDATE NOWAIT LOOP
      IF EXISTS (SELECT FROM public.trail_mixed_recoveries WHERE roam=j.operation) THEN
-       PERFORM public.trail_stop_pair((SELECT id FROM public.trail_mixed_recoveries WHERE roam=j.operation),true);
+       PERFORM public.trail_stop_pair((SELECT id FROM public.trail_mixed_recoveries WHERE roam=j.operation),true,true);
      ELSE
-       PERFORM public.roam_end_unsubmitted(j.operation);
+       PERFORM public.roam_end_unsubmitted(j.operation,'revoked');
      END IF;
    END LOOP;
    PERFORM public.roam_fence_delegation(l.id);
