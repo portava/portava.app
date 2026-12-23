@@ -310,27 +310,30 @@ export function rankingSnapshot(item: {
 
 export function enrichFeedWithRecommendationIds(
   userId: string,
-  feed:   FeedPage,
+  feed:   Pick<FeedPage, "sections">,
+  sectionName?: string,
 ): { enrichedFeed: object; registrationRows: RecommendationRow[] } {
+  const servingId = randomUUID();
   const registrationRows: RecommendationRow[] = [];
 
   const enrichedSections = feed.sections.map((section) => ({
     ...section,
     items: section.items.map((item) => {
+      const entity = item.item ?? (item as { id?: string; type?: string });
       const token = encodeRecommendationToken({
-        userId,
-        itemId:         String(item.item.id ?? ""),
-        itemType:       String(item.item.type ?? ""),
-        sectionName:    item.section,
+        userId, servingId,
+        itemId:         String(entity.id ?? ""),
+        itemType:       String(entity.type ?? ""),
+        sectionName:    sectionName ?? item.section,
         explanationKey: item.explanationKey,
       });
       registrationRows.push({
         user_id:           userId,
         recommendation_id: token,
         explanation_key:   item.explanationKey,
-        item_id:           String(item.item.id ?? ""),
-        item_type:         String(item.item.type ?? ""),
-        section_name:      item.section,
+        item_id:           String(entity.id ?? ""),
+        item_type:         String(entity.type ?? ""),
+        section_name:      sectionName ?? item.section,
         ranking_factors:   rankingSnapshot(item),
       });
       return { ...item, recommendationId: token };
@@ -341,7 +344,7 @@ export function enrichFeedWithRecommendationIds(
 }
 
 /**
- * Tokens are deterministic (HMAC over user/item/section/key), so the same item
+ * Tokens are deterministic within a single response, so the same item
  * appearing twice in one page yields duplicate recommendation_ids. Postgres
  * rejects an upsert batch containing duplicates of the ON CONFLICT key
  * ("cannot affect row a second time", code 21000) — which would silently drop
@@ -354,6 +357,21 @@ export function dedupeByRecommendationId(rows: RecommendationRow[]): Recommendat
     seen.add(r.recommendation_id);
     return true;
   });
+}
+
+// Cache ranking work, never visibility or withdrawal state. Reissue the
+// receipt even for a cache hit without mutating the cached object.
+async function registerPage(sc: SupabaseClient, userId: string, page: Pick<FeedPage, "sections">, res: Response, sectionName?: string) {
+  const { enrichedFeed, registrationRows } = enrichFeedWithRecommendationIds(userId, page, sectionName);
+  if (registrationRows.length) {
+    const { error } = await sc.from("compass_served_recommendations")
+      .upsert(registrationRows, { onConflict: "recommendation_id" });
+    if (error) {
+      sendError(res, "degraded_unavailable", "Could not verify recommendation receipts.");
+      return null;
+    }
+  }
+  return enrichedFeed;
 }
 
 // ── Chat uiBlock recommendation enrichment ────────────────────────────────────
@@ -370,13 +388,14 @@ export function enrichUiBlocksWithRecommendationTokens(
   blocks: CompassUiBlock[],
 ): RecommendationRow[] {
   const rows: RecommendationRow[] = [];
+  const servingId = randomUUID();
 
   const attach = (entity: { id: string; recommendationToken?: string }, itemType: "place" | "event") => {
     if (!entity.id) return;
     if (!entity.recommendationToken) {
       const explanationKey = `${CHAT_SECTION_NAME}:${itemType}`;
       entity.recommendationToken = encodeRecommendationToken({
-        userId,
+        userId, servingId,
         itemId:         entity.id,
         itemType,
         sectionName:    CHAT_SECTION_NAME,
@@ -627,9 +646,10 @@ router.get("/compass/feed", async (req, res) => {
     const cacheKey  = feedCacheKey("feed", cursor, tzOffset, localHour, privacy.revision);
 
     // Read-through: return cached payload if still fresh
-    const cached = await getCachedFeed(sc, user.id, cacheKey, "feed");
+    const cached = await getCachedFeed<FeedPage>(sc, user.id, cacheKey, "feed");
     if (cached && await currentCompassSources(sc, user.id, cached)) {
-      if (await stillAuthorized(sc, user.id, privacy.revision, res)) res.json(cached);
+      const delivery = await registerPage(sc, user.id, cached, res);
+      if (delivery && await stillAuthorized(sc, user.id, privacy.revision, res)) res.json(delivery);
       return;
     }
 
@@ -673,22 +693,8 @@ router.get("/compass/feed", async (req, res) => {
 
     const feed = await buildFeed(candidateItems, profile, context, sc, cursor ?? null);
 
-    // Enrich feed with signed recommendationId tokens per item.
-    // The client uses these tokens to call GET /api/compass/why/:recommendationId.
-    // Tokens are pre-registered in compass_served_recommendations
-    // so the /why endpoint can do an authoritative DB lookup.
-    const { enrichedFeed, registrationRows } = enrichFeedWithRecommendationIds(user.id, feed);
-
-    // Await pre-registration so that a subsequent /why call on any returned
-    // recommendationId is guaranteed to find the row — no race window.
-    if (registrationRows.length > 0) {
-      const { error: regError } = await sc
-        .from("compass_served_recommendations")
-        .upsert(registrationRows, { onConflict: "recommendation_id" });
-      if (regError) {
-        req.log.error({ err: regError }, "compass/feed: served-recommendation registration failed");
-      }
-    }
+    const enrichedFeed = await registerPage(sc, user.id, feed, res);
+    if (!enrichedFeed) return;
 
     if (!await stillAuthorized(sc, user.id, privacy.revision, res)) return;
     // Write-through: cache the result (fire-and-forget — never blocks response)
@@ -765,9 +771,10 @@ router.get("/compass/feed/section/:section", async (req, res) => {
     const cacheKey = feedCacheKey(`section:${sectionParam}`, cursor, sectionTzOffset, sectionLocalHour, privacy.revision);
 
     // Read-through: return cached payload if still fresh
-    const cached = await getCachedFeed(sc, user.id, cacheKey, "section");
+    const cached = await getCachedFeed<FeedPage>(sc, user.id, cacheKey, "section");
     if (cached && await currentCompassSources(sc, user.id, cached)) {
-      if (await stillAuthorized(sc, user.id, privacy.revision, res)) res.json(cached);
+      const delivery = await registerPage(sc, user.id, cached, res, sectionParam);
+      if (delivery && await stillAuthorized(sc, user.id, privacy.revision, res)) res.json(delivery);
       return;
     }
 
@@ -808,51 +815,14 @@ router.get("/compass/feed/section/:section", async (req, res) => {
       cursor ?? null,
     );
 
-    // Enrich items with signed recommendation tokens (same pattern as full feed).
-    // Wrap in `sections[]` format so clients share one response envelope.
-    const registrationRows: RecommendationRow[] = [];
-    const enrichedItems = (result.section?.items ?? []).map((item: any) => {
-      const token = encodeRecommendationToken({
-        userId:         user.id,
-        itemId:         String(item.item?.id ?? item.id ?? ""),
-        itemType:       String(item.item?.type ?? item.type ?? ""),
-        sectionName:    sectionParam,
-        explanationKey: item.explanationKey,
-      });
-      registrationRows.push({
-        user_id:           user.id,
-        recommendation_id: token,
-        explanation_key:   item.explanationKey,
-        item_id:           String(item.item?.id ?? item.id ?? ""),
-        item_type:         String(item.item?.type ?? item.type ?? ""),
-        section_name:      sectionParam,
-        ranking_factors:   rankingSnapshot(item),
-      });
-      return { ...item, recommendationId: token };
-    });
-
-    // As on the full feed, a visible or dismissed card can arrive immediately.
-    const dedupedRows = dedupeByRecommendationId(registrationRows);
-    if (dedupedRows.length > 0) {
-      const { error } = await sc.from("compass_served_recommendations")
-        .upsert(dedupedRows, { onConflict: "recommendation_id" });
-      if (error) {
-        req.log.warn({ code: error.code }, "compass/feed/section: recommendation receipt unavailable");
-        sendError(res, "degraded_unavailable", "Could not verify recommendation receipts.");
-        return;
-      }
-    }
-
-    const sectionPayload = result.section
-      ? { ...result.section, items: enrichedItems }
-      : null;
-
-    const response = {
-      sections:   sectionPayload ? [sectionPayload] : [],
+    const page = {
+      sections: result.section ? [result.section] : [],
       nextCursor: result.nextCursor,
-      fallback:   false,
+      fallback: false,
       compassEnabled: true,
     };
+    const response = await registerPage(sc, user.id, page, res, sectionParam);
+    if (!response) return;
 
     if (!await stillAuthorized(sc, user.id, privacy.revision, res)) return;
     // Write-through: cache the result (fire-and-forget)

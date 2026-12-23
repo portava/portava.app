@@ -46,3 +46,7 @@ The proposed service command locks the recommendation before checking withdrawal
 Keep COMPASS_ATOMIC_OUTCOMES unset pending database review. The command has no numbered migration. A future cutover must drain both recording and withdrawal on old workers before enabling the setting with value 1 across the fleet. Older writers operate in separate transactions and can overlap the new command. Confirm the service role can execute the command and receives the expected result for a synthetic recommendation. A missing command or a lost response returns an error. Check stored state before retrying.
 
 To revert, stop new outcome writes, drain active commands and restore the previous configuration across the fleet before removing the function. Preserve the outcome rows and their signed weight changes. Removing the function does not repair historical over-adjustments. The proposal also does not serialize unrelated writers of the same preference document.
+
+### Repeat deliveries
+
+Each feed or section response, including a cache hit, now registers fresh recommendation IDs before returning cards. Duplicates within one response share one ID. The previous receipt retains its visibility, withdrawal and ranking snapshot. Existing IDs remain readable. A cache hit with recommendations now requires one batched registration write. Measure the extra latency and row growth before rollout. A registration failure returns a temporary error. Chat issues new IDs when enriching untagged cards and retains IDs on already tagged cards.

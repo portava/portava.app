@@ -102,6 +102,23 @@ describe("dedupeByRecommendationId", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("enrichFeedWithRecommendationIds — repeated feed item", () => {
+  it("a repeat serving gets fresh visibility and withdrawal state even on a cache hit", () => {
+    const place = { ...makeFeedItem("place-123", "for_you"), item: { id: "place-123", type: "place" }, compassMatch: 30 } as FeedItem;
+    const original = makeFeed([{ name: "for_you", items: [place, place] }]);
+    const first = enrichFeedWithRecommendationIds(USER_ID, original);
+    const cached = enrichFeedWithRecommendationIds(USER_ID, first.enrichedFeed as FeedPage);
+    const later = enrichFeedWithRecommendationIds(USER_ID,
+      makeFeed([{ name: "for_you", items: [{ ...place, compassMatch: 90 }] }]));
+    const served = [first, cached, later].map(({ registrationRows }) => {
+      assert.equal(registrationRows.length, 1);
+      return registrationRows[0]!;
+    });
+    assert.equal(new Set(served.map(r => r.recommendation_id)).size, 3);
+    assert.deepEqual(served.map(r => r.ranking_factors?.compassMatch), [30, 30, 90]);
+    assert.equal((first.enrichedFeed as any).sections[0].items[0].recommendationId, served[0]!.recommendation_id);
+    for (const row of served) assert.equal(decodeRecommendationToken(row.recommendation_id)?.itemId, place.item.id);
+  });
+
   it("same item twice in one page yields NO duplicate recommendation_ids in the registration batch", () => {
     // Same item + same section + same explanation key ⇒ deterministic token collides
     const dup1 = makeFeedItem("event-123", "for_you");

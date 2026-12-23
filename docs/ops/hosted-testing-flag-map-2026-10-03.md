@@ -2973,7 +2973,7 @@ flag hierarchy (`live_places_enabled=1`, `intel_limited_live=1` in prod).
 
 **Gates** a READ-only route: `routes/opportunities.ts:116` → `feature_disabled`.
 Flag constant at `routes/opportunities.ts:63`. Also consulted as a *platform*
-flag inside Compass Ask: `routes/compass.ts:1856` —
+flag inside Compass Ask: `routes/compass.ts:1826` —
 `if (askKernel && (await isPlatformFlagEnabled(sc, "opportunity_engine_enabled")))`,
 so with it off the Compass Ask kernel does not run the Opportunity stage either.
 
@@ -3490,7 +3490,7 @@ gate that nothing can currently turn on through the admin surface.
 
 | flag | read at | state |
 |---|---|---|
-| `COMPASS_TELEGRAPH` | `routes/compass.ts:4759` — `await isEnabled(sc, "COMPASS_TELEGRAPH").catch(() => false)` | row absent in prod. `2300_phantom_feature_flag_rows.sql:135,152` concerns this name; prod has no row, so Telegraph's Compass leg is off. |
+| `COMPASS_TELEGRAPH` | `routes/compass.ts:4729` — `await isEnabled(sc, "COMPASS_TELEGRAPH").catch(() => false)` | row absent in prod. `2300_phantom_feature_flag_rows.sql:135,152` concerns this name; prod has no row, so Telegraph's Compass leg is off. |
 | `COMPASS_LAUNCH_CONTROL_ENABLED` | `compass/CompassSafetyFilter.ts:131` — `if (preloadedFlags["COMPASS_LAUNCH_CONTROL_ENABLED"] && item.country)` | row absent ⇒ no launch containment applied |
 | `COMPASS_COUNTRY_LAUNCH_REQUIRED` | `compass/CompassEligibilityEngine.ts:75` | row absent |
 | `COMPASS_CITY_LAUNCH_REQUIRED` | `compass/CompassEligibilityEngine.ts:84` | row absent |
@@ -3891,7 +3891,7 @@ every landside travel time is a straight-line estimate
 | `intel_live_scope_admin_surface_enabled` | capability | **row absent** | READ/WRITE (admin). `artifacts/api-server/src/routes/admin.ts:3302, 3307`; the refusal names the missing row at `:3336`; client `travel-buddy-standalone/app/admin/live-scopes.tsx:13` | seeded FALSE by `migrations/2570_intel_live_scope_admin_surface_flag.sql:107` | **MIGRATION** — `2570_intel_live_scope_admin_surface_flag.sql` is not applied. Worth doing alongside the flip above if you want to promote scopes *by hand* rather than wait for the scheduler. |
 | `intel_outcome_attribution_enabled` | capability | **row absent** | Background job (attribution of outcomes to contributions; feeds honest reward reversal). `artifacts/api-server/src/lib/intelAttributionScheduler.ts:38`; consumer check `artifacts/api-server/src/lib/intelRewardScheduler.ts:268`; note at `artifacts/api-server/src/services/ledger/RewardReversal.ts:23` | seeded FALSE by `migrations/2277_intel_outcomes_attribution.sql:259` | **MIGRATION** — `2277_intel_outcomes_attribution.sql` not applied; `intel_outcomes` and `intel_attributions` are **absent** from the production snapshot. |
 | `intel_safety_candidates_enabled` | capability | **row absent** | READ/WRITE (admin safety-candidate surface). `artifacts/api-server/src/routes/adminSafetyCandidates.ts:76, 104, 184` | seeded FALSE by `migrations/2803_intel_safety_candidates_flag.sql:71` | **MIGRATION** — `2803_intel_safety_candidates_flag.sql` not applied. |
-| `sensing_presence_context_enabled` | capability | **row absent** | READ. Compass sensing-presence context. `artifacts/api-server/src/compass/CompassSensingPresence.ts:115`; route note `artifacts/api-server/src/routes/compass.ts:1130` | seeded FALSE by `migrations/3004_sensing_presence_context_flag.sql:71`; `CompassSensingPresenceProducer.ts:38` adds that the flag "MUST NOT be able to" change the privacy posture | **MIGRATION** — `3004_sensing_presence_context_flag.sql` not applied. |
+| `sensing_presence_context_enabled` | capability | **row absent** | READ. Compass sensing-presence context. `artifacts/api-server/src/compass/CompassSensingPresence.ts:115`; route note `artifacts/api-server/src/routes/compass.ts:1100` | seeded FALSE by `migrations/3004_sensing_presence_context_flag.sql:71`; `CompassSensingPresenceProducer.ts:38` adds that the flag "MUST NOT be able to" change the privacy posture | **MIGRATION** — `3004_sensing_presence_context_flag.sql` not applied. |
 | `sensing_publication_enabled` | capability | **row absent** | Background job (publishes sensing aggregates). `artifacts/api-server/src/lib/sensingPublicationScheduler.ts:62`, gate at `:32` | seeded FALSE by `migrations/3313_sensing_publication_flag.sql:43` | **MIGRATION** — `3313_sensing_publication_flag.sql` not applied, and `sensing_published_aggregates` is **absent** from the production snapshot. |
 | `place_provenance_stamping_enabled` | capability | **row absent** | WRITE (adds `source_id` to place rows at insert). `artifacts/api-server/src/lib/placeProvenance.ts:27, 41`; callers `artifacts/api-server/src/lib/places/placeResolve.ts:19`, `artifacts/api-server/src/routes/wishlist.ts:2`, `artifacts/api-server/src/routes/discovery.ts:23` | `artifacts/api-server/src/lib/placeProvenance.ts:16`–`:18`: off "is also the only safe state on any database where 2101's `source_id` column does not yet exist: stamping a column that is not there would fail the write. Flip the flag only after 2101 has been applied" | **MIGRATION** — the `sources` table is **absent** from the production snapshot, so 2101 is not applied there and this flag must stay off. Turning it on would break place writes in Wishlist and Discovery. |
 
@@ -5990,7 +5990,7 @@ Boot-time contract: `artifacts/api-server/src/lib/envValidation.ts:9-14` —
 | `LAYOVER_OBSERVER_PEPPER` | layover observation pseudonymisation | `services/layover/LayoverObservationService.ts:188` | falls back to `SESSION_SECRET` |
 | `TRIP_OFFLINE_BUNDLE_SECRET` | trip offline-bundle signing | `domain/trips/services/TripOfflineBundle.ts:127` | falls back to `SESSION_SECRET` |
 | `LAYOVER_EVENT_PRODUCER_SECRET` | the layover-events producer endpoint's shared-secret auth | `routes/layoverEvents.ts:113` | the endpoint cannot be called |
-| `COMPASS_TOKEN_SECRET` | Compass explanation-token signing | `compass/CompassExplanationEngine.ts:257` | has a constant fallback at that site — functional but not secret |
+| `COMPASS_TOKEN_SECRET` | Compass explanation-token signing | `compass/CompassExplanationEngine.ts:258` | has a constant fallback at that site — functional but not secret |
 | `INTERNAL_API_SECRET` | server-to-server internal calls | listed optional at `lib/envValidation.ts:20` | internal calls unauthenticated/refused |
 | `REDIS_URL` | distributed rate limiting and crash-report dedup; falls back to in-memory | `lib/rateLimit.ts:69`; `routes/crashReport.ts:27` | per-instance only — fine for single-instance hosted testing |
 | `FX_REFRESH_URL` | FX source endpoint | `lib/fx.ts:123` | defaults to `https://api.frankfurter.dev/v1/latest?base=EUR` — no key needed |

@@ -169,7 +169,7 @@
         "travel-buddy-standalone/app/passport/journeys.tsx": "6984480312166aea7d2707222e85df0a2e6d8072",
         "travel-buddy-standalone/src/features/passport/JourneysScreen.tsx": "bf16ab4425ddd6bf79642d2e0e4d891994c02275",
         "travel-buddy-standalone/src/features/passport/__tests__/JourneysScreen.component.test.tsx": "0c66bef750446fda4ef9b4a4be88797fda0f8baf",
-        "artifacts/api-server/src/routes/compass.ts": "4a05448f928f09227232fc6daefbde1aba611e89",
+        "artifacts/api-server/src/routes/compass.ts": "5fbb2baed3ed54f865649d2bc8312dac2bb21238",
         "artifacts/api-server/src/routes/discovery.ts": "bdaa4ca50ab769328af60a993378f99f7e38d3c3",
         "travel-buddy-standalone/app/passport/country/[country].tsx": "79e77e28d97db4c18acca5df303264f1810cb45e",
         "artifacts/api-server/src/migrations/4076_place_contributor_stamp_tiers.sql": "d47809bc8486186b4e3b10718995faaac436e09e",
@@ -994,7 +994,7 @@
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "2a3395eb8719a7f6503791896cd67180778d9ae2",
         "artifacts/api-server/package.json": "709b1226404fce1f2358365bd69de410353e4604",
         "travel-buddy-standalone/app/search.tsx": "bc889d777dd7c8fc75821cc8dde96b676d77c7e8",
-        "artifacts/api-server/src/routes/compass.ts": "4a05448f928f09227232fc6daefbde1aba611e89",
+        "artifacts/api-server/src/routes/compass.ts": "5fbb2baed3ed54f865649d2bc8312dac2bb21238",
         "artifacts/api-server/src/routes/discovery.ts": "bdaa4ca50ab769328af60a993378f99f7e38d3c3",
         "travel-buddy-standalone/app/(tabs)/discovery.tsx": "85eacac407c0d990b0d040e56441ea4c65648911",
         "travel-buddy-standalone/src/components/DiscoveryCardMessage.tsx": "b299406a09d5c9cfd4b22de19cd5cbcfc7f035e7",
@@ -2156,12 +2156,14 @@
       "review20261223CompassCommand": "The optional transaction records or withdraws the same stages through a single service call. It adds no producer or device evidence for CPH-14 and remains off until deployed and verified. Existing lineage and outcome grades remain unchanged.",
       "review20261223Chat15Circles": "Passport chat reads now filter blocked seats. Circle access changes do not establish Compass ranking or graph identity correctness. The graph still needs separate review.",
       "census": "census-compass.md",
+      "review20261223Serving": "The optional serving ID separates repeated recommendation receipts within existing registration and visibility flows. Legacy receipts still decode. Ranking inputs, explanation text and sensing sources are unchanged. The place-save producer needs separate evidence.",
       "since": "1fe72289b",
       "acknowledgedAt": "2026-10-16",
       "review20261017": "2026-10-17 integration acknowledgement for the Codex 2026-10-15/16 main-app correctness batch: names the 8 changed file(s) the freshness check reported. NO ROW MOVES and NO verdict was re-measured in this pass. Each change was built and independently reviewed (builder handbacks and independent reviews dated 2026-10-16/17); integration then repaired fixtures, ledgers and citations around them. Whether any of these changes moves a verdict in this census has NOT been re-audited here; that re-measurement is an open follow-up named in the PR.",
       "review20261017w3": "2026-10-17 wave 3: these files are the CT-02 work the census RE-MEASURED in its \"Row moves \u2014 2026-10-17 fixes (wave 3)\" section \u2014 Compass now reads every trip table through Trips-owned typed projections (directory-scan tests find zero raw reads in compass/ and routes/compass*.ts); CT-02 W->C. Scope widened 2026-10-17 (wave-3 verification): the five Trips-owned projections and tripCompassConsumerProjections.test.ts that CT-02 cites are now watched and named here.",
       "review20261016": "2026-10-16 bounded review, census-compass section 60; NO ROW MOVES. Reviewed the changed CompassCacheEngine.ts and the displaced tripDecisions.ts affected-object citation. In-process generation/withholding, serialized mutations and original L2 expiry close the tested local read/write/revocation races; 30 focused fake-backed cache tests passed independently. This is not a distributed epoch, restart or late-computation provenance guarantee, and does not enumerate losing public Memory viewers, change graph cadence or wire new invalidation callers. All twelve existing W rows and provider/schema/flag/live-evidence/owner gates remain. The Trips citation still points to the same mapping, not new acceptance of that separate implementation. Historical reason and census head are preserved; only this named cache path is newly acknowledged.",
       "files": [
+        "artifacts/api-server/src/compass/CompassExplanationEngine.ts",
         "artifacts/api-server/src/services/passport/PassportConsumerAccess.ts",
         "artifacts/api-server/src/compass/CompassOutcomeTransition.ts",
         "artifacts/api-server/src/compass/CompassCacheEngine.ts",
@@ -2387,13 +2389,14 @@
       },
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. CX-14 and CR-01. Feedback now binds a decoded recommendation to the traveler and item type, refuses an unreadable preference row and expires temporary suppression. Its destinations remain the traveler\u2019s feedback, preferences and recent context. Memory retries verify the original correction and owner. Neither path writes a venue fact.",
       "reviewedBlobs": {
+        "artifacts/api-server/src/compass/CompassExplanationEngine.ts": "ae02e5328361e8254a4555c81b2e806fe692b451",
         "artifacts/api-server/src/services/passport/PassportConsumerAccess.ts": "5ec35d1b7247a777d2de4c00b8b6b44ce45a3ea3",
         "artifacts/api-server/src/compass/CompassOutcomeTransition.ts": "3247e7f3b57c954c28be8dfff21626e171f87561",
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "f43b15bfd37e8e627875d8af4fbbe87955e5ada4",
         "artifacts/api-server/src/test/memoryPassportRemembers.test.ts": "f7ffd2ecf55cdc71b87520868d6fe2bbc7e8ef7a",
         "artifacts/api-server/src/routes/telegraphChat.ts": "370417b3a09801893343292231914347ab5aa5f5",
         "artifacts/api-server/src/services/telegraphChatSuggestions.ts": "aea77609d0711aef23e1ec9aa4446b8da78ba5a2",
-        "artifacts/api-server/src/routes/compass.ts": "4a05448f928f09227232fc6daefbde1aba611e89",
+        "artifacts/api-server/src/routes/compass.ts": "5fbb2baed3ed54f865649d2bc8312dac2bb21238",
         "travel-buddy-standalone/src/services/compass.ts": "72bcd657cf138a7f45060475dfbe63bff206cd7c",
         "artifacts/api-server/src/compass/CompassMemoryService.ts": "4cff1515162606cf60d74db4309f45c0a758a9b0",
         "artifacts/api-server/src/services/media/MyWorldMemoryService.ts": "52fbf99fdfa4cad658a7c5ae5e72fb36601cad21"
@@ -3351,7 +3354,7 @@
         "travel-buddy-standalone/src/components/media/WatchFeedList.tsx": "a33b3e61c8d0acc4cb4b6cd8c48214371e7fd6ed",
         "travel-buddy-standalone/src/components/media/__tests__/WatchFeedList.component.test.tsx": "e434082a635c3951db3e9429cda419ddbb21d5b5",
         "travel-buddy-standalone/app/gems/submit.tsx": "bd22192137425c0ec7bd97bd34982b41c0cff4c5",
-        "artifacts/api-server/src/routes/compass.ts": "4a05448f928f09227232fc6daefbde1aba611e89",
+        "artifacts/api-server/src/routes/compass.ts": "5fbb2baed3ed54f865649d2bc8312dac2bb21238",
         "artifacts/api-server/src/lib/postcardMediaTransport.ts": "7e5d9d61ff053bb950e4f3d45113775e2f2d99f9",
         "artifacts/api-server/src/routes/postcardMediaTransport.ts": "093394be89aa3bf3129225bf0e42804a0563f975",
         "artifacts/api-server/src/test/mediaVideoTransport.test.ts": "f93559949e72e1f11c63207d76ff7c839c4e798d",
@@ -3577,11 +3580,13 @@
     },
     {
       "census": "census-sensing.md",
+      "review20261223Serving": "The optional serving ID separates repeated recommendation receipts within existing registration and visibility flows. Legacy receipts still decode. Ranking inputs, explanation text and sensing sources are unchanged. The place-save producer needs separate evidence.",
       "review20261223DiscoveryCentre": "Provider and ranking caches distinguish explicit centres rounded to two decimals and geocoded cities. Only the coarse centre goes to the provider and shared cache. The live rank fixture uses its own coordinates. Guest counts apply existing place moderation on each read. No ranking formula, tracking event, passport or layover rule changed. Hosted route results pending.",
       "since": "1fe72289b",
       "acknowledgedAt": "2026-10-07",
       "review20261017": "2026-10-17 integration acknowledgement for the Codex 2026-10-15/16 main-app correctness batch: names the 3 changed file(s) the freshness check reported. NO ROW MOVES and NO verdict was re-measured in this pass. Each change was built and independently reviewed (builder handbacks and independent reviews dated 2026-10-16/17); integration then repaired fixtures, ledgers and citations around them. Whether any of these changes moves a verdict in this census has NOT been re-audited here; that re-measurement is an open follow-up named in the PR.",
       "files": [
+        "artifacts/api-server/src/compass/CompassExplanationEngine.ts",
         "artifacts/api-server/src/test/discoveryLiveRankRoute.test.ts",
         "artifacts/api-server/src/compass/CompassAutopilotEngine.ts",
         "artifacts/api-server/src/compass/CompassLiveClaimContext.ts",
@@ -3853,11 +3858,12 @@
       "review20261215pr832mirror": "2026-12-15 The optional recommendation field is now also declared by the server wire type. This mirrors the client projection without adding a producer or changing freshness, confidence, permissions or location disclosure.",
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. S87\u201389 and section 4.1. The existing measurement already cites 4324 and the live-reference database tests. An authorized service resolves the current object. A restrictive policy prevents reading the raw historical body even as an active member. Ordinary messages still use membership rules. No additional contributor details are served.",
       "reviewedBlobs": {
+        "artifacts/api-server/src/compass/CompassExplanationEngine.ts": "ae02e5328361e8254a4555c81b2e806fe692b451",
         "artifacts/api-server/src/test/discoveryLiveRankRoute.test.ts": "62eb0b0c7775e05fc2dd09fe29d769eb8112fb8e",
         "artifacts/api-server/src/migrations/4324_telegraph_live_reference_visibility.sql": "cea5fb524ff1c2c2958a8f1c4f26b0939ec92b6e",
         "artifacts/api-server/src/test/db/telegraphLiveReferences.db.test.ts": "9ae029ed4530b988e02cab2d63da0ff59c277ddd",
         "artifacts/api-server/src/services/notifications/NotificationPreferenceService.ts": "e5c1e1b2cff42eb3122be7ea5f99416b5697eaed",
-        "artifacts/api-server/src/routes/compass.ts": "4a05448f928f09227232fc6daefbde1aba611e89",
+        "artifacts/api-server/src/routes/compass.ts": "5fbb2baed3ed54f865649d2bc8312dac2bb21238",
         "artifacts/api-server/src/routes/discovery.ts": "bdaa4ca50ab769328af60a993378f99f7e38d3c3",
         "travel-buddy-standalone/src/services/compass.ts": "72bcd657cf138a7f45060475dfbe63bff206cd7c",
         "artifacts/api-server/src/lib/discoveryShadow.ts": "34b25c859303ee4e392b11de741a41ed1a94fd45",
@@ -5207,7 +5213,7 @@
         "artifacts/api-server/src/lib/pushWithRetry.ts": "b575b74e8e428f9ada7d03fefae1e9ed9f3cd881",
         "travel-buddy-standalone/app/trip/[id].tsx": "87643c4e3b858922e9850e901df6661ea43cb760",
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.scrollArchitecture.component.test.tsx": "e24cb432f9cbda9aa4e0f27169403b57aa66382f",
-        "artifacts/api-server/src/routes/compass.ts": "4a05448f928f09227232fc6daefbde1aba611e89",
+        "artifacts/api-server/src/routes/compass.ts": "5fbb2baed3ed54f865649d2bc8312dac2bb21238",
         "travel-buddy-standalone/src/components/TripPage.tsx": "11a6f92c200573b5af9fa602821bbe695af7510c",
         "travel-buddy-standalone/src/services/compass.ts": "72bcd657cf138a7f45060475dfbe63bff206cd7c",
         "artifacts/api-server/src/test/db/discoveryLegacyCases.ts": "2b5e1319a57918a61eedc382d0156d1b2cde7be7",
@@ -6550,7 +6556,7 @@
         "artifacts/api-server/src/routes/safeReturn.ts": "c5d861e9a598222acabb4ad7d617ba39b6500753",
         "travel-buddy-standalone/app/explore-portava.tsx": "7a32ac546643a2293b3cabc40766d6f2d8e0f016",
         "travel-buddy-standalone/app/u/[username].tsx": "4c4017ad8510589dd3febcc568c540f7bb0f425d",
-        "artifacts/api-server/src/routes/compass.ts": "4a05448f928f09227232fc6daefbde1aba611e89",
+        "artifacts/api-server/src/routes/compass.ts": "5fbb2baed3ed54f865649d2bc8312dac2bb21238",
         "artifacts/api-server/src/routes/discovery.ts": "bdaa4ca50ab769328af60a993378f99f7e38d3c3",
         "travel-buddy-standalone/src/components/AccountStatusGate.tsx": "3aa7dc47a88bc4dac71eb8dbb80eb9310baec1b4",
         "artifacts/api-server/src/routes/pulse.ts": "832c3135c60e4a5bc7316a54f0e12e2859803ba5",
@@ -7201,7 +7207,7 @@
         "artifacts/api-server/src/test/memoryPlannedNotExperienced.test.ts": "05a46bb8c8f090630e401f445f19690a5f60c950",
         "artifacts/api-server/src/test/telegraphShare.test.ts": "efe805fbdd67ec2329002ad470181d51cab3e0fa",
         "artifacts/api-server/src/routes/safeReturn.ts": "c5d861e9a598222acabb4ad7d617ba39b6500753",
-        "artifacts/api-server/src/routes/compass.ts": "4a05448f928f09227232fc6daefbde1aba611e89",
+        "artifacts/api-server/src/routes/compass.ts": "5fbb2baed3ed54f865649d2bc8312dac2bb21238",
         "artifacts/api-server/src/routes/geofence.ts": "b59959915eff867bffd7be056341fe181e08b8cc",
         "artifacts/api-server/src/server/trips/projectionWorkers/tripReminderScheduler.ts": "3e3a9482d6835bc309e4d9fa64b285e25ff56e7d"
       },
@@ -7860,7 +7866,7 @@
         "travel-buddy-standalone/app/(tabs)/passport.tsx": "040c5009f94bea4f7d3b13eec7658d390f32ab27",
         "travel-buddy-standalone/app/gems/__tests__/submit.zeroStateActions.component.test.tsx": "0e51703600b5e4c3abb9bb758db1ea62e492019c",
         "travel-buddy-standalone/app/trip/[id].tsx": "87643c4e3b858922e9850e901df6661ea43cb760",
-        "artifacts/api-server/src/routes/compass.ts": "4a05448f928f09227232fc6daefbde1aba611e89",
+        "artifacts/api-server/src/routes/compass.ts": "5fbb2baed3ed54f865649d2bc8312dac2bb21238",
         "artifacts/api-server/src/routes/discovery.ts": "bdaa4ca50ab769328af60a993378f99f7e38d3c3",
         "artifacts/api-server/src/services/layover/replay/layoverEngineRunFormat.ts": "8fdf69e77325977f46ac838f1ef60960447156f7",
         "artifacts/api-server/src/services/layover/replay/layoverStoredCohort.ts": "c5350956281884fcb683507e654b7cad8c4ffaa7",
@@ -8073,6 +8079,7 @@
     {
       "acknowledgedAt": "2026-09-13",
       "census": "census-compass.md",
+      "review20261223Serving": "The optional serving ID separates repeated recommendation receipts within existing registration and visibility flows. Legacy receipts still decode. Ranking inputs, explanation text and sensing sources are unchanged. The place-save producer needs separate evidence.",
       "files": [
         "artifacts/api-server/src/lib/inputAssistance/projection.ts",
         "artifacts/api-server/src/routes/airport.ts",
@@ -8087,6 +8094,7 @@
     {
       "acknowledgedAt": "2026-09-13",
       "census": "census-compass.md",
+      "review20261223Serving": "The optional serving ID separates repeated recommendation receipts within existing registration and visibility flows. Legacy receipts still decode. Ranking inputs, explanation text and sensing sources are unchanged. The place-save producer needs separate evidence.",
       "files": [
         "artifacts/api-server/src/routes/airport.ts",
         "artifacts/api-server/src/routes/telegraphChat.ts"
@@ -8098,6 +8106,7 @@
     {
       "acknowledgedAt": "2026-09-13",
       "census": "census-compass.md",
+      "review20261223Serving": "The optional serving ID separates repeated recommendation receipts within existing registration and visibility flows. Legacy receipts still decode. Ranking inputs, explanation text and sensing sources are unchanged. The place-save producer needs separate evidence.",
       "files": [
         "artifacts/api-server/src/routes/airport.ts",
         "artifacts/api-server/src/services/airport/LayoverCompassService.ts",
@@ -8114,6 +8123,7 @@
     {
       "acknowledgedAt": "2026-09-13",
       "census": "census-compass.md",
+      "review20261223Serving": "The optional serving ID separates repeated recommendation receipts within existing registration and visibility flows. Legacy receipts still decode. Ranking inputs, explanation text and sensing sources are unchanged. The place-save producer needs separate evidence.",
       "files": [
         "artifacts/api-server/src/routes/trips.ts",
         "artifacts/api-server/src/compass/CompassTools.ts",
@@ -8347,6 +8357,7 @@
     {
       "acknowledgedAt": "2026-09-13",
       "census": "census-sensing.md",
+      "review20261223Serving": "The optional serving ID separates repeated recommendation receipts within existing registration and visibility flows. Legacy receipts still decode. Ranking inputs, explanation text and sensing sources are unchanged. The place-save producer needs separate evidence.",
       "files": [
         "artifacts/api-server/src/services/passport/PassportProjectionService.ts",
         "artifacts/api-server/src/test/db/sensingAnonStore.db.test.ts",
@@ -9025,6 +9036,7 @@
     {
       "acknowledgedAt": "2026-09-14",
       "census": "census-compass.md",
+      "review20261223Serving": "The optional serving ID separates repeated recommendation receipts within existing registration and visibility flows. Legacy receipts still decode. Ranking inputs, explanation text and sensing sources are unchanged. The place-save producer needs separate evidence.",
       "files": [
         "artifacts/api-server/src/compass/CompassTools.ts",
         "artifacts/api-server/src/routes/airport.ts",

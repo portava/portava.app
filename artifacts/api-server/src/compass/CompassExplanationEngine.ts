@@ -237,6 +237,7 @@ export interface RecommendationToken {
   itemType:       string;
   sectionName:    string;
   explanationKey: string;
+  servingId?: string; // Older receipts predate per-response identity.
 }
 
 /** @internal Token fields that are signed (all except sig itself). */
@@ -266,7 +267,8 @@ function getSigningSecret(): string {
 function computeSig(fields: SignableFields): string {
   const sorted: Record<string, string> = {};
   for (const key of (Object.keys(fields) as (keyof SignableFields)[]).sort()) {
-    sorted[key] = fields[key];
+    const value = fields[key];
+    if (value !== undefined) sorted[key] = value;
   }
   return createHmac("sha256", getSigningSecret())
     .update(JSON.stringify(sorted))
@@ -308,6 +310,7 @@ export function decodeRecommendationToken(
       typeof parsed.itemType       !== "string" ||
       typeof parsed.sectionName    !== "string" ||
       typeof parsed.explanationKey !== "string" ||
+      (parsed.servingId !== undefined && typeof parsed.servingId !== "string") ||
       typeof parsed.sig            !== "string"
     ) {
       return null;
