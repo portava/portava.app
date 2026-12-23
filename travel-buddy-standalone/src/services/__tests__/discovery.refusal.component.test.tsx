@@ -39,6 +39,7 @@ const mockFreshToken = jest.fn(async (): Promise<string | null> => null);
 // per test.
 jest.mock('../apiToken', () => ({ freshToken: () => mockFreshToken() }));
 
+import { _resetDiscoveryViewerScopeForTests } from '../discoveryViewerScope.ts';
 import {
   getDiscoveryPlaces,
   getDiscoveryCategoryCountsBatch,
@@ -147,6 +148,42 @@ describe('getDiscoveryPlaces', () => {
 });
 
 // ── getDiscoveryCategoryCountsBatch ──────────────────────────────────────────
+
+describe('Discovery city badge requests', () => {
+  beforeEach(() => _resetDiscoveryViewerScopeForTests());
+  afterEach(() => _resetDiscoveryViewerScopeForTests());
+  const plain = { radiusKm: 17, openNow: false, minRating: null };
+  it('uses one guest request and keeps only known, successfully counted categories', async () => {
+    mockFreshToken.mockResolvedValue(null);
+    nextResponse.body = { counts: { food: 0, places: 9, beaches: 3, events: -1, extra: 6 },
+      refusal: { class: 'transient_db', code: 'category_counts_partial',
+        route: 'GET /discovery/counts', coverage: 'partial', failedSources: ['beaches'] } };
+    expect(await getDiscoveryCategoryCounts('Miami', plain, 'in_city', 'any')).toEqual({ food: 0, places: 9 });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain('/discovery/counts?destination=Miami&radiusKm=17');
+  });
+
+  it('does not turn a refused guest count into zero or retry seven times', async () => {
+    mockFreshToken.mockResolvedValue(null);
+    nextResponse.body = { counts: { food: 0 }, refusal: UPSTREAM_REFUSAL };
+    expect(await getDiscoveryCategoryCounts('Miami', plain, 'in_city')).toEqual({});
+    expect(calls).toHaveLength(1);
+  });
+
+  it('keeps per-category gates for signed-in viewers, age, context and filters', async () => {
+    nextResponse.body = { places: [], total: 3 };
+    await getDiscoveryCategoryCounts('Miami', plain, 'in_city');
+    _resetDiscoveryViewerScopeForTests();
+    mockFreshToken.mockResolvedValue(null);
+    await getDiscoveryCategoryCounts('Miami', plain, 'in_city', 'custom', 18, 26);
+    await getDiscoveryCategoryCounts('Miami', plain, 'near_me');
+    await getDiscoveryCategoryCounts('Miami', { ...plain, openNow: true }, 'in_city');
+    await getDiscoveryCategoryCounts('Miami', { ...plain, minRating: 4 }, 'in_city');
+    await getDiscoveryCategoryCounts('Miami', { ...plain, sortBy: 'nearest' }, 'in_city');
+    expect(calls).toHaveLength(42);
+    expect(calls.every(url => url.includes('/discovery?'))).toBe(true);
+  });
+});
 
 describe('getDiscoveryCategoryCountsBatch', () => {
   it('reports a refused count set instead of returning {} as if the city had none', async () => {

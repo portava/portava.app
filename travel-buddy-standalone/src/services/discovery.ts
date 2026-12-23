@@ -893,6 +893,24 @@ export async function getDiscoveryCategoryCounts(
   customMinAge?: number | null,
   customMaxAge?: number | null,
 ): Promise<Partial<Record<DiscoveryCategory, number>>> {
+  // The batch endpoint does not apply dismissal and layover gates. Keep
+  // signed-in viewers on the same path as their tabs, even without filters.
+  const viewer = currentDiscoveryScope().viewer;
+  if (contextMode === 'in_city' && (!ageFilter || ageFilter === 'any') &&
+      !filters.openNow && filters.minRating == null && !filters.sortBy && !filters.intentMode &&
+      (viewer === undefined || viewer === viewerKeyForToken(null))) {
+    const batch = await readCategoryBatch(destination, filters.radiusKm, null, null, true);
+    if (batch) {
+      const counts: Partial<Record<DiscoveryCategory, number>> = {};
+      if (refusedEverything(batch.refusal)) return counts;
+      for (const category of COUNTABLE_CATEGORIES) {
+        const count = batch.counts[category];
+        if (typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 &&
+            !batch.refusal?.failedSources?.includes(category)) counts[category] = count;
+      }
+      return counts;
+    }
+  }
   const results = await Promise.allSettled(
     COUNTABLE_CATEGORIES.map((cat) =>
       getDiscoveryPlaces(destination, cat, filters, 1, contextMode, ageFilter, customMinAge, customMaxAge),
@@ -944,19 +962,28 @@ export async function getDiscoveryCategoryCountsBatch(
   lat?: number | null,
   lng?: number | null,
 ): Promise<DiscoveryCountsResult> {
+  return (await readCategoryBatch(destination, radiusKm, lat, lng, false)) ?? { counts: {} };
+}
+
+async function readCategoryBatch(
+  destination: string, radiusKm: number, lat: number | null | undefined,
+  lng: number | null | undefined, guestOnly: boolean,
+): Promise<DiscoveryCountsResult | undefined> {
   const base = apiBase();
   if (!base) return { counts: {} };
   const params = new URLSearchParams({ destination: searchCityName(destination), radiusKm: String(radiusKm) });
   if (lat != null) params.set('lat', String(lat));
   if (lng != null) params.set('lng', String(lng));
+  const deadline = requestDeadline(DISCOVERY_FEED_TIMEOUT_MS);
   try {
     const requested = currentDiscoveryScope();
-    const token = await freshToken();
+    const token = await deadline.wait(freshToken);
     if (!canOpenDiscoveryLease(requested, token)) return { counts: {} };
+    if (guestOnly && token) return undefined;
     const lease = openDiscoveryLease(token);
-    const res = await fetch(`${base}/api/discovery/counts?${params}`, lease.init);
+    const res = await deadline.wait(() => fetch(`${base}/api/discovery/counts?${params}`, { ...lease.init, signal: deadline.signal }));
     if (!res.ok) return { counts: {} };
-    const body = (await res.json()) as { counts?: Record<string, number> };
+    const body = (await deadline.wait(() => res.json())) as { counts?: Record<string, number> };
     if (!isCurrentDiscoveryScope(lease.scope)) return { counts: {} };
     const refusal = parseRefusal(body);
     return {
@@ -965,7 +992,7 @@ export async function getDiscoveryCategoryCountsBatch(
     };
   } catch {
     return { counts: {} };
-  }
+  } finally { deadline.dispose(); }
 }
 
 // ── Unified discovery feed (serve point 7) ─────────────────────────────────────
