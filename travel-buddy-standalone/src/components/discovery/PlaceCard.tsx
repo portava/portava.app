@@ -14,7 +14,7 @@ import { ImageSourceBadge } from '../visuals/ImageSourceBadge.tsx';
 import { usePlaceImage } from '../../hooks/usePlaceImage.ts';
 import { checkSaved, saveItem, unsaveItem } from '../../services/collections.ts';
 import { onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
-import { getSavedListIds } from '../../services/discoveryBookmarks.ts';
+import { getSavedListIds } from '../../services/discoveryBookmarks.ts'; import { tripPlaceIds } from '../../lib/tripPlaceId.ts';
 import { usePlanPicker } from '../PlanPickerController.tsx';
 import { useRankOutcome, type RankSurface } from '../../hooks/useRankOutcome.ts';
 import type { RouteStopDraft } from '../RouteBuilderSheet.tsx';
@@ -175,8 +175,8 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
 
   const refreshSavedCount = useCallback(() => {
     const ticket = itemGeneration.current;
-    getSavedListIds(place.id).then(ids => {
-      if (ticket === itemGeneration.current) setSavedCount(ids.size);
+    Promise.all(tripPlaceIds(place.id).map(id => getSavedListIds(id))).then(found => {
+      if (ticket === itemGeneration.current) setSavedCount(new Set(found.flatMap(lists => [...lists])).size);
     }).catch(() => {});
   }, [place.id]);
 

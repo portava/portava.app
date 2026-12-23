@@ -7,9 +7,10 @@
  * discoveryBookmarks so the trip-scoped wishlist list and its category-filter
  * key are kept in sync.
  *
- * On open the picker reads discoveryBookmarks.getSavedListIds(payload.id) to
- * pre-populate which trips already contain the place. Those rows show an
- * "Already saved" chip and tapping them removes the place (full toggle).
+ * On open the picker reads discoveryBookmarks.getSavedListIds() for every id the
+ * place can have in a list (lib/tripPlaceId.ts) to pre-populate which trips
+ * already contain the place. Those rows show an "Already saved" chip and tapping
+ * them removes the place (full toggle).
  *
  * Accepts an AddToTripPayload — a minimal, privacy-safe representation that
  * works for all source types.  Callers are responsible for omitting exact
@@ -34,6 +35,7 @@ import {
   type BookmarkedPlace,
 } from '../../services/discoveryBookmarks.ts'; import { applyTripSaveToggle } from '../../features/trips/savedPlaces/tripSavedPlacesSync.ts'; // WP-10: the trip's shared list
 import { color, space, radius, type as t, shadow, avatar } from '../../theme/tokens.ts';
+import { tripPlaceIds } from '../../lib/tripPlaceId.ts';
 
 // ── Shared payload type ────────────────────────────────────────────────────────
 
@@ -65,9 +67,9 @@ export interface AddToTripPayload {
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
-function payloadToBookmark(p: AddToTripPayload): BookmarkedPlace {
+function payloadToBookmark(p: AddToTripPayload, id: string): BookmarkedPlace {
   return {
-    id:       p.id,
+    id,
     name:     p.name,
     category: p.category,
     type:     p.type ?? null,
@@ -76,6 +78,11 @@ function payloadToBookmark(p: AddToTripPayload): BookmarkedPlace {
     lat:      p.lat,
     lng:      p.lng,
   };
+}
+
+/** For each id the place can have, the lists that hold it under that id. */
+function savedUnder(placeId: string) {
+  return Promise.all(tripPlaceIds(placeId).map(async (id) => ({ id, lists: await getSavedListIds(id) })));
 }
 
 // ── Component ──────────────────────────────────────────────────────────────────
@@ -117,10 +124,10 @@ export function TripWishlistPicker({
     if (!payload) return; openFor(payload.id); const ticket = ++read.current;
     setLoading(true);
     setLoadError(false);
-    Promise.all([listMyTrips(), getSavedListIds(payload.id)])
+    Promise.all([listMyTrips(), savedUnder(payload.id)])
       .then(([rows, alreadySaved]) => { if (ticket !== read.current) return;
         setTrips(rows);
-        setSavedIds(alreadySaved);
+        setSavedIds(new Set(alreadySaved.flatMap(({ lists }) => [...lists])));
         setLoading(false);
       })
       .catch(() => { if (ticket === read.current) { setLoadError(true); setLoading(false); } });
@@ -145,8 +152,20 @@ export function TripWishlistPicker({
       return next;
     });
     try {
-      const bookmark = payloadToBookmark(payload);
-      const { added: nowSaved } = await toggleSave(bookmark, trip.id); if (viewer !== undefined && viewer !== currentDiscoveryScope().viewer) return; /* the second write would go out as somebody else */ const shared = await applyTripSaveToggle(trip.id, bookmark, nowSaved); if (shared.state === 'failed') throw new Error(shared.detail); // an unsave the trip list refused was rolled back on the device
+      const switched = () => viewer !== undefined && viewer !== currentDiscoveryScope().viewer;
+      const [id, ...formerIds] = tripPlaceIds(payload.id);
+      // An entry under a former id is this place too: the tap removes it, and does not add a second one.
+      const held = formerIds.length ? (await savedUnder(payload.id)).filter(({ lists }) => lists.has(trip.id)).map((entry) => entry.id) : [];
+      let nowSaved = false;
+      for (const entryId of held.length ? held : [id]) {
+        if (switched()) return;
+        const bookmark = payloadToBookmark(payload, entryId);
+        const { added } = await toggleSave(bookmark, trip.id);
+        if (switched()) return; // the second write would go out as somebody else
+        const shared = await applyTripSaveToggle(trip.id, bookmark, added);
+        if (shared.state === 'failed') throw new Error(shared.detail); // an unsave the trip list refused was rolled back on the device
+        nowSaved = added;
+      }
       if (ticket === card.current) setSavedIds((prev) => {
         const next = new Set(prev);
         if (nowSaved) {

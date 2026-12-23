@@ -460,6 +460,12 @@ export interface ValueDeliveredReport {
    * What one recommendation is in every count below: an item recommended to a
    * person, however often it was delivered. Deliveries are not counted, because
    * a refresh or cache hit registers a new one that nobody may have seen.
+   *
+   * Only what was served in the period counts, and only with the outcomes of the
+   * period, so the conversion rate never exceeds 1. An outcome of something last
+   * served before the period is in no figure here. A stage that the person had
+   * already reached for the item within the last 30 days is not recorded again,
+   * so an item served again after that can count as served without an outcome.
    */
   counted_by: "person_and_item";
   served_recommendations: number;
@@ -485,6 +491,12 @@ export interface ValueDeliveredReport {
 }
 
 /**
+ * The most rows of each table that one report holds in memory. A period with more
+ * is refused, because a report of the first rows would look like a whole one.
+ */
+const VALUE_REPORT_MAX_ROWS = 100_000;
+
+/**
  * Compute the "value delivered" aggregate from the outcome chain.
  * Explicitly NOT chat-length or session-time based — every point comes from
  * a realized outcome stage tied to a served recommendation.
@@ -500,15 +512,23 @@ export async function computeValueDelivered(
   const [outcomeRead, servedRead] = await Promise.all([
     readAllByIdKeyset(() => db.from("compass_outcome_events")
       .select("id, user_id, item_id, item_type, stage, stage_value, predicted_match")
-      .gte("occurred_at", cutoff)),
+      .gte("occurred_at", cutoff), VALUE_REPORT_MAX_ROWS),
     readAllByIdKeyset(() => db.from("compass_served_recommendations")
       .select("id, user_id, item_id, item_type")
-      .gte("created_at", cutoff)),
+      .gte("created_at", cutoff), VALUE_REPORT_MAX_ROWS),
   ]);
   if (!outcomeRead.ok || !servedRead.ok) throw new Error("Value delivered could not be read");
+  if (outcomeRead.truncated || servedRead.truncated) {
+    // A 4xx: in production the global error handler hides the message of a 5xx from the admin.
+    throw Object.assign(
+      new Error(`Value delivered has too many rows for ${days} days (over ${VALUE_REPORT_MAX_ROWS}); ask for a shorter period`),
+      { status: 422, code: "too_many_rows" },
+    );
+  }
 
-  const rows = outcomeRead.rows;
   const recommendationKey = (r: any) => JSON.stringify([r.user_id, r.item_type, r.item_id]);
+  const servedKeys = new Set(servedRead.rows.map(recommendationKey));
+  const rows = outcomeRead.rows.filter((r) => servedKeys.has(recommendationKey(r)));
 
   const stageCounts = Object.fromEntries(OUTCOME_STAGES.map((s) => [s, 0])) as Record<OutcomeStage, number>;
   const stagePoints = Object.fromEntries(OUTCOME_STAGES.map((s) => [s, 0])) as Record<OutcomeStage, number>;
@@ -555,7 +575,7 @@ export async function computeValueDelivered(
 
   const round2 = (n: number) => Math.round(n * 100) / 100;
   const converted = byRec.size;
-  const served = new Set(servedRead.rows.map(recommendationKey)).size;
+  const served = servedKeys.size;
 
   return {
     period_days: days,

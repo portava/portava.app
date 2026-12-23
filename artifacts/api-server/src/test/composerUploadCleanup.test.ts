@@ -9,6 +9,7 @@ type Row = Record<string, any>;
 function fixture(rows: Row[]) {
     const tables: Record<string, Row[]> = { composer_upload_intents: rows, posts: [] };
     const removals: string[][] = [];
+    const reads = { count: 0, failAt: 0 };
     let failStorage = false;
     const client: any = {
         storage: { from: () => ({ remove: async (paths: string[]) => {
@@ -19,16 +20,29 @@ function fixture(rows: Row[]) {
                 } }) },
         from(table: string) {
             const filters: Array<(row: Row) => boolean> = [];
-            let operation = 'read', patch: Row = {}, single = false;
+            const order: string[] = [];
+            let operation = 'read', patch: Row = {}, single = false, most = Infinity;
             const b: any = {
-                select: () => b, order: () => b, limit: () => b,
+                select: () => b, order: (key: string) => { order.push(key); return b; }, limit: (count: number) => { most = count; return b; },
+                or(filter: string) {
+                    // The one filter that maintenance sends: rows after (updated_at, id). Anything else fails here.
+                    const after = /^updated_at\.gt\."([^"]+)",and\(updated_at\.eq\."([^"]+)",id\.gt\."([^"]+)"\)$/.exec(filter);
+                    assert.ok(after, filter);
+                    filters.push(row => row.updated_at > after[1]! || (row.updated_at === after[2] && row.id > after[3]!));
+                    return b;
+                },
                 eq: (key: string, value: unknown) => { filters.push(row => row[key] === value); return b; },
                 lt: (key: string, value: string) => { filters.push(row => row[key] < value); return b; },
                 update: (value: Row) => { operation = 'update'; patch = value; return b; },
                 delete: () => { operation = 'delete'; return b; },
                 maybeSingle: () => { single = true; return b; },
                 then(resolve: (result: unknown) => unknown, reject: (error: unknown) => unknown) {
-                    const matches = (tables[table] ?? []).filter(row => filters.every(filter => filter(row)));
+                    let matches = (tables[table] ?? []).filter(row => filters.every(filter => filter(row)));
+                    if (operation === 'read' && table === 'composer_upload_intents' && !single) {
+                        reads.count++;
+                        if (reads.count === reads.failAt) return Promise.resolve({ data: null, error: { code: '57014' } }).then(resolve, reject);
+                        matches = matches.sort((a, c) => { for (const key of order) if (a[key] !== c[key]) return a[key] < c[key] ? -1 : 1; return 0; }).slice(0, most);
+                    }
                     if (operation === 'update')
                         matches.forEach(row => Object.assign(row, patch));
                     if (operation === 'delete')
@@ -39,7 +53,7 @@ function fixture(rows: Row[]) {
             return b;
         },
     };
-    return { client, tables, removals, fail: (value: boolean) => { failStorage = value; } };
+    return { client, tables, removals, reads, fail: (value: boolean) => { failStorage = value; } };
 }
 const row = (state = 'cancelled', id = 'operation', owner = 'owner') => ({ id, owner_id: owner, state, storage_paths: [`${owner}/composer-drafts/${id}.jpg`], updated_at: '2026-01-01', cleanup_pending: true });
 test('maintenance deletes only expired cancelled intents, survives failure, and acknowledges once', async () => {
@@ -150,4 +164,35 @@ test('maintenance cannot clear a cleanup request renewed while storage was answe
     const result = await cleanupCancelledComposerUploads(f.client, '2026-06-01', 200);
     assert.equal(intent.cleanup_pending, true);
     assert.equal(result.cleaned, 0);
+});
+
+for (const [why, keep] of [
+    ['with a path of somebody else', { storage_paths: ['other/private.jpg'] }],
+    ['whose file Storage does not remove', { storage_paths: ['owner/composer-drafts/stuck.jpg'] }],
+] as const) {
+    test(`maintenance reads on past a cancelled draft ${why}`, async () => {
+        // The same instant: only the id tells the first two apart.
+        const f = fixture([row('cancelled', 'c'), { ...row('cancelled', 'a'), ...keep }, row('cancelled', 'b')]);
+        const storage = passesOver(name => !name.endsWith('stuck.jpg'), () => ({ data: { id: 'x' }, error: null }));
+        f.client.storage = storage.client.storage;
+        assert.deepEqual(await cleanupCancelledComposerUploads(f.client, '2026-06-01', 1), { cleaned: 1, errors: 1 });
+        const pending = () => f.tables.composer_upload_intents!.filter(value => value.cleanup_pending).map(value => value.id).sort();
+        assert.deepEqual(pending(), ['a', 'c'], 'one row a pass, and the kept one does not take the place');
+        assert.deepEqual(await cleanupCancelledComposerUploads(f.client, '2026-06-01', 1), { cleaned: 1, errors: 1 });
+        assert.deepEqual(pending(), ['a']);
+    });
+}
+
+test('maintenance cleans no more than its limit, stops when its time is up, and counts a page it could not read', async () => {
+    const kept = { ...row('cancelled', 'a'), storage_paths: ['other/private.jpg'] };
+    const draft = (id: string) => row('cancelled', id);
+    const full = fixture([kept, draft('b'), draft('c'), draft('d')]);
+    assert.deepEqual(await cleanupCancelledComposerUploads(full.client, '2026-06-01', 2), { cleaned: 2, errors: 1 });
+    assert.equal(full.tables.composer_upload_intents![3]!.cleanup_pending, true);
+    const late = fixture([kept, draft('b')]);
+    assert.deepEqual(await cleanupCancelledComposerUploads(late.client, '2026-06-01', 1, 0), { cleaned: 0, errors: 1 });
+    assert.equal(late.reads.count, 1);
+    const broken = fixture([kept, draft('b')]);
+    broken.reads.failAt = 2;
+    assert.deepEqual(await cleanupCancelledComposerUploads(broken.client, '2026-06-01', 1), { cleaned: 0, errors: 2 });
 });

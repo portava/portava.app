@@ -27,6 +27,7 @@ import pino from "pino";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import compassOutcomesRouter from "../routes/compassOutcomes.js";
+import { globalErrorHandler } from "../lib/errorEnvelope.js";
 import {
   recordOutcome,
   linkOutcomeSignal,
@@ -153,6 +154,7 @@ testApp.use((req: any, _res: any, next: any) => {
   next();
 });
 testApp.use("/api", compassOutcomesRouter);
+testApp.use(globalErrorHandler);
 
 let server: Server;
 let base: string;
@@ -476,6 +478,59 @@ describe("value-delivered aggregate", () => {
     for (let i = 0; i < 300; i++) seedServedRec(fake.store, { recId: `rare-${i}`, itemId: `rare-${i}` });
     await recordOutcome(fake.fakeClient, USER_ID, { recommendationId: "rare-0", stage: "viewed" });
     assert.equal((await computeValueDelivered(fake.fakeClient, { days: 30 })).outcome_conversion_rate, 0.0033);
+  });
+
+  it("an outcome of something not served in the period is not a conversion of that period", async () => {
+    const store = fake.store;
+    const old = new Date(Date.now() - 10 * 86_400_000).toISOString();
+    for (const id of ["a", "b", "c"]) {
+      seedServedRec(store, { recId: `old-${id}`, itemId: `old-${id}`, compassMatch: 20, createdAt: old });
+      await recordOutcome(fake.fakeClient, USER_ID, { recommendationId: `old-${id}`, stage: "went" });
+    }
+    seedServedRec(store, { recId: "new", itemId: "new", compassMatch: 30 });
+    // The same item, served in the period to somebody else only.
+    seedServedRec(store, { recId: "theirs", itemId: "old-a", userId: ADMIN_ID });
+
+    const before = await computeValueDelivered(fake.fakeClient, { days: 7 });
+    assert.deepEqual([before.served_recommendations, before.recommendations_with_outcomes, before.outcome_conversion_rate], [2, 0, 0]);
+    assert.deepEqual([before.value_points_total, before.stage_counts.went, before.prediction.with_prediction, before.by_item_type], [0, 0, 0, {}]);
+
+    await recordOutcome(fake.fakeClient, USER_ID, { recommendationId: "new", stage: "viewed" });
+    const after = await computeValueDelivered(fake.fakeClient, { days: 7 });
+    assert.deepEqual([after.recommendations_with_outcomes, after.outcome_conversion_rate], [1, 0.5]);
+    assert.equal(after.avg_value_per_converted_recommendation, STAGE_VALUE_POINTS.viewed);
+    // The longer period holds both the servings and their outcomes.
+    assert.equal((await computeValueDelivered(fake.fakeClient, { days: 30 })).recommendations_with_outcomes, 4);
+  });
+
+  it("refuses when a table holds more rows than the report reads, and never reports a part", async () => {
+    for (const table of ["compass_served_recommendations", "compass_outcome_events"]) {
+      let pages = 0;
+      const endless = () => {
+        let after = 0;
+        const q: any = { select: () => q, gte: () => q, order: () => q, limit: () => q,
+          gt: (_key: string, id: string) => { after = Number(id); return q; },
+          then: (done: Function) => done({ error: null, data: ++pages > 400 ? [] : Array.from({ length: 1000 }, (_, i) => (
+            { id: String(after + i + 1), user_id: USER_ID, item_id: "i", item_type: "event", stage: "viewed", stage_value: 1 })) }) };
+        return q;
+      };
+      const db = { ...fake.fakeClient, from: (name: string) => name === table ? endless() : fake.fakeClient.from(name) };
+      await assert.rejects(computeValueDelivered(db, { days: 30 }), /value delivered.*too many.*shorter period/i);
+      assert.ok(pages < 400, "the read was not bounded");
+
+      // The admin has to see why, also in production.
+      const env = process.env.NODE_ENV;
+      _setTestServiceClient(db as any);
+      process.env.NODE_ENV = "production";
+      try {
+        const refused = await api("GET", "/compass/value-delivered?days=30", undefined, "admin-token");
+        assert.equal(refused.status, 422);
+        assert.match(refused.json.message, /too many rows for 30 days.*shorter period/i);
+      } finally {
+        if (env === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = env;
+        _setTestServiceClient(fake.fakeClient);
+      }
+    }
   });
 
   it("a failed read is not reported as nothing served or nothing delivered", async () => {

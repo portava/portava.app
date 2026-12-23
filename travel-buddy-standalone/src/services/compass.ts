@@ -321,7 +321,7 @@ export function _resetReportedOutcomes(): void { reportedViewedIds.clear(); }
 /**
  * Fire-and-forget "viewed" outcome report for a recommendation the user
  * actually opened (not merely scrolled past). One-shot per recommendationId
- * per session; the server additionally dedupes per user+recommendation+stage.
+ * per session; the server also dedupes per user, item and stage for 30 days.
  * Never blocks the UI and never throws — failures are silent.
  */
 export function reportCompassViewed(

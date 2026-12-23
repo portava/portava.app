@@ -361,9 +361,10 @@ export const ALLOWLIST: readonly AllowEntry[] = [
     kind: "governed",
     requires: ["days?: number", "basis: \"outcome_chain\""],
     reason:
-      "The denominator of the same caller-parameterised report as the entry above (a head/count read over the " +
-      "same `cutoff`). Same argument: recomputed per call, nothing consumed, so the window selects what the " +
-      "report is ABOUT and not what work gets done.",
+      "The denominator of the same caller-parameterised report as the entry above, and the set its outcomes must " +
+      "belong to (a paged read of the rows over the same `cutoff`, refused above a row limit). Same argument: " +
+      "recomputed per call, nothing consumed, so the window selects what the report is ABOUT and not what work " +
+      "gets done.",
   },
   {
     key: 'lib/zombieTokenSweeper.ts::sweepZombieTokens::notification_delivery_attempts.gte("created_at")',
