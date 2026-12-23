@@ -1702,8 +1702,8 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     await unguarded(`INSERT INTO trail_posted_fare_movements(instruction,processor,operation,kind,minor,currency,journal_key) VALUES('${id}','stripe','re_${next}','refund',50,'EUR','${`${next}${next}`.replaceAll('-', '')}')`); await wentBack(id, 50); await closeCases(user);
     assert.deepEqual([await needsOperator(user), await paymentOpen(user)], [true, false], 'the second one arrived'); await wentBack(id, 100, 2); assert.equal(await needsOperator(user), false, 'all of it');
   });
-  it('money that an operator recorded as sent back by hand ends the hold, and it begins again when the entry is corrected', async () => {
-    for (const [told, shape] of [['refused, and nobody else can pay', { credit: 'no effect', shared: true }], ['refused', { credit: 'no effect' }], ['failed after it was reported', { credit: 'posted' }]] as Array<[string, Fare]>) {
+  for (const [told, shape] of [['refused, and nobody else can pay', { credit: 'no effect', shared: true }], ['refused', { credit: 'no effect' }], ['failed after it was reported', { credit: 'posted' }]] as Array<[string, Fare]>) {
+    it(`Manual refund ends the deletion hold and correcting it restores the hold — ${told}`, async () => {
       const user = await stranger(), id = await fare(user, { seen: 'captured', ...shape }), other = await stranger(), theirs = await fare(other, { seen: 'captured', credit: 'no effect' });
       // Taken payments: held by 4411 and on the operators' list are the same thing, so whoever is held can be found there.
       const stands = async (needs: boolean, open: boolean, when: string) => assert.deepEqual([await needsOperator(user), await onOperatorsList(id), await paymentOpen(user), await openCase(id), await needsOperator(other), await onOperatorsList(theirs)], [needs, needs, false, open, true, true], `${told}: ${when}`);
@@ -1718,8 +1718,8 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       await wentBack(id, 30); await stands(false, false, 'the processor reports the rest');
       const rows = await db.query<Row>(`SELECT amount_minor::int AS amount, corrected_at IS NOT NULL AS corrected FROM trail_fare_outside_returns WHERE instruction='${id}' ORDER BY recorded_at`);
       assert.deepEqual(rows, [{ amount: 20, corrected: false }, { amount: 30, corrected: true }, { amount: 30, corrected: true }], `${told}: every entry stays`);
-    }
-  });
+    });
+  }
   it('money that the processor returned after all, on top of what was sent back by hand, holds until an operator has looked at it', async () => {
     const user = await stranger(), id = await fare(user, { seen: 'captured', credit: 'no effect' }); await sentBack(id, 50); assert.deepEqual([await needsOperator(user), await openCase(id)], [false, false]);
     await unguarded(`UPDATE trail_fare_credit_requests SET no_effect_event=NULL WHERE instruction='${id}'; INSERT INTO trail_posted_fare_movements(instruction,processor,operation,kind,minor,currency,journal_key) VALUES('${id}','stripe','re_${id}','refund',50,'EUR','${`${id}${id}`.replaceAll('-', '')}')`); await wentBack(id, 50);
