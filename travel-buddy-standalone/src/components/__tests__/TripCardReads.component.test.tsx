@@ -95,6 +95,27 @@ describe('a plan refresh while editing', () => {
     expect(screen.queryByDisplayValue('Meet outside')).toBeNull();
     expect(buffer.current).toMatchObject({ updatedAt: revised.updatedAt });
   });
+  it('does not retry a failed save over a revision received while saving', async () => {
+    const { view, buffer } = await openEdit();
+    let fail!: (error: Error) => void;
+    const save = jest.spyOn(planApi, 'updatePlanItem').mockImplementation(() =>
+      new Promise((_, reject) => { fail = reject; }));
+    try {
+      await fireEvent.press(screen.getByLabelText('Save changes'));
+      expect(buffer.current).toBeNull();
+      const revised = { ...versioned.items[0], title: 'Gallery', updatedAt: '2030-01-03T00:00:00Z' };
+      await view.rerender(section(jest.fn().mockResolvedValue({ canEdit: true, items: [revised] }), false, buffer));
+      expect(screen.queryByText('Discard my edits and reload')).toBeNull();
+      await act(async () => { fail(new Error('Save failed')); });
+      expect(await screen.findByText(/This stop changed/)).toBeTruthy();
+      expect(screen.getByDisplayValue('Meet outside')).toBeTruthy();
+      expect(screen.getByLabelText('Save changes').props.accessibilityState.disabled).toBe(true);
+      await fireEvent.press(screen.getByLabelText('Save changes'));
+      expect(save).toHaveBeenCalledTimes(1);
+      await fireEvent.press(screen.getByText('Discard my edits and reload'));
+      expect(await screen.findByDisplayValue('Gallery')).toBeTruthy();
+    } finally { save.mockRestore(); }
+  });
   it.each(['removed', 'read-only'])('explains why an active edit closed when the stop became %s', async reason => {
     const { view, buffer } = await openEdit();
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});

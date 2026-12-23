@@ -288,6 +288,8 @@ export function TripPlanSection({
   const [activeCat, setActiveCat] = useState<TripPlanCategory | 'all'>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('timeline');
   const [showWarningsOnly, setShowWarningsOnly] = useState(false);
+  // Keep only identity during a save. Never restore an uncertain write after remount.
+  const savingStop = useRef<Pick<PlanEditDraft, 'id' | 'tripId' | 'viewer' | 'updatedAt'> | null>(null);
   const [revision, setRevision] = useState<TripPlanItem | null>(null);
   const [resume, setResume] = useState<PlanEditDraft | null>(null);
   const [detailItem, setDetailItem] = useState<TripPlanItem | null>(null);
@@ -321,7 +323,7 @@ export function TripPlanSection({
       setRefreshFailed(true);
       return;
     }
-    if (denied && editBuffer?.current) {
+    if (denied && editBuffer && (editBuffer.current || savingStop.current)) {
       editBuffer.current = null;
       Alert.alert('Edit closed', 'This stop is no longer available to edit.');
     }
@@ -337,7 +339,7 @@ export function TripPlanSection({
   }, [isOwner, scope, editBuffer]);
 
   const reconcileEdit = useCallback((result: TripPlanResult, reopening: boolean) => {
-    const pending = editBuffer?.current;
+    const pending = editBuffer?.current ?? (reopening ? null : savingStop.current);
     if (!pending || !editBuffer) return;
     const stop = result.items.find(row => row.id === pending.id);
     if (!result.canEdit || !stop || stop.tripId !== tripId || pending.tripId !== tripId ||
@@ -351,8 +353,8 @@ export function TripPlanSection({
       setDetailStartInEditMode(false);
     } else if (!reopening) {
       setRevision(stop.updatedAt !== pending.updatedAt ? stop : null);
-    } else {
-      setResume(pending);
+    } else if (editBuffer.current) {
+      setResume(editBuffer.current);
       setDetailItem(stop);
       setDetailStartInEditMode(true);
     }
@@ -734,6 +736,7 @@ export function TripPlanSection({
 
       {/* Item detail sheet */}
       <PlanItemSheet
+        savingStop={savingStop}
         editBuffer={editBuffer}
         resume={resume}
         onReloadRevision={revision && revision.id === detailItem?.id ? () => {

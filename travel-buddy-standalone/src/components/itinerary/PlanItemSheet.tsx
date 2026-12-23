@@ -103,11 +103,12 @@ const CAT_OPTIONS: { value: TripPlanCategory; label: string }[] = [
 // ── Edit form ─────────────────────────────────────────────────────────────────
 
 function EditForm({
-  item, tripId, onSaved, onCancel, editBuffer, resume, viewer, onReloadRevision,
+  item, tripId, onSaved, onCancel, editBuffer, savingStop, resume, viewer, onReloadRevision,
 }: {
   item: TripPlanItem;
   tripId: string;
   editBuffer?: PlanEditBuffer;
+  savingStop?: React.MutableRefObject<Pick<PlanEditDraft, 'id' | 'tripId' | 'viewer' | 'updatedAt'> | null>;
   resume?: PlanEditDraft | null;
   onReloadRevision?: () => void;
   viewer: string;
@@ -131,6 +132,17 @@ function EditForm({
   const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState('');
 
+  const mounted = React.useRef(false);
+  React.useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  React.useLayoutEffect(() => {
+    if (!savingStop || !submitting || !viewer || !item.updatedAt) return;
+    savingStop.current = { id: item.id, tripId, viewer, updatedAt: item.updatedAt };
+    return () => { savingStop.current = null; };
+  }, [savingStop, submitting, viewer, item.id, item.updatedAt, tripId]);
+
   React.useLayoutEffect(() => {
     if (!editBuffer) return;
     // A write in progress may have succeeded even if its reply is lost.
@@ -144,7 +156,7 @@ function EditForm({
   const selectedCat = CAT_OPTIONS.find((c) => c.value === category) ?? CAT_OPTIONS[0];
 
   const handleSave = async () => {
-    if (onReloadRevision) return;
+    if (submitting || onReloadRevision) return;
     if (!title.trim()) { setErr('Title is required'); return; }
     setErr('');
     setSubmitting(true);
@@ -160,7 +172,7 @@ function EditForm({
         lockType,
         notes: notes.trim() || null,
       });
-      onSaved(updated);
+      if (mounted.current) onSaved(updated);
     } catch (e: any) {
       setErr(e.message ?? 'Could not save');
     } finally {
@@ -177,7 +189,7 @@ function EditForm({
         </Pressable>
       </View>
 
-      {onReloadRevision && (
+      {!submitting && onReloadRevision && (
         <View>
           <Text accessibilityRole="alert" style={ef.error}>
             This stop changed while you were editing. Copy any text you want to keep before reloading. Saving is paused.
@@ -269,7 +281,7 @@ function EditForm({
 
       {err ? <Text accessibilityRole="alert" style={ef.error}>{err}</Text> : null}
 
-      <Pressable style={[ef.saveBtn, (submitting || !!onReloadRevision) && ef.saveBtnDim]} accessibilityRole="button" accessibilityLabel="Save changes" accessibilityState={{ disabled: submitting || !!onReloadRevision, busy: submitting }} onPress={handleSave} disabled={submitting || !!onReloadRevision}>
+      <Pressable style={[ef.saveBtn, (submitting || !!onReloadRevision) && ef.saveBtnDim]} accessibilityRole="button" accessibilityLabel="Save changes" accessibilityState={{ disabled: submitting || !!onReloadRevision, busy: submitting }} onPress={() => { void handleSave(); }} disabled={submitting || !!onReloadRevision}>
         <Text style={ef.saveText}>{submitting ? 'Saving…' : 'Save Changes'}</Text>
       </Pressable>
     </View>
@@ -280,6 +292,7 @@ function EditForm({
 
 export interface PlanItemSheetProps {
   editBuffer?: PlanEditBuffer;
+  savingStop?: React.MutableRefObject<Pick<PlanEditDraft, 'id' | 'tripId' | 'viewer' | 'updatedAt'> | null>;
   resume?: PlanEditDraft | null;
   onReloadRevision?: () => void;
   onDiscard?: () => void;
@@ -300,7 +313,7 @@ export interface PlanItemSheetProps {
 
 export function PlanItemSheet({
   item, tripId, currentUserId, isOwner, canEdit = true, startInEditMode,
-  onClose: close, onUpdated, onRemoved, onSetupSafeReturn, editBuffer, resume, onDiscard, onReloadRevision,
+  onClose: close, onUpdated, onRemoved, onSetupSafeReturn, editBuffer, savingStop, resume, onDiscard, onReloadRevision,
 }: PlanItemSheetProps) {
   const onClose = () => { onDiscard?.(); close(); };
   const [editing, setEditing] = useState(false);
@@ -370,6 +383,7 @@ export function PlanItemSheet({
               <EditForm
                 key={JSON.stringify([item.id, item.updatedAt])}
                 onReloadRevision={onReloadRevision}
+                savingStop={savingStop}
                 editBuffer={editBuffer}
                 resume={resume}
                 viewer={currentUserId}
