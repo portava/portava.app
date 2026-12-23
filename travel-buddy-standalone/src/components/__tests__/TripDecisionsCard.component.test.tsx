@@ -10,7 +10,7 @@
  * RNTL v14: always await render().
  */
 import React from 'react';
-import { render, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
 
 import { TripDecisionsCard } from '../../features/trips/planning/TripDecisionsCard.tsx';
 import type { DecisionRead, DecisionBoard } from '../../features/trips/planning/tripDecisions.ts';
@@ -262,5 +262,33 @@ describe('TripDecisionsCard — the trip\'s goals', () => {
     expect(await findByTestId('trip-decisions-unavailable')).toBeTruthy();
     expect(queryByTestId('trip-goals')).toBeNull();
     expect(queryByTestId('trip-goals-none')).toBeNull();
+  });
+});
+
+describe('incomplete decision boards', () => {
+  it('announces missing vote counts even with no recommendations, goals or risks', async () => {
+    const load = loader(ok(board({tallyFailures:2, decisionTasks:[]})));
+    const view = await render(<TripDecisionsCard tripId={TRIP_ID} load={load}/>);
+    const failure = await view.findByText(/2 proposals.*vote counts could not be read/);
+    expect(failure.props.accessibilityRole).toBe('alert');
+    expect(view.queryByText('What this trip is waiting on')).toBeNull();
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['unavailable', {state:'unavailable', detail:'HTTP 503'} as DecisionRead],
+    ['partial', ok(board({tallyFailures:1}))],
+    ['missing goals', ok(board({goals:undefined}))],
+  ] as const)('rechecks a board (%s) on request and removes the warning when complete', async (_, first) => {
+    const load = loader(ok(board())).mockResolvedValueOnce(first);
+    const view = await render(<TripDecisionsCard tripId={TRIP_ID} load={load}/>);
+    const retry = await view.findByRole('button', {name:'Retry trip decisions'});
+    expect(load).toHaveBeenCalledTimes(1);
+    await fireEvent.press(retry);
+    await waitFor(() => expect(view.queryByRole('button', {name:'Retry trip decisions'})).toBeNull());
+    expect(view.queryByTestId('trip-decisions-loading')).toBeNull();
+    expect(view.queryByRole('alert')).toBeNull();
+    expect(load.mock.calls).toHaveLength(2);
+    expect(load).toHaveBeenLastCalledWith(TRIP_ID);
   });
 });

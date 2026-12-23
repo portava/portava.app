@@ -16,7 +16,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useLatestRead } from '../shared/latestRead.ts';
-import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { CheckCircle2, XCircle, HelpCircle, CloudOff, AlertTriangle } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
@@ -101,12 +101,18 @@ export function TripDecisionsCard({ tripId, load = fetchTripDecisions }: Props) 
   if (read === undefined) {
     return (
       <View style={s.wrap} testID="trip-decisions-loading">
-        <ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} />
+        <ActivityIndicator accessibilityLabel="Checking trip decisions" size="small" color={color.signal} style={{ margin: space.lg }} />
       </View>
     );
   }
 
   if (read.state === 'off') return null;
+
+  const retry = (
+    <Pressable accessibilityRole="button" onPress={() => void run()} style={s.retry}>
+      <Text style={s.title}>Retry trip decisions</Text>
+    </Pressable>
+  );
 
   if (read.state === 'unavailable') {
     return (
@@ -114,12 +120,13 @@ export function TripDecisionsCard({ tripId, load = fetchTripDecisions }: Props) 
         <View style={s.row}>
           <CloudOff size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Decisions unavailable</Text>
+            <Text accessibilityRole="alert" style={s.title}>Decisions unavailable</Text>
             <Text style={s.detail}>
               We couldn&apos;t work out what this trip is waiting on. That isn&apos;t the same as nothing.
             </Text>
           </View>
         </View>
+        {retry}
       </View>
     );
   }
@@ -133,7 +140,9 @@ export function TripDecisionsCard({ tripId, load = fetchTripDecisions }: Props) 
   // empty card — this is the ONE empty state that is honest, because the board
   // was read and it really is empty. Goals the board did not carry are NOT
   // that state: an unreadable list is drawn as unreadable below.
-  if (!pending && goals.state === 'none') return null;
+  const incomplete = board.tallyFailures > 0 || goals.state === 'unreadable' ||
+    (goals.state === 'listed' && goals.unreadable > 0);
+  if (!pending && !incomplete && goals.state === 'none') return null;
 
   return (
     <View style={s.wrap} testID="trip-decisions-card">
@@ -166,11 +175,12 @@ export function TripDecisionsCard({ tripId, load = fetchTripDecisions }: Props) 
       {board.tallyFailures > 0 && (
         // Visible rather than inferred from a null: a reader has to know that
         // some governance state on this card is missing, not zero.
-        <Text style={[s.detail, { paddingHorizontal: space.lg, paddingBottom: space.sm }]}>
+        <Text accessibilityRole="alert" style={[s.detail, { paddingHorizontal: space.lg, paddingBottom: space.sm }]}>
           {board.tallyFailures} proposal{board.tallyFailures === 1 ? "'s" : "s'"} vote count
           {board.tallyFailures === 1 ? '' : 's'} could not be read.
         </Text>
       )}
+      {incomplete && retry}
     </View>
   );
 }
@@ -188,7 +198,7 @@ function GoalsSection({ goals }: { goals: GoalsRead }) {
         <CloudOff size={14} color={color.mute} />
         <View style={{ flex: 1 }}>
           <Text style={s.title}>Goals</Text>
-          <Text style={s.detail}>This trip&apos;s goals couldn&apos;t be read. That isn&apos;t the same as having none.</Text>
+          <Text accessibilityRole="alert" style={s.detail}>This trip&apos;s goals couldn&apos;t be read. That isn&apos;t the same as having none.</Text>
         </View>
       </View>
     );
@@ -204,7 +214,7 @@ function GoalsSection({ goals }: { goals: GoalsRead }) {
             <Text key={g.id} style={s.detail} testID={`trip-goal-${g.id}`}>{goalLine(g)}</Text>
           ))}
           {goals.unreadable > 0 && (
-            <Text style={s.detail} testID="trip-goals-partly-unreadable">
+            <Text accessibilityRole="alert" style={s.detail} testID="trip-goals-partly-unreadable">
               {goals.unreadable} goal{goals.unreadable === 1 ? '' : 's'} couldn&apos;t be read.
             </Text>
           )}
@@ -226,6 +236,7 @@ const s = StyleSheet.create({
     ...t.small, fontWeight: '700', color: color.ink,
     paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: 2,
   },
+  retry: { minHeight: 44, paddingHorizontal: space.lg, justifyContent: 'center', alignSelf: 'flex-start' },
   row: {
     flexDirection: 'row', alignItems: 'flex-start', gap: space.sm,
     paddingHorizontal: space.lg, paddingVertical: space.sm,
