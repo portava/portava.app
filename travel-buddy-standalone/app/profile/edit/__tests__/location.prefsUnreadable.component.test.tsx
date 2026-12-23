@@ -185,7 +185,7 @@ describe('Location & Availability — unreadable location privacy', () => {
     expect(screen.getByText('Off')).toBeTruthy();
     expect(
       screen.getByText(
-        'No location data shared. Discovery and Pulse show destination content only.',
+        'Hides your location as Pause sharing does. Discovery and Pulse show destination content only.',
       ),
     ).toBeTruthy();
     expect(screen.getByText('Safe Return')).toBeTruthy();

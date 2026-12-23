@@ -17,7 +17,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildCrewCard, type RawMemberLocation, type CrewMemberCard } from "./tripCrewLocation.js";
 import { logger as rootLogger } from "../../../lib/logger.js";
 import { nameVisibilitySet, presentedName } from "../../../lib/publicIdentity.js";
-import { fetchBlockedSet } from "../../../lib/blocks.js"; import { readOwnArrivals } from "./TripOwnArrivals.js"; import { crewSharingIsOver, isAcceptedSeat, passiveAreaIsOver } from "./TripCrewSharingStanding.js"; import { withAccountStanding } from "../../../services/airport/LayoverPrivacyGuard.js";
+import { fetchBlockedSet } from "../../../lib/blocks.js"; import { readOwnArrivals } from "./TripOwnArrivals.js"; import { crewSharingIsOver, isAcceptedSeat, passiveAreaIsOver } from "./TripCrewSharingStanding.js"; import { withAccountStanding } from "../../../services/airport/LayoverPrivacyGuard.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 import { tripOperationalProjectionsGate } from "../policies/tripOperationalProjections.js"; import { CREW_LIVE_SHARE_PURPOSE, SharePurposeUnreadableError, admitSharesForPurpose } from "../../../lib/locationSharePurpose.js"; // 3753: purpose binding (T215)
 import {
   PRESENCE_WRITE_CAPABILITIES,
@@ -458,7 +458,7 @@ export async function getCrewMap(
   const allowedCrewNames = await nameVisibilitySet(db, allUserIds); const standing = await withAccountStanding(db, crewSharingIsOver(ownerRes.data as any) ? [] : allUserIds, []);
   // REFUSE. Without the account states nobody may be shown, and that would read as "nobody shares, and nobody has a Safe Return running".
   if (standing.kind === "degraded") throw crewMapUnavailable("profiles", { message: "the account states could not be read" });
-  const shows = new Set(standing.value.allowed.filter((id) => recipients.has(id))); // not somebody who is only invited: what they chose, or shared, before a removal does not count again with an invitation, and they could not switch it off
+  const shown = await whoLetsOthersSee(db, standing.value.allowed); if (shown === null) throw crewMapUnavailable("location_preferences", { message: "who lets others see their position could not be read" }); /* the same refusal: a pause in Settings, or location mode Off, hides somebody from this crew too */ const shows = new Set(standing.value.allowed.filter((id) => recipients.has(id) && (shown.has(id) || prefsMap.get(id)?.ghost_mode_enabled))); // (Ghost Mode shows nothing either, and its card stays as it was, so that nobody can tell that this person paused as well) not somebody who is only invited: what they chose, or shared, before a removal does not count again with an invitation, and they could not switch it off
   // 8. Build cards. A trip that is over, an account that is not active and somebody who is not on the trip show no position at all.
   const cards: CrewMemberCard[] = allUserIds.map((uid) => {
     const profile = profileMap.get(uid);

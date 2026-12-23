@@ -71,6 +71,18 @@ describe('TripCrewPresenceCard', () => {
     expect(await findByText(/seen 2h ago/)).toBeTruthy();
   });
 
+  it('says that the crew does not see it while Settings hide the person, and nothing when the server does not say', async () => {
+    const answers: [boolean | undefined, number][] = [[true, 1], [false, 0], [undefined, 0]];
+    for (const [sharingPaused, lines] of answers) {
+      const read = board([entry()]);
+      if (read.state === 'ok' && sharingPaused !== undefined) read.board.sharingPaused = sharingPaused;
+      const view = await render(<TripCrewPresenceCard tripId={TRIP_ID} names={NAMES} load={loader(read)} />);
+      await view.findByText('Alice');
+      expect(view.queryAllByText('Location sharing is paused or off in Settings, so your crew does not see what you set here.')).toHaveLength(lines);
+      await view.unmount();
+    }
+  });
+
   it('never sorts a stale row above a current one', async () => {
     // A stale row at the top reads as the freshest thing on the card.
     const { findByTestId, toJSON } = await render(

@@ -21,7 +21,7 @@ import { PP } from '../../../src/theme/passportTokens';
 import { space, radius, type as t, icon, dot} from '../../../src/theme/tokens';
 import {
   getMyLocationPrivacy,
-  updateMyLocationPrivacy,
+  type CrewShareInView,
   type LocationMode,
   type LocationVisibility,
   type LocationPrivacy,
@@ -34,8 +34,8 @@ import {
   type ContextSharingDefault,
 } from '../../../src/services/circle';
 import { FindYourCircleConsentSheet } from '../../../src/components/FindYourCircleConsentSheet';
-import { engagesInvisibleMode, INVISIBLE_MODE_NOTICE, PAUSE_SHARING_SUBTITLE } from '../../../src/features/telegraph/presence/invisibleMode';
-import { useSession } from '../../../src/context/SessionContext';
+import { engagesInvisibleMode, INVISIBLE_MODE_NOTICE, INVISIBLE_MODE_SAVING, PAUSE_SHARING_SUBTITLE, PAUSE_UNKNOWN } from '../../../src/features/telegraph/presence/invisibleMode'; import { changeLocationPrivacy } from '../../../src/services/changeLocationPrivacy.ts';
+import { useSession } from '../../../src/context/SessionContext'; import { CrewSharesInView } from '../../../src/features/trips/crew/CrewSharesInView';
 import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 
 // ── Location constants (verbatim from settings/location.tsx) ────────────────
@@ -43,7 +43,7 @@ import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 const MODE_INFO: Record<LocationMode, { label: string; description: string }> = {
   off: {
     label: 'Off',
-    description: 'No location data shared. Discovery and Pulse show destination content only.',
+    description: 'Hides your location as Pause sharing does. Discovery and Pulse show destination content only.',
   },
   city_only: {
     label: 'City only',
@@ -93,6 +93,8 @@ const CONTEXT_OPTIONS: Array<{ value: ContextSharingDefault; label: string; sub:
 
 // ── Location prefs hook (verbatim save semantics from settings/location.tsx) ─
 
+/** 'hiding': on its way to the server, which has not confirmed it. 'lost': nobody could find out what is stored. */
+type Unsure = 'no' | 'hiding' | 'lost';
 function useLocationPrefs() {
   const [prefs, setPrefs] = useState<LocationPrivacy | null>(null);
   const [loading, setLoading] = useState(true);
@@ -100,14 +102,13 @@ function useLocationPrefs() {
   // before the first load resolves: this is "we asked and could not find out",
   // and the screen must say so rather than show fabricated switch positions.
   const [loadError, setLoadError] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const saveLock = useRef(false);
-
+  const [saving, setSaving] = useState(false); const [unsure, setUnsure] = useState<Unsure>('no');
+  const saveLock = useRef(false); const [sharesInView, setSharesInView] = useState<CrewShareInView[] | null>([]); // by the last change; null: not known
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(false);
     const p = await getMyLocationPrivacy();
-    if (p) setPrefs(p);
+    if (p) { setPrefs(p); setUnsure('no'); }
     else { setPrefs(null); setLoadError(true); }
     setLoading(false);
   }, []);
@@ -127,22 +128,21 @@ function useLocationPrefs() {
     if (!prefs) return;
     if (saveLock.current) return;
     saveLock.current = true;
-    const previous = prefs;
-    setPrefs({ ...prefs, ...patch });
+    const next = { ...prefs, ...patch }; setPrefs(next);
+    if (!engagesInvisibleMode(prefs) && engagesInvisibleMode(next)) setUnsure('hiding');
     setSaving(true);
     try {
-      const ok = await updateMyLocationPrivacy(patch);
-      if (!ok) throw new Error('save_failed');
-    } catch {
-      setPrefs(previous);
-      Alert.alert('Save failed', 'Could not save preferences. Please try again.');
+      const change = await changeLocationPrivacy(prefs, patch); setPrefs(change.prefs); setUnsure(change.prefs ? 'no' : 'lost');
+      if (change.shares !== undefined) setSharesInView(change.shares);
+      if (change.outcome === 'refused') Alert.alert('Save failed', 'Could not save preferences. Please try again.');
+      else if (change.outcome === 'unconfirmed' && change.prefs) Alert.alert('Change not confirmed', 'The switches show what is stored now. Look again in a moment, or try again.');
     } finally {
       saveLock.current = false;
       setSaving(false);
     }
   }, [prefs]);
 
-  return { prefs, loading, loadError, saving, save, reload: load };
+  return { prefs, loading, loadError, saving, save, reload: load, sharesInView, unsure };
 }
 
 // ── OptionSheet ─────────────────────────────────────────────────────────────
@@ -227,7 +227,7 @@ export default function LocationAvailabilityScreen() {
 function LocationAvailabilityScreenInner() {
   const {
     prefs, loading: locLoading, loadError: locLoadError, saving: locSaving, save,
-    reload: reloadLocationPrefs,
+    reload: reloadLocationPrefs, sharesInView, unsure,
   } = useLocationPrefs();
 
   // Find Your Circle state (verbatim wiring from settings/find-your-circle.tsx)
@@ -330,9 +330,9 @@ function LocationAvailabilityScreenInner() {
         <SettingsSection title="Location Sharing">
           <View style={{ padding: space.lg, gap: space.md, alignItems: 'center' }}>
             <Text style={sx.errorText}>
-              {locLoadError ? 'Failed to load settings.' : 'Sign in to manage location sharing.'}
+              {unsure === 'lost' ? PAUSE_UNKNOWN : locLoadError ? 'Failed to load settings.' : 'Sign in to manage location sharing.'}
             </Text>
-            {locLoadError && (
+            {(locLoadError || unsure === 'lost') && (
               <Pressable style={sx.retryBtn} onPress={reloadLocationPrefs}>
                 <Text style={sx.retryText}>Try again</Text>
               </Pressable>
@@ -354,10 +354,11 @@ function LocationAvailabilityScreenInner() {
             />
             {/* Lead ruling P-T1: invisible mode hides availability from everyone, crew included — say so while it is on. */}
             {engagesInvisibleMode(prefs) && (
-              <Text style={sx.invisibleNotice} testID="location-invisible-mode-notice" accessibilityRole="text">
-                {INVISIBLE_MODE_NOTICE}
+              <Text style={sx.invisibleNotice} testID={unsure === 'hiding' ? 'location-invisible-mode-saving' : 'location-invisible-mode-notice'} accessibilityRole="text">
+                {unsure === 'hiding' ? INVISIBLE_MODE_SAVING : INVISIBLE_MODE_NOTICE}
               </Text>
             )}
+            <CrewSharesInView shares={sharesInView} />
           </SettingsSection>
 
           {/* Location mode */}

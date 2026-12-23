@@ -121,7 +121,7 @@ export function useCrewSharing(tripId: string) {
       if (!counts()) return;
       if (result?.ok && Array.isArray(result.data?.liveShares)) {
         sharing.noteLateWrite(r, result.data);
-        sharing.sharesRead(r, result.data.liveShares.filter(s => s.userId === owner.ownerId), asked);
+        sharing.sharesRead(r, result.data.liveShares.filter(s => s.userId === owner.ownerId), asked); r.paused = result.data.sharingPaused;
         setSignInWarning(''); // what is on is in view again
       } else if (result && !result.ok && result.code === 'not_member') {
         sharing.noteLateWrite(r, result.body);
@@ -235,7 +235,7 @@ export function useCrewSharing(tripId: string) {
   const stops = record.changes.filter(c => c.kind === 'stop'), starting = sharing.hasStart(record);
   const stopping = stops.some(sharing.onItsWay), idle = own?.length === 0 && !starting && !stops.length;
   return {
-    prefs: record.prefs, own, unknown, loading, warning, stopping,
+    prefs: record.prefs, own, unknown, loading, warning, stopping, /** Settings hide this person: true, false, null (could not be checked), or undefined (an older server, or no answer). */ paused: record.paused,
     saving: record.changes.some(c => sharing.isSetting(c) && sharing.onItsWay(c)),
     settingsWarnings: settingsWarnings(record),
     /** A request to share may still arrive. */

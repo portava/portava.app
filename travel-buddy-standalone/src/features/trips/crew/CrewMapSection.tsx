@@ -120,12 +120,10 @@ const VISIBILITY_OPTIONS: { value: VisibilityLevel; label: string; sub: string }
   { value: 'arrived_only', label: 'Arrived only',    sub: 'Only shows that you arrived, after you check in' },
 ];
 
-function VisibilitySelector({
-  value,
-  onChange,
-}: {
-  value: VisibilityLevel;
-  onChange: (v: VisibilityLevel) => void;
+const PAUSED = 'Location sharing is paused or off in Settings.';
+
+function VisibilitySelector({ value, onChange, paused }: {
+  value: VisibilityLevel; onChange: (v: VisibilityLevel) => void; /** Settings hide this person, so the choice waits. */ paused: boolean;
 }) {
   return (
     <View style={vs.wrap}>
@@ -144,7 +142,7 @@ function VisibilitySelector({
         ))}
       </ScrollView>
       <Text style={vs.sub}>
-        {VISIBILITY_OPTIONS.find((o) => o.value === value)?.sub ?? ''}
+        {paused ? `${PAUSED} The crew does not see your area, and your choice here counts when you turn sharing on again.` : VISIBILITY_OPTIONS.find((o) => o.value === value)?.sub ?? ''}
       </Text>
     </View>
   );
@@ -162,7 +160,7 @@ export function CrewMapSection(props: Props) {
 
 function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { stopOnly?: boolean }) {
   const sharing = useCrewSharing(tripId);
-  const { prefs, own, unknown, saving, stopping, warning, settingsWarnings, startWarning, stopWarning, sharesNotice } = sharing;
+  const { prefs, own, unknown, saving, stopping, warning, settingsWarnings, startWarning, stopWarning, sharesNotice, paused } = sharing;
   const { members, totalCount, featureEnabled, loading, error, refresh } = useTripCrewMap(tripId, refreshKey, sharing.poll);
   const { blockedIds, blockerIds } = useBlockedIds();
 
@@ -195,9 +193,11 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
         return (
           <View key={share.sessionId}>
             <Text style={s.controlLabel}>Temporary location sharing</Text>
-            <Text style={s.controlSub}>Audience · {names?.join(', ') || 'Selected crew members'}</Text>
+            {paused ? <Text style={s.controlSub}>{PAUSED} Nobody sees this share now. If you turn sharing on again before it ends, {names?.join(', ') || 'the crew members you chose'} can see it again.</Text>
+              : <Text style={s.controlSub}>Audience · {names?.join(', ') || 'Selected crew members'}</Text>}
             <Text style={s.controlSub}>Ends at {new Date(share.expiresAt).toLocaleTimeString()}</Text>
-            {sharing.ghostSure && <Text style={s.controlSub}>Ghost Mode hides this share until you turn it off.</Text>}
+            {paused === null && <Text style={s.controlSub}>Could not check whether location sharing is paused in Settings.</Text>}
+            {sharing.ghostSure && !paused && <Text style={s.controlSub}>Ghost Mode hides this share until you turn it off.</Text>}
           </View>
         );
       })}
@@ -260,7 +260,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
         <View style={s.divider} />
 
         <VisibilitySelector
-          value={prefs.defaultVisibility}
+          value={prefs.defaultVisibility} paused={paused === true}
           onChange={value => { void sharing.save({ defaultVisibility: value }); }}
         />
 

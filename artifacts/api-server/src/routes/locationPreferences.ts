@@ -11,7 +11,7 @@ import { getServiceClient } from "../lib/supabase";
 import { LOCATION_MODE_DESCRIPTIONS } from "../services/location/LocationPermissionService";
 import { asyncHandler } from "../lib/asyncHandler";
 import { invalidateCompassHomeCache } from "./compassHome";
-import { _clearMapTravelersCache } from "../lib/mapTravelers.js";
+import { _clearMapTravelersCache } from "../lib/mapTravelers.js"; import { ownSharesInView } from "../domain/trips/services/TripCrewSharesAgain.js"; import { presenceFusion } from "../presence/fusion/store.js";
 
 const router = Router();
 
@@ -122,9 +122,11 @@ router.patch("/me/location-preferences", asyncHandler(async (req, res) => {
   // Drop the shared discovery-map candidate cache so an opt-out (e.g. reducing
   // discovery visibility or trusted-circle sharing) takes effect immediately,
   // instead of leaving the user visible on the map for up to the 20s cache TTL.
-  _clearMapTravelersCache();
+  _clearMapTravelersCache(); if (d.sharingPaused === true || d.locationMode === "off") presenceFusion.revokeSubject(user.id, "trip_crew"); // and what this process keeps of the crew map
 
-  res.status(200).json({ ok: true });
+  // Switched on again: a crew share that was only hidden shows once more, and the person is told so here.
+  const again = d.sharingPaused === false || (d.locationMode !== undefined && d.locationMode !== "off");
+  res.status(200).json({ ok: true, ...(again ? { crewSharesInView: await ownSharesInView(db, user.id) } : {}) });
 }));
 
 export default router;

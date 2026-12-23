@@ -68,7 +68,7 @@ export interface PresenceBoard {
   asOf: string;
   presence: PresenceEntry[];
   /** Accepted crew never observed at all. Not an 'unknown' state. */
-  noPresence: string[];
+  noPresence: string[]; /** Settings hide this person, so the crew does not see what they report. Absent: an older server. */ sharingPaused?: boolean;
 }
 
 export type PresenceRead =

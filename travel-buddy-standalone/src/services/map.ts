@@ -10,7 +10,7 @@
  * have been removed pending proper migrations.
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { answerWithin, CHANGE_ANSWER_MS } from '../lib/answerWithin.ts'; import { isDefiniteRefusal } from '../lib/refreshFailure.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -94,27 +94,49 @@ export async function getMyLocationPrivacy(): Promise<LocationPrivacy | null> {
   }
 }
 
-/** Partially updates the viewer's location-privacy settings via the API. */
-export async function updateMyLocationPrivacy(
-  patch: Partial<LocationPrivacy>,
-): Promise<boolean> {
-  if (!isSupabaseConfigured) return false;
+/** 'unsent': there was nobody to send it for. Null: nobody heard an answer. */
+async function patchMyLocationPrivacy(patch: Partial<LocationPrivacy>, signal?: AbortSignal): Promise<Response | 'unsent' | null> {
+  if (!isSupabaseConfigured) return 'unsent';
   const token = await authToken();
-  if (!token) return false;
+  if (!token) return 'unsent';
 
   try {
-    const res = await fetch(`${apiBase()}/api/me/location-preferences`, {
-      method: 'PATCH',
+    return await fetch(`${apiBase()}/api/me/location-preferences`, {
+      method: 'PATCH', signal,
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(patch),
     });
-    return res.ok;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** Partially updates the viewer's location-privacy settings via the API. Null: no clear answer, so it may be stored or not. */
+export async function updateMyLocationPrivacy(
+  patch: Partial<LocationPrivacy>,
+): Promise<boolean | null> {
+  const res = await answerWithin(CHANGE_ANSWER_MS, signal => patchMyLocationPrivacy(patch, signal), null);
+  return res === null ? null : res !== 'unsent' && (res.ok || (isDefiniteRefusal(res.status) ? false : null));
+}
+
+/** A trip crew share of this person that the people they chose can see now. */
+export interface CrewShareInView { tripId: string; tripTitle: string | null; expiresAt: string; secondsRemaining: number }
+
+/**
+ * Turns location sharing on again. A pause only hides a trip crew share, so one that still runs is in view again with
+ * it: `shares` names those, or is null when that is not known (no answer, an older server, or one that could not look).
+ */
+export async function showMyLocationAgain(patch: Partial<LocationPrivacy>): Promise<{ saved: boolean; shares: CrewShareInView[] | null }> {
+  return answerWithin(CHANGE_ANSWER_MS, async signal => {
+    const res = await patchMyLocationPrivacy(patch, signal);
+    if (res === 'unsent' || (res && isDefiniteRefusal(res.status))) return { saved: false, shares: [] }; // nothing has changed
+    if (!res?.ok) return { saved: false, shares: null };
+    const shares = ((await res.json().catch(() => null)) as { crewSharesInView?: unknown } | null)?.crewSharesInView;
+    return { saved: true, shares: Array.isArray(shares) ? shares as CrewShareInView[] : null };
+  }, { saved: false, shares: null });
 }
 
 /* ---------- Nearby users --------------------------------------------------- */

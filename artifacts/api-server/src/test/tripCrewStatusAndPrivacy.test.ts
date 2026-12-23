@@ -511,13 +511,13 @@ describe("C. GET /crew/map — an unreadable privacy table is not a permissive o
       failOn: ({ table }) => table === "location_preferences",
     }));
     const r = await req("GET", `/api/trips/${TRIP_ID}/crew/map`, undefined, OWNER_TOKEN);
-    assert.equal(r.status, 200, `expected the map to still render, got ${r.status} ${JSON.stringify(r.body)}`);
-    const card = r.body.members.find((m: any) => m.userId === ACCEPTED_ID);
-    assert.ok(card, "member card missing — the map must still render, only the coords are withheld");
+    // The same table says who paused sharing, so without it nobody may be shown at all. It refuses, as for the
+    // table below (C5), and no longer renders the areas without the coordinates.
     assert.equal(
-      card.exactCoords ?? null, null,
-      "hotel_blur_enabled could not be read, so exact coordinates must be withheld",
-    );
+      r.status, 503, `expected 503 degraded_unavailable, got ${r.status} ${JSON.stringify(r.body)}`);
+    assert.equal(r.body.error, "degraded_unavailable");
+    assert.equal(r.body.members, undefined);
+    assert.ok(!JSON.stringify(r.body).includes("IT Park"));
   });
 
   it("C4. CONTROL — ghost mode ON hides the member", async () => {

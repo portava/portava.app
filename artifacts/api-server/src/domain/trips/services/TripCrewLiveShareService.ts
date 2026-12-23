@@ -67,7 +67,7 @@ export interface StartShareResult {
   ok: boolean;
   sessionId?: string;
   expiresAt?: string;
-  error?: string; /** Set when the start was refused for good, or could not be checked. */ code?: SharingRefusal["code"];
+  error?: string; /** Set when the start was refused for good, or could not be checked. */ code?: SharingRefusal["code"]; reason?: SharingRefusal["reason"];
 }
 
 /** What a request has done to the share that was running before it, for the person to read. */

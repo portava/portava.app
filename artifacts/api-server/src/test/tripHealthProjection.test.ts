@@ -263,3 +263,21 @@ describe("§11.3 regroup flips the priority switch while the checkpoint is open 
     if (!r.ok) assert.equal(r.reason, "TRIP_PROJECTION_UNAVAILABLE");
   });
 });
+
+describe("a pause in Settings — trip health does not name who hides", () => {
+  it("somebody who hides in Settings and is only on the way is not named; a missed check-in is, and settings that cannot be read refuse", async () => {
+    const session = { id: "s1", user_id: MEMBER_ID, trip_id: TRIP_ID, status: "active", escalation_level: 2, timer_start_at: T("11:00"), timer_end_at: T("13:00"), notify_trip_crew_enabled: true, closed_at: null, updated_at: T("11:00") };
+    const read = async (over: Row, settings: Record<string, Row[]>, errorOn: string[] = [], viewer = OWNER_ID) =>
+      buildTripHealthProjection(makeClient({ ...base(), safe_return_sessions: [{ ...session, ...over }], ...settings }, errorOn) as any, TRIP_ID, viewer, { now: NOW });
+    const count = async (...args: Parameters<typeof read>) => { const r = await read(...args); assert.ok(r.ok, JSON.stringify(r)); return { n: r.projection.counted.needsHelp, named: JSON.stringify(r.projection.reasons).includes(MEMBER_ID) }; };
+    for (const hidden of [{ location_preferences: [{ user_id: MEMBER_ID, sharing_paused: true }] }, { location_preferences: [{ user_id: MEMBER_ID, location_mode: "off" }] }, { user_privacy_settings: [{ user_id: MEMBER_ID, allow_location_sharing: false }] }] as Record<string, Row[]>[]) {
+      assert.deepEqual(await count({}, hidden), { n: 0, named: false });
+      assert.equal((await count({ timer_end_at: T("11:30") }, hidden)).n, 1, "the time is over and nobody said they are safe");
+      assert.equal((await count({ status: "missed", timer_end_at: T("11:30") }, hidden, ["location_preferences"])).n, 1, "a call for help does not wait for the settings");
+      assert.equal((await count({}, hidden, [], MEMBER_ID)).n, 1, "their own view stays complete");
+    }
+    assert.equal((await count({}, {})).n, 1, "nobody hides");
+    const unread = await read({}, {}, ["location_preferences"]);
+    assert.equal(unread.ok, false); assert.equal((unread as any).reason, "TRIP_PROJECTION_UNAVAILABLE");
+  });
+});

@@ -9,7 +9,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchBlockedSet } from "../../../lib/blocks.js";
 import { logger as rootLogger } from "../../../lib/logger.js"; import { todayInTimezone } from "../invariants/tripStatus.js";
 import { presenceFusion } from "../../../presence/fusion/store.js";
-import { withAccountStanding } from "../../../services/airport/LayoverPrivacyGuard.js";
+import { withAccountStanding } from "../../../services/airport/LayoverPrivacyGuard.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 
 const logger = rootLogger.child({ service: "TripCrewSharingStanding" });
 
@@ -51,23 +51,23 @@ export async function isOnTrip(db: SupabaseClient, tripId: string, userId: strin
   return (trip.data as any)?.owner_id === userId || isAcceptedSeat(seat.data);
 }
 
-export type SharingRefusal = { code: "conflict" | "not_member" | "forbidden" | "degraded_unavailable"; error: string };
+export type SharingRefusal = { code: "conflict" | "not_member" | "forbidden" | "degraded_unavailable"; error: string; /** For an app that knows this case. */ reason?: "sharing_paused" };
 
 /** Those of `recipients` whom this person may share with in this crew now, or why they may not share at all. */
 export async function whoMayReceive(db: SupabaseClient, tripId: string, userId: string, recipients: string[]): Promise<string[] | SharingRefusal> {
-  const [trip, seats, standing] = await Promise.all([
+  const [trip, seats, standing, shown] = await Promise.all([
     db.from("trips").select("owner_id, status").eq("id", tripId).maybeSingle(),
     db.from("trip_members").select("user_id, role, status").eq("trip_id", tripId).in("user_id", [userId, ...recipients]),
-    withAccountStanding(db, [userId], []),
+    withAccountStanding(db, [userId], []), whoLetsOthersSee(db, [userId]),
   ]);
-  if (trip.error || seats.error || standing.kind === "degraded") {
+  if (trip.error || seats.error || standing.kind === "degraded" || shown === null) {
     logger.warn({ err: trip.error ?? seats.error, tripId }, "live share: whether this person may share could not be read");
     return { code: "degraded_unavailable", error: "We could not check whether you can share here, so nothing was started. Please try again." };
   }
   if (crewSharingIsOver(trip.data as any)) return { code: "conflict", error: "This trip is over, so your location was not shared." };
   const seated = seatedOn(trip.data, seats.data);
   if (!seated.has(userId)) return { code: "not_member", error: "You are no longer on this trip, so your location was not shared." };
-  if (!standing.value.allowed.includes(userId)) return { code: "forbidden", error: "Your account cannot share a location now." };
+  if (!standing.value.allowed.includes(userId)) return { code: "forbidden", error: "Your account cannot share a location now." }; if (!shown.has(userId)) return { code: "conflict", error: "Your location sharing is paused in Settings, so nothing can be shared.", reason: "sharing_paused" }; // as routes/layoverCrewLocation.ts says it
   const left = recipients.filter((id) => seated.has(id));
   return left.length > 0 ? left : { code: "conflict", error: "Nobody you chose is on this trip any more, so your location was not shared." };
 }
@@ -75,8 +75,8 @@ export async function whoMayReceive(db: SupabaseClient, tripId: string, userId: 
 /** The owner and everybody with an accepted seat. */
 const seatedOn = (trip: any, seats: any): Set<string> => new Set([trip.owner_id, ...((seats as any[]) ?? []).filter(isAcceptedSeat).map((row) => row.user_id)]);
 
-/** Of `sharers`, those who may share on this trip now; null when that could not be read. */
-async function inStanding(db: SupabaseClient, tripId: string, sharers: string[]): Promise<Set<string> | null> {
+/** Of `sharers`, those who may share on this trip now; null when that could not be read. A pause in Settings does not count here: it hides a share and does not end it (endStrandedShares). */
+export async function inStanding(db: SupabaseClient, tripId: string, sharers: string[]): Promise<Set<string> | null> {
   const [trip, seats, standing] = await Promise.all([
     db.from("trips").select("owner_id, status").eq("id", tripId).maybeSingle(),
     db.from("trip_members").select("user_id, role, status").eq("trip_id", tripId).in("user_id", sharers),
@@ -91,11 +91,11 @@ async function inStanding(db: SupabaseClient, tripId: string, sharers: string[])
   return new Set(standing.value.allowed.filter((id) => seated.has(id)));
 }
 
-/** Of `sharers`, those whose share this viewer may know of: in standing, and without a block either way; null when that could not be read. */
+/** Of `sharers`, those whose share this viewer may know of: in standing, not hidden by a pause in Settings, and without a block either way; null when that could not be read. */
 export async function sharersInView(db: SupabaseClient, tripId: string, viewerId: string, sharers: string[]): Promise<Set<string> | null> {
   if (sharers.length === 0) return new Set();
-  const [standing, blocked] = await Promise.all([inStanding(db, tripId, sharers), fetchBlockedSet(db, viewerId)]);
-  return standing === null || blocked === null ? null : new Set([...standing].filter((id) => !blocked.has(id)));
+  const [standing, blocked, shown] = await Promise.all([inStanding(db, tripId, sharers), fetchBlockedSet(db, viewerId), whoLetsOthersSee(db, sharers)]);
+  return standing === null || blocked === null || shown === null ? null : new Set([...standing].filter((id) => shown.has(id) && !blocked.has(id)));
 }
 
 /**

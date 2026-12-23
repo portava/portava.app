@@ -260,6 +260,7 @@ export function TripCrewPresenceCard({
         </Pressable>
       </View>
 
+      {read.board.sharingPaused === true && <Text style={[s.detail, { paddingHorizontal: space.lg, paddingBottom: space.sm }]} testID="trip-presence-paused">Location sharing is paused or off in Settings, so your crew does not see what you set here.</Text>}
       {writeNote && (
         <Text style={[s.detail, { paddingHorizontal: space.lg, paddingBottom: space.sm }]}
               testID="trip-presence-write-note">

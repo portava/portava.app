@@ -27,7 +27,7 @@ import { color, space, radius, type as t, avatar, icon } from '../../src/theme/t
 import { useSession } from '../../src/context/SessionContext';
 import { joinRoutePlan, leaveRoutePlan, requestRoundTripFare, acceptRoutePlan, completeRoutePlan } from '../../src/services/routePlan'; import { forThisAccount } from '../../src/services/forThisAccount.ts';
 import { postCompassAsk, type CompassQuickAction } from '../../src/services/compass';
-import { useRoutePlan } from '../../src/hooks/useRoutePlan'; import { useAccountKey } from '../../src/hooks/useAccountKey';
+import { useRoutePlan } from '../../src/hooks/useRoutePlan'; import { useAutoArrival } from '../../src/hooks/useAutoArrival.ts'; import { useAccountKey } from '../../src/hooks/useAccountKey';
 import { RouteMinimapView } from '../../src/components/RouteMinimapView';
 import { RouteFullMapModal } from '../../src/components/RouteFullMapModal';
 import { SafeReturnSetupSheet } from '../../src/components/safeReturn/SafeReturnSetupSheet';
@@ -148,21 +148,11 @@ function ActiveRoute() {
 
   // Checkpoint proximity — reuses the existing useActiveLocation stream rather
   // than a separate geofence/background monitor.  When the user's GPS coords
-  // update and a pending stop is within 80 m, markArrived is called once (the
-  // notifiedRef prevents duplicate calls for the same stop across re-renders).
-  const checkpointNotifiedRef = React.useRef(new Set<string>());
-  React.useEffect(() => {
-    if (!routeStarted || userLat == null || userLng == null) return;
-    for (const stop of checkpointStops) {
-      if (checkpointNotifiedRef.current.has(stop.id)) continue;
-      if (stop.lat == null || stop.lng == null) continue;
-      const dist = haversineMeters(userLat, userLng, stop.lat, stop.lng);
-      if (dist <= 80) {
-        checkpointNotifiedRef.current.add(stop.id);
-        markArrived(stop.id).catch(() => checkpointNotifiedRef.current.delete(stop.id));
-      }
-    }
-  }, [userLat, userLng, routeStarted, checkpointStops, markArrived]);
+  // update and a stop is within 80 m, it is marked once, but not while the person
+  // hides their location in Settings (the hook asks right before it marks).
+  const { heldBack } = useAutoArrival({
+    started: routeStarted, lat: userLat, lng: userLng, stops: checkpointStops, markArrived, distance: haversineMeters,
+  });
 
   // Final-stop distance warning: prefer trip accommodation (hotel/stay) over
   // plain endLocation so the warning reflects where the user is actually sleeping.
@@ -526,6 +516,11 @@ function ActiveRoute() {
                   <View style={styles.stopCardBody}>
                     <Text style={[styles.stopTitle, isDone && styles.stopTitleDone]}>{stop.title}</Text>
                     {isSkipped ? <Text style={styles.skippedLabel}>Skipped</Text> : null}
+                    {heldBack === stop.id && !isDone && !isSkipped ? (
+                      <Text style={styles.skippedLabel} accessibilityRole="alert">
+                        Not marked by itself: your location sharing is paused or off, or could not be checked. Press Arrived to mark it.
+                      </Text>
+                    ) : null}
                     {loc?.lat != null && loc?.lng != null ? (
                       <Pressable
                         onPress={() => Linking.openURL(`https://maps.google.com/?q=${loc.lat},${loc.lng}`)}

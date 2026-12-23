@@ -56,7 +56,7 @@ export interface SharingRecord {
   prefs: CrewPreferences | null;
   /** The last question about the settings got no answer, so `prefs` may be out of date. */
   prefsOld: boolean;
-  shares: Shares;
+  shares: Shares; /** What came with the shares: true while Settings hide this person from everybody, null when nobody could check. */ paused?: boolean | null;
   changes: Change[];
   /** Rises with every change that is sent or ends: an answer to an earlier question no longer counts. */
   revision: number;
@@ -107,7 +107,7 @@ export function tell(record: SharingRecord, ask = false): void {
 
 /** Nothing about the shares and settings stays in view while the section is hidden. The open changes do. */
 export function forgetAnswers(record: SharingRecord): void {
-  record.prefs = null; record.prefsOld = false;
+  record.prefs = null; record.prefsOld = false; record.paused = undefined;
   record.shares = { ...UNREAD, end: record.shares.end };
   record.hidden = moment();
 }
@@ -243,7 +243,7 @@ export function sharesRead(record: SharingRecord, running: ActiveLiveShare[], as
   record.shares = seen(running, asked);
 }
 /** Without an answer nothing is known, also after a Stop: `justStopped` only holds the warning back for a while. */
-export function sharesUnread(record: SharingRecord): void {
+export function sharesUnread(record: SharingRecord): void { record.paused = undefined; // it may have been switched on again elsewhere
   if (record.shares.is !== 'not_member') record.shares = { is: 'unanswered', running: [], end: record.shares.end };
 }
 /** Of two questions asked together the settings were answered, so this person is a member by now, and the shares were

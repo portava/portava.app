@@ -10,7 +10,7 @@ export interface CrewStore {
   /** Runs before a query does its work; a promise holds the query back. */
   before: (q: Query) => unknown;
   /** Which queries fail, as the database does: the client resolves with an error. */
-  fails: (q: Query) => boolean;
+  fails: (q: Query) => boolean; /** Which queries get an empty 404: the client gives neither an error nor data then. */ silent: (q: Query) => boolean;
 }
 
 const DEFAULTS: Record<string, () => Row> = {
@@ -33,7 +33,7 @@ export function crewStore(tables: Record<string, Row[]>, users: Record<string, s
     let q: Query = { table, op: "select" }, options: any = {}, single = false, limit = Infinity;
     const run = async (): Promise<{ data: any; error: any }> => {
       await store.before(q);
-      if (store.fails(q)) return { data: null, error: { code: "57014", message: `${table} did not answer` } };
+      if (store.fails(q)) return { data: null, error: { code: "57014", message: `${table} did not answer` } }; if (store.silent(q)) return { data: null, error: null };
       const hit = rows.filter((r) => filters.every((f) => f(r)));
       let out: Row[] = hit;
       if (q.op === "insert" || q.op === "upsert") {
@@ -65,7 +65,7 @@ export function crewStore(tables: Record<string, Row[]>, users: Record<string, s
     return b;
   };
   const store: CrewStore = {
-    tables, before: () => undefined, fails: () => false,
+    tables, before: () => undefined, fails: () => false, silent: () => false,
     client: { from, auth: { getUser: async (token: string) => (users[token] ? { data: { user: { id: users[token] } }, error: null } : { data: { user: null }, error: { message: "invalid" } }) } },
   };
   return store;

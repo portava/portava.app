@@ -57,7 +57,7 @@ import {
   ok, unread, assertNoPrivateLeak, layerCensus, coordsOf,
   type Layer, type MapPoint, type TripMapProjection,
 } from "../../../domain/trips/projections/TripMapProjection.js";
-import { readCrewPresenceLayer } from "../../../domain/trips/projections/TripMapCrewPresence.js";
+import { readCrewPresenceLayer } from "../../../domain/trips/projections/TripMapCrewPresence.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 import { liveEnvelope, type TripProjectionEnvelope } from "../../../domain/trips/contracts/TripProjectionEnvelope.js";
 import { buildTripOpportunityProjection } from "../../../domain/trips/projections/TripOpportunityProjection.js";
 import { describeOperationalGate, tripOperationalProjectionsGate } from "../../../domain/trips/policies/tripOperationalProjections.js"; import { visiblePrivateAnchorLayer, withheldPlanItemStopIds, planItemAccessFor } from "../privateAnchorShares.js";
@@ -427,7 +427,7 @@ export async function serveMapProjection(req: Request<{ tripId: string }>, res: 
       const gate = await tripOperationalProjectionsGate(sc);
       if (!visible) {
         safetyPoints = unread("whose Safe Return may be shown could not be read");
-        safetyLogisticsReading = "not assembled: the trip roster or block state could not be read";
+        safetyLogisticsReading = "not assembled: the trip roster, the block state or who lets others see them could not be read";
       } else if (!gate.enabled) {
         safetyPoints = ok(points);
         safetyLogisticsReading = `safety points only; transport endpoints not read: ${describeOperationalGate(gate)}`;
@@ -518,18 +518,20 @@ export default router;
  * Whose shared Safe Return this viewer may be shown: people on the trip NOW, with
  * no block either way. The session keeps its trip_id when its owner leaves, so
  * the session alone cannot answer. `null` = unreadable, and the layer says so.
- * Nothing is read when nobody else shares one.
+ * Nothing is read when nobody else shares one. Nobody who hides in Settings (sharing paused, mode Off) is drawn, whatever
+ * the state of their session: a point here is a place and a time, which is what they hide. This layer draws a missed
+ * check-in for nobody, so it is not how a call for help arrives: the crew gets the alert, and GET /trips/:id/safety names it.
  */
 async function safeReturnOwnersVisibleTo(sc: SupabaseClient, tripId: string, viewerId: string, sessions: any[]): Promise<Set<string> | null> {
   const others = new Set(sessions.filter((s) => s.notify_trip_crew_enabled === true && String(s.user_id) !== viewerId).map((s) => String(s.user_id)));
   if (others.size === 0) return others;
-  const [trip, roster, blocked] = await Promise.all([
+  const [trip, roster, blocked, shown] = await Promise.all([
     sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
     sc.from("trip_members").select("user_id, role, status").eq("trip_id", tripId).in("user_id", [...others]),
-    fetchBlockedSet(sc, viewerId),
+    fetchBlockedSet(sc, viewerId), whoLetsOthersSee(sc, [...others]),
   ]);
-  if (trip.error || roster.error || !Array.isArray(roster.data) || !blocked) return null;
+  if (trip.error || roster.error || !Array.isArray(roster.data) || !blocked || !shown) return null;
   const crew = new Set(roster.data.filter((m: any) => m.role !== "invited" && isAcceptedStatus(m)).map((m: any) => String(m.user_id)));
   if (trip.data?.owner_id) crew.add(String(trip.data.owner_id));
-  return new Set([...others].filter((id) => crew.has(id) && !blocked.has(id)));
+  return new Set([...others].filter((id) => crew.has(id) && !blocked.has(id) && shown.has(id)));
 }

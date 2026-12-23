@@ -197,7 +197,7 @@ export async function stopLiveShare(tripId: string, signal?: AbortSignal) {
 }
 
 export async function getActiveLiveShares(tripId: string, signal?: AbortSignal) {
-  return apiFetch<{ liveShares: ActiveLiveShare[] }>(
+  return apiFetch<{ liveShares: ActiveLiveShare[]; /** Settings hide this person from everybody. Null: could not be checked. Absent: an older server. */ sharingPaused?: boolean | null }>(
     `/api/trips/${tripId}/crew/live-shares`, { signal }, ownerOrLogin,
   );
 }

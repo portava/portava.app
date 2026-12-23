@@ -142,11 +142,11 @@ describe("whose Safe Return a preview may name: the rule of GET /trips/:tripId/s
   const change = { kind: "move_plan", targetId: "walk", startsAt: T("12:30"), endsAt: T("13:30") };
   type Out = { safetyImplications: string[]; summary: string; crewSummary: string };
   /** What the preview and the simulation tell the owner of the trip. */
-  async function told(session: Row | null, prefs: Row[] = [], errorOn: string[] = []): Promise<{ preview: Out; simulation: Out; unread: string[] }> {
+  async function told(session: Row | null, prefs: Row[] = [], errorOn: string[] = [], settings: Record<string, Row[]> = {}): Promise<{ preview: Out; simulation: Out; unread: string[] }> {
     const t = fixture();
     t.safe_return_sessions = session ? [{ id: "sr1", trip_id: TRIP_ID, status: "active", escalation_level: 0, timer_start_at: null, timer_end_at: null, notify_trip_crew_enabled: false, closed_at: null, updated_at: null, ...session }] : [];
     t.trip_plan_items[0]!.privacy_scope = "crew";
-    t.trip_crew_location_preferences = prefs.map((p) => ({ trip_id: TRIP_ID, ...p }));
+    t.trip_crew_location_preferences = prefs.map((p) => ({ trip_id: TRIP_ID, ...p })); Object.assign(t, settings);
     const c = makeClient(t, errorOn);
     _setTestClient(c as any, true); _setTestServiceClient(c as any);
     const preview = await post("proposals/preview", { change }), simulation = await post("simulate", { change });
@@ -176,6 +176,18 @@ describe("whose Safe Return a preview may name: the rule of GET /trips/:tripId/s
   it("choices that cannot be read count as not shared, and are named as unread", async () => {
     const out = await told({ user_id: BO }, [{ user_id: BO, share_safe_return_status: true }], ["trip_crew_location_preferences"]);
     assert.deepEqual([out.preview.safetyImplications, out.unread], [[], ["trip_crew_location_preferences"]]);
+  });
+
+  it("somebody who hides in Settings is not named although they shared it; a missed check-in is, and settings that cannot be read are named as unread", async () => {
+    const nobody = await told(null), shared = { user_id: BO, notify_trip_crew_enabled: true, escalation_level: 3, timer_end_at: "2099-01-01T00:00:00Z" };
+    for (const settings of [{ location_preferences: [{ user_id: BO, sharing_paused: true }] }, { location_preferences: [{ user_id: BO, location_mode: "off" }] }, { user_privacy_settings: [{ user_id: BO, allow_location_sharing: false }] }] as Record<string, Row[]>[]) {
+      assert.deepEqual(await told(shared, [], [], settings), nobody);
+      assert.deepEqual((await told({ ...shared, status: "missed" }, [], [], settings)).preview.safetyImplications, named(BO));
+    }
+    for (const session of [shared, null]) {
+      const out = await told(session, [], ["location_preferences"]);
+      assert.deepEqual([out.preview.safetyImplications, out.unread], [[], ["location_preferences"]], "the same with and without a session, so that it does not hint at one");
+    }
   });
 
   it("one's own is told to oneself, in the summary too; the summary kept for the crew does not hint at it", async () => {

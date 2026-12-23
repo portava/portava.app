@@ -26,7 +26,9 @@
  *   that member only when the member has said so — either the standing
  *   `share_safe_return_status` preference on this trip (the crew map's rule)
  *   or the session's own `notify_trip_crew_enabled`. A member always sees
- *   their own. Everything withheld is COUNTED, not hidden: `withheld` says how
+ *   their own. Someone who hides in Settings (sharing paused, mode Off) is
+ *   withheld as if they had not opted in, except for a call for help
+ *   (callsForHelp). Everything withheld is COUNTED, not hidden: `withheld` says how
  *   many crew sessions exist that this viewer may not see, so an empty list is
  *   never mistaken for "nobody is walking home".
  *
@@ -121,7 +123,20 @@ export interface SafetyInputs {
   sessions: readonly SafetySessionRow[];
   /** userId → share_safe_return_status, from trip_crew_location_preferences for this trip. */
   sharePrefs: ReadonlyMap<string, boolean>;
+  /** Of the people whose session is not a call for help, those who let others see where they are (whoLetsOthersSee). */
+  letOthersSee: ReadonlySet<string>;
   now?: number;
+}
+
+/**
+ * A check-in that was missed: its time is over and nobody has said that they are safe. This stays in the crew's view
+ * when the person hides in Settings, because it is what they asked the crew to be told. The operational state alone
+ * cannot say it: `escalation_level` is chosen when the session is made (who is alerted), so with a level of 1 to 3 the
+ * state of somebody who is simply on their way reads NEEDS_HELP too, and on the way is what a pause hides.
+ */
+export function callsForHelp(row: Pick<SafetySessionRow, "status" | "escalation_level" | "timer_end_at" | "closed_at">, now: number = Date.now()): boolean {
+  if (operationalState(row, now) !== "NEEDS_HELP") return false;
+  return row.status === "missed" || (row.timer_end_at !== null && Date.parse(row.timer_end_at) <= now);
 }
 
 export function projectTripSafety(
@@ -142,7 +157,10 @@ export function projectTripSafety(
     const optedIn = s.user_id === inputs.viewerId
       || inputs.sharePrefs.get(s.user_id) === true
       || s.notify_trip_crew_enabled === true;
-    if (!optedIn) { withheld += 1; continue; }
+    // Hidden in Settings: counted like a session that was never shared. Not counting it would say that nobody is on
+    // the way, and a count or a word of its own would say that somebody paused.
+    const hidden = s.user_id !== inputs.viewerId && !inputs.letOthersSee.has(s.user_id) && !callsForHelp(s, now);
+    if (!optedIn || hidden) { withheld += 1; continue; }
 
     if (state === "NEEDS_HELP") needsHelpCount += 1;
     members.push({

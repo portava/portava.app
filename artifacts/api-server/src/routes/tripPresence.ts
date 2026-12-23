@@ -50,7 +50,7 @@ import { Router } from "express";
 import { requireUser, requireTripMember, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { logger } from "../lib/logger.js";
-import { asyncHandler } from "../lib/asyncHandler.js";
+import { asyncHandler } from "../lib/asyncHandler.js"; import { whoLetsOthersSee } from "../services/location/locationSharingAllowed.js";
 
 const router = Router();
 const log = logger.child({ mod: "tripPresence" });
@@ -125,7 +125,10 @@ router.get("/trips/:tripId/presence", asyncHandler(async (req, res) => {
     return;
   }
 
-  const rows = ((data ?? []) as PresenceRow[]).filter((r) => presenceVisibleTo(r, user.id));
+  // A pause in Settings hides this too, and the row is withheld as a private one is. The caller's own row stays.
+  const visible = ((data ?? []) as PresenceRow[]).filter((r) => presenceVisibleTo(r, user.id)), shown = await whoLetsOthersSee(sc, [user.id, ...visible.map((r) => r.user_id)]);
+  if (shown === null) { sendError(res, "degraded_unavailable", "Could not read this trip's presence"); return; }
+  const rows = visible.filter((r) => r.user_id === user.id || shown.has(r.user_id));
 
   // Who is on the trip but has never been observed. Separate from the rows
   // above on purpose — see the header on why this is not an 'unknown' state.
@@ -175,7 +178,7 @@ router.get("/trips/:tripId/presence", asyncHandler(async (req, res) => {
     })),
     /** Accepted crew with NO presence row at all — never observed, which is
      *  not the same as having reported the 'unknown' state. */
-    noPresence,
+    noPresence, /** About the caller alone: the crew does not see their row now. */ sharingPaused: !shown.has(user.id),
   });
 }));
 

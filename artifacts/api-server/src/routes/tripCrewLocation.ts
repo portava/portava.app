@@ -22,7 +22,7 @@
  */
 import { Router, type Response } from "express"; import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { requireUser, sendError } from "../lib/http.js"; import { startTime } from "pino-http";
+import { requireUser, sendError } from "../lib/http.js"; import { startTime } from "pino-http"; import { isHiddenInSettings } from "../services/location/locationSharingAllowed.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { getRestrictionState } from "../services/trust/TrustRestrictionService.js";
@@ -523,7 +523,7 @@ router.post("/trips/:tripId/crew/live-share/start", async (req, res) => {
     planEndAt,
   }, inTime(res), res[startTime]);
 
-  if (!result.ok) { sendError(res, result.code ?? "db_error", result.error); return; }
+  if (!result.ok) { sendError(res, result.code ?? "db_error", result.error, { reason: result.reason }); return; }
   res.status(201).json({ ok: true, sessionId: result.sessionId, expiresAt: result.expiresAt });
 });
 
@@ -561,8 +561,8 @@ router.get("/trips/:tripId/crew/live-shares", async (req, res) => {
   if (roleRead.readable && !roleRead.role) { await refuseNonMemberShares(res, sc, tripId, user.id); return; } if (refuseUnlessMember(res, roleRead)) return;
 
   try {
-    const liveShares = await getActiveLiveShares(sc, tripId, user.id);
-    res.status(200).json({ liveShares, lateWriteSeconds: LATE_WRITE_SECONDS });
+    const [liveShares, sharingPaused] = await Promise.all([getActiveLiveShares(sc, tripId, user.id), isHiddenInSettings(sc, user.id)]); // about the reader alone: nobody sees their own share while it is true. Null: it could not be checked
+    res.status(200).json({ liveShares, sharingPaused, lateWriteSeconds: LATE_WRITE_SECONDS });
   } catch (err) {
     // An unreadable sessions table is "ask again", not "your request failed":
     // the same disposition crew/map records above, for the same reason.

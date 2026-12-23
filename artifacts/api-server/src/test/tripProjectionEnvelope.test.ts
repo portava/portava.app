@@ -204,7 +204,7 @@ describe("§17.4 TripSafetyProjection — operational states, opt-in, no locatio
         row({ user_id: "flag", notify_trip_crew_enabled: true }),
         row({ user_id: "silent" }),
       ],
-      sharePrefs: new Map([["pref", true], ["silent", false]]),
+      sharePrefs: new Map([["pref", true], ["silent", false]]), letOthersSee: new Set(["pref", "flag", "silent"]),
     }, env);
     assert.deepEqual(p.members.map((m) => m.userId).sort(), ["flag", "me", "pref"]);
     assert.equal(p.withheld, 1, "an empty list must never read as 'nobody is walking home'");
@@ -218,7 +218,7 @@ describe("§17.4 TripSafetyProjection — operational states, opt-in, no locatio
       tripId: TRIP, viewerId: "me", now: NOW,
       crewIds: new Set(["me", "crew"]),
       sessions: [row({ user_id: "crew", trip_id: "other-trip", notify_trip_crew_enabled: true }), row({ user_id: "stranger", notify_trip_crew_enabled: true })],
-      sharePrefs: new Map(),
+      sharePrefs: new Map(), letOthersSee: new Set(["crew", "stranger"]),
     }, env);
     assert.deepEqual(p.members, []);
     assert.equal(p.withheld, 0);
@@ -233,7 +233,7 @@ describe("§17.4 TripSafetyProjection — operational states, opt-in, no locatio
         row({ user_id: "b", notify_trip_crew_enabled: true }),
         row({ user_id: "c", escalation_level: 2, notify_trip_crew_enabled: true }),
       ],
-      sharePrefs: new Map(),
+      sharePrefs: new Map(), letOthersSee: new Set(["a", "b", "c"]),
     }, env);
     assert.deepEqual(p.members.map((m) => [m.userId, m.state]), [["c", "NEEDS_HELP"], ["b", "RETURNING"], ["a", "ARRIVED"]]);
     assert.equal(p.needsHelpCount, 1);
