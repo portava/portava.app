@@ -13,20 +13,14 @@ import { setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
 const session = { listener: null as null | ((event: string, session: unknown) => void), token: null as string | null };
 (globalThis as Record<string, unknown>).__approachSession = session;
 /** The two modules that need a phone: the sign-in client, and the key store behind the device headers. */
-const stubs: Record<string, string> = {
-  'lib/supabase.ts': `const s = globalThis.__approachSession;
-    export const isSupabaseConfigured = true; export const authedClient = () => null;
-    export const supabase = { auth: {
-      onAuthStateChange(l) { s.listener = l; return { data: { subscription: { unsubscribe() {} } } }; },
-      getSession: async () => ({ data: { session: null } }),
-      refreshSession: async () => ({ data: { session: s.token ? { access_token: s.token } : null } }),
-    } };`,
-  'rabDevice.ts': 'export const rabDeviceHeaders = async () => ({});',
-};
+// File-backed ESM works when Node loads a dependency through require()
+// as well as when it uses import(). A data URL may be read as a filename.
 registerHooks({
   resolve(specifier, context, next) {
-    const name = Object.keys(stubs).find((file) => specifier.endsWith(`/${file}`));
-    return name ? { url: `data:text/javascript,${encodeURIComponent(stubs[name]!)}`, shortCircuit: true } : next(specifier, context);
+    if (specifier.endsWith('/lib/supabase.ts') || specifier.endsWith('/rabDevice.ts')) {
+      return { url: new URL('./fixtures/approachPhone.mjs', import.meta.url).href, shortCircuit: true };
+    }
+    return next(specifier, context);
   },
 });
 let approachAction: typeof import('../rentABuddy.ts').approachAction;
