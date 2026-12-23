@@ -26,6 +26,11 @@ export interface TripPlaceCatalogIds {
   unread: Set<string>;
 }
 
+/** Equal for the prefixed and the bare form of one uuid, so that a place saved under several ids is listed once. */
+export function tripPlaceKey(stored: string): string {
+  return SERVED.exec(stored)?.[2]?.toLowerCase() ?? (BARE.test(stored) ? stored.toLowerCase() : stored);
+}
+
 const lower = (id: unknown): string | null => typeof id === "string" ? id.toLowerCase() : null;
 
 /** Read stored ids. Only prefixed ids need the database. */

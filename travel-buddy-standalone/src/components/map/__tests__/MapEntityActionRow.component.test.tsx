@@ -106,6 +106,7 @@ import { openInMaps } from '../../../lib/openInMaps.ts';
 import { openDirectThread } from '../../../services/messaging.ts';
 import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import { mapObjectToEntity, type MapEntity } from '../../../types/mapTypes.ts';
+import { tripToMapObjects } from '../../../features/trips/map/tripMapModel.ts';
 import { projectCompassResult } from '../../../features/map/projection/clientProjection.ts';
 import {
   buddyEntity,
@@ -317,6 +318,25 @@ describe('MapEntityActionRow', () => {
       expect(screen.getByTestId('wishlist-picker').props.accessibilityLabel).toBe(savedAs);
       await view.unmount();
     }
+  });
+
+  it('keeps the id a saved idea has on the trip map, which may be an event or a gem', async () => {
+    const event = 'eeeeeeee-0000-4000-8000-000000000002';
+    const place = 'db/aaaaaaaa-0000-4000-8000-000000000001';
+    const at = { lat: 14.5, lng: 120.9 };
+    const ideas = tripToMapObjects({
+      tripId: 't1',
+      savedIdeas: [{ id: event, title: 'Night show', ...at }, { id: place, title: 'Noodles', ...at }],
+      compassAlternatives: [{ id: event, title: 'Late show', ...at }],
+    });
+    const savedAs: string[] = [];
+    for (const idea of ideas) {
+      const view = await render(<MapEntityActionRow entity={{ ...mapObjectToEntity(idea)!, actionCapabilities: ['save'] }} />);
+      await fireEvent.press(screen.getByTestId('map-action-save'));
+      savedAs.push(screen.getByTestId('wishlist-picker').props.accessibilityLabel);
+      await view.unmount();
+    }
+    expect(savedAs).toEqual([event, place, event]);
   });
 
   it('opens ReportSheet when Report is tapped', async () => {

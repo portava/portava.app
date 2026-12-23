@@ -211,9 +211,9 @@ function getEntitySubjectId(entity: MapEntity): string {
         break;
       }
       case 'place': {
-        // The Discovery-SERVED id (`db/<places.id>`), as the legacy envelope below
-        // has it: ONE save. A Compass place has no card payload, only `place:<id>`.
-        const p = placeCardPayload(obj); const [servedId, ...formerIds] = tripPlaceIds(obj.id);
+        // The Discovery-SERVED id (`db/<places.id>`), as the legacy envelope below has it: ONE save. A Compass
+        // place has no card payload, only `place:<id>`. The trip map (`role`) draws every saved idea as a place, an event or gem too: there the id stays.
+        const p = placeCardPayload(obj); const [servedId, ...formerIds] = (obj.payload as { role?: unknown } | undefined)?.role ? [obj.id] : tripPlaceIds(obj.id);
         if (p) return p.discoveryId;
         if (formerIds.length) return servedId;
         break;

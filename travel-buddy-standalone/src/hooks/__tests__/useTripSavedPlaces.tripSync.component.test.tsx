@@ -137,3 +137,24 @@ it('the device\'s own list shows such a place once too, and one removal drops ev
   expect(bm.removeSavedFromList.mock.calls.slice(2)).toEqual([[`db/${U}`, 't1'], [`place:${U}`, 't1']]);
   expect(result.current.places.map((p) => p.id)).toEqual(['a']);
 });
+
+it('ignores a second removal of a place while the first is running, also one of the crewmate\'s save that took its line', async () => {
+  const crew = tripSave(`place:${U}`, { entryId: 'e-crew', mine: false, savedBy: 'crew' });
+  sync.syncTripSavedPlaces.mockResolvedValue({ state: 'ok', pending: 0, places: [tripSave(`db/${U}`, { crewSaves: [crew] }), tripSave('b')] });
+  let finish!: () => void;
+  sync.removeTripSavedPlace.mockReturnValueOnce(new Promise((done) => { finish = () => done({ state: 'done', data: null, status: 204 }); }))
+    .mockResolvedValue({ state: 'done', data: null, status: 204 });
+  const { result } = await load();
+  let first!: Promise<void>;
+  await act(async () => { first = result.current.remove(result.current.places[0]!); });
+  const left = result.current.places[0]! as BookmarkedPlace & { entryId: string };
+  expect(left.entryId).toBe('e-crew');
+  expect(result.current.isRemoving(left)).toBe(true);
+  expect(result.current.isRemoving(result.current.places[1]!)).toBe(false);
+  await act(async () => { await result.current.remove(left); });
+  expect(sync.removeTripSavedPlace).toHaveBeenCalledTimes(1);
+  await act(async () => { finish(); await first; });
+  expect(result.current.isRemoving(left)).toBe(false);
+  await act(async () => { await result.current.remove(left); });
+  expect(sync.removeTripSavedPlace).toHaveBeenLastCalledWith('t1', expect.objectContaining({ entryId: 'e-crew' }));
+});

@@ -112,6 +112,7 @@ function setupHook(overrides: Partial<ReturnType<typeof useTripSavedPlaces>> = {
     toggle,
     clearAll,
     remove,
+    isRemoving: () => false,
     refresh: jest.fn(),
     ...overrides,
   });

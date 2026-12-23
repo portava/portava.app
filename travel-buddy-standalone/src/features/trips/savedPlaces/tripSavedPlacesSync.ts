@@ -70,6 +70,17 @@ export function heldIds(place: BookmarkedPlace): string[] {
   return held?.length ? held : [place.id];
 }
 
+/** True for a crewmate's save: removing it deletes what somebody else saved. */
+export function isCrewSave(place: BookmarkedPlace): boolean {
+  return (place as TripSavedPlace).mine === false;
+}
+
+/** Every id the place of this line has, to tell that two lines are the same place. */
+export function idsOfPlace(place: BookmarkedPlace): string[] {
+  const saves: BookmarkedPlace[] = [place, ...((place as TripSavedPlace).crewSaves ?? [])];
+  return saves.flatMap((s) => [...heldIds(s), ...tripPlaceIds(s.id)]);
+}
+
 /** What the trip still holds for the place once this line is removed: a crewmate's save, or nothing. */
 export function savesLeftAfterRemoval(place: BookmarkedPlace): TripSavedPlace[] {
   const [next, ...rest] = (place as TripSavedPlace).crewSaves ?? [];

@@ -159,6 +159,7 @@ function makeClient(store: Record<string, any[]>, failReads: Set<string>, failIn
     let columns: string[] | null = null;
     let isWrite = false;
     let limitN: number | null = null;
+    const orders: Array<{ c: string; up: boolean }> = [];
     const obj: any = {
       select(cols?: string) { if (typeof cols === "string" && cols.trim() !== "*") columns = cols.split(",").map((c) => c.trim()); return obj; },
       insert() { isWrite = true; return obj; },
@@ -169,7 +170,8 @@ function makeClient(store: Record<string, any[]>, failReads: Set<string>, failIn
       neq(c: string, v: any) { filters.push((r) => r[c] !== v); return obj; },
       in(c: string, vs: any[]) { usedIn = true; const s = new Set(vs); filters.push((r) => s.has(r[c])); return obj; }, or(expr: string) { filters.push(orPredicate(expr)); return obj; },
       is(c: string, v: any) { filters.push((r) => (v === null ? r[c] == null : r[c] === v)); return obj; },
-      order() { return obj; },
+      gt(c: string, v: any) { filters.push((r) => r[c] > v); return obj; },
+      order(c: string, o?: { ascending?: boolean }) { orders.push({ c, up: o?.ascending !== false }); return obj; },
       limit(n: number) { limitN = n; return obj; },
       maybeSingle() { single = true; return resolve(); },
       single() { single = true; return resolve(); },
@@ -181,8 +183,11 @@ function makeClient(store: Record<string, any[]>, failReads: Set<string>, failIn
         throw new Error(`unexpected write to ${table}`);
       }
       if (failReads.has(table) || (usedIn && failInReads.has(table))) return { data: null, error: { message: `${table} unavailable` } };
-      let rows = (store[table] ?? []).map(r=>table === "places" ? {moderation_status:"visible",merged_into_place_id:null,...r}:r).filter((r) => filters.every((f) => f(r)));
+      let rows = (store[table] ?? []).map(r=>table === "places" ? {moderation_status:"visible",merged_into_place_id:null,...r}:r)
+        // Every saved row has an id; a fixture that gives none gets one from its position.
+        .map((r, i) => (table === "trip_saved_places" ? { id: `save-${String(i).padStart(5, "0")}`, ...r } : r)).filter((r) => filters.every((f) => f(r)));
       const count=rows.length;
+      for (const { c, up } of [...orders].reverse()) rows = [...rows].sort((a, b) => (a[c] === b[c] ? 0 : (a[c] < b[c]) === up ? -1 : 1));
       if (limitN != null) rows = rows.slice(0, limitN);
       const project = (r: any) => (columns ? Object.fromEntries(columns.filter((c) => c in r).map((c) => [c, r[c]])) : { ...r });
       if (single) return { data: rows[0] ? project(rows[0]) : null, error: null };
@@ -757,5 +762,85 @@ describe("BRING_FORWARD_SAVED — ids from Discovery and Compass", () => {
     await app.close();
     app = await startApp({ mutate, failReads: ["discovery_places"] });
     assert.equal((await get(app, path, OWNER)).status, 503, "an unread id is not a place outside the catalog");
+  });
+});
+
+describe("BRING_FORWARD_SAVED — one save never decides over the others", () => {
+  const path = `/api/memories/${MEM_CATALOG}/actions/BRING_FORWARD_SAVED`;
+  const A = "20000000-0000-4000-8000-0000000000e1", B = "20000000-0000-4000-8000-0000000000e2", C = "20000000-0000-4000-8000-0000000000e3";
+  const save = (place_id: string, place_name: string, day = 20) => ({ trip_id: OLD_TRIP, user_id: OWNER, place_id, place_name, saved_at: `2026-02-${day}T00:00:00.000Z` });
+  const listed = (r: { body: any }) => ({
+    items: r.body.compiled.items.map((i: any) => i.addToTrip.id),
+    left: r.body.compiled.leftBehind.map((l: any) => [l.placeName, l.reason]),
+  });
+
+  it("a place that is hidden, or merged into nothing that can be shown, stays behind alone and in the words of any unknown place", async () => {
+    const cases: Array<[string, (s: Record<string, any[]>) => void]> = [
+      ["hidden", (s) => { s.places.push(place(A, { moderation_status: "withheld" })); }],
+      ["merged into a hidden one", (s) => { s.places.push(place(A, { status: "duplicate", merged_into_place_id: B }), place(B, { name: "Hidden Name", moderation_status: "withheld" })); }],
+      ["merged into a missing one", (s) => { s.places.push(place(A, { status: "duplicate", merged_into_place_id: B })); }],
+      ["merged in a circle", (s) => { s.places.push(place(A, { merged_into_place_id: B }), place(B, { merged_into_place_id: A })); }],
+      ["not in the catalog at all", () => {}],
+    ];
+    const answers: string[] = [];
+    for (const [name, add] of cases) {
+      app = await startApp({ mutate: (s) => { add(s); s.trip_saved_places = [save(`db/${A}`, "First"), save(`place:${A}`, "First"), save(`db/${PLACE_SAVED_OPEN}`, "Second")]; } });
+      const r = await get(app, path, OWNER);
+      assert.equal(r.status, 200, `${name}: ${JSON.stringify(r.body)}`);
+      assert.deepEqual(listed(r), { items: [PLACE_SAVED_OPEN], left: [["First", "PLACE_NOT_IN_CATALOG"]] }, name);
+      answers.push(JSON.stringify(r.body));
+      await app.close();
+    }
+    assert.equal(new Set(answers).size, 1, "the answer does not tell a hidden place from an unknown one");
+  });
+
+  it("a merge that cannot be read is still 503", async () => {
+    const mutate = (s: Record<string, any[]>) => {
+      s.places.push(place(A, { status: "duplicate", merged_into_place_id: B }), place(B, {}));
+      s.trip_saved_places = [save(`db/${A}`, "First")];
+    };
+    app = await startApp({ mutate, failReads: ["places"] });
+    assert.equal((await get(app, path, OWNER)).status, 503);
+    // The list of places is read; the visibility of one of them is not.
+    for (const broken of [{ moderation_status: "?" }, { merged_into_place_id: "" }]) {
+      await app.close();
+      app = await startApp({ mutate: (s) => { mutate(s); s.places = s.places.filter((p) => p.id !== B); s.places.push(place(B, broken)); } });
+      assert.equal((await get(app, path, OWNER)).status, 503, JSON.stringify(broken));
+    }
+  });
+
+  it("two saves that the catalog has merged into one place are one line, whichever was saved first", async () => {
+    for (const status of ["active", "closed"]) for (const ids of [[A, B], [B, A], [A, C, B]]) {
+      app = await startApp({ mutate: (s) => {
+        s.places.push(place(A, { status: "duplicate", merged_into_place_id: B }), place(C, { status: "duplicate", merged_into_place_id: B }), place(B, { status }));
+        s.trip_saved_places = ids.map((id) => save(`db/${id}`, "Stall"));
+      } });
+      const r = await get(app, path, OWNER);
+      assert.deepEqual(listed(r), status === "active" ? { items: [B], left: [] } : { items: [], left: [["Stall", "PLACE_CLOSED"]] }, `${status} ${ids.join()}`);
+      await app.close();
+    }
+    app = await startApp();
+  });
+
+  it("a community place saved under several of its ids is left behind once; other unknown places each keep their line", async () => {
+    app = await startApp({ mutate: (s) => {
+      s.discovery_places = [{ id: A, canonical_location_id: null }];
+      s.trip_saved_places = [save(`db/${A}`, "Stall"), save(`place:${A.toUpperCase()}`, "Stall"), save(A, "Stall"), save("osm:node/1", "Kiosk"), save("osm:node/2", "Kiosk")];
+    } });
+    assert.deepEqual(listed(await get(app, path, OWNER)), { items: [], left: [["Stall", "PLACE_NOT_IN_CATALOG"], ["Kiosk", "PLACE_NOT_IN_CATALOG"], ["Kiosk", "PLACE_NOT_IN_CATALOG"]] });
+  });
+
+  it("reads every save of a long list, oldest first", async () => {
+    const id = (n: number) => `20000000-0000-4000-8000-${String(n).padStart(12, "f")}`;
+    app = await startApp({ mutate: (s) => {
+      const many = Array.from({ length: 1_250 }, (_, i) => i);
+      s.places.push(...many.map((i) => place(id(i), { status: i < 1_248 ? "closed" : "active" })));
+      // The newest are the first rows of the table: the order comes from the dates, not from the ids.
+      s.trip_saved_places = many.map((i) => ({ ...save(`db/${id(i)}`, `Place ${i}`), saved_at: new Date(Date.UTC(2026, 0, 1) + i * 60_000).toISOString() })).reverse();
+    } });
+    const got = listed(await get(app, path, OWNER));
+    assert.deepEqual(got.items, [id(1_248), id(1_249)]);
+    assert.equal(got.left.length, 1_248);
+    assert.equal(got.left[0]![0], "Place 0");
   });
 });

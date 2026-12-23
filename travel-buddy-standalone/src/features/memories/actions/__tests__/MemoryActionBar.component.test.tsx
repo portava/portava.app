@@ -313,6 +313,16 @@ it('Saved from that trip lists what is still waiting, says why the rest stayed b
   expect(await screen.findByText('picker:tsukiji')).toBeTruthy();
 });
 
+it('does not say of a save it cannot bring forward that Portava does not know the place', async () => {
+  mockGetMenu.mockResolvedValueOnce(menu());
+  mockBringForward.mockResolvedValueOnce({ ok: true, items: [], leftBehind: [{ placeName: 'Community Stall', reason: 'PLACE_NOT_IN_CATALOG' }] });
+  await render(<MemoryActionBar memoryId={MEM} />);
+  await screen.findByTestId('memory-action-BRING_FORWARD_SAVED');
+  await press('memory-action-BRING_FORWARD_SAVED');
+  expect(await screen.findByText('Community Stall — cannot be brought forward.')).toBeTruthy();
+  expect(screen.getByText('Nothing you saved on that trip can be brought forward.')).toBeTruthy(); // not that nothing is left to do there
+});
+
 it('an autoAction the server offers starts once, without a press (a Highlight\'s "Do this")', async () => {
   mockGetMenu.mockResolvedValueOnce(menu());
   mockDoAgain.mockResolvedValueOnce(plan());

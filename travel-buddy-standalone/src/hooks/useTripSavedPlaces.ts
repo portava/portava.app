@@ -24,7 +24,7 @@
  * read, "N waiting to sync" while saves are pending. Signed out or not
  * configured, the device list is used exactly as before.
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import {
   listSaved,
@@ -37,7 +37,7 @@ import {
 import {
   syncTripSavedPlaces,
   removeTripSavedPlace,
-  applyTripSaveToggle, heldIds, savesLeftAfterRemoval,
+  applyTripSaveToggle, heldIds, idsOfPlace, savesLeftAfterRemoval,
   type TripSavedPlace,
   type TripSavesSync,
 } from '../features/trips/savedPlaces/tripSavedPlacesSync.ts'; import { groupByTripPlace } from '../lib/tripPlaceId.ts';
@@ -52,8 +52,8 @@ export interface UseTripSavedPlacesResult {
   refresh: () => void;
   /** Optimistically removes a single place from the list immediately.
    *  Rolls back and rethrows as 'remove_failed' if removeSaved fails,
-   *  so the caller can show an error to the user. */
-  remove: (place: BookmarkedPlace) => Promise<void>;
+   *  so the caller can show an error to the user. Does nothing while `isRemoving`. */
+  remove: (place: BookmarkedPlace) => Promise<void>; /** True while a removal of this place, by any line of it, is running. */ isRemoving: (place: BookmarkedPlace) => boolean;
   /** Optimistically clears all saved places. Rolls back and throws if the
    *  storage call fails so the caller can surface an error to the user. */
   clearAll: () => Promise<void>;
@@ -123,12 +123,21 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
     [tripId, load],
   );
 
+  // The places whose removal is running. The line of one may by then stand for a crewmate's
+  // save, which a second tap was not about. A ref, not state: that tap can come before a render.
+  const removing = useRef(new Set<string>());
+  const isRemoving = useCallback((place: BookmarkedPlace) => idsOfPlace(place).some((id) => removing.current.has(id)), []);
+
   const remove = useCallback(async (place: BookmarkedPlace): Promise<void> => {
+    if (isRemoving(place)) return;
+    const ids = idsOfPlace(place);
+    for (const id of ids) removing.current.add(id);
     const snapshot = places;
     // Optimistic: drop the place from the list immediately so the UI responds
     // before the storage write completes. A crewmate's save of the same place
-    // is theirs, so it stays in the list.
-    setPlaces((prev) => prev.flatMap((p) => (p.id === place.id ? savesLeftAfterRemoval(p) : [p])));
+    // is theirs, so it stays in the list, also when this removal was asked for before it took the line.
+    const entry = (p: BookmarkedPlace) => (p as TripSavedPlace).entryId ?? null;
+    setPlaces((prev) => prev.flatMap((p) => (p.id === place.id && entry(p) === entry(place) ? savesLeftAfterRemoval(p) : [p])));
     try {
       // removeSavedFromList reads/writes directly (no silent-catch helpers) so
       // any AsyncStorage failure propagates here and triggers the rollback.
@@ -145,8 +154,10 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
       // Rollback so the item reappears and the caller can surface an error.
       setPlaces(snapshot);
       throw new Error('remove_failed');
+    } finally {
+      for (const id of ids) removing.current.delete(id);
     }
-  }, [places, tripId]);
+  }, [places, tripId, isRemoving]);
 
   const clearAll = useCallback(async (): Promise<void> => {
     const snapshot = places;
@@ -168,7 +179,7 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
     }
   }, [places, tripId]);
 
-  return { places, loading, error, toggle, remove, refresh: load, clearAll, syncLabel };
+  return { places, loading, error, toggle, remove, isRemoving, refresh: load, clearAll, syncLabel };
 }
 
 /** The device's own list with one line per place; the line knows every id the device holds the place under. */

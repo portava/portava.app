@@ -67,7 +67,8 @@ const SHOWN: readonly MemoryActionName[] = ['DO_AGAIN', 'ADD_TO_TRIP', 'TAKE_ME_
 
 const LEFT_BEHIND_TEXT: Record<LeftBehind['reason'], string> = {
   PLACE_CLOSED: 'has closed',
-  PLACE_NOT_IN_CATALOG: 'is not in Portava\'s place catalog',
+  // Also a place Portava showed the person, but keeps outside the catalog. So it does not say why.
+  PLACE_NOT_IN_CATALOG: 'cannot be brought forward',
   ALREADY_EXPERIENCED: 'you already have a Memory there',
 };
 
@@ -258,7 +259,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
           <View style={s.sheet} testID="bring-forward-sheet">
             <ScrollView>
               <Text style={s.title}>Saved on that trip</Text>
-              {forward.items.length === 0 ? <Text style={s.note}>Nothing you saved on that trip is still waiting for you.</Text> : null}
+              {forward.items.length === 0 ? <Text style={s.note}>Nothing you saved on that trip can be brought forward.</Text> : null}
               {forward.items.map((it) => (
                 <View key={it.addToTrip.id} style={s.itemRow}>
                   <View style={{ flex: 1 }}>

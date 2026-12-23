@@ -12,10 +12,10 @@ import {
   CalendarDays, User as UserIcon, Clock, MapPin, CheckCircle2, Circle as CircleIcon,
   CalendarPlus, UserPlus, Sparkles, Settings, Bookmark, Plus, ChevronRight, Plane,
   Map as MapIcon,
-  MessageCircle, ShieldCheck, ImagePlus, Info, X, Bell, Play,
+  MessageCircle, ShieldCheck, ImagePlus, Info, Bell, Play,
 } from 'lucide-react-native';
 import { useTripPosts } from '../hooks/usePosts.ts';
-import { useTripSavedPlaces } from '../hooks/useTripSavedPlaces.ts';
+import { useTripSavedPlaces } from '../hooks/useTripSavedPlaces.ts'; import { isCrewSave } from '../features/trips/savedPlaces/tripSavedPlacesSync.ts'; import { SavedPlaceRemoveButton, useOwnsTripOfCrewSaves } from '../features/trips/savedPlaces/SavedPlaceRemoveButton.tsx';
 import { fetchCompassTripBrief, reportCompassViewed, type CompassRecommendation, type CompassBriefAttention } from '../services/compass.ts';
 import { resolveCompassTitle, formatCompassSubtitle } from '../utils/compassFormat.ts';
 import { openTripChat } from '../services/messaging.ts';
@@ -322,9 +322,12 @@ export function SavedIdeas({ ideas }: { ideas: SavedIdea[]; tripId: string }) {
  * The X button uses remove() for an optimistic delete with rollback: the item
  * disappears instantly and reappears with an error alert if storage fails.
  * The full toggle is still available for add/remove via the TripWishlistPicker.
+ * One card stands for all saves of a place, the member's own first. When only a
+ * crewmate's is left the card says so, and only the trip owner has an X on it,
+ * which asks first (SavedPlaceRemoveButton).
  * ─────────────────────────────────────────────────────────────────────────── */
 export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
-  const { places, loading, error: placesError, remove, clearAll, syncLabel } = useTripSavedPlaces(tripId); // WP-10: syncLabel says when this is not the whole trip list
+  const { places, loading, error: placesError, remove, isRemoving, clearAll, syncLabel } = useTripSavedPlaces(tripId); const isOwner = useOwnsTripOfCrewSaves(tripId, places); // WP-10: syncLabel says when this is not the whole trip list
 
   const handleClearAll = () => {
     Alert.alert(
@@ -388,6 +391,9 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
                 {place.address ? (
                   <Text style={tsp.address} numberOfLines={1}>{place.address}</Text>
                 ) : null}
+                {isCrewSave(place) ? (
+                  <Text style={tsp.address} numberOfLines={1}>Saved by a crewmate</Text>
+                ) : null}
               </View>
               <Pressable
                 testID={`saved-place-remind-${place.id}`}
@@ -402,19 +408,13 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
               >
                 <Bell size={13} color={color.mute} />
               </Pressable>
-              <Pressable
-                testID={`saved-place-remove-${place.id}`}
+              <SavedPlaceRemoveButton
+                place={place}
+                isOwner={isOwner}
+                isRemoving={isRemoving}
+                remove={remove}
                 style={tsp.removeBtn}
-                hitSlop={8}
-                onPress={() => {
-                  remove(place).catch(() => {
-                    showAlert('Something went wrong', "Couldn't remove this place. Please try again.");
-                  });
-                }}
-                accessibilityLabel={`Remove ${place.name} from saved places`}
-              >
-                <X size={13} color={color.mute} />
-              </Pressable>
+              />
             </View>
           ))}
         </ScrollView>

@@ -74,7 +74,7 @@ import {
   type CurrentWorldReading,
   type FusedAnswer,
 } from "./historicalTruth.js";
-import { readTripWindows, type TripWindowsRead } from "../../domain/trips/services/TripFreedomConsumers.js"; import { readTripPlaceCatalogIds } from "../../domain/trips/services/TripPlaceCatalogIds.js";
+import { readTripWindows, type TripWindowsRead } from "../../domain/trips/services/TripFreedomConsumers.js"; import { readTripPlaceCatalogIds, tripPlaceKey } from "../../domain/trips/services/TripPlaceCatalogIds.js"; import { readAllByIdKeyset } from "../../lib/keysetRead.js";
 import { readMemoryPrecisionGate, precisionColumnSelectable, type MemoryPrecisionGate } from "../../lib/memoryPrecisionGate.js";
 import { resolveMemoryPlaceRef } from "../../lib/placeIdBridge.js"; import { NO_PLACE_CORRECTIONS, placesThroughCorrections, rejectsAnyPlace, H17_MAX_MERGE_HOPS, type MemoryPlaceRow } from "./memoryCorrections.js"; // §AO (3673): the owner's corrections decide the place reference
 import { canReadMemory, isBlocked } from "./memoryReadPolicy.js";
@@ -327,29 +327,29 @@ export function _setMemoryActionDeps(d: Partial<MemoryActionDeps> | null): void 
 /**
  * Follow `merged_into_place_id` to the row that exists now — bounded and
  * cycle-safe. ONE implementation, used by Do Again's resolver AND by Bring
- * Forward (which ignored merges until verifier finding 8). A successor that
- * cannot be read is unknown, not "no successor".
+ * Forward (which ignored merges until verifier finding 8). A successor that cannot
+ * be read is unknown, not "no successor": `gone` is true only when the catalog answered and has no place to give.
  */
-export async function followMergeChain(sc: SupabaseClient, start: PlaceRow): Promise<{ ok: true; row: PlaceRow; followed: string[] } | { ok: false }> {
+export async function followMergeChain(sc: SupabaseClient, start: PlaceRow): Promise<{ ok: true; row: PlaceRow; followed: string[] } | { ok: false; gone: boolean }> {
   const visibility=await readCanonicalPlaceVisibility(sc,[start.id]);
-  if(!visibility.ok||!visibility.visibleIds.has(start.id)) return {ok:false};
+  if(!visibility.ok||!visibility.visibleIds.has(start.id)) return {ok:false,gone:visibility.ok||visibility.reason==="invalid_merge_graph"};
   let row = start;
   const followed: string[] = [];
   const seen = new Set<string>([String(row.id)]);
   while (row.merged_into_place_id && followed.length < H17_MAX_MERGE_HOPS) {
     const next = String(row.merged_into_place_id);
-    if (seen.has(next)) return {ok:false};
+    if (seen.has(next)) return {ok:false,gone:true};
     const { data, error } = await sc.from("places").select(PLACE_ACTION_COLUMNS).eq("id", next).maybeSingle();
     if (error) {
       log.error({ err: error, from: row.id, to: next }, "memory actions: merged-place successor read failed");
-      return { ok: false };
+      return { ok: false, gone: false };
     }
-    if (!data) return {ok:false};
+    if (!data) return {ok:false,gone:true};
     followed.push(String(row.id));
     seen.add(next);
     row = data as PlaceRow;
   }
-  if(row.merged_into_place_id) return {ok:false};
+  if(row.merged_into_place_id) return {ok:false,gone:true};
   return { ok: true, row, followed };
 }
 
@@ -910,18 +910,19 @@ export async function compileBringForward(
   viewerId: string,
 ): Promise<{ ok: true; items: BroughtForward[]; leftBehind: LeftBehind[]; fromTripId: string } | { ok: false; table: string }> {
   const tripId = String(memory.trip_id);
-  const { data: saves, error: savesErr } = await sc
+  // Every page: a save that was not read would be missing from both lists, unsaid.
+  const saves = await readAllByIdKeyset(() => sc
     .from("trip_saved_places")
-    .select("place_id, place_name, saved_at")
+    .select("id, place_id, place_name, saved_at")
     .eq("trip_id", tripId)
-    .eq("user_id", viewerId)
-    .order("saved_at", { ascending: true })
-    .limit(100);
-  if (savesErr) {
-    log.error({ err: savesErr, tripId }, "memory actions: trip_saved_places read failed — saves are unknown, not none");
+    .eq("user_id", viewerId));
+  if (!saves.ok) {
+    log.error({ err: saves.error, tripId }, "memory actions: trip_saved_places read failed — saves are unknown, not none");
     return { ok: false, table: "trip_saved_places" };
   }
-  const rows = ((saves as Array<{ place_id: string | null; place_name: string; saved_at: string | null }> | null) ?? []);
+  const savedMs = (r: { saved_at: string | null }) => (r.saved_at ? Date.parse(r.saved_at) : Number.MAX_SAFE_INTEGER);
+  const rows = (saves.rows as Array<{ place_id: string | null; place_name: string; saved_at: string | null }>)
+    .sort((a, b) => savedMs(a) - savedMs(b));
   const named = await readTripPlaceCatalogIds(sc, rows.map((r) => r.place_id));
   if (named.unread.size > 0) {
     log.error({ tripId }, "memory actions: discovery_places read failed — which place a save names is unknown");
@@ -931,10 +932,12 @@ export async function compileBringForward(
 
   const places = new Map<string, PlaceRow>();
   const experienced = new Set<string>();
-  if (catalogIds.length > 0) {
+  const PLACES_PER_READ = 100; // the ids are in the address of the read, which has a length limit
+  for (let i = 0; i < catalogIds.length; i += PLACES_PER_READ) {
+    const batch = catalogIds.slice(i, i + PLACES_PER_READ);
     const [placeRead, memRead] = await Promise.all([
-      sc.from("places").select(PLACE_ACTION_COLUMNS).in("id", catalogIds),
-      sc.from("memories").select("place_id").eq("owner_id", viewerId).neq("state", "deleted").in("place_id", catalogIds),
+      sc.from("places").select(PLACE_ACTION_COLUMNS).in("id", batch),
+      sc.from("memories").select("place_id").eq("owner_id", viewerId).neq("state", "deleted").in("place_id", batch),
     ]);
     if (placeRead.error) {
       log.error({ err: placeRead.error, tripId }, "memory actions: places read failed while bringing saves forward");
@@ -948,24 +951,41 @@ export async function compileBringForward(
     for (const m of ((memRead.data as Array<{ place_id: string | null }> | null) ?? [])) if (m.place_id) experienced.add(String(m.place_id));
   }
 
+  // The SAME merge rule Do Again uses (finding 8): a saved row the catalog
+  // merged away is brought forward as its successor, judged as the successor.
+  const chains = new Map<string, Awaited<ReturnType<typeof followMergeChain>>>();
+  const toFollow = catalogIds.filter((id) => places.has(id) && !experienced.has(id));
+  const CHAINS_AT_ONCE = 10;
+  for (let i = 0; i < toFollow.length; i += CHAINS_AT_ONCE) {
+    await Promise.all(toFollow.slice(i, i + CHAINS_AT_ONCE).map(async (id) => { chains.set(id, await followMergeChain(sc, places.get(id)!)); }));
+  }
+
   const items: BroughtForward[] = [];
   const leftBehind: LeftBehind[] = [];
   const judged = new Set<string>();
+  const uncatalogued = new Set<string>();
+  // One way for every place the catalog does not give, so that the list does not tell a hidden one from an unknown one.
+  const leaveUncatalogued = (r: { place_id: string | null; place_name: string }) => {
+    const key = r.place_id ? tripPlaceKey(r.place_id) : null;
+    if (key && uncatalogued.has(key)) return; // the same place, saved under another of its ids
+    if (key) uncatalogued.add(key);
+    leftBehind.push({ placeName: r.place_name, reason: "PLACE_NOT_IN_CATALOG" });
+  };
   for (const r of rows) {
     const id = r.place_id ? named.ids.get(r.place_id) : undefined;
-    const saved = id ? places.get(id) : undefined;
-    if (!id || !saved) {
-      leftBehind.push({ placeName: r.place_name, reason: "PLACE_NOT_IN_CATALOG" });
-      continue;
-    }
+    if (!id || !places.has(id)) { leaveUncatalogued(r); continue; }
     if (judged.has(id)) continue; // the same place, saved under another of its ids
     judged.add(id);
     if (experienced.has(id)) { leftBehind.push({ placeName: r.place_name, reason: "ALREADY_EXPERIENCED" }); continue; }
-    // The SAME merge rule Do Again uses (finding 8): a saved row the catalog
-    // merged away is brought forward as its successor, judged as the successor.
-    const chain = await followMergeChain(sc, saved);
-    if (!chain.ok) return { ok: false, table: "places" };
+    const chain = chains.get(id);
+    if (!chain || (!chain.ok && !chain.gone)) return { ok: false, table: "places" };
+    // The catalog has no place to give for this one save. Why is not said, and the others go on.
+    if (!chain.ok) { leaveUncatalogued(r); continue; }
     const row = chain.row;
+    if (String(row.id) !== id) {
+      if (judged.has(String(row.id))) continue; // saved twice, and the catalog has merged one into the other since
+      judged.add(String(row.id));
+    }
     if (experienced.has(String(row.id))) { leftBehind.push({ placeName: r.place_name, reason: "ALREADY_EXPERIENCED" }); continue; }
     if (row.status === "duplicate") { leftBehind.push({ placeName: r.place_name, reason: "PLACE_NOT_IN_CATALOG" }); continue; }
     if (row.status === "closed") { leftBehind.push({ placeName: r.place_name, reason: "PLACE_CLOSED" }); continue; }
