@@ -130,7 +130,7 @@ That is what step 3 finds.
    ```
 
    It prints `387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b` for 4385 and
-   `05d768a4be7d9c73edb4299e59bccf3e50e4d2c2423447e6f4d0293e72b73a0a` for this proposed 4395. The preflight
+   `0e2af0e6f658cfd3bc4a6e1ad302c5d5490fe51e86d4132a8f8eb62c3b0416d5` for this proposed 4395. The preflight
    does not read these rows. Without 4395's, go back to step 5. For 4385's, otherwise start nothing yet:
    - **Nothing is printed, and the preflight says `4385 is installed`.** It was installed without
      the applier, which now refuses it (`the withdrawal fence is already installed`). With

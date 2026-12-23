@@ -15,14 +15,20 @@ type Load = { state: 'loading' } | { state: 'error'; message: string } | { state
 type Again = { warns: string; label: string; press: () => void };
 type Said = string | { error: string; again?: Again };
 type Session = { owner: MessagingOwnerRequest; isCurrent: () => boolean };
-/** What the operator can say about one payment. `credit`: which refund it is about, and null: none of them. Left out when there are none. */
+/** What the operator can say about one payment. `credit`: which refund it is about, and null: none of them. Left out when there are none. `promised`: the refund that the closed case sends. */
 type Actions = {
-  cancel(row: OpenTrailPayment): void; close(row: OpenTrailPayment, byHand: number): void; record(row: OpenTrailPayment, minor: number, credit?: string | null, alreadySent?: boolean): void; same(row: OpenTrailPayment, credit: string, as: string | null, smaller?: boolean): void;
+  cancel(row: OpenTrailPayment): void; close(row: OpenTrailPayment, byHand: number, promised?: string): void; record(row: OpenTrailPayment, minor: number, credit?: string | null, more?: { already_sent?: true; whole?: true }): void; same(row: OpenTrailPayment, credit: string, as: string | null, smaller?: boolean): void;
 };
 const money = (minor: number, currency: string) => `${currency} ${displayAmount(minor, currency)}`;
 /** The amount in minor units, or null while it is not one. Never more than was charged. */
 const amountOf = (text: string, row: OpenTrailPayment) => {
   try { const minor = minorAmount(text, row.currency); return minor > 0 && minor <= row.amount ? minor : null; } catch { return null; }
+};
+/** What to do about the money that a case sends. If the same case had said before that it sends money, that may have left already. */
+const toSend = (row: OpenTrailPayment, minor: number, reference: string) => {
+  const amount = money(minor, row.currency), asks = row.refund_unanswered || row.refund_ended;
+  if (row.case_closed_ref === reference && row.case_by_hand + row.promise_void > 0) return `This case sends ${amount} in all. If that money has been sent already, do not send it again, and record it here. If it has not, ${asks ? `wait a few minutes and look at the card processor. Send it only if no refund went through there` : 'send it'}, and record it here afterwards. Until then it stays on the list.`;
+  return `${asks ? `Wait a few minutes and look at the card processor. Send ${amount} only if no refund went through there` : `Send ${amount} now`}, and record it here afterwards. Until then it stays on the list.`;
 };
 const stillOwed = (minor: number, currency: string) => minor ? `${money(minor, currency)} still has to go back to the payer.` : 'Nothing more has to go back for a refund.';
 /** What the processor said to a request to cancel. Only its own 'canceled' is called cancelled. */
@@ -98,14 +104,17 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
   const forget = (key: string, reason?: string) => { if (reason === undefined || reason === 'other_entry') delete entries.current[key]; };
   const does: Actions = {
     cancel: row => void send(row.instruction, (reference, session) => cancelTrailPayment(row.instruction, reference, session).then(r => r.ok ? cancelled(r.data.state) : { error: r.error })),
-    close: (row, byHand) => void send(row.instruction, (reference, session) => closeTrailPayment(row.instruction, reference, row.seen, byHand, session).then(r => !r.ok ? { error: r.error }
-      : `The case is closed as ${reference}. No money moved. ${byHand ? `${row.refund_unanswered || row.refund_ended ? `Wait a few minutes and look at the card processor. Send ${money(byHand, row.currency)} only if no refund went through there` : `Send ${money(byHand, row.currency)} now`}, and record it here afterwards. Until then it stays on the list.` : `You find this payment again under ${reference}.`}`)),
-    record: (row, minor, credit, alreadySent) => void send(row.instruction, (reference, session) => {
+    close: (row, byHand, promised) => void send(row.instruction, (reference, session) => closeTrailPayment(row.instruction, reference, row.seen, byHand, session).then(r => !r.ok ? { error: r.error }
+      : `${promised ? `Recorded: ${promised} is what case ${reference} sends` : `The case is closed as ${reference}`}. No money moved. ${byHand ? toSend(row, byHand, reference) : `You find this payment again under ${reference}.`}`)),
+    record: (row, minor, credit, more) => void send(row.instruction, (reference, session) => {
       const key = [row.instruction, reference, minor, credit === null ? 'none' : credit === undefined ? '' : 'for ' + credit].join(' '), entry = entryFor(key);
-      return recordReturnedByHand(row.instruction, { entry, case: reference, amount_minor: minor, ...(credit !== undefined ? { credit } : {}), ...(alreadySent ? { already_sent: true } : {}) }, session).then(r => {
+      return recordReturnedByHand(row.instruction, { entry, case: reference, amount_minor: minor, ...(credit !== undefined ? { credit } : {}), ...more }, session).then(r => {
         if (!r.ok) {
           forget(key, r.reason ?? 'unknown');
-          return { error: r.error, again: minor && r.reason === 'already_sent' ? { warns: 'If the money has not left yet, do not send it.', label: 'The money has already been sent. Record it all the same', press: () => does.record(row, minor, credit, true) } : undefined };
+          const again: Again | undefined = !minor ? undefined
+            : r.reason === 'already_sent' ? { warns: 'If the money has not left yet, do not send it.', label: 'The money has already been sent. Record it all the same', press: () => does.record(row, minor, credit, { ...more, already_sent: true }) }
+            : r.reason === 'split' ? { warns: 'What still has to go back for anything else stays owed then, and has to be sent as well.', label: credit ? 'All of it was for this refund. Record it all the same' : 'None of it was for a refund. Record it all the same', press: () => does.record(row, minor, credit, { ...more, whole: true }) } : undefined;
+          return { error: r.error, again };
         }
         forget(key);
         if (!minor) return `Recorded: it is money of its own, and none of what went back was for it. ${r.data.owed ? stillOwed(r.data.owed, row.currency) : ''}`.trim();
@@ -242,7 +251,7 @@ function PaymentCard({ row, busy, does, reference, onReference, amount, onAmount
           {one.guess && <Text style={a.meta}>The card processor did not say which refund it took back, so it may have been another one. Ask the processor before anybody sends anything for it.</Text>}
           {one.asks !== null && <Text style={a.formError}>{askedAbout(one)}.</Text>}
           {isPromised(row, one) && <Text style={a.formError}>Case {row.case_closed_ref} said that it sends money. If this is that money, only say so. If it is money of its own, both go back.</Text>}
-          {isPromised(row, one) && <AdminButton label={`Refund ${n + 1} is what case ${row.case_closed_ref} said that it sends`} disabled={off} testID={`trail-refund-promised-${n + 1}-${at}`} onPress={() => does.close(row, row.case_by_hand + row.promise_void)} />}
+          {isPromised(row, one) && <AdminButton label={`Refund ${n + 1} is what case ${row.case_closed_ref} said that it sends`} disabled={off} testID={`trail-refund-promised-${n + 1}-${at}`} onPress={() => does.close(row, row.case_by_hand + row.promise_other, `refund ${n + 1}`)} />}
           {row.maybe_replaced.includes(one.credit) && <Text style={a.formError}>A later refund may be the same money as refund {n + 1}. Find out at the carrier before you send anything, and say here what it is.</Text>}
           {(one.asks !== null || row.maybe_replaced.includes(one.credit)) && <AdminButton label={`Refund ${n + 1} is money of its own, and none of what went back was for it`} disabled={off} testID={`trail-refund-new-${n + 1}-${at}`} onPress={() => does.record(row, 0, one.credit)} />}
           {one.asks !== null && wentUnnamed(row) && <AdminButton label={`Refund ${n + 1} is the money that went back in another way`} disabled={off} testID={`trail-refund-sent-${n + 1}-${at}`} onPress={() => does.same(row, one.credit, null)} />}

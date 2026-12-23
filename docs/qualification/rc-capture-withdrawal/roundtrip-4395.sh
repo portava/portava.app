@@ -42,9 +42,15 @@ accepted cancel_roundtrip "$ROLLBACK" "roll back 4395"
 refused  cancel_roundtrip "$ROLLBACK" "roll back 4395 again" "unexpected installed definition"
 dump "$TEMPLATE" "$OUT/schema-before.sql"; dump cancel_roundtrip "$OUT/schema-rolled-back.sql"
 diff "$OUT/schema-before.sql" "$OUT/schema-rolled-back.sql" > "$OUT/left-by-rollback-4395.diff" || true
-# Everything the rollback leaves: the twenty-six kept columns with their eighteen comments, and the table of what operators said about money sent by hand.
+# Everything the rollback leaves: the twenty-six kept columns with their eighteen comments, the table of what operators said about money sent by hand, and the guard.
 left=$(grep -E '^[<>]' "$OUT/left-by-rollback-4395.diff" | grep -vE '^> *$|^> --' || true)
-expected=$(printf '%s\n' ">     asked_at timestamp with time zone DEFAULT statement_timestamp()," \
+# The guard that refuses a refund while 4395 is off: its function, word for word as the rollback has it, its owner, its access and its trigger.
+guard=$(sed -n '/^> CREATE FUNCTION public.trail_fare_refuse_refund_after_operator/,/^> END; \$\$;$/p' <<< "$left")
+body() { sed 's/^> //' | awk '/^CREATE FUNCTION public.trail_fare_refuse_refund_after_operator/{seen=1} seen&&/^BEGIN$/{on=1} on; on&&/^END; /{exit}'; }
+if [ -z "$guard" ] || [ "$(body <<< "$guard")" != "$(body < "$ROLLBACK")" ]; then echo "::error::the rollback does not leave the guard that it has"; exit 1; fi
+left=$(sed '/^> CREATE FUNCTION public.trail_fare_refuse_refund_after_operator/,/^> END; \$\$;$/d' <<< "$left")
+expected=$(printf '%s\n' "> ALTER FUNCTION public.trail_fare_refuse_refund_after_operator() OWNER TO postgres;" \
+  ">     asked_at timestamp with time zone DEFAULT statement_timestamp()," \
   ">     tried_at timestamp with time zone," \
   ">     tries integer DEFAULT 0 NOT NULL," \
   ">     closed_ref text," \
@@ -85,7 +91,7 @@ expected=$(printf '%s\n' ">     asked_at timestamp with time zone DEFAULT statem
   "> COMMENT ON COLUMN public.trail_fare_instructions.withdrawal_requested_at IS 'When the payer first asked to withdraw while somebody else''s share of the fare was being taken or had been taken. A request, never an outcome.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.case_closed_at IS 'When an operator last closed the case of this payment, which had been taken. Closing moves no money and allows no charge.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.case_closed_for IS 'What had to be settled when an operator last closed the case (trail_fare_to_settle). Anything beyond it is a case again.';" \
-  "> COMMENT ON COLUMN public.trail_fare_instructions.held_credits IS 'Credits of the carrier that an operator has to know about, with the amount and when each was first seen (trail_fare_credit). past: the carrier states another one now. now: the amount that it states now for one that was asked for already.';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.held_credits IS 'Credits that the carrier stated, with the amount and when each was first seen (trail_fare_credit). open: the payer could take it at once, and nobody else has to know about it. past: the carrier states another one now. now: the amount that it states now for one that was asked for already.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.case_sends IS 'What the operator who closed the case said that they send back by hand, and for which refunds and credits, with what was recorded since (trail_fare_sends).';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.waited_at IS 'When this share was put on hold while it could not be charged yet. Null: nothing stood in its way then.';" \
   "> CREATE TABLE public.trail_fare_outside_returns (" \
@@ -101,6 +107,7 @@ expected=$(printf '%s\n' ">     asked_at timestamp with time zone DEFAULT statem
   ">     back_minor bigint NOT NULL," \
   ">     bank_minor bigint NOT NULL," \
   ">     direct_minor bigint NOT NULL," \
+  ">     report_at timestamp with time zone," \
   ">     recorded_by uuid NOT NULL," \
   ">     recorded_at timestamp with time zone DEFAULT statement_timestamp() NOT NULL," \
   ">     corrected_by uuid," \
@@ -120,12 +127,21 @@ expected=$(printf '%s\n' ">     asked_at timestamp with time zone DEFAULT statem
   "> ALTER TABLE ONLY public.trail_fare_outside_returns" \
   ">     ADD CONSTRAINT trail_fare_outside_returns_pkey PRIMARY KEY (id);" \
   "> CREATE UNIQUE INDEX trail_fare_outside_returns_once ON public.trail_fare_outside_returns USING btree (instruction, case_ref, COALESCE(credit, ''::text)) WHERE ((corrected_at IS NULL) AND (amount_minor > 0));" \
+  "> CREATE TRIGGER refuse_refund_after_operator BEFORE INSERT ON public.trail_fare_credit_requests FOR EACH ROW EXECUTE FUNCTION public.trail_fare_refuse_refund_after_operator();" \
   "> ALTER TABLE ONLY public.trail_fare_outside_returns" \
   ">     ADD CONSTRAINT trail_fare_outside_returns_instruction_fkey FOREIGN KEY (instruction) REFERENCES public.trail_fare_instructions(id);" \
-  "> ALTER TABLE public.trail_fare_outside_returns ENABLE ROW LEVEL SECURITY;")
+  "> ALTER TABLE public.trail_fare_outside_returns ENABLE ROW LEVEL SECURITY;" \
+  "> REVOKE ALL ON FUNCTION public.trail_fare_refuse_refund_after_operator() FROM PUBLIC;")
 if [ "$left" != "$expected" ]; then echo "::error::the rollback leaves something else behind"; cat "$OUT/left-by-rollback-4395.diff"; exit 1; fi
-echo "same      the whole schema after a rollback, except the twenty-six kept columns and the table of what operators said about money sent by hand" | tee -a "$LOG"
+echo "same      the whole schema after a rollback, except the twenty-six kept columns, the table of what operators said about money sent by hand and the guard that refuses a refund while 4395 is off" | tee -a "$LOG"
 rm "$OUT/schema-before.sql" "$OUT/schema-rolled-back.sql"
+# The table stays. One that an earlier version of 4395 left has the same name and another rule for what counts once, or no column for the report: 4395 does not take it for its own.
+ONCE="CREATE UNIQUE INDEX trail_fare_outside_returns_once ON public.trail_fare_outside_returns (instruction, case_ref"
+sql cancel_roundtrip -c "DROP INDEX public.trail_fare_outside_returns_once" -c "$ONCE) WHERE corrected_at IS NULL AND amount_minor > 0"
+refused  cancel_roundtrip "$INSTALL" "install 4395 over the table of an earlier version" "an earlier version of this file left trail_fare_outside_returns behind"
+sql cancel_roundtrip -c "DROP INDEX public.trail_fare_outside_returns_once" -c "$ONCE, (coalesce(credit,''))) WHERE corrected_at IS NULL AND amount_minor > 0" -c "ALTER TABLE public.trail_fare_outside_returns RENAME COLUMN report_at TO earlier"
+refused  cancel_roundtrip "$INSTALL" "install 4395 over a table without the time of the report" "an earlier version of this file left trail_fare_outside_returns behind"
+sql cancel_roundtrip -c "ALTER TABLE public.trail_fare_outside_returns RENAME COLUMN earlier TO report_at"
 # The order, in full: 4395 off, 4385 off; then 4395 refuses to go on first.
 accepted cancel_roundtrip "$FENCE_OFF" "roll back 4385 after 4395"
 refused  cancel_roundtrip "$INSTALL" "install 4395 without 4385" "PRECONDITION FAILED (4395)"

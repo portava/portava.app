@@ -44,8 +44,9 @@ DO $$ BEGIN
     THEN RAISE EXCEPTION '4411 needs the 4395 in which an operator can record money that was sent back by hand (trail_fare_return_owed)'; END IF;
 END $$;
 
+-- Without compiling: PostgreSQL would do that anew for each payment and each rule of 4395 that is asked here, which can take longer than the deletion waits. The setting also holds for what is called from here.
 CREATE FUNCTION public.account_trail_payment_needs_operator(p_user uuid) RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET jit=off AS $fn$
   SELECT CASE WHEN (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid='public.user_deletion_requests'::regclass AND t.tgenabled IN ('O','A')
       AND t.tgfoid=to_regprocedure('public.refuse_deletion_while_operator_needed()')
       AND t.tgname IN ('refuse_claim_while_operator_needed','refuse_identity_deletion_while_operator_needed'))=2

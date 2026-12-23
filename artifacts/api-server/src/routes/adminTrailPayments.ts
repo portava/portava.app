@@ -5,8 +5,8 @@
  *   GET  /admin/trail-payments/find?word=<payment or case> any payment, also one that has left the list
  *   POST /admin/trail-payments/:instruction/cancel        { case }  ask the processor to cancel one
  *   POST /admin/trail-payments/:instruction/close         { case, seen, by_hand_minor }  close the case of one that was taken. `seen` is from the list
- *   POST /admin/trail-payments/:instruction/returns       { case, entry, amount_minor, credit?, already_sent? }  record money sent back by hand, or 0: nothing was.
- *                                                         `credit` says what for, and null: for none of the refunds and credits
+ *   POST /admin/trail-payments/:instruction/returns       { case, entry, amount_minor, credit?, already_sent?, whole? }  record money sent back by hand, or 0: nothing was.
+ *                                                         `credit` says what for, and null: for none of the refunds and credits. `whole`: all of it was, also when others still wait for as much
  *   POST /admin/trail-payments/:instruction/replaced      { case, entry, credit, same_as, smaller? }  one refund is the same money as another one, or, with null,
  *                                                         as money that went back without a name
  *   GET  /admin/trail-payments/returns?before=<entry>     every such entry, fifty at a time, the newest first
@@ -113,7 +113,7 @@ router.post("/admin/trail-payments/:instruction/returns", asyncHandler(async (re
   if (!admin) return;
   const instruction = id.safeParse(req.params.instruction), input = operatorReturn.safeParse(req.body);
   if (!instruction.success || !input.success) return sendError(res, "invalid_payload");
-  await logAdminAccess(getServiceClient(), admin.userId, "trip", `trail-payment:${instruction.data}`, "expand", input.data.amount_minor ? `recorded ${input.data.amount_minor} as returned by hand${input.data.already_sent ? ", sent already" : ""}, case ${input.data.case}` : `said that nothing was returned by hand, case ${input.data.case}`);
+  await logAdminAccess(getServiceClient(), admin.userId, "trip", `trail-payment:${instruction.data}`, "expand", input.data.amount_minor ? `recorded ${input.data.amount_minor} as returned by hand${input.data.already_sent ? ", sent already" : ""}${input.data.whole ? ", all of it for this one" : ""}, case ${input.data.case}` : `said that nothing was returned by hand, case ${input.data.case}`);
   const result = await recordReturn(admin.userId, instruction.data, input.data);
   res.set("Cache-Control", "private, no-store");
   if ("entry" in result) return res.json(result);
@@ -129,8 +129,11 @@ router.post("/admin/trail-payments/:instruction/returns", asyncHandler(async (re
   if (result.error === "too_much") return input.data.already_sent
     ? sendError(res, "conflict", "This is more than was charged. Nothing was recorded.") : askFirst(res, "This is more than was charged and has not gone back yet. Nothing was recorded.");
   if (result.error === "unclear") return askFirst(res, "Money went back in another way, or the carrier changed an amount, and nobody has said yet what that means for this refund. Nothing was recorded. Answer that first.");
-  if (result.error === "not_owed") return askFirst(res, "This is more than what still has to go back for this refund. Nothing was recorded.");
-  if (result.error === "split") return sendError(res, "conflict", "Your case said that it sends this much, but not all of it is for this refund. Nothing was recorded. Record for each refund what was sent for it, under the same case, and the rest as sent for something else.", { reason: "split" });
+  if (result.error === "not_owed") return askFirst(res, "This is more than what still has to go back for this refund. Nothing was recorded. If one transfer was for several refunds, record for each of them what was sent for it.");
+  // The app asks after this whether all of it was for this one.
+  if (result.error === "split") return sendError(res, "conflict", input.data.credit === null
+    ? "Your case said that it sends money for a refund, and this is more than it said for anything else. Nothing was recorded. Record first what was sent for the refund, under the same case, and after that what was sent for something else."
+    : "This is more than what still has to go back for this refund, and not all that has to go back is for it. Nothing was recorded. Record for each refund what was sent for it, under the same case, and the rest as sent for something else.", { reason: "split" });
   if (result.error === "which_credit") return sendError(res, "conflict", input.data.amount_minor ? "Say which refund or credit this money is for, or that it is for something else. Nothing was recorded." : "More than one credit waits for this answer. Say which one it is about. Nothing was recorded.");
   if (result.error === "conflict") return sendError(res, "conflict", input.data.amount_minor ? "There is no such refund or credit any more. Nothing was recorded. Look at the payment again first." : "Nobody asks this about that refund or credit any more. Nothing was recorded. Look at the payment again first.");
   sendError(res, "conflict", "This case already has another amount on record for this refund, or the entry was corrected. Correct the old entry, or use another case reference.", { reason: "other_entry" });

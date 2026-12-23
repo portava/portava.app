@@ -178,15 +178,17 @@ of these, with what a case said that it sends for something that nobody credited
 Each refund in the list carries its `state`, `sent` (by hand for it), `owes`, `same_as` and `asks`.
 
 If the processor says that a refund failed after it had gone through, that one is owed again (`undone`, K76). If its report only shows less than before, without saying which refund that was,
-the ones that were booked last count as taken back, and the list says that this is a guess (`guess`).
+the amount says it: a refund is taken back as a whole (K91). If several are as much, also money that nobody asked for here, the one of ours that was booked last counts as taken back. If none is, it is taken off the last ones. In both cases
+the list says that this is a guess (`guess`). A refund that was made after the report is never the one.
 
 **A refund goes through as a whole or not at all** (`trail_fare_shown`, K70). So what the report shows beyond the booked refunds is money of refunds that were asked for here only as far as whole ones
 add up to it. The rest was refunded without anybody asking for it here, for example on the processor's own website. What is in the books and belongs to no refund of ours is such money in any case, and so is
-what an operator has spoken about, until the processor takes something back. An amount in the books that equals a refund without an answer is taken to be that refund.
+what an operator has spoken about, until the processor takes that money back (K84). What was said about it ends with that: as much money after it is another question (K89). An amount in the books that equals a refund without an answer is taken to be that refund.
 
 What a case says that it sends counts for the refunds and credits that there were when it was closed, as far as they still have to go back by hand. If it is more than these need, the rest is for something
 that nobody has credited yet. A credit that comes later can be that money, so the two are never asked for together: the case that promised it says whether it is (by closing once more with the amount), or records
-what it sent for that credit, or says that the credit is other money (K73). What is not needed any more, because the
+what it sent for that credit, or says that the credit is other money (K73). Then what is sent for the credit does not count for the promise (K88). If another case sent money for such a credit, the promise may have been that money, so nobody is asked to send it until the case that
+promised it says once more what it sends. A credit that the payer could take when a case is closed again is not part of what that case sends (K88b). `promise_other` is the part of the promise that such a credit can be: the app asks about that only where there is some (K96). What is not needed any more, because the
 money went back in another way or the payer can take it, is a case again (`promise_void`), so that nobody sends it as well (K67). The same when the report shows a refund already that ended with the case (K67w). While money has to go back by hand and
 no case says that it sends it, any case can take that over, also after another one was closed (K67k).
 The list says beside it which part has to be sent by hand (`by_hand`), which part the payer can take (`payer_can_take`) and which part
@@ -200,7 +202,7 @@ the processor has (`with_processor`), so that nobody sends the last two as well.
 | Money that another case said it sends, or has on record already | `other_case`, with that case |
 | Money for a refund about which something has to be said first | `unclear` |
 | More than that refund still needs | `not_owed` |
-| What the case promised for several refunds, or partly for something else, in one amount for one of them | `split`: one entry for each refund, under the same case (K77) |
+| More than that refund needs, but not more than all of them do, or than the case said that it sends for this one and others | `split`: one entry for each refund, under the same case (K77, K94) |
 | The same entry again, or the same amount for the same refund under the same case | The entry that is there. It counts once |
 | Another amount for the same refund under the same case, or an entry that was corrected | `other_entry` |
 
@@ -208,11 +210,13 @@ The first six are questions. If the money has left already, the operator says so
 what was charged: money that went back twice has to be on record. A refund that it is for and that the processor never answered ends with that, because it would be sent
 again (K67l). Not within the hour, and not while it is being sent. The app offers this only after such an answer.
 
+`split` comes before all of them, also when the money has left. Otherwise the others would be sent once more. If all of it was for this one, the operator says so (`whole`): what is too much went back twice then, and the others are still owed.
+
 **Sometimes an operator has to say first what a refund or credit is.** Until then it is owed, nobody can send it, the payer cannot take it, and the payment is on the list as `credit_held`:
 
 | `asks` | Because |
 | --- | --- |
-| `new` | The carrier credited it after a case was closed, after something was recorded, while another credit was held, or for more than is left (K72). It may be money that went back already (K57) |
+| `new` | The carrier credited it after a case was closed, after something was recorded, while another credit was held or could be taken (K83, K87), or for more than is left (K72). It may be money that went back already (K57) |
 | `back` | Money went back without a name since somebody last spoke about it: the payer's bank took some, or the processor refunded some that nobody asked for here. It may be this money (K67h). That also holds the carrier's first credit, without any case or entry before it (K66w) |
 | `changed` | The carrier changed an amount after somebody had said that two of them are the same money. What was said holds for the amounts that they had (K67f). Both are asked about, whatever was sent for either of them (K71) |
 
@@ -225,7 +229,8 @@ The operator answers for each one by itself (K66).
 | It is the money that went back without a name | `replaced` with the `credit` and `same_as: null` | It is not owed a second time, as far as that money goes. The rest is still owed. No part of it counts for two of them |
 | It is the same money as another refund (K62) | `replaced` with the `credit` and that one as `same_as` | Only the other one is owed: it has the right amount, and what went back for either went back for both. If it is smaller than everything it stands for, the operator has to say that this is right (`smaller`, and the answer of that name): the rest is not owed any more. If the carrier states the same money a third time, that is the same as one of the first two (K66p). It never leads back to itself |
 
-A credit is offered to the payer only while the carrier states it (K75). The server reads the carrier's newest credit, so an older one that was released and not taken has to go back by hand once there is a newer one.
+A credit is offered to the payer only while the carrier states it (K75). The server reads the carrier's newest credit, so an older one that was released and not taken has to go back by hand once there is a newer one. That newer one can be a refund that was asked for before (K98).
+If the carrier credits a second time before the payer took the first one, nobody knows whether that is the same money. So both wait for an operator, and both are owed until then (K87).
 If the two are the same money, the operator says that the older one is the same as the newer one: then the payer can take that one. The carrier's service has to go on stating the newest credit, and must never change
 one. If it states another amount for a credit that was asked for already, nothing goes back for the difference by itself: that is a case (`credit_changed`, K80), until the carrier states the first amount again.
 
@@ -245,9 +250,9 @@ These are cases again, with a reason of their own:
 | --- | --- |
 | `returned_twice` | More went back for one of them than it is, by hand and through the processor together, or more than was taken. The refund is booked. Once more is another case (K67j) |
 | `bank_after_return`, `refund_after_return` | The payer's bank took money, or the processor refunded some that nobody asked for here, after some had been recorded as sent by hand (K61) |
-| `refund_undone` | The processor had reported a refund and took that back, and nobody sent it by hand since (K65). Once more is another case (K67n), also a smaller one after a larger one (K74) |
+| `refund_undone` | The processor had returned money that nobody asked for here and took that back, and nobody sent as much by hand since (K65). Each amount counts by itself, whatever was refunded or sent for something else since (K74, K90). Once more is another case (K67n) |
 | `promise_void` | What a case said that it sends is not needed any more, or not certain (K67) |
-| `refund_ended` | Money was recorded for a refund that had no answer, which ended it, and not all of it went back. A case, so that somebody can say that they send the rest (K78). The flag also stands after a case was closed, because such a refund can have gone through all the same: whoever sends the money has to look at the processor first |
+| `refund_ended` | Money was recorded for a refund that had no answer, or the processor did not have it (K92), which ended it, and not all of it went back. A case, so that somebody can say that they send the rest (K78). The flag also stands after a case was closed, because such a refund can have gone through all the same: whoever sends the money has to look at the processor first |
 | `refund_refused`, `refund_after_close` | A refund whose case was closed failed, or was taken up after all |
 
 What this does not do: an entry is no refund of the processor. It is in no journal and in no payout, and the payer's own screen
@@ -257,8 +262,9 @@ reads the payment, so it does not stop the deletion of an account. Nor while the
 
 A refund that the processor accepted, but whose final event never came, is listed as `refund_accepted`. Closing
 the case does not end this one, because the money is probably on its way: do not send it again by hand. It stays on the
-list, as money that the processor has, and stops the deletion of the payer's account. Have the processor send the event again. That
-books the refund and ends the block.
+list, as money that the processor has, and stops the deletion of the payer's account. To end this,
+look at it there first. If it is still pending there, wait: it has no end yet, and sending events again changes nothing. If it has ended there, have the processor send that event again.
+That books the refund and ends the block.
 
 Administrators have all of these requests in the app, under **Trail payments** (`/admin/trail-payments`). The screen says why each
 payment is listed and calls it cancelled only when the processor said so.
@@ -276,8 +282,11 @@ growing intervals of up to an hour, and not while the bank disputes the charge (
 | Does not answer, or can't do it now | The refund stays open, and is sent again until an operator closes the case | Operators after an hour, `refund_unanswered` |
 | Refuses it for good (`illegal_state`, `amount_exceeds_refundable` and the like) | The refusal. The money no longer counts as on its way back, so the others who share the fare can go on | The payer at once, `refund_rejected`. Operators, `refund_refused` |
 
+If the processor returned money meanwhile that nobody asked for here, somebody may have sent the refund there by themselves (K92). So the sweep reads the payment first, and then asks the processor whether it has a refund for this
+request. If it has, that is the refund. If it has none, the refund ends (`closed:not_made`), nothing is sent, and an operator says what that money was. If it cannot say, nothing is sent and the sweep asks again later.
+
 A processor forgets a key after some time, and then the same request could be a second refund. The permitted local
-processor never does. Before a real one is used, a refund has to be looked up there before it is sent again.
+processor never does. Before a real one is used, every refund has to be looked up there before it is sent again, not only in that case.
 
 **A withdrawal waits while somebody else is charged for the same fare** (rehearsal proposal of 2026-12-22, K41). It is
 paused when another payer's share is being taken, or was taken and did not go back in full. All four withdrawals and the
@@ -566,12 +575,13 @@ the processor's file, not from what a worker says.
 | The carrier's answer to a hold and to a charge | K50 |
 | 4395 stays while a refund may never have been sent | K51, with the preflight |
 | A refund whose case was closed is not sent again. One that went through is still booked, one that failed is a case again, and no case is closed while a refund may still be sent | K52 |
-| Money returned by hand: recorded once, in part or in full, never more than is left, never while a refund has no outcome, and not refunded again. Against a refund and another entry at the same time | K53. Also that 4395 comes off only when nothing has to go back, and goes on again without losing an entry |
+| Money returned by hand: recorded once, in part or in full, never more than is left, never while a refund has no outcome, and not refunded again. Against a refund and another entry at the same time | K53. Also that 4395 comes off only when nothing has to go back, and goes on again without losing an entry. While it is off, nothing is refunded where an operator settled something or the processor returned money by itself |
 | A wrong entry is corrected, and what waited waits again | K54 |
 | The processor returns the same money after all | K55 |
 | A new fare for the activity after everything went back by hand | K56 |
 | A credit after the case was closed, or after money was recorded: held until the operator answers, for all, a part or nothing | K57 |
 | No case is closed while a refund is being sent. One that the processor takes up or refuses afterwards is a case again | K58 |
+| Opening the page is enough to hold a credit that needs an operator, and to stop the deletion of the account | K58b |
 | Two operators at once, and a case that changed since the list was read | K59 |
 | A payment that left the list is found again, and money that was sent is recorded although the processor returned it first | K60 |
 | An open dispute, and money that the bank took: nothing is sent or closed meanwhile, and what the bank returned is not owed | K61, K63 |
@@ -591,8 +601,8 @@ the processor's file, not from what a worker says.
 | A credit that comes after a case promised money can be that money. Never both are asked for | K73 |
 | A refund that the processor made by itself and took back is a case each time | K74 |
 | A released credit that the carrier does not state any more goes back by hand | K75 |
-| The processor's message says which refund it took back. Without it, the list says that it is a guess | K76 |
-| One transfer for two refunds is recorded for each of them | K77 |
+| The processor's message says which refund it took back. Without it the amount does, and where two are as much the list says that it is a guess | K76, K91 |
+| One transfer for two refunds is recorded for each of them, also when the money has left or the bank has not decided, and unless all of it was for one | K77, K94 |
 | A refund that an entry ended only in part is a case, so that somebody can say that they send the rest | K78 |
 | What another case promised for a refund is not settled by calling that refund the same as another one | K79 |
 | The carrier changes a credit that was asked for already | K80 |
@@ -602,6 +612,15 @@ the processor's file, not from what a worker says.
 | What was said about money that the processor returned by itself ends when the processor takes that money back | K84 |
 | A refund that was given up and went through after all is counted as that refund once its message comes, also where somebody had spoken about that money | K85 |
 | A refund that went through, but whose answer is lost, is not counted twice: the payer can take the rest | K86 |
+| The carrier credits a second time before the payer took the first credit: both are owed, and wait for an operator. Other money, the same money, and one that was taken before | K87 |
+| A credit is money of its own: what is sent for it is not what the case had promised. A case that is closed again does not promise what the payer could take | K88, K88b |
+| What was said about money that the processor returned ends when that money is taken back. As much after that is asked about again | K89 |
+| Money that the processor returned and took back stays a case, whatever else was refunded or sent since, for each amount by itself | K90 |
+| A refund without an answer is looked for at the processor before it is sent again, when money went back that nobody asked for here: found, not there, and not to be read | K92 |
+| What is worked out for one payment is expected to be one row, and is not compiled | K95 |
+| How much of a promise a later credit can be | K96 |
+| What was said about money that the processor returned is compared with its report, not with a clock | K97 |
+| The payer is offered only what the carrier states now, also when that is a refund that was asked for before | K98 |
 | The test harness itself | K21: a message to a worker that was just killed is reported as a lost worker, and nothing else is |
 | Withdrawals from before 4395, and during its installation | K16 |
 | Generated cancellations | K17: seed 4395. Nobody is told canceled or released and then charged or held, and the payer alone can settle every payment |
@@ -613,7 +632,7 @@ unresolved is worked out from what the schedule did and from the recorded outcom
 database's own answer is compared with that.
 
 In the app, `AdminTrailPayments.component.test.tsx` covers the support screen: why a payment is listed, each request
-once although it is pressed twice, an answer that was lost, finding a payment again, what a case sends by hand, money recorded as returned, the answer about each credit, and money that is recorded again after its entry was corrected.
+once although it is pressed twice, an answer that was lost, finding a payment again, what a case sends by hand, money recorded as returned, the answer about each credit, one transfer for several refunds, and money that is recorded again after its entry was corrected.
 
 `src/test/trailPaymentNotice.test.ts` and `tripsExpansion.test.ts` cover what the trip and review
 routes say about a payment, who is notified and how that is stored, who may use the operator's routes and
@@ -682,15 +701,20 @@ use an empty account. The held payment cases run separately in the deletion suit
 It refuses as well while money of a payment still has to go back, also when its case was closed: a credit that the payer can take, one that waits for an
 answer, or an amount that a case said it sends. Without the list nobody would see it. The preflight names each of these payments.
 And while a refund has no end on record, however recently it was asked for: one that was never answered would not be sent again, and if one that the processor accepted
-failed, nobody would see that the money still has to go back (K51). Let the sweep finish, or have the processor send its events again.
+failed, nobody would see that the money still has to go back (K51). Let the sweep finish. One that the processor accepted: look at it there first. If it is still pending there, wait: it has no end yet, and sending events again changes nothing. If it has ended there, have the processor send that event again.
 
 It does not refuse because money was returned by hand: that is settled. It warns, and keeps the entries. While 4395 is off nothing
 reads them. So that the same money does not go back twice, the rollback leaves a guard, `refuse_refund_after_operator`: on a payment with an entry
-or a closed case no refund can be asked for until 4395 is back, and the payer's request ends with an error. The trip's budget counts the money as spent again
+or a closed case, and on one of which the processor returned money that nobody asked for here, no refund can be asked for until 4395 is back, and the payer's request ends with an error. The trip's budget counts the money as spent again
 meanwhile. Installed again, 4395 removes the guard and counts the entries.
 
-After a restore from a backup, the entries since that backup are missing. Copy them, the corrected ones too, from the damaged database before a payment
-worker starts. Otherwise the same money can go back once more.
+**Money that the processor returned by itself is covered by that guard too**, as far as it is on record: a booked refund that belongs to no request, or a last report that shows more than the booked refunds and the open requests explain.
+The payer's request ends with an error then, until 4395 is back, and is a question for an operator after that. What the processor returned and has not reported yet cannot be seen by anything, and the same money could go back twice.
+**So no process that offers, sends or sweeps refunds may run while 4395 is off.**
+
+After a restore from a backup, what operators recorded and closed since that backup is missing, and so is what the processor accepted since. A refund that was closed since then would be sent again, and the same money could go back twice.
+What has to be copied, and in which order, is in the rule "Money returned by hand". **That rule is not in this repository yet**, and copying only the entries is not enough. It has to go in together with "After restoring a backup" in `DRAIN.md`.
+Until it is there, start no process that offers, sends or sweeps refunds on a restored database.
 
 ## Decisions
 
@@ -716,6 +740,8 @@ while it can still be captured. Trip, review, payment and hold are each reported
 - **Should a plain hold be released by itself when its trip or review ends without a withdrawal?** Today only
   an operator can have it released. The same for the holds on a shared fare that can't go ahead any more: their
   payers are told, and each can release their own by withdrawing.
+- **May an administrator settle a payment of their own?** Nothing stops it today: they can close its case, record money as sent and
+  correct an entry. The access log and the entry name who did it.
 
 ## Before production
 
@@ -743,6 +769,8 @@ payments on any other than the synthetic one.
 - The operators' list goes through every payment that was ever taken, fifty at a time (`trail_fare_payment_window`, T72 to T74): a page can be empty and still have
   a next one, and the app goes on to it by itself. What has to be settled is only worked out where a refund, a credit, a return or an unpaid share exists (K82). With many thousand
   paid fares the app asks for many pages before it shows the next open case. Then the list needs a mark of its own, or a job that keeps it.
+- Whoever has two credits of the carrier waiting before the first was taken gets neither until an operator answers (K87). The payer's screen does not say why.
+- Where the processor takes back as much as two refunds are, only its message says which one it was. Until then it is asked about, and the one of ours counts as taken back (`guess`).
 - What the carrier says is asked when somebody reviews the fares. Until then, the payment history and the
   operators' list go by its last answer. The list says when that was (`carrier_answered_at`, to the minute, K38). If it
   was not asked since, that is when the permission was given. The claim asks again by itself.
