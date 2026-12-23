@@ -35,7 +35,7 @@ BEGIN
       CASE WHEN later THEN '906b94b411889bbf4e834bb08e25a0f9063c6539f8b8a5fbf0b2a780c94390fa' ELSE 'e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910' END),
     ('public.trail_fare_capture_pending(uuid,uuid,uuid,uuid)', true, true, '3d39bff6fe0bad9a5d49085a5193b01a2f9939692e521a23be1010ace83c879b'),
     ('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', true, true,
-      CASE WHEN later THEN '3d6341b94ef9dd467940cdad0691999b758bd20e784fd19b4c2f4921054e6b3b' ELSE '7b5eb9e3cbbc25e70a3bea75d668e16fb61a1daea45490cb757583a6b5060844' END),
+      CASE WHEN later THEN 'ea7efeefe374eb8d682db00809e9b208bbf6d6f26769adcaf908d322beb4f08e' ELSE '7b5eb9e3cbbc25e70a3bea75d668e16fb61a1daea45490cb757583a6b5060844' END),
     ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', false, true,
       CASE WHEN later THEN 'a314e4d7b804fbbe5e934effce3b7807601aa307f46b34b8a77046f666387b30' ELSE '33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695' END)
   ) AS v(owner, definer, service, body) LOOP

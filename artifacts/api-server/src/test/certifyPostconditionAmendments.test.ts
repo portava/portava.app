@@ -694,9 +694,10 @@ describe("the Trail payment checks after 4395", () => {
   });
   const edited = (name: string) => (f: string) => sqlOf(f) + (f === name ? "\n-- changed" : "");
 
-  it("keeps all 36 private helpers private, and only once the reviewed file is installed", () => {
+  it("keeps all 37 private helpers private, and only once the reviewed file is installed", () => {
     const helpers = [...sqlOf(later).matchAll(/\('public\.(trail_fare_\w+\([^']*\))', true, false, NULL\)/g)].map(m => m[1]!);
-    assert.equal(new Set(helpers).size, 36);
+    assert.equal(new Set(helpers).size, 37);
+    assert.ok(helpers.includes("trail_fare_shown(uuid)"));
     const current = plan([boundary], ORDER), before = plan([boundary], without);
     assert.deepEqual(current.refused, []);
     const boundaryText = current.blocks.find(b => b.line === 419)!.text;
@@ -714,7 +715,7 @@ describe("the Trail payment checks after 4395", () => {
     assert.ok(sqlOf(file).includes(original.blocks[0]!.text));
     const pins = (text: string): string[] => text.match(/'[0-9a-f]{64}'/g) ?? [];
     const was = pins(original.blocks[0]!.text), is = pins(current.blocks[0]!.text), own = pins(postconditionBlocks(sqlOf(later))[0]!.text);
-    const credit = "'3d6341b94ef9dd467940cdad0691999b758bd20e784fd19b4c2f4921054e6b3b'";
+    const credit = "'ea7efeefe374eb8d682db00809e9b208bbf6d6f26769adcaf908d322beb4f08e'";
     assert.ok(postconditionBlocks(sqlOf(later))[0]!.text.includes(`('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', true, true, ${credit})`));
     assert.deepEqual([...is, credit].sort(), [...own].sort(), "4395 pins the four 4385 definitions plus the separate credit function");
     assert.deepEqual(was.map((pin, i) => pin === is[i]), [true, false, true, false]);

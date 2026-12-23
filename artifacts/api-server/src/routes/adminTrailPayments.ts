@@ -130,9 +130,10 @@ router.post("/admin/trail-payments/:instruction/returns", asyncHandler(async (re
     ? sendError(res, "conflict", "This is more than was charged. Nothing was recorded.") : askFirst(res, "This is more than was charged and has not gone back yet. Nothing was recorded.");
   if (result.error === "unclear") return askFirst(res, "Money went back in another way, or the carrier changed an amount, and nobody has said yet what that means for this refund. Nothing was recorded. Answer that first.");
   if (result.error === "not_owed") return askFirst(res, "This is more than what still has to go back for this refund. Nothing was recorded.");
+  if (result.error === "split") return sendError(res, "conflict", "Your case said that it sends this much, but not all of it is for this refund. Nothing was recorded. Record for each refund what was sent for it, under the same case, and the rest as sent for something else.", { reason: "split" });
   if (result.error === "which_credit") return sendError(res, "conflict", input.data.amount_minor ? "Say which refund or credit this money is for, or that it is for something else. Nothing was recorded." : "More than one credit waits for this answer. Say which one it is about. Nothing was recorded.");
   if (result.error === "conflict") return sendError(res, "conflict", input.data.amount_minor ? "There is no such refund or credit any more. Nothing was recorded. Look at the payment again first." : "Nobody asks this about that refund or credit any more. Nothing was recorded. Look at the payment again first.");
-  sendError(res, "conflict", "This case already has another amount on record for this payment, or the entry was corrected. Correct the old entry, or use another case reference.", { reason: "other_entry" });
+  sendError(res, "conflict", "This case already has another amount on record for this refund, or the entry was corrected. Correct the old entry, or use another case reference.", { reason: "other_entry" });
 }));
 
 /** One refund or credit is the same money as another one, so it does not have to go back as well. */
@@ -149,6 +150,7 @@ router.post("/admin/trail-payments/:instruction/replaced", asyncHandler(async (r
   if (result.error === "refund_waiting") return sendError(res, "conflict", "This refund has no outcome yet, so nobody can say that another one stands for it. Nothing was recorded. Wait for it first.");
   if (result.error === "other_entry") return sendError(res, "conflict", "This was recorded before and then corrected. Nothing was recorded. If it is right after all, say it once more.", { reason: "other_entry" });
   // The app asks which amount is the right one.
+  if (result.error === "other_case") return sendError(res, "conflict", `Case ${result.case} said that it sends money for one of these refunds. Nothing was recorded. Find out what was done, and say this under that case.`);
   if (result.error === "smaller") return sendError(res, "conflict", "The other refund is smaller than this one, or than all that it stands for. Nothing was recorded. Is its amount the right one? Then the rest does not go back.", { reason: "smaller" });
   sendError(res, "conflict", input.data.same_as === null ? "No money went back without a name that is not spoken for already, or nobody asks this any more. Nothing was recorded." : "Somebody has said already what one of them is, or there is no such refund any more. Nothing was recorded. Look at the payment again first.");
 }));

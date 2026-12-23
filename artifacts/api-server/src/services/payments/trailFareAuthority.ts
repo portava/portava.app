@@ -66,6 +66,8 @@ export interface FareOwner {
   // Read from the carrier's booking system by the issuer's original quote locator.
   // The expected booking, passengers, terms and price are deliberately not supplied.
   lookup(ref:z.infer<typeof locator>):Promise<unknown>;
+  // The newest credit of this payer, and it goes on being stated until there is a newer one. A credit is never changed: another amount is another credit.
+  // Only the one that is stated now is offered to the payer. An earlier one that was not taken has to go back by hand (4395).
   readRefundCredit?(ref:z.infer<typeof locator>,payer:string):Promise<unknown>;
   readCancellation?(ref:z.infer<typeof locator>):Promise<unknown>;
 }
@@ -284,6 +286,7 @@ export async function releaseDueHolds(owners:TrailFareOwners|undefined,{most=20,
 // `with_processor` without saying how that ended. `case_by_hand`: what the one who closed the case said that they send, and did not record yet.
 // `promise_void`: what of that is not needed any more. `bank_returned` and `refunded_directly` went back without a name: through the payer's bank, or as a refund that nobody asked for here.
 // `refunds`: every refund and held credit, how it stands, what was sent by hand for it (`sent`), what still has to go back for it (`owes`), and what an operator has to say first (`asks`).
+// `guess`: the processor took one back and did not say which, and it may have been another one.
 // `maybe_replaced`: those that have to go back by hand although another one came after them.
 // `carrier_answered_at`: `over` goes by what the carrier last said about the terms, and this is how old that is.
 const openPayment=z.object({instruction:id,trip:id,request:id,payer:id,provider:name,amount,currency,linked:z.boolean(),over:z.boolean(),
@@ -291,12 +294,12 @@ const openPayment=z.object({instruction:id,trip:id,request:id,payer:id,provider:
   operator_canceled_at:z.string().nullable(),operator_case:z.string().nullable(),release_tries:n,release_tried_at:z.string().nullable(),
   last_verified:z.object({at:z.string(),state:z.string()}).nullable(),carrier_answered_at:z.string(),taken:z.boolean(),others_unpaid:z.boolean(),blocks_new_fare:z.boolean(),
   withdrawal_paused:z.boolean(),withdrawal_requested_at:z.string().nullable(),others_withdrawing:z.boolean(),case_closed_at:z.string().nullable(),case_closed_ref:z.string().nullable(),
-  refund_refused:z.boolean(),refund_unanswered:z.boolean(),refund_accepted:z.boolean(),refund_after_close:z.boolean(),credit_held:z.boolean(),credit_short:z.boolean(),refund_waiting:z.boolean(),
+  refund_refused:z.boolean(),refund_unanswered:z.boolean(),refund_accepted:z.boolean(),refund_after_close:z.boolean(),credit_held:z.boolean(),credit_short:z.boolean(),credit_changed:z.boolean(),refund_ended:z.boolean(),refund_waiting:z.boolean(),
   dispute_open:z.boolean(),bank_after_return:z.boolean(),refund_after_return:z.boolean(),return_corrected:z.boolean(),refund_undone:z.boolean(),
   share_waiting:z.boolean(),earlier_payment:earlierPayment,case_open:z.boolean(),seen:digest,returned_twice:z.boolean(),
   return_owed:n,by_hand:n,payer_can_take:n,with_processor:n,case_by_hand:n,promise_void:n,left:n,returned_outside:n,bank_returned:n,refunded_directly:n,maybe_replaced:z.array(z.string()),
   refunds:z.array(z.object({credit:z.string(),amount:n,state:z.enum(['done','undone','asked','accepted','accepted_after_close','refused','ended','replaced','held','offered','short','by_hand','covered']),
-    sent:n,owes:n,same_as:z.string().nullable(),asks:z.enum(['back','changed','new']).nullable()}))});
+    sent:n,owes:n,same_as:z.string().nullable(),asks:z.enum(['back','changed','new']).nullable(),guess:z.boolean()}))});
 /** A window can contain no open cases and still have a continuation. */
 export async function openFarePayments(after:string|null) {
   const page=z.object({payments:z.array(openPayment).max(50),next:id.nullable()})
@@ -361,23 +364,25 @@ export async function returnedByHand(before:string|null) {
  * 'other_case': another case, which is named, said that it sends the money, or has the same amount on record. 'too_much': more than was taken and
  * has not gone back. 'not_owed': that refund or credit does not need so much any more. 'unclear': something has to be said first about it. Money that has left all the same is
  * recorded with `already_sent`, up to what was taken. 'other_entry': this case has another amount on record, or the entry was corrected. 'conflict': no such credit, or nought, and no
- * credit waits for that. 'which_credit': it could be for several, or for one that waits for something else. 'sent_for_it': nought, and money went back for it, or for one that was the same.
+ * credit waits for that. 'split': the case said that it sends this much, but it is for several refunds, or partly for something else, so it is recorded for each by itself. 'which_credit': it could be for several, or for one that waits for something else. 'sent_for_it': nought, and money went back for it, or for one that was the same.
  */
 export async function recordReturn(operator:string,instructionId:string,said:z.infer<typeof operatorReturn>) {
   const done=await rpc('trail_fare_operator_return',{operator,instruction_id:instructionId,entry:said.entry,case_ref:said.case,amount:said.amount_minor,
     already_sent:said.already_sent??false,about:said.credit===null ? '' : said.credit??null});
   if(done?.error==='other_case') return {error:'other_case' as const,case:z.string().parse(done.case)};
-  if(done?.error) return {error:z.enum(['invalid','not_found','refund_waiting','too_much','not_owed','unclear','other_entry','conflict','dispute_open','which_credit','sent_for_it']).parse(done.error)};
+  if(done?.error) return {error:z.enum(['invalid','not_found','refund_waiting','too_much','not_owed','unclear','other_entry','conflict','dispute_open','which_credit','sent_for_it','split']).parse(done.error)};
   return z.object({entry:id,owed:n}).parse(done);
 }
 /**
  * An operator says that a refund or credit is the same money as another one, so that it does not have to go back as well. 'refund_waiting': it is on its way.
  * 'conflict': one of them is unknown, the first is said to be the same as another one already, or there is no money without a name left for it.
+ * 'other_case': another case, which is named, said that it sends money for one of them.
  * 'smaller': the second is smaller than what it stands for. With `smaller` that is recorded: then its amount is the right one, and the rest is not owed any more.
  */
 export async function recordReplaced(operator:string,instructionId:string,said:z.infer<typeof operatorReplaced>) {
   const done=await rpc('trail_fare_operator_replaced',{operator,instruction_id:instructionId,entry:said.entry,case_ref:said.case,refused:said.credit,instead:said.same_as,
     smaller:said.smaller??false});
+  if(done?.error==='other_case') return {error:'other_case' as const,case:z.string().parse(done.case)};
   if(done?.error) return {error:z.enum(['invalid','not_found','refund_waiting','other_entry','conflict','smaller']).parse(done.error)};
   return z.object({entry:id,owed:n}).parse(done);
 }

@@ -177,10 +177,16 @@ makes a refund disappear, and it does not matter for which of two that are the s
 of these, with what a case said that it sends for something that nobody credited, and what the processor accepted and never finished. It is never more than what is left of the charge.
 Each refund in the list carries its `state`, `sent` (by hand for it), `owes`, `same_as` and `asks`.
 
-If the processor reports less as refunded than before, the refunds that were booked last count as taken back (`undone`), because the report does not say which. What it
-still shows counts for the booked refunds first, then for what is on its way, and only then as a refund that nobody asked for here.
+If the processor says that a refund failed after it had gone through, that one is owed again (`undone`, K76). If its report only shows less than before, without saying which refund that was,
+the ones that were booked last count as taken back, and the list says that this is a guess (`guess`).
 
-What a case says that it sends counts for the refunds and credits that there were when it was closed, as far as they still have to go back by hand. What is not needed any more, because the
+**A refund goes through as a whole or not at all** (`trail_fare_shown`, K70). So what the report shows beyond the booked refunds is money of refunds that were asked for here only as far as whole ones
+add up to it. The rest was refunded without anybody asking for it here, for example on the processor's own website. What is in the books and belongs to no refund of ours is such money in any case, and so is
+what an operator has spoken about, until the processor takes something back. An amount in the books that equals a refund without an answer is taken to be that refund.
+
+What a case says that it sends counts for the refunds and credits that there were when it was closed, as far as they still have to go back by hand. If it is more than these need, the rest is for something
+that nobody has credited yet. A credit that comes later can be that money, so the two are never asked for together: the case that promised it says whether it is (by closing once more with the amount), or records
+what it sent for that credit, or says that the credit is other money (K73). What is not needed any more, because the
 money went back in another way or the payer can take it, is a case again (`promise_void`), so that nobody sends it as well (K67). The same when the report shows a refund already that ended with the case (K67w). While money has to go back by hand and
 no case says that it sends it, any case can take that over, also after another one was closed (K67k).
 The list says beside it which part has to be sent by hand (`by_hand`), which part the payer can take (`payer_can_take`) and which part
@@ -194,8 +200,9 @@ the processor has (`with_processor`), so that nobody sends the last two as well.
 | Money that another case said it sends, or has on record already | `other_case`, with that case |
 | Money for a refund about which something has to be said first | `unclear` |
 | More than that refund still needs | `not_owed` |
-| The same entry again, or the same amount under the same case | The entry that is there. It counts once |
-| Another amount under the same case, or an entry that was corrected | `other_entry` |
+| What the case promised for several refunds, or partly for something else, in one amount for one of them | `split`: one entry for each refund, under the same case (K77) |
+| The same entry again, or the same amount for the same refund under the same case | The entry that is there. It counts once |
+| Another amount for the same refund under the same case, or an entry that was corrected | `other_entry` |
 
 The first six are questions. If the money has left already, the operator says so (`already_sent`, K60, K61, K66), and it is recorded all the same, up to
 what was charged: money that went back twice has to be on record. A refund that it is for and that the processor never answered ends with that, because it would be sent
@@ -205,9 +212,9 @@ again (K67l). Not within the hour, and not while it is being sent. The app offer
 
 | `asks` | Because |
 | --- | --- |
-| `new` | The carrier credited it after a case was closed, or after something was recorded. It may be money that went back already (K57) |
-| `back` | Money went back without a name since somebody last spoke about it: the payer's bank took some, or the processor refunded some that nobody asked for here. It may be this money (K67h) |
-| `changed` | The carrier changed an amount after somebody had said that two of them are the same money. What was said holds for the amounts that they had (K67f) |
+| `new` | The carrier credited it after a case was closed, after something was recorded, while another credit was held, or for more than is left (K72). It may be money that went back already (K57) |
+| `back` | Money went back without a name since somebody last spoke about it: the payer's bank took some, or the processor refunded some that nobody asked for here. It may be this money (K67h). That also holds the carrier's first credit, without any case or entry before it (K66w) |
+| `changed` | The carrier changed an amount after somebody had said that two of them are the same money. What was said holds for the amounts that they had (K67f). Both are asked about, whatever was sent for either of them (K71) |
 
 The operator answers for each one by itself (K66).
 
@@ -218,7 +225,11 @@ The operator answers for each one by itself (K66).
 | It is the money that went back without a name | `replaced` with the `credit` and `same_as: null` | It is not owed a second time, as far as that money goes. The rest is still owed. No part of it counts for two of them |
 | It is the same money as another refund (K62) | `replaced` with the `credit` and that one as `same_as` | Only the other one is owed: it has the right amount, and what went back for either went back for both. If it is smaller than everything it stands for, the operator has to say that this is right (`smaller`, and the answer of that name): the rest is not owed any more. If the carrier states the same money a third time, that is the same as one of the first two (K66p). It never leads back to itself |
 
-`maybe_replaced` names those that have to go back by hand although another one came after them, whatever its amount (K67i). The payer's screen does not say that a credit is held.
+A credit is offered to the payer only while the carrier states it (K75). The server reads the carrier's newest credit, so an older one that was released and not taken has to go back by hand once there is a newer one.
+If the two are the same money, the operator says that the older one is the same as the newer one: then the payer can take that one. The carrier's service has to go on stating the newest credit, and must never change
+one. If it states another amount for a credit that was asked for already, nothing goes back for the difference by itself: that is a case (`credit_changed`, K80), until the carrier states the first amount again.
+
+`maybe_replaced` names those that have to go back by hand although another one came after them, whatever its amount (K67i), until somebody said that they are other money. The payer's screen does not say that a credit is held.
 
 A wrong entry is corrected (`POST /admin/trail-payments/returns/:entry/correct`), never changed or removed. From then on it does not
 count, and what waited for the money waits again. If nobody ever asked for a refund, the payment is a case because of the correction itself
@@ -234,8 +245,9 @@ These are cases again, with a reason of their own:
 | --- | --- |
 | `returned_twice` | More went back for one of them than it is, by hand and through the processor together, or more than was taken. The refund is booked. Once more is another case (K67j) |
 | `bank_after_return`, `refund_after_return` | The payer's bank took money, or the processor refunded some that nobody asked for here, after some had been recorded as sent by hand (K61) |
-| `refund_undone` | The processor had reported a refund and took that back (K65). Once more is another case (K67n) |
+| `refund_undone` | The processor had reported a refund and took that back, and nobody sent it by hand since (K65). Once more is another case (K67n), also a smaller one after a larger one (K74) |
 | `promise_void` | What a case said that it sends is not needed any more, or not certain (K67) |
+| `refund_ended` | Money was recorded for a refund that had no answer, which ended it, and not all of it went back. A case, so that somebody can say that they send the rest (K78). The flag also stands after a case was closed, because such a refund can have gone through all the same: whoever sends the money has to look at the processor first |
 | `refund_refused`, `refund_after_close` | A refund whose case was closed failed, or was taken up after all |
 
 What this does not do: an entry is no refund of the processor. It is in no journal and in no payout, and the payer's own screen
@@ -568,9 +580,28 @@ the processor's file, not from what a worker says.
 | A corrected entry, and a refund that the processor took back, without any request for a refund. A payer whose account is being deleted | K65 |
 | Each credit is answered by itself. What a case said that it sends is owed until it is on record, and nobody else sends it as well | K66 |
 | What went back for something else never makes a refund disappear, and nothing goes back twice: a promise beside a refund, money without a name, amounts that the carrier changed, the processor taking a refund back, a dispute | K67 |
-| Every state of a refund against every way in which money goes back, 1,890 combinations: never more is owed than was credited, and nothing leaves the list while money is owed | K68 |
+| Every state of a refund against every way in which money goes back, 4,082 combinations: never more is owed than was credited, and nothing leaves the list while money is owed | K68 |
 | The same with an operator who really closes the case: 8 states, 4 other credits, 5 amounts that they say they send, and 7 things that can happen after it | K68b |
+| What can happen before the carrier states a credit, 7 ways, each with and without money that the processor returned by itself: only a credit for which all of that is accounted for can be taken at once | K68c |
 | Several payments are locked in the order of their ids, as an account deletion locks them | K69 |
+| The processor refunds a whole amount or nothing. A refund made on its own website stays what it is while another one is asked for, accepted and done | K70 |
+| An answer about money that the processor returned by itself stays valid after a refund is refused late | K70b |
+| The carrier changes an amount after a part was sent: both sides are a question, and nothing is sent or taken until somebody answers | K71 |
+| A credit that does not fit into what is left is put before an operator, and is owed as far as something is left | K72 |
+| A credit that comes after a case promised money can be that money. Never both are asked for | K73 |
+| A refund that the processor made by itself and took back is a case each time | K74 |
+| A released credit that the carrier does not state any more goes back by hand | K75 |
+| The processor's message says which refund it took back. Without it, the list says that it is a guess | K76 |
+| One transfer for two refunds is recorded for each of them | K77 |
+| A refund that an entry ended only in part is a case, so that somebody can say that they send the rest | K78 |
+| What another case promised for a refund is not settled by calling that refund the same as another one | K79 |
+| The carrier changes a credit that was asked for already | K80 |
+| What is recorded while a case is being closed counts as recorded after it | K81 |
+| The operators' list only works out what has to be settled where something can be, and leaves nothing out | K82, K68 |
+| Once a credit had to wait for an operator, the next one waits as well, also when it would fit by itself | K83 |
+| What was said about money that the processor returned by itself ends when the processor takes that money back | K84 |
+| A refund that was given up and went through after all is counted as that refund once its message comes, also where somebody had spoken about that money | K85 |
+| A refund that went through, but whose answer is lost, is not counted twice: the payer can take the rest | K86 |
 | The test harness itself | K21: a message to a worker that was just killed is reported as a lost worker, and nothing else is |
 | Withdrawals from before 4395, and during its installation | K16 |
 | Generated cancellations | K17: seed 4395. Nobody is told canceled or released and then charged or held, and the payer alone can settle every payment |
@@ -603,7 +634,9 @@ changed next to them, another 118 were tried in 4395 and 3 in the server code. T
 29 went unnoticed at first. K64b and K66m to K66t were written for them, and all 118 are caught now. Writing them also showed that there was no true answer for money
 that the carrier states a third time (K66p). For K67 to K69, and what changed next to them, another 149 were tried
 in 4395 and 3 in the server code. Three of these change nothing that can be observed. Of the others, 31 went unnoticed at first, or only failed for another reason. K66u, K66v, K67o to K67z, a part of K67m
-and a stricter K69 were written for them, and all but those three are caught now. Writing them also showed three mistakes in 4395 itself: K67w, and two in K67x.
+and a stricter K69 were written for them, and all but those three are caught now. Writing them also showed three mistakes in 4395 itself: K67w, and two in K67x. A fourth, a credit that was not held after the processor had returned money by itself (K66w), was found in no such way: K68 begins with credits that are held already. K68c looks at what gets there. For K70 to K82, and what changed next to them,
+206 were tried in 4395, many of them again because the functions around them had changed. Two of these change nothing that can be observed. Twelve went unnoticed at first, and one had been written wrongly. K83 to K86, and additions to K67m, K70b, K73, K77 and K78, were
+written for them, and all but those two are caught now. None of them showed a mistake in 4395.
 
 ## Run it
 
@@ -707,6 +740,9 @@ payments on any other than the synthetic one.
   once they look at their fares again. The others wait until then (K30).
 - The sweep asks for every payment of the last month whether its payer has to hear something, each minute in each API
   process. That is meant for the numbers of a launch. With many thousand payments a month it needs an index of its own.
+- The operators' list goes through every payment that was ever taken, fifty at a time (`trail_fare_payment_window`, T72 to T74): a page can be empty and still have
+  a next one, and the app goes on to it by itself. What has to be settled is only worked out where a refund, a credit, a return or an unpaid share exists (K82). With many thousand
+  paid fares the app asks for many pages before it shows the next open case. Then the list needs a mark of its own, or a job that keeps it.
 - What the carrier says is asked when somebody reviews the fares. Until then, the payment history and the
   operators' list go by its last answer. The list says when that was (`carrier_answered_at`, to the minute, K38). If it
   was not asked since, that is when the permission was given. The claim asks again by itself.
@@ -720,7 +756,7 @@ payments on any other than the synthetic one.
 - 4385 and 4395 pin the definitions they replace. A later migration that changes the same two
   functions has to be rolled back first.
 - The certification after an apply re-runs the final checks of earlier migrations. 4395 makes two of them
-  untrue as written: 2973 (fourteen of its helpers may not be called by the API's role) and 4385 (it extends two
+  untrue as written: 2973 (37 of its helpers may not be called by the API's role) and 4385 (it extends two
   pinned definitions). `migrationSqlBlocks.ts` declares both, pinned to 4395's name and sha256. If 4395 gets
   another number, change it there, in `v2MigrationContracts.ts`, `v2SchemaCapability.ts`, the rollback script,
   the tests and DRAIN.md. Measured on the whole chain, 845 final checks: 4395 adds no failure.

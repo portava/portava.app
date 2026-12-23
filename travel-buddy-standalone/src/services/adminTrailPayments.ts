@@ -6,15 +6,16 @@ import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 type Session = { owner: MessagingOwnerRequest; isCurrent: () => boolean };
 const id = z.string().uuid(), when = z.string().nullable(), minor = z.number().int().nonnegative().safe();
 /** A refund that was granted, or a credit of the carrier that an operator has to know about, and how it stands (trail_fare_refunds in 4395). `sent`: by hand for it. `owes`: what still has to go back for it.
- *  `same_as`: it is no further money, and that one has the right amount. `asks`: an operator has to say what it is before anything can go back for it. */
+ *  `same_as`: it is no further money, and that one has the right amount. `asks`: an operator has to say what it is before anything can go back for it.
+ *  `guess`: the processor took a refund back and did not say which. It may have been another one. */
 const refund = z.object({ credit: z.string().min(1), amount: minor, state: z.enum(['done', 'undone', 'asked', 'accepted', 'accepted_after_close', 'refused', 'ended', 'replaced', 'held', 'offered', 'short', 'by_hand', 'covered']),
-  sent: minor, owes: minor, same_as: z.string().nullable(), asks: z.enum(['back', 'changed', 'new']).nullable() });
+  sent: minor, owes: minor, same_as: z.string().nullable(), asks: z.enum(['back', 'changed', 'new']).nullable(), guess: z.boolean() });
 // Every field is needed to say why a payment is here. A row without one is not shown as if nothing were the matter.
 const payment = z.object({
   instruction: id, trip: id, request: id, payer: id, provider: z.string(), amount: z.number().int().nonnegative().safe(), currency: z.string().regex(/^[A-Z]{3}$/),
   over: z.boolean(), taken: z.boolean(), capture_started_at: when, permission_ended_at: when, withdrawal_paused: z.boolean(), cancel_requested_at: when, operator_case: when, case_closed_ref: when,
   others_unpaid: z.boolean(), others_withdrawing: z.boolean(), blocks_new_fare: z.boolean(), refund_refused: z.boolean(), refund_unanswered: z.boolean(),
-  refund_accepted: z.boolean(), refund_after_close: z.boolean(), credit_held: z.boolean(), credit_short: z.boolean(), refund_waiting: z.boolean(),
+  refund_accepted: z.boolean(), refund_after_close: z.boolean(), credit_held: z.boolean(), credit_short: z.boolean(), credit_changed: z.boolean(), refund_ended: z.boolean(), refund_waiting: z.boolean(),
   dispute_open: z.boolean(), bank_after_return: z.boolean(), refund_after_return: z.boolean(), return_corrected: z.boolean(), refund_undone: z.boolean(),
   case_open: z.boolean(), seen: z.string().regex(/^[0-9a-f]{64}$/), returned_twice: z.boolean(),
   // Of what is owed, an operator sends `by_hand`, the payer can take `payer_can_take`, and the processor accepted `with_processor`. `case_by_hand`: what the closed case promised to send, and `promise_void`: what of that is not needed any more.
@@ -32,10 +33,10 @@ export const isCaseReference = (value: string) => /^[A-Za-z0-9][A-Za-z0-9_.:/-]{
 /** Why it is on the list, in the order in which it has to be settled. A closed case keeps its reasons, so that whoever sends the money knows what for. Empty: nobody has to do anything. */
 export function reasonsOf(row: OpenTrailPayment): string[] {
   if (row.taken) return [
-    ...(!row.case_open && row.return_owed > 0 ? ['The case is closed, and money still has to go back to the payer'] : []),
+    ...(!row.case_open && row.return_owed > 0 ? [row.case_closed_ref ? 'The case is closed, and money still has to go back to the payer' : 'Money still has to go back to the payer'] : []),
     ...(row.dispute_open ? ['The payer\'s bank has not decided a dispute, and may take the money back itself'] : []),
     ...(row.returned_twice ? ['More went back than should have. Money that is on record as sent back by hand also went back in another way, or more was sent than was charged'] : []),
-    ...(row.promise_void > 0 ? [`Case ${row.case_closed_ref} said that it sends money by hand, and that is not needed any more, or not certain. Some went back in another way, or the payer can take it`] : []),
+    ...(row.promise_void > 0 ? [`Case ${row.case_closed_ref} said that it sends money by hand, and that is not needed any more, or not certain. Some went back in another way, the payer can take it, or the carrier credited something since that may be the same money`] : []),
     ...(row.bank_after_return ? ['The payer\'s bank took money back after some had been sent back by hand'] : []),
     ...(row.refund_after_return ? ['The card processor refunded money that nobody asked for here, after some had been sent back by hand'] : []),
     ...(row.return_corrected ? ['An entry about money that was sent back by hand was wrong, and that money has not gone back in another way'] : []),
@@ -45,10 +46,12 @@ export function reasonsOf(row: OpenTrailPayment): string[] {
     ...(row.blocks_new_fare ? ['Paid, and a new fare for the same activity waits until this money went back in full'] : []),
     ...(row.refund_refused ? ['The card processor refused a refund, or took one back that had gone through'] : []),
     ...(row.refund_unanswered ? ['A refund was asked for more than an hour ago and has no answer'] : []),
+    ...(row.refund_ended && !row.case_closed_ref ? ['A refund had no answer and is not sent any more, because somebody recorded money for it. Not all of it has gone back'] : []),
     ...(row.refund_accepted ? ['The card processor accepted a refund more than an hour ago and has not said how it ended'] : []),
     ...(row.refund_after_close ? ['The card processor took a refund up after the case was closed. The money may be on its way'] : []),
     ...(row.credit_held ? ['A refund or credit waits for your answer below. Until then nobody sends it, and the payer cannot take it'] : []),
-    ...(row.credit_short ? ['The payer cannot take a credit, because money of this payment went back in another way or is on its way. What is owed for it has to go back by hand'] : []),
+    ...(row.credit_short ? ['The payer cannot take a credit, because money of this payment went back in another way or is on its way, or the carrier credited something else since. What is owed for it has to go back by hand'] : []),
+    ...(row.credit_changed ? ['The carrier states another amount now for a refund that was asked for already. Ask the carrier which one is right. Nothing goes back for the difference by itself'] : []),
   ];
   return [
     ...(row.capture_started_at ? ['The charge was started and has no confirmed outcome'] : []),
@@ -64,7 +67,7 @@ export const canClose = (row: OpenTrailPayment) => row.taken && row.case_open &&
 const STANDS: Record<TrailRefund['state'], string> = {
   done: 'went through', undone: 'went through, and the card processor took it back, or a part of it', asked: 'was sent to the card processor and has no answer yet', accepted: 'was accepted by the card processor, and has not ended yet',
   accepted_after_close: 'was accepted by the card processor after the case was closed, and has not ended yet', refused: 'was refused by the card processor',
-  ended: 'had no answer when the case was closed, and is not sent any more', replaced: 'is no further money: it is the same as another one',
+  ended: 'had no answer, and is not sent any more. It may have gone through all the same', replaced: 'is no further money: it is the same as another one',
   held: 'was credited by the carrier and waits for your answer', offered: 'was credited by the carrier, and the payer can take it', short: 'was credited by the carrier, and has to go back by hand', by_hand: 'was credited by the carrier, and does not have to go back any more',
   covered: 'was credited by the carrier, and went back or is on its way as another refund',
 };
@@ -78,13 +81,16 @@ const ASKS: Record<NonNullable<TrailRefund['asks']>, string> = {
 };
 /** What an operator has to say about it first. */
 export const askedAbout = (one: TrailRefund) => one.asks && ASKS[one.asks];
+/** Whether it can be the money that the closed case said that it sends. Nobody credited it then, or not yet. */
+export const isPromised = (row: OpenTrailPayment, one: TrailRefund) => row.promise_void > 0 && one.asks === 'new';
 /** Whether some money went back that is on record for none of them. The server knows how much of it is spoken for. */
 export const wentUnnamed = (row: OpenTrailPayment) => row.bank_returned + row.refunded_directly + row.returned_outside - row.refunds.reduce((sum, one) => sum + one.sent, 0) > 0;
 const moving = (one: TrailRefund) => ['asked', 'accepted', 'accepted_after_close'].includes(one.state);
-/** The others that this one can be the same money as. The other one has the right amount then, so that a pair with two amounts is there both ways round, and one with the same amount once.
- *  Nothing is said about one that is on its way, or when it changes nothing. */
+/** The others that this one can be the same money as. The other one has the right amount then, so that a pair with two amounts is there both ways round, and one with the same amount once:
+ *  then the earlier one stands, but of two credits the later one, because the payer can take only what the carrier states now. Nothing is said about one that is on its way, or when it changes nothing. */
+const credited = (one: TrailRefund) => ['held', 'offered', 'short'].includes(one.state);
 export const sameAs = (row: OpenTrailPayment, one: TrailRefund) => one.same_as !== null || moving(one) ? []
-  : ownMoney(row).filter(other => other.credit !== one.credit && one.owes + other.owes > 0 && (other.amount !== one.amount || moving(other) || row.refunds.indexOf(other) < row.refunds.indexOf(one)));
+  : ownMoney(row).filter(other => other.credit !== one.credit && one.owes + other.owes > 0 && (other.amount !== one.amount || moving(other) || (row.refunds.indexOf(other) < row.refunds.indexOf(one)) !== (credited(one) && credited(other))));
 
 export async function listTrailPayments(after: string | null, session: Session): Promise<AdminApiResult<z.infer<typeof page>>> {
   // Closed payments count toward the database work limit. Keep looking

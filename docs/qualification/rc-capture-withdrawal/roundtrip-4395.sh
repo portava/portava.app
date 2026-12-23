@@ -85,7 +85,7 @@ expected=$(printf '%s\n' ">     asked_at timestamp with time zone DEFAULT statem
   "> COMMENT ON COLUMN public.trail_fare_instructions.withdrawal_requested_at IS 'When the payer first asked to withdraw while somebody else''s share of the fare was being taken or had been taken. A request, never an outcome.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.case_closed_at IS 'When an operator last closed the case of this payment, which had been taken. Closing moves no money and allows no charge.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.case_closed_for IS 'What had to be settled when an operator last closed the case (trail_fare_to_settle). Anything beyond it is a case again.';" \
-  "> COMMENT ON COLUMN public.trail_fare_instructions.held_credits IS 'Credits of the carrier that came after an operator closed the case or recorded returned money, with the amount and when each was first seen.';" \
+  "> COMMENT ON COLUMN public.trail_fare_instructions.held_credits IS 'Credits of the carrier that an operator has to know about, with the amount and when each was first seen (trail_fare_credit). past: the carrier states another one now. now: the amount that it states now for one that was asked for already.';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.case_sends IS 'What the operator who closed the case said that they send back by hand, and for which refunds and credits, with what was recorded since (trail_fare_sends).';" \
   "> COMMENT ON COLUMN public.trail_fare_instructions.waited_at IS 'When this share was put on hold while it could not be charged yet. Null: nothing stood in its way then.';" \
   "> CREATE TABLE public.trail_fare_outside_returns (" \
@@ -119,7 +119,7 @@ expected=$(printf '%s\n' ">     asked_at timestamp with time zone DEFAULT statem
   "> COMMENT ON TABLE public.trail_fare_outside_returns IS 'What operators said about money that goes back outside the processor. Not a refund of the processor, and in no journal. Never bank or personal details.';" \
   "> ALTER TABLE ONLY public.trail_fare_outside_returns" \
   ">     ADD CONSTRAINT trail_fare_outside_returns_pkey PRIMARY KEY (id);" \
-  "> CREATE UNIQUE INDEX trail_fare_outside_returns_once ON public.trail_fare_outside_returns USING btree (instruction, case_ref) WHERE ((corrected_at IS NULL) AND (amount_minor > 0));" \
+  "> CREATE UNIQUE INDEX trail_fare_outside_returns_once ON public.trail_fare_outside_returns USING btree (instruction, case_ref, COALESCE(credit, ''::text)) WHERE ((corrected_at IS NULL) AND (amount_minor > 0));" \
   "> ALTER TABLE ONLY public.trail_fare_outside_returns" \
   ">     ADD CONSTRAINT trail_fare_outside_returns_instruction_fkey FOREIGN KEY (instruction) REFERENCES public.trail_fare_instructions(id);" \
   "> ALTER TABLE public.trail_fare_outside_returns ENABLE ROW LEVEL SECURITY;")

@@ -53,7 +53,7 @@ BEGIN
   FOR item IN SELECT * FROM (VALUES
     ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '906b94b411889bbf4e834bb08e25a0f9063c6539f8b8a5fbf0b2a780c94390fa'),
     ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', 'a314e4d7b804fbbe5e934effce3b7807601aa307f46b34b8a77046f666387b30'),
-    ('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', '3d6341b94ef9dd467940cdad0691999b758bd20e784fd19b4c2f4921054e6b3b')
+    ('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', 'ea7efeefe374eb8d682db00809e9b208bbf6d6f26769adcaf908d322beb4f08e')
   ) AS v(owner, body) LOOP
     IF (SELECT encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') FROM pg_proc WHERE oid = to_regprocedure(item.owner)) IS DISTINCT FROM item.body THEN
       RAISE EXCEPTION '4395 rollback: unexpected installed definition for %', item.owner;
@@ -109,21 +109,29 @@ DO $limit$
 DECLARE body text:=pg_get_functiondef('public.trail_fare_credit(uuid,uuid,uuid,jsonb)'::regprocedure); change record;
 BEGIN
  FOR change IN SELECT * FROM (VALUES
+  ($new$
+  UPDATE public.trail_fare_instructions i SET held_credits=CASE WHEN due<>prior.amount_minor THEN i.held_credits||jsonb_build_object(prior.credit,coalesce(i.held_credits->prior.credit,'{}')||jsonb_build_object('now',due))
+    WHEN (i.held_credits->prior.credit)-'now'='{}' THEN i.held_credits-prior.credit ELSE i.held_credits||jsonb_build_object(prior.credit,(i.held_credits->prior.credit)-'now') END
+   WHERE i.id=g.id AND (i.held_credits->prior.credit->>'now')::bigint IS DISTINCT FROM CASE WHEN due<>prior.amount_minor THEN due END;$new$),
   ($new$  IF NOT p?'operation' AND prior.no_effect_event IS NULL THEN
    IF (SELECT b.undecided OR b.returned>0 FROM public.trail_fare_bank(g.id) b) THEN RETURN NULL; END IF;
    UPDATE public.trail_fare_credit_requests SET tried_at=statement_timestamp() WHERE instruction=g.id AND credit=prior.credit;
   END IF;
 $new$),
-  ($new$ IF g.case_closed_at IS NOT NULL OR g.held_credits?(p->>'credit') OR EXISTS(SELECT FROM public.trail_fare_outside_returns r WHERE r.instruction=g.id) THEN
-  UPDATE public.trail_fare_instructions i SET held_credits=i.held_credits||jsonb_build_object(p->>'credit',jsonb_build_object('amount_minor',due,'at',clock_timestamp()))
-   WHERE i.id=g.id AND (i.held_credits->(p->>'credit')->>'amount_minor')::bigint IS DISTINCT FROM due;
+  ($new$ IF g.case_closed_at IS NOT NULL OR g.held_credits<>'{}' OR EXISTS(SELECT FROM public.trail_fare_outside_returns r WHERE r.instruction=g.id)
+  OR public.trail_fare_direct(g.id)>0 OR (SELECT b.undecided OR b.returned>0 FROM public.trail_fare_bank(g.id) b)
+  OR greatest(obs.refunded,posted)+used-least(used,(SELECT x.pending FROM public.trail_fare_shown(g.id) x))+due+public.trail_fare_returned_outside(g.id)>obs.captured THEN
+  UPDATE public.trail_fare_instructions i SET held_credits=n.held FROM (SELECT coalesce((SELECT jsonb_object_agg(x.key,CASE WHEN x.value?'amount_minor' THEN x.value||'{"past":true}' ELSE x.value END) FROM jsonb_each(g.held_credits) x WHERE x.key<>p->>'credit'),'{}')
+    ||jsonb_build_object(p->>'credit',CASE WHEN (g.held_credits->(p->>'credit')->>'amount_minor')::bigint=due THEN (g.held_credits->(p->>'credit'))-'past'
+     ELSE jsonb_build_object('amount_minor',due,'at',clock_timestamp()) END) AS held) n WHERE i.id=g.id AND i.held_credits IS DISTINCT FROM n.held;
   IF NOT EXISTS(SELECT FROM public.trail_fare_refunds(g.id) h WHERE h.credit=p->>'credit' AND h.state='offered' AND h.minor=due) THEN
    RETURN '{"state":"held"}';
   END IF;
  END IF;
  IF (SELECT b.undecided OR b.returned>0 FROM public.trail_fare_bank(g.id) b) THEN RETURN NULL; END IF;
 $new$),
-  ('+public.trail_fare_returned_outside(g.id)')
+  ($new$-least(used,(SELECT x.pending FROM public.trail_fare_shown(g.id) x))$new$),
+  ($new$+public.trail_fare_returned_outside(g.id)$new$)
  ) AS v(added) LOOP
   IF length(body)-length(replace(body,change.added,''))<>length(change.added) THEN RAISE EXCEPTION '4395 rollback: the refund owner does not read as expected'; END IF;
   body:=replace(body,change.added,'');
@@ -277,6 +285,7 @@ DROP FUNCTION public.trail_fare_share_unsettled(uuid,uuid,integer);
 DROP FUNCTION public.trail_fare_share_ended(uuid,uuid,integer);
 DROP FUNCTION public.trail_fare_returned(uuid,boolean);
 DROP FUNCTION public.trail_fare_direct(uuid);
+DROP FUNCTION public.trail_fare_shown(uuid);
 DROP FUNCTION public.trail_fare_fall(uuid);
 DROP FUNCTION public.trail_fare_gone(uuid);
 DROP FUNCTION public.trail_fare_bank(uuid);
