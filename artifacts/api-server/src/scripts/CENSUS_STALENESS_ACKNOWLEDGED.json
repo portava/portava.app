@@ -2019,7 +2019,7 @@
         "artifacts/api-server/src/routes/events.ts": "b7ba551721c6d90f2683df8e795164f55f8d8739",
         "travel-buddy-standalone/src/features/telegraph/requests/CancelRequestButton.tsx": "f42dd44cd4954872fcc98303a298ab28e89c43be",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestButton.component.test.tsx": "686da5447355cdf427c739543c48a7ec615c2387",
-        "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestBanner.component.test.tsx": "0c104076dfd5fbec17c698f20b9326d28231305e",
+        "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestBanner.component.test.tsx": "42f1a909caa4993d8476d5b4296ce3ab84917f21",
         "artifacts/api-server/src/routes/safeReturn.ts": "dcd6ca3c8abdf39360df331fad59bea04788915f",
         "artifacts/api-server/src/services/safeReturn/SafeReturnService.ts": "dde814dcf56c52a441277eb9add59feea584933b",
         "artifacts/api-server/src/services/notifications/NotificationPreferenceService.ts": "e5c1e1b2cff42eb3122be7ea5f99416b5697eaed",

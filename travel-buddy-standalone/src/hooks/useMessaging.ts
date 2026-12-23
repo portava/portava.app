@@ -119,10 +119,10 @@ function useRequestPage<T>(target: string | null | undefined, read: (id: string)
   useEffect(() => {
     if (auto) void reload();
     const listener = AppState.addEventListener('change', state => {
-      if (state === 'active' && !scope.refused) void reload();
+      if (state === 'active') void reload();
     });
     const unsubscribe = telegraphRealtime.subscribe(evt => {
-      if (!target || !scope.current() || scope.refused) return;
+      if (!target || !scope.current() || (scope.refused && evt.type !== 'stream.resumed')) return;
       if (evt.type === 'user.blocked' || evt.type === 'access.revoked') {
         scope.mounted = false;
         invalidate(n => n + 1);

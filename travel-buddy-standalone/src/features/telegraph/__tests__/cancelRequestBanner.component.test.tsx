@@ -360,6 +360,25 @@ describe('a committed withdrawal whose event was never sent', () => {
     expect(mockRead).toHaveBeenCalledTimes(2);
   });
 
+  for (const recovery of ['foreground', 'stream']) {
+    it.each(['unauthenticated', 'forbidden'])('rechecks %s on ' + recovery + ' and resumes polling only after success', async errorKind => {
+      const view = await mount();
+      mockRead.mockResolvedValueOnce({ ok: false, data: null, errorKind });
+      await pass();
+      expect(banner(view).readFailed).toBe(true);
+      await emit('request.accepted');
+      await emit('access.revoked');
+      expect(mockRead).toHaveBeenCalledTimes(2);
+      if (recovery === 'foreground') await comeToForeground();
+      else await emit('stream.resumed');
+      expect(mockRead).toHaveBeenCalledTimes(3);
+      expect(banner(view)).toEqual(WAITING_WITH_CANCEL);
+      server.pending = null;
+      await pass();
+      expect(banner(view)).toEqual(NO_BANNER);
+    });
+  }
+
   it('a revocation during a poll discards the old session’s answer', async () => {
     const view = await mount();
     const poll = holdRead();
