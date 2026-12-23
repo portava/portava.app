@@ -87,9 +87,23 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
       setTitle('');
       setStartPin(null);
       setEndPin(null);
+    } else {
+      // A plan stop the plan no longer offers (removed, or its place withheld) must not
+      // live on in this copy. Stops the person added, and the order, stay as they are.
+      const kept = stops.filter((s) => s.sourceType !== 'plan_item' || initialStops.some((i) => i.id === s.id));
+      if (kept.length < stops.length) {
+        setStops(kept);
+        if (visible && kept.length < 2) onClose();
+      }
+    }
+    if (!visible && wasVisible.current) {
+      // The sheet can be closed from outside while a place search is open above it.
+      setStartPickerOpen(false);
+      setEndPickerOpen(false);
+      setAddStopPickerOpen(false);
     }
     wasVisible.current = visible;
-  }, [visible, initialStops]);
+  }, [visible, initialStops, stops, onClose]);
 
   const removeStop = useCallback((id: string) => {
     setStops((prev) => prev.filter((s) => s.id !== id));

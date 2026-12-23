@@ -247,6 +247,9 @@ function mergePlanItems(
   return { merged, changed: true };
 }
 
+/** The server marks a stop whose place, title and notes it keeps from this viewer. */
+const isWithheld = (row?: TripPlanItem & { locationWithheld?: boolean }) => row?.locationWithheld === true;
+
 // ── Main section ──────────────────────────────────────────────────────────────
 
 export function TripPlanSection({
@@ -296,6 +299,8 @@ export function TripPlanSection({
   const [detailStartInEditMode, setDetailStartInEditMode] = useState(false);
   const [safeReturnSetupItem, setSafeReturnSetupItem] = useState<TripPlanItem | null>(null);
   const [safeReturnSetupOpen, setSafeReturnSetupOpen] = useState(false);
+  // The stop whose suggestion is awaited. A late answer for an earlier one must not replace it.
+  const suggestionFor = useRef<string | null>(null);
   const [safeReturnChecking, setSafeReturnChecking] = useState(false);
   const [safeReturnSlowCheck, setSafeReturnSlowCheck] = useState(false);
   // The page already displays a timer for this trip or one without a trip.
@@ -342,6 +347,11 @@ export function TripPlanSection({
     setReadFailed(!denied || isOwner);
   }, [isOwner, scope, editBuffer]);
 
+  // Keep a ref of the latest items so the poll callback merges against current
+  // state without needing to be re-created (which would restart the interval).
+  const itemsRef = useRef<TripPlanItem[]>(items);
+  useEffect(() => { itemsRef.current = items; }, [items]);
+
   const reconcileEdit = useCallback((result: TripPlanResult, reopening: boolean) => {
     const pending = editBuffer?.current ?? (reopening ? null : savingStop.current);
     if (!editBuffer) return;
@@ -355,7 +365,9 @@ export function TripPlanSection({
       return;
     }
     const stop = result.items.find(row => row.id === pending.id);
-    if (!result.canEdit || !stop || stop.tripId !== tripId || pending.tripId !== tripId ||
+    // The form holds the old title, place and notes, also when only a share ended and updatedAt stayed.
+    const nowWithheld = isWithheld(stop) && !isWithheld(itemsRef.current.find(row => row.id === pending.id));
+    if (!result.canEdit || !stop || nowWithheld || stop.tripId !== tripId || pending.tripId !== tripId ||
         pending.viewer !== currentUserId || (!isOwner && stop.creatorId !== currentUserId) ||
         !stop.updatedAt || (reopening && stop.updatedAt !== pending.updatedAt) || isPendingInvite) {
       if (!reopening) Alert.alert('Edit closed', stop ? 'This stop is no longer available to edit.' : 'This stop was removed.');
@@ -404,10 +416,6 @@ export function TripPlanSection({
   }, [load]));
 
   // ── Background auto-sync ──────────────────────────────────────────────────────
-  // Keep a ref of the latest items so the poll callback merges against current
-  // state without needing to be re-created (which would restart the interval).
-  const itemsRef = useRef<TripPlanItem[]>(items);
-  useEffect(() => { itemsRef.current = items; }, [items]);
 
   // "Plan updated" toast — fades in when a remote change arrives, then auto-hides.
   const updatedAnim = useRef(new Animated.Value(0)).current;
@@ -514,12 +522,13 @@ export function TripPlanSection({
   const handleItemPress = useCallback((item: TripPlanItem) => {
     // A refresh can close a stop without its close button: its suggestion must not follow another stop.
     setSafeReturnSetupItem(null);
+    suggestionFor.current = item.id;
     setDetailStartInEditMode(false);
     setDetailItem(item);
     // Check Safe Return suggestion in the background (best-effort)
     getSuggestion(item.id)
       .then((result) => {
-        if (result?.suggest) {
+        if (result?.suggest && suggestionFor.current === item.id) {
           setSafeReturnSetupItem(item);
         }
       })
@@ -528,6 +537,7 @@ export function TripPlanSection({
 
   const handleEditPress = useCallback((item: TripPlanItem) => {
     setSafeReturnSetupItem(null);
+    suggestionFor.current = null;
     setDetailStartInEditMode(true);
     setDetailItem(item);
   }, []);
@@ -778,8 +788,8 @@ export function TripPlanSection({
         onClose={() => {
           setDetailItem(null);
           setDetailStartInEditMode(false);
-          // Show Safe Return setup if the API suggested it for this item
-          if (safeReturnSetupItem) {
+          // Show Safe Return setup if the API suggested it for this item, not for one opened before it
+          if (safeReturnSetupItem && safeReturnSetupItem.id === detailItem?.id) {
             setSafeReturnSetupOpen(true);
           }
         }}

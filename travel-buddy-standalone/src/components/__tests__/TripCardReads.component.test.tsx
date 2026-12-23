@@ -2,6 +2,7 @@ import React from 'react';
 import { TripPlanReadError } from '../../features/trips/shared/tripApi.ts';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Alert } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as planApi from '../../features/trips/planning/tripPlan.ts';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { TripPlanSection } from '../../features/trips/planning/TripPlanSection.tsx';
@@ -9,12 +10,18 @@ import { TripPlanPrivacyCard } from '../../features/trips/planning/TripPlanPriva
 import { TripPlanAttendanceCard } from '../../features/trips/plans/TripPlanAttendanceCard.tsx';
 import { shareCardRead } from '../../features/trips/planning/shareCardRead.ts';
 import * as safeReturnApi from '../../services/safeReturn.ts';
+import * as routeApi from '../../services/routePlan.ts';
 
 const mockSetup = jest.fn((_props: { visible: boolean; planItemId?: string }) => null);
 // NOTE: intentional stub — records for which stop the setup is opened; the sheet has its own tests.
 jest.mock('../safeReturn/SafeReturnSetupSheet.tsx', () => ({
   SafeReturnSetupSheet: (props: { visible: boolean; planItemId?: string }) => mockSetup(props),
 }));
+
+type PickerProps = { visible: boolean; title: string; onSelect: (place: unknown) => void };
+const mockPicker = jest.fn((_props: PickerProps) => null);
+// NOTE: intentional stub — hands back a chosen place; the search has its own tests.
+jest.mock('../selectors/GlobalPlacePicker.tsx', () => ({ GlobalPlacePicker: (props: PickerProps) => mockPicker(props) }));
 
 it('shares sibling reads only within one trip and mounted viewer scope', async () => {
   const load = jest.fn(async (id: string) => id);
@@ -279,6 +286,117 @@ describe('a plan refresh while editing', () => {
     await view.rerender(section(jest.fn().mockRejectedValue(new TripPlanReadError(403, null))));
     await screen.findByText('Members-only');
     expect(screen.queryByText('Museum')).toBeNull();
+  });
+
+  describe('an open route builder and a refreshed plan', () => {
+    const stops = ['Museum', 'Cafe', 'Park'].map((title, i) => ({ ...place, id: `stop-${i}`, title, lat: i, lng: i, sortOrder: i }));
+    const answer = (items: unknown[]) => jest.fn().mockResolvedValue({ canEdit: true, items });
+    const withheld = { ...stops[0]!, title: 'Private plan', locationName: null, notes: null, lat: null, lng: null, locationIsPrivate: true, locationWithheld: true };
+    const held = () => screen.queryAllByLabelText(/^Remove stop \d+: /).map(button => button.props.accessibilityLabel);
+    const picker = (title: string) => mockPicker.mock.calls.map(([props]) => props).filter(props => props.title === title).at(-1)!;
+    async function openBuilder(items: unknown[] = stops) {
+      const view = await render(section(answer(items)));
+      await fireEvent.press(await screen.findByText('Route'));
+      await screen.findByText('Build Route');
+      return view;
+    }
+
+    it.each([['withheld', [withheld, stops[1], stops[2]]], ['removed', [stops[1], stops[2]]]])(
+      'drops a stop that was %s and keeps the rest as arranged', async (_change, items) => {
+        const create = jest.spyOn(routeApi, 'createRoutePlan').mockRejectedValue(new Error('offline'));
+        const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+        try {
+          const view = await openBuilder();
+          await fireEvent.press(screen.getByLabelText('Move stop 3, Park, up'));
+          await fireEvent.changeText(screen.getByPlaceholderText('e.g. Saturday Night Out'), 'Day out');
+          await fireEvent.press(screen.getByLabelText('Scenic'));
+          await act(async () => { picker('Set start point').onSelect({ name: 'Station', lat: 5, lng: 6 }); });
+          await act(async () => { picker('Add a stop').onSelect({ id: 'p', name: 'Bakery', lat: 7, lng: 8 }); });
+          await view.rerender(section(answer(items)));
+          expect(held()).toEqual(['Remove stop 1: Park', 'Remove stop 2: Cafe', 'Remove stop 3: Bakery']);
+          expect(screen.queryByText('Museum')).toBeNull();
+          await fireEvent.press(screen.getByLabelText('Generate Route'));
+          expect(create).toHaveBeenCalledTimes(1);
+          expect(create.mock.calls[0]![0]).toMatchObject({ title: 'Day out', routeStyle: 'scenic',
+            startLocation: { label: 'Station' }, stops: [{ title: 'Park' }, { title: 'Cafe' }, { title: 'Bakery' }] });
+        } finally { create.mockRestore(); alert.mockRestore(); }
+      });
+
+    it('closes, with its open place search, when too few stops are left', async () => {
+      const view = await openBuilder(stops.slice(0, 2));
+      await fireEvent.press(screen.getByText('Add a stop'));
+      expect(picker('Add a stop').visible).toBe(true);
+      await view.rerender(section(answer([withheld, stops[1]])));
+      expect(screen.queryByText('Build Route')).toBeNull();
+      expect(screen.queryByText('Museum')).toBeNull();
+      expect(picker('Add a stop').visible).toBe(false);
+      await fireEvent.press(screen.getByText('Route'));
+      expect(held()).toEqual(['Remove stop 1: Cafe']);
+      expect(picker('Add a stop').visible).toBe(false);
+    });
+
+    it('is not disturbed when its stops did not change', async () => {
+      const view = await openBuilder();
+      await fireEvent.press(screen.getByLabelText('Remove stop 1: Museum'));
+      await fireEvent.press(screen.getByLabelText('Remove stop 1: Cafe'));
+      await fireEvent.changeText(screen.getByPlaceholderText('e.g. Saturday Night Out'), 'Day out');
+      // The stop that was withheld is one the person had already taken out, and another one is new.
+      await view.rerender(section(answer([withheld, { ...stops[1]! }, { ...stops[2]! }, { ...stops[1]!, id: 'new', title: 'Pier' }])));
+      expect(await screen.findByText('Pier')).toBeTruthy();
+      expect(held()).toEqual(['Remove stop 1: Park']);
+      expect(screen.getByDisplayValue('Day out')).toBeTruthy();
+    });
+  });
+
+  it.each([true, false])('an organizer\'s open edit form when the stop is a withheld slot (was visible before: %s)', async wasVisible => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    // Ending a share does not change the stop itself, so updatedAt stays.
+    const slot = { ...place, title: 'Private plan', locationName: null, notes: null, locationWithheld: true };
+    const before = wasVisible ? place : slot;
+    const buffer = { current: null };
+    try {
+      const view = await render(section(jest.fn().mockResolvedValue({ canEdit: true, items: [before] }), true, buffer));
+      await fireEvent.press(await screen.findByLabelText(`Options for ${before.title}`));
+      await fireEvent.press(await screen.findByText('Edit / Reschedule'));
+      expect(await screen.findByDisplayValue(before.title)).toBeTruthy();
+      await view.rerender(section(jest.fn().mockResolvedValue({ canEdit: true, items: [slot] }), true, buffer));
+      expect(screen.queryByDisplayValue('Museum')).toBeNull();
+      expect(screen.queryByDisplayValue('Side door')).toBeNull();
+      expect(buffer.current === null).toBe(wasVisible);
+      expect(alert).toHaveBeenCalledTimes(wasVisible ? 1 : 0);
+    } finally { alert.mockRestore(); }
+  });
+
+  it.each([false, true])('a late Safe Return suggestion for a withdrawn stop does not take over the next stop (which has its own: %s)', async own => {
+    let suggestMuseum!: (value: never) => void;
+    const suggest = jest.spyOn(safeReturnApi, 'getSuggestion').mockImplementation(id =>
+      id === 'stop' ? new Promise(resolve => { suggestMuseum = resolve; }) : Promise.resolve({ suggest: own } as never));
+    mockSetup.mockClear();
+    try {
+      const view = await openDetails();
+      await view.rerender(section(jest.fn().mockResolvedValue({ canEdit: true, items: [{ ...place, id: 'other', title: 'Cafe' }] }), false, { current: null }));
+      await fireEvent.press(await screen.findByText('Cafe'));
+      await act(async () => { suggestMuseum({ suggest: true } as never); });
+      await fireEvent.press(await screen.findByLabelText('Close plan item'));
+      const opened = mockSetup.mock.calls.filter(([props]) => props.visible).map(([props]) => props.planItemId);
+      expect([...new Set(opened)]).toEqual(own ? ['other'] : []);
+    } finally { suggest.mockRestore(); }
+  });
+
+  it('a Safe Return suggestion for a withdrawn stop does not open after a stop from the map', async () => {
+    const cafe = { ...place, id: 'other', title: 'Cafe', locationIsPrivate: false };
+    const suggest = jest.spyOn(safeReturnApi, 'getSuggestion').mockResolvedValue({ suggest: true } as never);
+    const onMap = jest.spyOn(planApi, 'fetchTripPlanMap').mockResolvedValue([cafe] as never);
+    mockSetup.mockClear();
+    try {
+      const view = await openDetails();
+      await view.rerender(section(jest.fn().mockResolvedValue({ canEdit: true, items: [cafe] }), false, { current: null }));
+      await fireEvent.press(await screen.findByText('Map'));
+      await fireEvent.press(await screen.findByText('Cafe'));
+      await fireEvent.press(await screen.findByLabelText('Close plan item'));
+      expect(suggest.mock.calls).toEqual([['stop']]);
+      expect(mockSetup.mock.calls.some(([props]) => props.visible)).toBe(false);
+    } finally { suggest.mockRestore(); onMap.mockRestore(); await AsyncStorage.clear(); }
   });
 
   it.each(['form', 'status button'])('a save finished by the %s after access was refused does not open the stop again', async by => {
