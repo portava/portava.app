@@ -139,7 +139,7 @@ export async function requireSafeReturnRecipient(
   // "try again" instead of "there is nothing here".
   const { data: share, error: shareErr } = await db
     .from("safe_return_live_shares")
-    .select("id, user_id, recipient_user_id, recipient_contact_id, status, expires_at")
+    .select("id, session_id, user_id, recipient_user_id, recipient_contact_id, status, expires_at")
     .eq("id", shareId)
     .maybeSingle();
 
@@ -166,7 +166,7 @@ export async function requireSafeReturnRecipient(
   if (s.expires_at && new Date(s.expires_at) < new Date()) {
     // The gate RAN and refused: zero coordinates left for an expired share.
     recordTelegraphMetric("expired_precise_location_leakage", "ok");
-    sendError(res, "not_found", "Live share has expired");
+    sendError(res, "not_found", await endedShareMessage(db, s, auth.user.id, "Live share has expired"));
     return;
   }
 
@@ -174,7 +174,7 @@ export async function requireSafeReturnRecipient(
     // Revocation is the same guarantee reached by the other door — `stopped`
     // and `expired` are both terminal states of the same CHECK constraint.
     recordTelegraphMetric("expired_precise_location_leakage", "ok");
-    sendError(res, "not_found", "Live share is no longer active");
+    sendError(res, "not_found", await endedShareMessage(db, s, auth.user.id, "Live share is no longer active"));
     return;
   }
 
@@ -218,4 +218,22 @@ export async function requireSafeReturnRecipient(
   };
 
   next();
+}
+
+import { readCurrentGrant } from "./SafeReturnLiveShareService.js";
+
+/** A contact with an old link must not read "ended" as the end of sharing while a newer share to them is open. */
+async function endedShareMessage(db: any, old: any, callerId: string, ended: string): Promise<string> {
+  if (old.recipient_user_id !== callerId || !old.session_id) return ended;
+  try {
+    const { data, error } = await db.from("safe_return_live_shares").select("id")
+      .eq("session_id", old.session_id).eq("user_id", old.user_id)
+      .eq("recipient_user_id", callerId).eq("status", "active")
+      .order("started_at", { ascending: false }).limit(1).maybeSingle();
+    if (error || !data || data.id === old.id) return ended;
+    const grant = await readCurrentGrant(db, data.id, callerId);
+    return "error" in grant ? ended : "A newer live share is open. Check your notifications";
+  } catch {
+    return ended;
+  }
 }

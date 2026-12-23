@@ -502,6 +502,61 @@ describe("starting a share", () => {
     assert.equal(store.rows("notifications").length, 0);
   });
 
+  it("one failed read back does not end a share that started: it is read again", async () => {
+    for (const times of [1, 2]) {
+      await use(seed({ safe_return_live_shares: [] }));
+      store.fail(rereadsGrant, { times });
+      const r = await app.startShare();
+      assert.equal(r.status, 201, r.text);
+      assert.deepEqual(shares().map((s) => s.status), ["active"]);
+      assert.equal(store.rows("notifications").length, 1);
+    }
+  });
+
+  it("D42-8: the earlier share ended with the insert and the read back never works: both are closed, and the answer says so", async () => {
+    store.rows("safe_return_live_shares").push(share());
+    const gate = store.pause(writing("safe_return_live_shares", "insert"), "after");
+    store.fail(rereadsGrant);
+    const starting = app.startShare();
+    await gate.reached;
+    theShare().status = "stopped"; // what the database rule does in the transaction of the insert
+    gate.release();
+    const r = await starting;
+    assert.equal(r.status, 503, r.text);
+    assert.match(r.body.message, /Your earlier share may have ended too\. Check your live shares\./);
+    assert.deepEqual(shares().map((s) => s.status), ["stopped", "stopped"]);
+    assert.equal(store.rows("notifications").length, 0);
+  });
+
+  it("D42-8: a start the database refused under lock is a conflict, with no row and no notice; another refusal is not", async () => {
+    store.fail(writing("safe_return_live_shares", "insert"), { error: { code: "PT409", message: "safe_return_share_refused" }, times: 1 });
+    const r = await app.startShare();
+    assert.deepEqual([r.status, r.body.error], [409, "conflict"], r.text);
+    store.fail(writing("safe_return_live_shares", "insert"), { error: { code: "PT409", message: "something else" }, times: 1 });
+    assert.equal((await app.startShare()).status, 500, "CONTROL");
+    assert.deepEqual([shares().length, store.rows("notifications").length], [0, 0]);
+  });
+
+  it("D42-8: a share that was replaced while it started is not announced, and the newer one stays open", async () => {
+    const gate = store.pause(rereadsGrant);
+    const starting = app.startShare();
+    await gate.reached;
+    shares()[0]!.status = "stopped";
+    store.rows("safe_return_live_shares").push(share({ id: OTHER_SHARE }));
+    gate.release();
+    const r = await starting;
+    assert.equal(r.status, 503, r.text);
+    assert.match(r.body.message, /Check your live shares/);
+    assert.equal(store.rows("notifications").length, 0);
+    assert.equal((await app.view(RECIPIENT, OTHER_SHARE)).status, 200);
+  });
+
+  it("before the database rule exists, a second share still stands beside the first", async () => {
+    for (let i = 0; i < 2; i += 1) assert.equal((await app.startShare()).status, 201);
+    assert.deepEqual(shares().map((s) => s.status), ["active", "active"]);
+    for (const s of shares()) assert.equal((await app.view(RECIPIENT, s.id)).status, 200);
+  });
+
   it("a stop that also fails is reported as unconfirmed, and the closed session still serves nothing", async () => {
     store.fail(writing("safe_return_live_shares", "update"));
     const r = await during(() => { Object.assign(theSession(), { status: "safe", closed_at: iso(T0) }); });
@@ -518,6 +573,52 @@ describe("starting a share", () => {
     assert.equal(r.status, 201, r.text);
     assert.equal(r.body.recipientNotified, false, "and the sharer is told the contact does not know");
     assert.equal(shares()[0]!.status, "active");
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+describe("D42-8: an old link while a newer share is open", () => {
+  const NEWER = "A newer live share is open. Check your notifications";
+  const newer = (over: Record<string, any> = {}) =>
+    void store.rows("safe_return_live_shares").push(share({ id: OTHER_SHARE, started_at: iso(T0), expires_at: iso(T0 + 60 * MINUTE), ...over }));
+
+  for (const [name, end, ended] of [
+    ["stopped", () => { theShare().status = "stopped"; }, "Live share is no longer active"],
+    ["past its end", () => { theShare().expires_at = iso(T0 - 1); }, "Live share has expired"],
+  ] as Array<[string, () => void, string]>) {
+    it(`${name}: it stays closed and names the newer share, without its id or an area`, async () => {
+      end();
+      assert.equal((await app.view()).body.message, ended, "CONTROL: nothing newer");
+      newer();
+      const r = await app.view();
+      assert.deepEqual([r.status, r.body.message], [404, NEWER]);
+      assertWithheld(r);
+      assertNothingPrivate(r.text);
+      assert.ok(!r.text.includes(OTHER_SHARE));
+      assert.equal((await app.view(RECIPIENT, OTHER_SHARE)).status, 200, "CONTROL: the newer one opens");
+    });
+  }
+
+  for (const [name, change] of [
+    ["the newer share is for another contact", () => newer({ recipient_contact_id: OTHER_CONTACT, recipient_user_id: OTHER_CONTACT_USER })],
+    ["the newer share ended too", () => newer({ status: "stopped" })],
+    ["permission was withdrawn", () => { newer(); theContact().can_receive_live_location = false; }],
+    ["the session is closed", () => { newer(); theSession().status = "safe"; }],
+    ["one of them blocked the other", () => { newer(); store.rows("blocks").push({ blocker_id: SHARER, blocked_id: RECIPIENT }); }],
+    ["the second look fails", () => { newer(); store.fail((s) => s.table === "safe_return_live_shares" && s.filters.some((f) => f.col === "session_id")); }],
+  ] as Array<[string, () => void]>) {
+    it(`${name}: the usual text`, async () => {
+      theShare().status = "stopped";
+      change();
+      const r = await app.view();
+      assert.deepEqual([r.status, r.body.message], [404, "Live share is no longer active"]);
+    });
+  }
+
+  it("a stranger and the traveler learn nothing of a newer share", async () => {
+    theShare().status = "stopped";
+    newer();
+    for (const who of [STRANGER, SHARER, OTHER_CONTACT_USER]) assert.equal((await app.view(who)).body.message, "Live share is no longer active");
   });
 });
 

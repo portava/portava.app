@@ -110,7 +110,7 @@ export async function startShare(
   recipientUserId: string | null,
   recipientContactId: string | null,
   durationMinutes: number = DEFAULT_SHARE_DURATION_MINUTES,
-): Promise<LiveShare | null> {
+): Promise<LiveShare | "refused" | null> {
   const expiresAt = new Date(Date.now() + durationMinutes * 60_000).toISOString();
   try {
     const { data, error } = await db
@@ -125,7 +125,7 @@ export async function startShare(
       .select("*")
       .single();
 
-    if (error || !data) { logger.warn({ err: error }, "startShare: insert failed"); return null; }
+    if (error || !data) { logger.warn({ err: error }, "startShare: insert failed"); return isRefusedStart(error) ? "refused" : null; }
 
     // Write event on the session (non-fatal)
     {
@@ -553,4 +553,10 @@ export async function listSenderShares(db: SupabaseClient, sessionId: string, us
   } catch {
     return null;
   }
+}
+
+/** The database checked the session and the contact again under lock, and stored nothing. */
+function isRefusedStart(error: unknown): boolean {
+  const e = error as { code?: unknown; message?: unknown } | null;
+  return e?.code === "PT409" && e.message === "safe_return_share_refused";
 }

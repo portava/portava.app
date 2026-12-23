@@ -945,7 +945,7 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
     parsed.data.durationMinutes,
   );
 
-  if (!share) {
+  if (share === "refused") { sendError(res, "conflict", "This session or contact changed, so sharing did not start."); return; } if (!share) {
     sendError(res, "db_error", "Failed to start live share", { exposeDetail: true }); return;
   }
   if (reviewed !== undefined && (share.sessionId !== session.id || share.userId !== user.id ||
@@ -1353,14 +1353,24 @@ import { prepareLayoverSafeReturn, bindLayoverSafeReturn, guardLayoverSafeReturn
  * can have been closed or withdrawn since. Read the whole grant again before the
  * traveller or the contact hears of it. A share that is no longer allowed, or
  * cannot be confirmed, is stopped and nobody is notified.
+ *
+ * Starting a share may already have ended the earlier one to the same contact.
+ * One failed read is therefore no reason to stop the new one as well: read a few
+ * times first. A stop that found nothing active means that the share was ended or
+ * replaced from another device, so a newer share may be open.
  */
 async function confirmStartedShare(db: any, req: any, res: any, share: { id: string; userId: string; sessionId: string }): Promise<boolean> {
-  const grant = await readCurrentGrant(db, share.id, share.userId);
+  let grant = await readCurrentGrant(db, share.id, share.userId);
+  for (const wait of [100, 300]) {
+    if (!("error" in grant) || grant.error !== "unavailable") break;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    grant = await readCurrentGrant(db, share.id, share.userId);
+  }
   if (!("error" in grant)) return true;
   const stopped = await stopShareSettled(db, share.id, share.userId, share.sessionId);
   req.log.warn({ shareId: share.id, reason: grant.error, stop: stopped.outcome }, "safe-return live-share start: grant not current after insert");
-  if (grant.error === "unavailable" || stopped.outcome === "unavailable") {
-    sendError(res, "degraded_unavailable", "We could not confirm that sharing started. Check your live shares before trying again.");
+  if (grant.error === "unavailable" || stopped.outcome !== "ok") {
+    sendError(res, "degraded_unavailable", "We could not confirm that sharing started. Your earlier share may have ended too. Check your live shares.");
   } else {
     sendError(res, "conflict", "This session or contact changed, so sharing did not start.");
   }
