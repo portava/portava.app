@@ -10,9 +10,9 @@
  * by the route itself: a sub-mounted router, whose path is relative
  * (tripLeave.ts, lib/masterRanking), and a sign-in without a request path.
  *
- * test/sensitiveRouteClassification.test.ts fails when a route of a sensitive
- * file, or one with a telling name, is in neither this table nor its own list
- * of ordinary routes with reasons.
+ * test/sensitiveRouteClassification.test.ts fails for every route that is
+ * neither in this table nor on a list of ordinary routes: a new route waits
+ * there until somebody decides.
  */
 export type SensitiveCategory = "payment" | "location" | "account" | "deletion";
 
@@ -230,6 +230,8 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "GET /map/search",
     // mapTravelers.ts
     "GET /map/travelers",
+    // messaging.ts
+    "GET /me/message-requests",
     // nearbyReachable.ts
     "GET /nearby/reachable",
     // neighborhoods.ts
@@ -248,6 +250,9 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "GET /me/safe-return/contacts/:userId/passport",
     "GET /me/safe-return/history",
     "POST /me/safe-return/sessions",
+    // Strict, unlike confirm and extend: cancelling takes the protection away, and
+    // a phone that was signed out must not do that. A cancel that fails leaves the
+    // timer running: at worst a needless alarm, never a missed one.
     "POST /me/safe-return/sessions/:id/cancel",
     "GET /me/safe-return/sessions/:id/contacts",
     "POST /me/safe-return/sessions/:id/live-share/start",
@@ -262,6 +267,8 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "PUT /v1/sensing/consent/:scope",
     // sensingSession.ts
     "POST /v1/sensing/session",
+    // server/telegraph/capabilityRoute.ts
+    "GET /threads/:threadId/context-kernel",
     // server/trips/readRoutes/tripProjections.ts
     "GET /trips/:tripId/bored",
     "GET /trips/:tripId/health",
@@ -303,6 +310,8 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "POST /trips/:tripId/nearby/stop",
     // tripOffline.ts
     "POST /trips/:tripId/operations",
+    // tripPostTrip.ts
+    "GET /trips/:tripId/memory-candidates",
     // tripPresence.ts
     "GET /trips/:tripId/presence",
     // tripProjections.ts
@@ -371,6 +380,7 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "POST /events/:id/block-user/:userId",
     "PATCH /events/:id/cohosts/:userId/permissions",
     "POST /events/:id/link-circle",
+    "POST /events/:id/roles",
     "POST /events/:id/share-link",
     // hiddenGems.ts
     "POST /admin/local-guides/:userId/status",
@@ -386,6 +396,8 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "GET /users/:userId/key-packages/consume",
     // mediaActions.ts
     "POST /media/:id/attachments",
+    // mediaDubbing.ts
+    "POST /media/:assetId/dubbing",
     // mediaFeed.ts
     "PATCH /media/:id",
     // mediaImageUnderstanding.ts
@@ -473,6 +485,8 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "PATCH /me/tag-permission",
     // telegraphChat.ts
     "PATCH /me/telegraph-chat-settings",
+    // telegraphForward.ts
+    "PUT /threads/:threadId/messages/:messageId/content-capability",
     // trips-expansion.ts
     "PATCH /trips/:tripId/documents/:docId",
     "POST /trips/:tripId/invite-link",
@@ -481,6 +495,7 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "PATCH /trips/:tripId/settings",
     // trips.ts
     "PATCH /trips/:tripId",
+    "POST /trips/:tripId/members",
     "PATCH /trips/:tripId/plan/items/:itemId",
     // trust-admin.ts
     "POST /admin/trust/restrictions/:id/remove",
@@ -515,6 +530,8 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "POST /reviews/:id/reported-removal",
     // stories.ts
     "POST /stories/publication/cancel",
+    // storyArchive.ts: takes a deletion back
+    "POST /stories/:id/recover",
     // telegraphGroups.ts
     "POST /threads/:threadId/moderation/:userId/remove",
     // telegraphLifecycle.ts

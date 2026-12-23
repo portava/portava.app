@@ -1,0 +1,204 @@
+/**
+ * D32-1 — a sign-in check that gets no answer, and one that gets a refusal
+ * while other checks are still in progress.
+ *
+ *   no answer   4 seconds, then 503 and never 401; what comes later is neither
+ *               remembered nor sent
+ *   a refusal   the refused session's own checks in progress are not
+ *               remembered; the checks of everybody else are
+ *
+ * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
+ *   node --import tsx/esm --test src/test/signInCheckLimit.test.ts
+ */
+import { describe, it, before, beforeEach, afterEach, mock } from "node:test";
+import assert from "node:assert/strict";
+import { _setTestClient, _clearTestClient, optionalUser, requireUser } from "../lib/http.js";
+import { watchAccountRestriction } from "../lib/accountStateGate.js";
+import { _hotPathCacheContentsForTest, _markHotPathCacheableForTest, _resetHotPathCachesForTest, tokenCacheKey } from "../lib/hotPathCache.js";
+import { SIGN_IN_CHECK_LIMIT_MS, withinSignInLimit } from "../lib/signInCheckLimit.js";
+import { awaitLoggerTransportReady } from "./helpers/loggerTransportReady.js";
+
+before(async () => { await awaitLoggerTransportReady(); });
+
+const NOW = Date.parse("2026-12-22T12:00:00Z");
+const ANNA = "11111111-1111-4111-8111-111111111111", BEN = "22222222-2222-4222-8222-222222222222";
+const SESSION = "5a5a5a5a-0000-4000-8000-00000000000a";
+const jwt = (sub: string, extra: object = {}) => `x.${Buffer.from(JSON.stringify({ sub, exp: NOW / 1000 + 3600, ...extra })).toString("base64url")}.x`;
+const signedIn = (id: string) => ({ data: { user: { id, app_metadata: {} } }, error: null });
+const REFUSED = { data: { user: null }, error: { name: "AuthApiError", message: "Session not found", status: 403, code: "session_not_found" } };
+const OUTAGE = { data: { user: null }, error: { name: "AuthRetryableFetchError", message: "fetch failed", status: 0 } };
+
+/** One question to the sign-in service or the database, answered when the test says so. */
+interface Question { token: string; answer: (value: unknown) => void; fail: (error: Error) => void }
+let questions: Question[], states: number, auto: ((token: string) => unknown) | null, state: () => unknown;
+const ACTIVE = { data: { account_status: "active", user_account_states: [] }, error: null };
+const client: any = {
+  auth: { getUser: (token: string) => auto ? Promise.resolve(auto(token)) : new Promise((answer, fail) => questions.push({ token, answer, fail })) },
+  from: () => { const q: any = { select: () => q, eq: () => q, maybeSingle: async () => { states += 1; return state(); } }; return q; },
+};
+const settle = async () => { for (let i = 0; i < 40; i += 1) await Promise.resolve(); };
+const remembered = (token: string) => _hotPathCacheContentsForTest().tokenKeys.includes(tokenCacheKey(token));
+
+beforeEach(() => {
+  mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: NOW });
+  questions = []; states = 0; auto = null; state = () => ACTIVE;
+  _resetHotPathCachesForTest(); _markHotPathCacheableForTest(client); _setTestClient(client, true);
+});
+afterEach(() => { mock.timers.reset(); _clearTestClient(); });
+
+const LOG = { info() {}, warn() {}, error() {} };
+/** One request, and every answer it wrote. */
+function ask(token: string, strict = false) {
+  const written: Array<{ status: number; error: string; retryable?: boolean }> = [];
+  let status = 0, user: string | null | undefined;
+  const res: any = { status: (code: number) => { status = code; return res; }, json: (body: any) => { written.push({ status, ...body }); return res; } };
+  const req: any = { method: "GET", headers: { authorization: `Bearer ${token}` }, log: LOG, ...(strict ? { route: { path: "/payments/me/entries" } } : {}) };
+  const done = requireUser(req, res).then((auth) => { user = auth?.user.id ?? null; });
+  return { written, done, get user() { return user; } };
+}
+
+describe("a sign-in check has a time limit", () => {
+  it("a sensitive route: 503 to try again after 4 seconds and not before, never 401", async () => {
+    const request = ask(jwt(ANNA), true);
+    mock.timers.tick(SIGN_IN_CHECK_LIMIT_MS - 1); await settle();
+    assert.deepEqual([request.user, request.written], [undefined, []]);
+    mock.timers.tick(1); await settle();
+    assert.equal(SIGN_IN_CHECK_LIMIT_MS, 4_000);
+    assert.equal(request.user, null);
+    assert.deepEqual(request.written.map((w) => [w.status, w.error, w.retryable]), [[503, "degraded_unavailable", true]]);
+  });
+
+  it("a late answer is neither remembered nor sent, and a late failure disturbs nobody", async () => {
+    const token = jwt(ANNA);
+    const first = ask(token, true), second = ask(token, true);
+    mock.timers.tick(SIGN_IN_CHECK_LIMIT_MS); await settle();
+    questions[0]!.answer(signedIn(ANNA)); questions[1]!.fail(new Error("socket hang up"));
+    await settle();
+    assert.equal(first.written.length, 1); assert.equal(second.written.length, 1);
+    assert.equal(states, 0, "nothing goes on after the answer was given");
+    assert.equal(remembered(token), false);
+    ask(token); await settle();
+    assert.equal(questions.length, 3, "the next request asks again");
+  });
+
+  it("what is remembered stays: an ordinary request asks nobody while the service is silent", async () => {
+    const token = jwt(ANNA);
+    auto = () => signedIn(ANNA); await ask(token).done; auto = null;
+    ask(token, true); mock.timers.tick(SIGN_IN_CHECK_LIMIT_MS); await settle();
+    const ordinary = ask(token); await settle();
+    assert.equal(ordinary.user, ANNA);
+  });
+
+  it("an ordinary request with nothing remembered waits no longer, and is answered as in any other outage", async () => {
+    const silent = ask(jwt(ANNA));
+    mock.timers.tick(SIGN_IN_CHECK_LIMIT_MS); await settle();
+    auto = () => OUTAGE;
+    const outage = ask(jwt(BEN)); await outage.done;
+    assert.equal(silent.user, null);
+    assert.deepEqual(silent.written.map((w) => w.status), outage.written.map((w) => w.status));
+  });
+
+  it("a silent database: 503, and its late answer is not remembered", async () => {
+    let late!: (value: unknown) => void;
+    auto = () => signedIn(ANNA); state = () => new Promise((resolve) => { late = resolve; });
+    const token = jwt(ANNA), request = ask(token, true);
+    await settle();
+    mock.timers.tick(SIGN_IN_CHECK_LIMIT_MS); await settle();
+    assert.deepEqual(request.written.map((w) => w.status), [503]);
+    late(ACTIVE); await settle();
+    assert.deepEqual(_hotPathCacheContentsForTest().accountUserIds, []);
+    assert.equal(request.written.length, 1);
+  });
+
+  it("an optional sign-in does not wait for ever either", async () => {
+    let settled = false;
+    void optionalUser({ headers: { authorization: `Bearer ${jwt(ANNA)}` }, log: LOG } as any).then(() => { settled = true; }, () => { settled = true; });
+    mock.timers.tick(SIGN_IN_CHECK_LIMIT_MS); await settle();
+    assert.equal(settled, true);
+  });
+
+  it("the notification stream's account check ends as unreadable instead of never", async () => {
+    state = () => new Promise(() => {});
+    const ends: number[] = [];
+    const stop = watchAccountRestriction(client, ANNA, (end) => ends.push(end.status), { intervalMs: 60_000, log: LOG });
+    mock.timers.tick(60_000); await settle();
+    mock.timers.tick(SIGN_IN_CHECK_LIMIT_MS); await settle();
+    assert.deepEqual(ends, [503]);
+    stop();
+  });
+
+  it("the timer does not hold the process open, and is gone once the answer is there", async () => {
+    mock.timers.reset();
+    const real = globalThis.setTimeout, made: NodeJS.Timeout[] = [], cleared: unknown[] = [];
+    const set = mock.method(globalThis, "setTimeout", ((...args: Parameters<typeof real>) => { const t = real(...args); made.push(t); return t; }) as any);
+    const clear = mock.method(globalThis, "clearTimeout", (t: any) => { cleared.push(t); t?.[Symbol.dispose]?.(); });
+    try {
+      let answer!: (value: string) => void;
+      const waiting = withinSignInLimit(new Promise<string>((resolve) => { answer = resolve; }), "silence");
+      assert.deepEqual(made.map((t) => t.hasRef()), [false]);
+      answer("answer");
+      assert.equal(await waiting, "answer");
+      assert.deepEqual(cleared, made);
+    } finally { set.mock.restore(); clear.mock.restore(); }
+  });
+});
+
+describe("a refused token while other checks are in progress", () => {
+  /** A strict check of `token` that the service refuses. */
+  async function refuse(token: string) {
+    const from = questions.length, request = ask(token, true);
+    await settle();
+    questions[from]!.answer(REFUSED);
+    await request.done;
+    assert.equal(request.written[0]!.status, 401);
+  }
+
+  it("a token nobody knows, also one that names somebody else: everybody else's check is remembered", async () => {
+    for (const stranger of ["nonsense", jwt(BEN), jwt(ANNA)]) {
+      _resetHotPathCachesForTest(); questions = [];
+      const token = jwt(ANNA, { session_id: SESSION }), check = ask(token);
+      await settle();
+      await refuse(stranger);
+      questions[0]!.answer(signedIn(ANNA)); await check.done;
+      assert.equal(remembered(token), true, stranger);
+      assert.deepEqual(_hotPathCacheContentsForTest().accountUserIds, [ANNA]);
+    }
+  });
+
+  it("the refused token's own check, answered before the sign-out and arriving after it, is not remembered", async () => {
+    const token = jwt(ANNA), check = ask(token);
+    await settle();
+    await refuse(token);
+    questions[0]!.answer(signedIn(ANNA)); await check.done;
+    assert.equal(remembered(token), false);
+  });
+
+  it("nor is another token of the same session", async () => {
+    const token = jwt(ANNA, { session_id: SESSION }), refreshed = jwt(ANNA, { session_id: SESSION, iat: 1 });
+    const check = ask(refreshed);
+    await settle();
+    await refuse(token);
+    questions[0]!.answer(signedIn(ANNA)); await check.done;
+    assert.equal(remembered(refreshed), false);
+  });
+
+  it("a token that was verified here names its user: all of that user's checks in progress are dropped", async () => {
+    const known = jwt(ANNA), other = jwt(ANNA, { iat: 2 });
+    auto = () => signedIn(ANNA); await ask(known).done; auto = null;
+    const check = ask(other);
+    await settle();
+    await refuse(known);
+    questions[0]!.answer(signedIn(ANNA)); await check.done;
+    assert.deepEqual([remembered(known), remembered(other)], [false, false]);
+  });
+
+  it("the refusal is kept longer than any check can last, and then ends", async () => {
+    const token = jwt(ANNA);
+    await refuse(token);
+    auto = () => signedIn(ANNA);
+    mock.timers.tick(SIGN_IN_CHECK_LIMIT_MS); await ask(token).done;
+    assert.equal(remembered(token), false);
+    mock.timers.tick(1_000); await ask(token).done;
+    assert.equal(remembered(token), true);
+  });
+});

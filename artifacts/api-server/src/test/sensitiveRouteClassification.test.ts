@@ -6,9 +6,12 @@
  *                   and every DELETE on the next request, although this instance
  *                   still remembers the sign-in; an ordinary route answers from
  *                   memory (the control)
+ *   the whole app   every route is sensitive, listed below as ordinary with its
+ *                   reason, or recorded in fixtures/ordinaryRoutes.json
  *   the list        a route of a sensitive file, one with a telling name, or one
- *                   whose handler changes who can see something, is either
- *                   sensitive or listed below as ordinary with its reason
+ *                   whose handler changes who can see something, may not only be
+ *                   recorded: it is sensitive or has a reason
+ *   the routes that ask by themselves really do
  *   the reach       a handler that can come to a stored position or to a Safe
  *                   Return through any chain of calls is sensitive, or listed
  *                   below with what it does there instead of showing it
@@ -16,7 +19,8 @@
  *
  * A NEW ROUTE FAILS HERE? If it moves money, shows or changes where a person is
  * or a Safe Return, changes who can see or reach somebody, or removes something,
- * add it to lib/sensitiveRoutes.ts. Otherwise add it to ORDINARY with a reason.
+ * add it to lib/sensitiveRoutes.ts. Otherwise add it to ORDINARY with a reason,
+ * or, when nothing about it is near those groups, to the fixture.
  * Answering a request (friend, follow, invitation) and posting something new are
  * ordinary: they change nothing that exists already.
  *
@@ -28,11 +32,14 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { appRoutes, routesInSource, routesOf } from "./helpers/appRoutes.js"; // first: it notes where routers are mounted
 import { Router } from "express";
 import { _setTestClient, _clearTestClient, requireUser } from "../lib/http.js";
 import { _markHotPathCacheableForTest } from "../lib/hotPathCache.js";
 import { SENSITIVE_ROUTES, isSensitiveRoute } from "../lib/sensitiveRoutes.js";
 import composedRouter from "../routes/index.js";
+import app from "../app.js";
+import { createMediaDubbingRouter } from "../routes/mediaDubbing.js";
 import { startRouter, type RouterHarness } from "./telegraphCertificationHarness.js";
 import { handlersReaching } from "./helpers/routeReach.js";
 
@@ -47,6 +54,86 @@ const SENSITIVE_FILES = [
 ];
 
 const TELLING = /pay|payout|refund|tip\b|earning|ledger|location|position|live-share|safe-return|safety|presence|check-?in|ghost|privacy|visibility|audience|consent|permission|opt-in|delet|remov|forget|reset|revoke|unsend|block|restrict|mute|suspend|passports|e2ee|public-key|meeting-point|regroup|\bmap\b|crew|nearby|leave|geofence|settings|link-circle|export|coordination|availab|(invite|share)-link|\/tags\b/i;
+
+/** The route or its router passes "current" itself: it needs no row, and a nested path could not have one. */
+const ASKS_ITSELF: readonly string[] = [
+  "GET /trips/:tripId/continuity",
+  "POST /trips/:tripId/continuity/copy",
+  "POST /trips/:tripId/continuity/export",
+  "POST /trips/:tripId/continuity/handover",
+  "GET /compass/feed",
+  "GET /compass/feed/section/:section",
+  "POST /compass/feedback",
+  "GET /compass/frontload",
+  "POST /compass/frontload/event",
+  "GET /compass/me/active-reward",
+  "GET /compass/me/context",
+  "GET /compass/places/:id",
+  "GET /compass/preload-manifest",
+  "GET /compass/settings",
+  "GET /compass/settings/event-menu/:surface/consent",
+  "GET /compass/trips/:tripId/trail-reviews/:request",
+  "GET /compass/why/:recommendationId",
+  "POST /events/:id/menu-evidence",
+  "POST /me/devices",
+  "GET /me/notification-preferences",
+  "PUT /me/notification-preferences",
+  "GET /me/notifications",
+  "POST /me/notifications/:id/dismiss",
+  "POST /me/notifications/:id/read",
+  "POST /me/notifications/read-all",
+  "GET /me/notifications/stream",
+  "GET /me/notifications/unread-count",
+  "GET /pulse/event-menu/session",
+  "POST /pulse/event-menu/session",
+  "POST /roam/assistance",
+  "POST /roam/calendar",
+  "POST /roam/communities/:id",
+  "POST /roam/coordination/:id",
+  "POST /roam/live-plans",
+  "POST /roam/media-search/evidence",
+  "POST /roam/outings/:id/actions",
+  "POST /roam/outings/:id/group-media",
+  "POST /roam/outings/:id/host-invites",
+  "POST /roam/outings/:id/recap",
+  "POST /roam/outings/:id/receipts/:key/resolve",
+  "POST /roam/posts/:id/signals",
+  "POST /roam/publications",
+  "POST /roam/trip-links/:id",
+  "POST /roam/upcoming-plans",
+  "POST /roam/venues/:id/entry-bulletin",
+  "POST /roam/watch-planning",
+  "POST /route-plans/:planId/quote-requests",
+  "POST /shared-moments/:id/outings",
+  "GET /telegraph/stream",
+  "GET /trips/:tripId/leave",
+  "POST /trips/:tripId/leave",
+  "GET /trips/:tripId/plan/event-menu/group-reviews",
+  "POST /trips/:tripId/plan/event-menu/group-reviews",
+  "GET /trips/:tripId/plan/event-menu/group-reviews/:reviewId",
+  "POST /trips/:tripId/plan/event-menu/group-reviews/:reviewId",
+  "GET /trips/:tripId/plan/event-menu/group-reviews/terms",
+  "GET /trips/:tripId/plan/event-menu/session",
+  "POST /trips/:tripId/plan/event-menu/session",
+  "GET /trips/:tripId/plan/whole-trails",
+  "POST /trips/:tripId/plan/whole-trails",
+  "GET /trips/:tripId/plan/whole-trails/:request",
+  "POST /trips/:tripId/plan/whole-trails/:request/allocations",
+  "GET /trips/:tripId/plan/whole-trails/:request/fare-payments",
+  "POST /trips/:tripId/plan/whole-trails/:request/fare-payments",
+  "POST /trips/:tripId/plan/whole-trails/:request/funding",
+  "POST /trips/:tripId/plan/whole-trails/:request/responses",
+  "GET /trips/:tripId/plan/whole-trails/:request/routines",
+  "POST /trips/:tripId/plan/whole-trails/:request/routines",
+  "GET /trips/:tripId/plan/whole-trails/:request/service-recovery",
+  "POST /trips/:tripId/plan/whole-trails/:request/service-recovery",
+  "GET /trips/:tripId/plan/whole-trails/choices",
+  "GET /trips/:tripId/plan/whole-trails/fare-instructions",
+  "POST /trips/roam/:id/dispatch",
+  "POST /v1/discovery/trails/:id/itinerary",
+  "GET /v1/discovery/trails/:id/whole-selection",
+  "POST /v1/discovery/trails/:id/whole-selection",
+];
 
 const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[]]> = [
   ["Admin work outside the four groups: catalogue, settings, queues, analytics", [
@@ -110,6 +197,7 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
     "GET /admin/users",
     "GET /admin/users/:userId/moderation-summary",
     "GET /admin/users/:userId/summary",
+    "GET /telegraph/diagnostics",
     "POST /admin/venues/:id/moderate",
     "PATCH /admin/venues/:id/status",
     "GET /admin/venues/pending",
@@ -182,15 +270,72 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
     "POST /me/safe-return/sessions/:id/confirm",
     "POST /me/safe-return/sessions/:id/extend",
   ]],
-  ["Its router passes \"current\" itself", [
-    "POST /:request/allocations",
-    "GET /:request/fare-payments",
-    "POST /:request/fare-payments",
-    "GET /compass/settings",
-    "GET /compass/settings/event-menu/:surface/consent",
-    "POST /roam/coordination/:id",
+  ["A signed-out phone removes only its own push registration with the registration-specific removal key (D38-1)", [
+    "POST /devices/:id/unregister",
   ]],
-  ["No person's session: an internal key or an opaque credential decides", [
+  ["Asks at once by itself (proven below)", ASKS_ITSELF],
+  ["Gives a consent together with the job, but its router asks before the route is matched, so a row here would do nothing", [
+    "POST /media/caption-translations/:assetId",
+    "POST /media/captions/:assetId/asr",
+  ]],
+  ["Hands this browser the sign-in it already has, for media files; every file read checks it again", [
+    "POST /media/file/session",
+  ]],
+  ["Starts a new group; it shows nothing of the conversation it came from", [
+    "POST /threads/:threadId/add-people",
+  ]],
+  ["Flights the members entered themselves, as the trip's plan shows them; nobody's position", [
+    "GET /trips/:tripId/arrival-board",
+  ]],
+  ["Before anybody is signed in", [
+    "POST /auth/lookup-username",
+    "POST /auth/signup",
+    "GET /auth/signup-status",
+  ]],
+  ["What a trip may cost, noted by its members; no money moves", [
+    "GET /trips/:tripId/budget",
+    "PUT /trips/:tripId/budget",
+    "POST /trips/:tripId/budget/sandbox",
+    "GET /trips/:tripId/cost-estimate",
+    "POST /trips/:tripId/reservations/:id/compensation",
+  ]],
+  ["Invites a named person, who still has to accept", [
+    "POST /circle-invites",
+    "POST /events/:id/invite",
+    "POST /meetups/:meetupId/invites",
+    "POST /memories/:id/shared-experience/invitations",
+    "POST /shared-moments/:id/invites",
+    "POST /trips/:tripId/invite",
+  ]],
+  ["Answers somebody who asked to come in, or keeps the host's list of who comes", [
+    "PATCH /events/:id/attendees/:userId/status",
+    "POST /events/:id/join-requests/:requestId/approve",
+    "PATCH /events/:id/requests/:userId",
+    "POST /shared-moments/:id/requests/:userId/respond",
+    "POST /trips/:tripId/join-requests/:requestId/approve",
+  ]],
+  ["A public page outside /api; there is no sign-in", [
+    "GET (site) /.well-known/apple-app-site-association",
+    "GET (site) /.well-known/assetlinks.json",
+    "GET (site) /buddy/:id",
+    "GET (site) /event/:id",
+    "GET (site) /gems/:id",
+    "GET (site) /invite/:token",
+    "GET (site) /memory/:id",
+    "GET (site) /passport/:username",
+    "GET (site) /place/:id",
+    "GET (site) /plan/:id",
+    "GET (site) /posts/:id",
+    "GET (site) /shared-moments/:id",
+    "GET (site) /stamp/:id",
+    "GET (site) /trips/:id",
+    "GET (site) /u/:username",
+  ]],
+  ["No person's session: an internal key, a signature or an opaque credential decides", [
+    "POST /calls/webhook",
+    "POST /media/generation/webhook/:id",
+    "POST /payments/webhooks/:endpoint",
+    "POST /verification/webhook",
     "POST /circle/internal/cleanup-presence",
     "POST /internal/buddy-requests/expire",
     "POST /internal/deletion-requests/execute-due",
@@ -315,7 +460,9 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
     "GET /threads/:threadId/coordination",
     "GET /threads/:threadId/safety-mode",
   ]],
-  ["Mutes for the caller or inside one conversation", [
+  ["Mutes for the caller, and who may speak or write inside one conversation", [
+    "POST /calls/:callId/participants/:userId/role",
+    "PUT /threads/:threadId/controls",
     "POST /calls/:callId/participants/:userId/mute",
     "POST /me/preferences/mute-category",
     "POST /threads/:threadId/moderation/:userId/mute",
@@ -328,30 +475,29 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
     "POST /airport/sessions/:id/discovery/:consentId/accept",
   ]],
   ["The marketplace: search, offers, services and calendars; no money moves", [
-    // mounted under /rent-a-buddy/products
-    "GET /studio",
-    "GET /studio/catalog",
-    "POST /studio",
-    "GET /studio/moderation",
-    "POST /studio/moderation",
-    "GET /radar",
-    "POST /radar",
-    "GET /insights",
-    "GET /staffing",
-    "POST /staffing",
-    "GET /trip-options",
-    "GET /gaps",
-    "POST /gaps",
-    "POST /gap-feedback",
-    "GET /gap-outcome",
-    "GET /trial-report",
-    "POST /proposal-effort",
-    "POST /unwanted-contact",
-    "GET /introductions",
-    "GET /referral-request",
-    "POST /referral-request",
-    "GET /colleagues",
-    "POST /introductions",
+    "GET /rent-a-buddy/products/studio",
+    "GET /rent-a-buddy/products/studio/catalog",
+    "POST /rent-a-buddy/products/studio",
+    "GET /rent-a-buddy/products/studio/moderation",
+    "POST /rent-a-buddy/products/studio/moderation",
+    "GET /rent-a-buddy/products/radar",
+    "POST /rent-a-buddy/products/radar",
+    "GET /rent-a-buddy/products/insights",
+    "GET /rent-a-buddy/products/staffing",
+    "POST /rent-a-buddy/products/staffing",
+    "GET /rent-a-buddy/products/trip-options",
+    "GET /rent-a-buddy/products/gaps",
+    "POST /rent-a-buddy/products/gaps",
+    "POST /rent-a-buddy/products/gap-feedback",
+    "GET /rent-a-buddy/products/gap-outcome",
+    "GET /rent-a-buddy/products/trial-report",
+    "POST /rent-a-buddy/products/proposal-effort",
+    "POST /rent-a-buddy/products/unwanted-contact",
+    "GET /rent-a-buddy/products/introductions",
+    "GET /rent-a-buddy/products/referral-request",
+    "POST /rent-a-buddy/products/referral-request",
+    "GET /rent-a-buddy/products/colleagues",
+    "POST /rent-a-buddy/products/introductions",
     "GET /buddies",
     "GET /creator-economy/booking-rates",
     "PATCH /me/buddy-availability",
@@ -425,7 +571,6 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
   ]],
   ["Personal preferences; not who can see or reach somebody", [
     "POST /compass/recommendations/:recommendationId/revoke",
-    "POST /export",
     "PATCH /me/language-settings",
     "POST /profile/ensure",
     "PUT /trips/:tripId/autopilot/settings",
@@ -477,6 +622,7 @@ const WRITES_VISIBILITY: Readonly<Record<string, string>> = {
   "POST /stories/:id/save-to-highlight": "a new highlight",
   "POST /reviews": "a new review",
   "POST /postcards/:id/media/:mediaId/complete": "media of a new postcard",
+  "POST /posts/:postId/destinations": "a new Memory, Highlight or profile post, with the audience its author chose",
   "POST /compass/proposals/:proposalId/confirm": "a new item the person just confirmed",
   "POST /me/passport/suggestions/:id/accept": "a new stamp from a suggestion",
   "POST /threads/:threadId/messages": "an admin-only moderation record beside the message",
@@ -486,7 +632,8 @@ const WRITES_VISIBILITY: Readonly<Record<string, string>> = {
 
 /** Where somebody is or was, and Safe Return. */
 const POSITIONS = ["circle_presence", "circle_checkins", "trip_crew_location_sessions", "trip_crew_location_events",
-  "layover_crew_location_grants", "user_locations", "location_sessions", "location_snapshots"];
+  "layover_crew_location_grants", "user_locations", "location_sessions", "location_snapshots", "user_location_state",
+  "locate_friends_positions", "trip_meeting_checkpoints", "trip_meeting_checkpoint_participants"];
 const SAFE_RETURN = ["safe_return_sessions", "safe_return_live_shares", "safe_return_events"];
 
 /** Functions that name one of these tables and give nobody a position or a Safe Return. */
@@ -515,26 +662,26 @@ const REACHES: Readonly<Record<string, string>> = {
   "POST /threads/:threadId/telegraph/suggestions/:suggestionId/add-to-plan": "a new plan item from an idea",
   "POST /threads/:threadId/telegraph/suggestions/:suggestionId/create-meetup": "a new meetup from an idea",
   "POST /threads/:threadId/telegraph/suggestions/:suggestionId/start-poll": "a new poll from an idea",
-  "POST /": "leaving a trip (tripLeave.ts): the route passes \"current\" itself",
+  "GET /trips/:tripId/passport-projection": "countries, cities and stamps of the trip; the meeting points are not shown",
+  "GET /admin/compass/dashboard": "how many people per city; names nobody",
+  "POST /compass/live/start": "the caller's own city, for ideas",
+  "POST /compass/live/check": "the caller's own city, for ideas",
+  "GET /discovery": "the caller's own city, for ideas",
+  "POST /telegraph/recommend": "the caller's own city, for ideas",
 };
 
 const strict: string[] = Object.values(SENSITIVE_ROUTES).flat();
 const ordinary = ORDINARY.flatMap(([, routes]) => routes);
 
-interface Registered { key: string; relative: boolean }
-/** Every registered method and path, nested routers included. Below a mount path, a path is relative to it. */
-function registered(router: any, relative = false): Registered[] {
-  return (router.stack ?? []).flatMap((layer: any) => {
-    if (layer.route) {
-      const paths = [layer.route.path].flat();
-      const methods = new Set<string>(layer.route.stack.map((s: any) => String(s.method).toUpperCase()));
-      return paths.flatMap((path: string) => [...methods].map((method) => ({ key: `${method} ${path}`, relative })));
-    }
-    return layer.handle?.stack ? registered(layer.handle, relative || !layer.slash) : [];
-  });
-}
-const all = registered(composedRouter);
+/** Ordinary, and not each reviewed: its "about" says so. */
+const recorded: string[] = JSON.parse(fs.readFileSync(new URL("./fixtures/ordinaryRoutes.json", import.meta.url), "utf8")).routes;
+
+const running = appRoutes(app);
+/** Routes of routers that exist only while a request is handled. */
+const hidden = routesInSource().filter(({ key }) => !running.some((r) => r.named === key)).map(({ key }) => ({ key, named: key, relative: false }));
+const all = [...running, ...hidden];
 const keys = new Set(all.map((r) => r.key));
+const address = (key: string) => key.slice(key.indexOf("/"));
 const unclassified = (found: Iterable<string>) =>
   [...new Set(found)].filter((key) => !key.startsWith("DELETE ") && !strict.includes(key) && !ordinary.includes(key));
 
@@ -553,11 +700,10 @@ describe("D32-1 — the list is complete", () => {
       "POST /events/:id/cohosts",
     ]) assert.ok(strict.includes(key), key);
   });
-
   it("every route of a sensitive file is classified", async () => {
     const missing: string[] = [];
     for (const file of SENSITIVE_FILES) {
-      const found = registered((await import(`../routes/${file}.js`)).default).map((r) => r.key);
+      const found = routesOf((await import(`../routes/${file}.js`)).default).map((r) => r.key);
       assert.ok(found.length > 0, `${file} registers nothing`);
       missing.push(...unclassified(found).map((key) => `${file}: ${key}`));
     }
@@ -566,7 +712,7 @@ describe("D32-1 — the list is complete", () => {
 
   it("every route with a telling name is classified, wherever it is", () => {
     assert.ok(all.length > 1900, `only ${all.length} routes found`);
-    assert.deepEqual(unclassified([...keys].filter((key) => TELLING.test(key.split(" ")[1]!))), []);
+    assert.deepEqual(unclassified([...keys].filter((key) => TELLING.test(address(key)))), []);
   });
 
   it("every handler that writes a visibility field is sensitive, or listed with a reason", () => {
@@ -594,8 +740,46 @@ describe("D32-1 — the list is complete", () => {
     // CONTROL: straight, through two modules, through a registry of tools, and by a dynamic import.
     for (const key of ["GET /pulse/live", "GET /trips/:tripId/pulse", "POST /compass/ask", "DELETE /trips/:tripId/members/:userId"])
       assert.ok(reached.some((r) => r.key === key), `the scan does not see ${key}`);
-    assert.deepEqual(reached.filter((r) => unclassified([r.key]).length && !REACHES[r.key]).map((r) => `${r.file}: ${r.key} (${r.via.join(" > ")})`), []);
-    assert.deepEqual(Object.keys(REACHES).filter((key) => !reached.some((r) => r.key === key)), [], "no exception is stale");
+    // The source gives a nested route by its own path; every address with that path must be classified.
+    const at = (named: string) => all.filter((r) => r.named === named).map((r) => r.key);
+    assert.deepEqual(reached.filter((r) => !at(r.key).length).map((r) => `${r.file}: ${r.key}`), [], "every handler is in the app");
+    assert.deepEqual(reached.flatMap((r) => unclassified(at(r.key)).filter((key) => !REACHES[key]).map((key) => `${r.file}: ${key} (${r.via.join(" > ")})`)), []);
+    const seen = new Set(reached.flatMap((r) => at(r.key)));
+    assert.deepEqual(Object.keys(REACHES).filter((key) => !seen.has(key)), [], "no exception is stale");
+  });
+
+  /** Written down somewhere, with a reason or without one. */
+  const decided = new Set([...strict, ...ordinary, ...Object.keys(WRITES_VISIBILITY), ...Object.keys(REACHES), ...recorded]);
+  const undecided = (found: Iterable<string>) => [...new Set(found)].filter((key) => !key.startsWith("DELETE ") && !decided.has(key)).sort();
+  const question = (missing: readonly string[]) => `${missing.length} route(s) nobody has decided about:\n\n`
+    + missing.map((key) => `    ${JSON.stringify(key)},\n`).join("")
+    + "\nDoes it show or change location, money, account, deletion or somebody's access? Then it belongs in lib/sensitiveRoutes.ts."
+    + "\nIf not, copy the line to ORDINARY in this file, under a reason, or in its sorted place to test/fixtures/ordinaryRoutes.json.\n";
+
+  it("every route of the running app is sensitive, ordinary with a reason, or recorded as ordinary", () => {
+    assert.ok(running.length > 2000, `only ${running.length} routes found`);
+    const missing = undecided(keys);
+    assert.equal(missing.length, 0, question(missing));
+  });
+
+  it("the enumeration sees what is mounted in app.ts, nested, behind a function and outside /api (control)", () => {
+    for (const key of ["POST /payments/webhooks/:endpoint", "GET /telegraph/diagnostics", "POST /trips/:tripId/leave", "GET /rent-a-buddy/products/insights",
+      "POST /trips/:tripId/plan/whole-trails/:request/fare-payments", "GET /media/:assetId/dubbing/audio", "GET (site) /u/:username"]) assert.ok(keys.has(key), key);
+    assert.ok(hidden.length > 0 && hidden.length < 20, `${hidden.length} routes only in the source`);
+  });
+
+  it("a new route fails with the line to add and the question to answer (control)", () => {
+    const nested = Router().get("/new-thing", () => {}).delete("/new-thing", () => {});
+    const invented = Router().use("/api", Router().use("/trips/:tripId/nested", nested));
+    const missing = undecided(appRoutes({ router: invented }).map((r) => r.key));
+    assert.deepEqual(missing, ["GET /trips/:tripId/nested/new-thing"], "a DELETE is decided by rule");
+    assert.match(question(missing), /\n {4}"GET \/trips\/:tripId\/nested\/new-thing",\n[^]*location, money, account, deletion or somebody's access\?/);
+  });
+
+  it("the recorded list is sorted, has no route that is gone, and none that is decided elsewhere", () => {
+    assert.deepEqual(recorded, [...new Set(recorded)].sort());
+    assert.deepEqual(recorded.filter((key) => !keys.has(key)), []);
+    assert.deepEqual(recorded.filter((key) => key.startsWith("DELETE ") || strict.includes(key) || ordinary.includes(key) || WRITES_VISIBILITY[key] || REACHES[key]), []);
   });
 
   it("no entry is stale, doubled, or without a reason", () => {
@@ -606,16 +790,16 @@ describe("D32-1 — the list is complete", () => {
   });
 
   it("a route of a nested router is never matched by its relative path: another router could have the same one", () => {
-    const relative = new Set(all.filter((r) => r.relative).map((r) => r.key));
-    assert.ok(relative.size > 0);
-    assert.deepEqual(strict.filter((key) => relative.has(key)), []);
+    const relative = all.filter((r) => r.relative);
+    assert.ok(relative.length > 0);
+    assert.deepEqual(strict.filter((key) => relative.some((r) => r.named === key || r.key === key)), [], "neither the path nor the address of a nested route can be a row");
   });
 
   it("the nets catch an invented route (control)", () => {
     const invented = Router();
     invented.post("/x/live-share", () => {});
     invented.get("/x/safety", () => {});
-    assert.deepEqual(unclassified(registered(invented).map((r) => r.key)), ["POST /x/live-share", "GET /x/safety"]);
+    assert.deepEqual(unclassified(routesOf(invented).map((r) => r.key)), ["POST /x/live-share", "GET /x/safety"]);
     assert.ok(["/x/live-share", "/x/safety", "/trips/:tripId/leave"].every((path) => TELLING.test(path)));
   });
 });
@@ -660,14 +844,14 @@ describe("D32-1 — signing out takes effect on the next request", () => {
   after(async () => { _clearTestClient(); await api.close(); });
 
   /** Signed in and remembered on this instance, then signed out elsewhere. */
-  async function afterSignOut(key: string) {
+  async function afterSignOut(key: string, base = api.base) {
     const [method, path] = key.split(" ") as [string, string];
     signedIn = true; _setTestClient(client, true);
     assert.ok(await requireUser({ headers, method: "GET", log: { error() {} } } as any, {} as any));
     signedIn = false; asked = 0;
     const url = path.replace(/\{[^}]*\}/g, "").replace(/:\w+/g, "22222222-2222-4222-8222-222222222222");
     const upload = path.endsWith("/upload") ? { "content-type": "image/png" } : {}; // these read the raw body before the sign-in
-    const reply = await fetch(api.base + url, { method, headers: { ...headers, ...upload }, ...(method === "GET" ? {} : { body: "{}" }), signal: AbortSignal.timeout(2000) })
+    const reply = await fetch(base + url, { method, headers: { ...headers, ...upload }, ...(method === "GET" ? {} : { body: "{}" }), signal: AbortSignal.timeout(2000) })
       .then(async (r) => { await r.text(); return r.status; }, () => 0); // 0: no answer
     return { status: reply, asked };
   }
@@ -676,21 +860,35 @@ describe("D32-1 — signing out takes effect on the next request", () => {
   const NO_ACCOUNT: Readonly<Record<string, number>> = {
     "DELETE /media/file/session": 403, // clears this browser's media cookie, for a request of our own origin only
     "POST /v1/sensing/session": 503, // refuses before any identity while no sensing key is configured
+    "POST /media/:assetId/dubbing": 503, // refuses before any identity while no engine is configured; with one: the next case
   };
 
   it("every sensitive route and every DELETE refuses", async () => {
     const wrong: string[] = [];
-    const checked = [
-      "GET /trips/:tripId/continuity",
-      "POST /trips/:tripId/continuity/handover",
-      "POST /trips/:tripId/continuity/copy",
-      "POST /trips/:tripId/continuity/export",
-      ...strict, ...all.filter((r) => !r.relative && r.key.startsWith("DELETE ")).map((r) => r.key)];
+    const checked = [...strict, ...all.filter((r) => !r.relative && r.key.startsWith("DELETE ")).map((r) => r.key)];
     for (const key of checked) {
       const got = await afterSignOut(key);
       if (NO_ACCOUNT[key] ? got.status !== NO_ACCOUNT[key] : got.status !== 401 || got.asked < 1) wrong.push(`${key}: ${got.status}, asked ${got.asked}`);
     }
     assert.ok(checked.length > 480, String(checked.length));
+    assert.deepEqual(wrong, []);
+  });
+
+  it("the consent to dubbing refuses too, once an engine is configured", async () => {
+    const authenticate = async (req: any, res: any) => (await requireUser(req, res))?.user.id ?? null;
+    const dubbing = await startRouter(createMediaDubbingRouter({ enabled: async () => true, authenticate } as any));
+    try {
+      assert.deepEqual(await afterSignOut("POST /media/:assetId/dubbing", dubbing.base), { status: 401, asked: 1 });
+      assert.equal((await afterSignOut("GET /media/:assetId/dubbing", dubbing.base)).asked, 0, "reading the state stays ordinary");
+    } finally { await dubbing.close(); }
+  });
+
+  it("every route that asks by itself refuses", async () => {
+    const wrong: string[] = [];
+    for (const key of ASKS_ITSELF) {
+      const got = await afterSignOut(key);
+      if (got.status !== 401 || got.asked < 1) wrong.push(`${key}: ${got.status}, asked ${got.asked}`);
+    }
     assert.deepEqual(wrong, []);
   });
 

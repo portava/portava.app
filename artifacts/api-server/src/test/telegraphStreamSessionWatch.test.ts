@@ -108,6 +108,16 @@ describe("watchStreamSession", () => {
     assert.deepEqual([s.ended,asked], [["drop"],2]);
   });
 
+  it("the service stays silent: 4 seconds count as no answer, twice in a row closes without a claim", async () => {
+    const s = watch();
+    answer = new Promise(() => {});
+    while (asked < 1) await s.period();
+    for (const [ms, ended, times] of [[4_000, [], 1], [25_000, [], 2], [3_999, [], 2], [1, ["drop"], 2], [60_000, ["drop"], 2]] as const) {
+      mock.timers.tick(ms); await settle();
+      assert.deepEqual([s.ended, asked], [ended, times], `after another ${ms} ms`);
+    }
+  });
+
   it("a good answer in between starts the count again", async () => {
     const s = watch();
     for (const next of [SILENT, OK, SILENT, OK]) { answer = next; const target = asked + 1; while (asked < target) await s.period(); }

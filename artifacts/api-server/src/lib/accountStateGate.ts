@@ -373,10 +373,11 @@ export async function optionalUserFromToken(
   token: string,
   opts: { log?: any; authThrowIsAnonymous?: boolean } = {},
 ): Promise<User | null> {
+  const deadline = signInDeadline();
   let data: any;
   let error: any;
   try {
-    ({ data, error } = await verifiedBearerUser(client, token)); // auth.getUser, remembered per lib/hotPathCache.ts (foot of this file)
+    ({ data, error } = await verifiedBearerUser(client, token, "cached", false, deadline)); // auth.getUser, remembered per lib/hotPathCache.ts (foot of this file)
   } catch (err) {
     if (opts.authThrowIsAnonymous) return null;
     throw err;
@@ -385,7 +386,7 @@ export async function optionalUserFromToken(
   // not an invalid token: anonymous would be the restriction not applying.
   if (isAuthUserBannedError(error)) throw new AccountRestrictedError(AUTH_BANNED_REFUSAL.reason, AUTH_BANNED_REFUSAL.message);
   if (error || !data?.user) return null; if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token); return null; } // §30A.7 T401: a revoked device is anonymous here
-  return admitVerifiedOptionalUser(client, data.user as User, opts.log);
+  return admitVerifiedOptionalUser(client, data.user as User, opts.log, "cached", deadline);
 }
 
 /**
@@ -438,7 +439,7 @@ export async function getGatedUser(
   token: string,
   opts: { log?: any; freshness?: "cached" | "current" } = {},
 ): Promise<{ data: { user: User | null }; error: any }> {
-  const deadline = opts.freshness === "current" ? signInDeadline() : undefined; const { data, error } = await verifiedBearerUser(client, token, opts.freshness, false, deadline); // auth.getUser, remembered per lib/hotPathCache.ts (foot of this file)
+  const deadline = signInDeadline(); const { data, error } = await verifiedBearerUser(client, token, opts.freshness, false, deadline); // auth.getUser, remembered per lib/hotPathCache.ts (foot of this file)
   if (isAuthUserBannedError(error)) throw new AccountRestrictedError(AUTH_BANNED_REFUSAL.reason, AUTH_BANNED_REFUSAL.message);
   if (error || !data?.user) return { data: { user: null }, error: error ?? null }; if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token); return { data: { user: null }, error: { message: REVOKED_DEVICE_MESSAGE, code: "session_not_found", status: 403, name: "AuthApiError" } }; } // §30A.7 T401 (a 4xx AuthApiError: routes/discovery.ts authServiceUnreachable reads a status-less error as an auth OUTAGE)
   const user = await admitVerifiedOptionalUser(client, data.user as User, opts.log, opts.freshness, deadline);
@@ -549,7 +550,7 @@ export function watchAccountRestriction(
   const timer = setInterval(() => {
     if (stopped || inFlight) return;
     inFlight = true;
-    resolveAccountRestriction(client, userId)
+    withinSignInLimit<AccountRestrictionRead>(resolveAccountRestriction(client, userId), {state:"unavailable", reason:"Sign-in check timed out"})
       .then((read) => {
         if (stopped) return;
         if (read.state === "unavailable") {
@@ -625,7 +626,7 @@ export async function verifiedBearerUser(client: SupabaseClient, token: string, 
     answer = { data: {user: null}, error: refusal ? cause : {name: "AuthRetryableFetchError", status: 0} };
   }
   if (cacheable && freshness === "current" && (answer?.error || !answer?.data?.user) && !authServiceDidNotAnswer(answer?.error)) {
-    invalidateUserAuthCache(rememberedVerifiedUser(token)?.id);
+    forgetRefusedToken(token);
   }
   if (cacheable && answer && typeof answer === "object" && !answer.error && answer.data?.user) {
     const user = answer.data.user as User;
@@ -662,7 +663,7 @@ export async function resolveGateAccountRestriction(
 }
 
 import {
-  authCacheGeneration,
+  authCacheGeneration, forgetRefusedToken,
   invalidateUserAuthCache,
   isAccountStateRememberedActive,
   isHotPathCacheableClient,
@@ -696,10 +697,11 @@ export function sendSignInUnchecked(res: Response, error: any): boolean {
 
 // Admission and stream rechecks share one budget for identity and account state.
 // Race the provider reads before the cache writes so a late reply cannot grant access.
-export const signInDeadline = () => Date.now() + 4000;
+import { SIGN_IN_CHECK_LIMIT_MS, withinSignInLimit } from "./signInCheckLimit.js";
+export const signInDeadline = () => Date.now() + SIGN_IN_CHECK_LIMIT_MS;
 const SIGN_IN_TIMEOUT = Symbol("sign-in timeout");
 async function withinSignInBudget<T>(deadline: number | undefined, read: () => Promise<T>): Promise<T | typeof SIGN_IN_TIMEOUT> {
-  if (deadline === undefined) return read();
+  if (deadline === undefined) deadline = signInDeadline();
   const remaining = deadline - Date.now();
   if (remaining <= 0) return SIGN_IN_TIMEOUT;
   let timer: ReturnType<typeof setTimeout> | undefined;

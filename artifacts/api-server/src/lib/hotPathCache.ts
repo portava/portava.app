@@ -208,7 +208,7 @@ export function rememberedVerifiedUser(token: string, nowMs: number = Date.now()
  * it was stored.
  */
 export function rememberVerifiedUser(token: string, user: User, generation: number, nowMs: number = Date.now()): boolean {
-  if (generation !== authGeneration) return false; // an invalidation ran while this was in flight
+  if (generation !== authGeneration || refusedLately(token, nowMs)) return false; // an invalidation or a refusal of this token ran while this was in flight
   if (!user || typeof user !== "object" || typeof user.id !== "string" || user.id === "") return false;
   const ttl = verifiedTokenTtlMs(token, nowMs);
   if (ttl <= 0) return false;
@@ -273,8 +273,8 @@ export function rememberFlagRow(key: string, row: unknown, generation: number, n
 
 /** Forget everything remembered about this user's admission. Call AFTER the write that changed it. */
 export function invalidateUserAuthCache(userId: string | null | undefined): void {
+  if (typeof userId !== "string" || userId === "") return; // nobody is known: the checks of everybody else go on
   authGeneration += 1;
-  if (typeof userId !== "string" || userId === "") return;
   activeAccounts.delete(userId);
   for (const [key, entry] of verifiedTokens) {
     if (entry.userId === userId) verifiedTokens.delete(key);
@@ -296,10 +296,41 @@ export function _resetHotPathCachesForTest(): void {
   flagGeneration += 1;
   verifiedTokens.clear();
   activeAccounts.clear();
-  flagRows.clear();
+  flagRows.clear(); refusedUntil.clear();
 }
 
 /** Test-only: what is held, so a suite can prove the raw token is not a key and the bounds hold. */
 export function _hotPathCacheContentsForTest(): { tokenKeys: string[]; accountUserIds: string[]; flagKeys: string[] } {
   return { tokenKeys: [...verifiedTokens.keys()], accountUserIds: [...activeAccounts.keys()], flagKeys: [...flagRows.keys()] };
+}
+
+// ── Refused tokens ───────────────────────────────────────────────────────────
+
+import { sessionIdFromAccessToken } from "./deviceSessionGate.js";
+import { SIGN_IN_CHECK_LIMIT_MS } from "./signInCheckLimit.js";
+
+/** Longer than any check can take, so one that began before a refusal has ended. */
+const REFUSED_FOR_MS = SIGN_IN_CHECK_LIMIT_MS + 1_000;
+const refusedUntil = new Map<string, number>(); // token key, or "session:" + id → until
+
+function refusalKeys(token: string): string[] {
+  const session = sessionIdFromAccessToken(token);
+  return session ? [tokenCacheKey(token), `session:${session}`] : [tokenCacheKey(token)];
+}
+
+function refusedLately(token: string, nowMs: number): boolean {
+  return refusedUntil.size > 0 && refusalKeys(token).some((key) => nowMs < (refusedUntil.get(key) ?? 0));
+}
+
+/**
+ * The sign-in service refused this token. A check of it that is still in
+ * progress may carry an answer from before the refusal, and is not remembered.
+ *
+ * A token verified here names its user, who is then forgotten altogether. Any
+ * other token may be invented: its claims are believed only to remember LESS,
+ * for that token and the session it names, and nobody else notices.
+ */
+export function forgetRefusedToken(token: string, nowMs: number = Date.now()): void {
+  invalidateUserAuthCache(rememberedVerifiedUser(token, nowMs)?.id);
+  for (const key of refusalKeys(token)) setBounded(refusedUntil, key, nowMs + REFUSED_FOR_MS, MAX_VERIFIED_TOKENS);
 }
