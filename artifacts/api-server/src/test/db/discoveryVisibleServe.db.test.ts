@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {it} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -225,5 +226,79 @@ it('serializes Discovery community writes with a committed or rolled-back withdr
     exec(`DELETE FROM rank_events WHERE user_id='${viewer}' AND item_id='${place}'; DELETE FROM discovery_places WHERE id='${place}';`);
     deleteUser(viewer);
     deleteUser(author);
+  }
+});
+
+// Exercise the checked-in rollback and reinstall on the replayed chain. Never
+// commit the DDL or let a successful reinstall mask drift in the initial state.
+it('4355 preserves bookmarks and restores exact functions and grants after a paused rollback', {skip: !HAVE_DB}, async () => {
+  const db = new Client({connectionString: pressedPostgresServer(currentDatabaseUrl()).toString()});
+  const body = (path: string) => {
+    const text = readFileSync(new URL(path, import.meta.url), 'utf8').trim();
+    assert.ok(text.startsWith('BEGIN;') && text.endsWith('COMMIT;'));
+    const inner = text.slice('BEGIN;'.length, -'COMMIT;'.length);
+    assert.doesNotMatch(inner, /^\s*(?:COMMIT|ROLLBACK|BEGIN)\s*;/im);
+    return inner;
+  };
+  const down = body('../../../../../db/rollback/2026-12-17-4355-discovery-community-writes-rollback.sql');
+  const up = body('../../migrations/4355_discovery_community_writes.sql');
+  const catalog = async () => {
+    const functions = (await db.query(`
+      SELECT p.proname, p.prosecdef, p.proconfig, pg_get_functiondef(p.oid) AS definition,
+        has_function_privilege('anon',p.oid,'EXECUTE') AS anon,
+        has_function_privilege('authenticated',p.oid,'EXECUTE') AS signed_in,
+        has_function_privilege('service_role',p.oid,'EXECUTE') AS service
+      FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname IN
+        ('discovery_community_write_guard','discovery_exclusion_write','discovery_save_community_place')
+      ORDER BY p.proname`)).rows;
+    const triggers = (await db.query(`
+      SELECT tgname, tgenabled, pg_get_triggerdef(oid) AS definition FROM pg_trigger
+      WHERE tgrelid IN ('public.blocks'::regclass,'public.user_mutes'::regclass,
+        'public.discovery_place_saves'::regclass,'public.rank_events'::regclass)
+        AND tgname IN ('discovery_community_rank_write','discovery_community_bookmark_write',
+          'discovery_block_write','discovery_mute_write') ORDER BY tgname`)).rows;
+    return {functions, triggers};
+  };
+  const viewer = seedUser('disc_restore'), author = seedUser('disc_author'), place = randomUUID();
+  const receipt = async () => {
+    const result = await db.query(`SELECT p.saved_count::integer AS total FROM public.discovery_places p
+      JOIN public.discovery_place_saves s ON s.place_id=p.id WHERE p.id=$1 AND s.user_id=$2`, [place,viewer]);
+    assert.deepEqual(result.rows, [{total: 1}]);
+  };
+  try {
+    await db.connect();
+    await db.query("BEGIN; SET LOCAL lock_timeout='5s'; SET LOCAL statement_timeout='15s'");
+    const original = await catalog();
+    assert.deepEqual(original.functions.map(f => [f.proname,f.prosecdef,f.anon,f.signed_in,f.service]), [
+      ['discovery_community_write_guard',true,false,false,false],
+      ['discovery_exclusion_write',false,false,false,false],
+      ['discovery_save_community_place',false,false,false,true],
+    ]);
+    for (const f of original.functions) assert.deepEqual(f.proconfig, ['search_path=pg_catalog']);
+    assert.equal(original.triggers.length, 4);
+    for (const t of original.triggers) assert.equal(t.tgenabled, 'O');
+    await db.query(`INSERT INTO public.discovery_places(id,city,name,place_type,submitted_by)
+      VALUES($1,'Fixture','Restore','traveler_pick',$2)`, [place,author]);
+    const save = async () => {
+      await db.query('SET LOCAL ROLE service_role');
+      await db.query('SELECT public.discovery_save_community_place($1,$2)', [viewer,place]);
+      await db.query('RESET ROLE');
+      await receipt();
+    };
+    await save();
+    await db.query("SET LOCAL rumazi.discovery_writers_paused='off'; SAVEPOINT unpaused");
+    await assert.rejects(db.query(down), /Drain Discovery writers/);
+    await db.query('ROLLBACK TO SAVEPOINT unpaused');
+    assert.deepEqual(await catalog(), original);
+    await db.query("SET LOCAL rumazi.discovery_writers_paused='on'");
+    await db.query(down);
+    assert.deepEqual(await catalog(), {functions: [], triggers: []});
+    await receipt();
+    await db.query(up);
+    assert.deepEqual(await catalog(), original);
+    await save();
+  } finally {
+    try { await db.query('ROLLBACK'); }
+    finally { await db.end(); deleteUser(viewer); deleteUser(author); }
   }
 });
