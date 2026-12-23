@@ -16,6 +16,7 @@ const labels = {
   hosts_changed: "Hosts changed: confirm again",
   request_expired: "Request not sent",
   request_revoked: "Request stopped",
+  request_unfinished: "Request not completed",
   request_review: "Request needs a check",
   group_request_stopped: "Group request stopped",
 };
@@ -25,7 +26,8 @@ const explanations: Partial<Record<keyof typeof labels, string>> = {
   request_expired: "Your request to join was not sent in time, so nothing was requested or charged. Send it again from your trip.",
   request_revoked: "The hosts or your trip's coordinator changed before your request was sent, so nothing was requested or charged. Everyone in your group needs to approve again.",
   request_review: "Your request to join stopped part-way and we could not confirm how it ended. Do not send it again yet. Check the outing and your payment in your trip; if something is wrong, contact support.",
-  group_request_stopped: "Your group's request to join this outing was stopped. The person who sent it can send it again.",
+  request_unfinished: "Your request to join was not completed. Open the outing to see where it stands before you send it again.",
+  group_request_stopped: "Your group's request to join this outing was stopped. Open the outing to see whether you need to approve again.",
 };
 type Notice = {
   id: string;

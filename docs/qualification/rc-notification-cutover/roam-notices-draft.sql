@@ -17,43 +17,68 @@
 --   hosts_changed          the hosts of an outing changed and an admitted group must confirm again
 --   request_expired        to the sender: the request to join was not sent within its 15 minutes
 --   request_revoked        to the sender: the hosts or the trip's coordinator changed before it was sent
+--                          (written only where the reason is stored: a paired request)
+--   request_unfinished     to the sender: the request ended unsent and the reason is not stored (review N71)
 --   request_review         to the sender: a paired request stopped after something had already happened
 --   group_request_stopped  to the other members of the group, for all three reasons
 --
 -- Why not public.roam_activity_party(): it lists a linked group only while every
--- member has approved (people <@ consented). Both notices are about the moment
--- the approvals are gone, so that function would address nobody and the reader
--- would hide the notice from everybody. Members are read from the trip link.
+-- member has approved (people <@ consented). A request that stopped for changed
+-- hosts or a changed coordinator has lost its approvals, and an admitted group
+-- loses them as soon as the first member approves the new hosts (until then the
+-- old ones stay: the fixture empties them only where the link has no receipt;
+-- review N70). In both moments that function addresses nobody, so the members
+-- are read from the trip link.
+--
+-- LIMITS, named (review N76, N77):
+--  * A job that ends as 'fenced' tells nobody (a reserved request refused while
+--    it was being sent, 4309).
+--  * There is no rollback script. A rollback has to remove, in this order: the
+--    rows with the six new topics, the three triggers, their functions and
+--    roam_notify_stopped, the two changes to roam_activity_rows (put 4257's
+--    text back), roam_notice_addressed, and only then the old CHECK can return.
 
 -- No BEGIN/COMMIT here, like the fixtures it follows: the caller owns the transaction.
 
 ALTER TABLE public.roam_activity_deliveries DROP CONSTRAINT roam_activity_deliveries_topic_check;
 ALTER TABLE public.roam_activity_deliveries ADD CONSTRAINT roam_activity_deliveries_topic_check
  CHECK(topic IN ('meeting_point','join_decision','album',
-   'hosts_changed','request_expired','request_revoked','request_review','group_request_stopped'));
+   'hosts_changed','request_expired','request_revoked','request_unfinished','request_review','group_request_stopped'));
 
--- Who may still see one of the new notices, asked at every read.
---  * A stopped request: the members of its link, until the same link has another
---    request waiting or sent (then the notice is about something already repaired).
---  * Changed hosts: the members of a group that still has to confirm, until it has
---    confirmed or its time ran out.
-CREATE FUNCTION public.roam_notice_addressed(topic text,request uuid,outing uuid,source uuid,actor uuid)
+-- Who may still see one of the new notices, asked at every read. For these
+-- topics nothing else decides (review N69).
+--  * A stopped request: the members of its link, while the outing is on, the
+--    link was not retired, the request has no party, and the link has no other
+--    request waiting or sent (review N73). After that the notice is about
+--    something over or repaired.
+--  * Changed hosts: the members of a group that still has to confirm THAT
+--    change: its party is older than the notice (confirming brings the party to
+--    the current checkpoint, so a later meeting move or withdrawal hold does not
+--    bring the notice back; review N72).
+CREATE FUNCTION public.roam_notice_addressed(topic text,request uuid,outing uuid,source uuid,revision integer,actor uuid)
 RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
  SELECT CASE
-  WHEN topic IN ('request_expired','request_revoked','request_review','group_request_stopped') THEN
-    EXISTS(SELECT FROM public.roam_trip_links l WHERE l.id=request AND l.outing_id=outing AND actor=ANY(l.people)
-      AND (topic<>'group_request_stopped' OR actor<>l.booker) AND (topic='group_request_stopped' OR actor=l.booker)
+  WHEN topic IN ('request_expired','request_revoked','request_unfinished','request_review','group_request_stopped') THEN
+    EXISTS(SELECT FROM public.roam_trip_links l JOIN public.roam_occurrences o ON o.id=l.outing_id
+      WHERE l.id=request AND l.outing_id=outing AND actor=ANY(l.people)
+      AND (topic='group_request_stopped')=(actor<>l.booker)
+      AND o.active AND o.ends_at>statement_timestamp() AND l.retired_by_request IS NULL
+      AND NOT EXISTS(SELECT FROM public.roam_parties p WHERE p.outing_id=l.outing_id AND p.request_id=l.id)
       AND NOT EXISTS(SELECT FROM public.roam_core_jobs c WHERE c.link=l.id AND c.operation<>source AND c.state IN ('queued','submitted')))
   WHEN topic='hosts_changed' THEN
     EXISTS(SELECT FROM public.roam_parties p
       LEFT JOIN public.roam_trip_links l ON l.id=p.request_id AND l.outing_id=p.outing_id AND l.booker=p.booker_id
       WHERE p.outing_id=outing AND p.request_id=request AND p.state='reconfirm' AND p.deadline>statement_timestamp()
+        AND p.checkpoint<revision
         AND actor=ANY(CASE WHEN l.id IS NULL THEN ARRAY[p.booker_id] ELSE l.people END))
   ELSE false END
 $$;
-REVOKE ALL ON FUNCTION public.roam_notice_addressed(text,uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.roam_notice_addressed(text,uuid,uuid,uuid,integer,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
--- The reader. Two places: who is addressed, and which topics an outing notice may carry.
+-- The reader. Two places: the new topics get past the membership check (their
+-- people may have no party and no approvals), and for them the outing notice is
+-- shown only while roam_notice_addressed says so. The old branch of the
+-- membership check cannot keep one alive (review N69).
 DO $patch$
 DECLARE body text; changed text;
  addressed constant text := 'AND (d.request_id IS NULL AND (actor=o.host_id OR actor=ANY(o.cohosts)) OR EXISTS (';
@@ -65,9 +90,14 @@ BEGIN
    RAISE EXCEPTION 'roam_activity_rows is not the text this draft was written against';
  END IF;
  changed:=replace(body,addressed,
-   'AND (public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,actor) OR d.request_id IS NULL AND (actor=o.host_id OR actor=ANY(o.cohosts)) OR EXISTS (');
+   'AND (public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,actor) OR d.request_id IS NULL AND (actor=o.host_id OR actor=ANY(o.cohosts)) OR EXISTS (');
  changed:=replace(changed,shown,shown||
-   $s$ WHEN 'hosts_changed' THEN true WHEN 'request_expired' THEN true WHEN 'request_revoked' THEN true WHEN 'request_review' THEN true WHEN 'group_request_stopped' THEN true$s$);
+   $s$ WHEN 'hosts_changed' THEN public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,actor)
+     WHEN 'request_expired' THEN public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,actor)
+     WHEN 'request_revoked' THEN public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,actor)
+     WHEN 'request_unfinished' THEN public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,actor)
+     WHEN 'request_review' THEN public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,actor)
+     WHEN 'group_request_stopped' THEN public.roam_notice_addressed(d.topic,d.request_id,d.outing,d.source,d.revision,actor)$s$);
  EXECUTE changed;
 END $patch$;
 
@@ -78,7 +108,7 @@ CREATE FUNCTION public.roam_notify_stopped(target uuid,reason text) RETURNS inte
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $stopped$
 DECLARE j public.roam_core_jobs; l public.roam_trip_links; o public.roam_occurrences; written integer;
 BEGIN
- IF reason IS NULL OR reason NOT IN ('expired','revoked','reconciliation') THEN RAISE EXCEPTION 'unknown_stop_reason'; END IF;
+ IF reason IS NULL OR reason NOT IN ('expired','revoked','reconciliation','unknown') THEN RAISE EXCEPTION 'unknown_stop_reason'; END IF;
  IF NOT EXISTS(SELECT FROM public.feature_flags WHERE flag='roam_activity_enabled' AND enabled) THEN RETURN 0; END IF;
  SELECT * INTO j FROM public.roam_core_jobs WHERE operation=target;
  IF NOT FOUND THEN RETURN 0; END IF;
@@ -87,7 +117,8 @@ BEGIN
  INSERT INTO public.roam_activity_deliveries(recipient,outing,topic,sender,source,source_kind,request_id,revision,sent)
  SELECT person,o.id,
    CASE WHEN person<>l.booker THEN 'group_request_stopped'
-        WHEN reason='expired' THEN 'request_expired' WHEN reason='revoked' THEN 'request_revoked' ELSE 'request_review' END,
+        WHEN reason='expired' THEN 'request_expired' WHEN reason='revoked' THEN 'request_revoked'
+        WHEN reason='unknown' THEN 'request_unfinished' ELSE 'request_review' END,
    l.booker,target,'roam_core_jobs',l.id,o.checkpoint,clock_timestamp()
  FROM unnest(l.people) person
  ON CONFLICT DO NOTHING;
@@ -96,20 +127,24 @@ BEGIN
 END $stopped$;
 REVOKE ALL ON FUNCTION public.roam_notify_stopped(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 
--- A request that is not paired with a payment. roam_end_unsubmitted (Codex's
--- fixture) is what ends it, and it leaves no receipt; a worker that reports
--- needs_review itself hands in its proof. KNOWN LIMIT, reported to Codex: a
--- worker that reports needs_review with an empty proof inside the 15 minutes is
--- read here as "revoked". The exact repair is one line in roam_end_unsubmitted's
--- callers (PERFORM public.roam_notify_stopped(operation, reason)), which is
--- Codex's file; then this trigger goes.
+-- A request that is not paired with a payment stores no reason (review N71).
+-- A job that left 'queued' for 'needs_review' without a receipt was ended by
+-- roam_end_unsubmitted (Codex's fixture) OR by a worker that was refused, which
+-- also leaves no receipt: the same coordinator renewed ends that way, with every
+-- approval still standing. So this trigger never says "revoked".
+--  * "expired" only when the 15 minutes are over AND no worker held the job:
+--    that is the claim function ending it before it leases it.
+--  * everything else is 'unknown': the neutral notice, which claims neither a
+--    reason nor that nothing was requested.
+-- The exact repair is Codex's: roam_end_unsubmitted is told why and passes it on
+-- (PERFORM public.roam_notify_stopped(operation, reason)); then this trigger goes.
 CREATE FUNCTION public.roam_notice_unsent_job() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $unsent$
 DECLARE enqueued timestamptz := (to_jsonb(NEW)->>'enqueued_at')::timestamptz;
 BEGIN
  IF EXISTS(SELECT FROM public.trail_mixed_recoveries m WHERE m.roam=NEW.operation) THEN RETURN NULL; END IF; -- the pair says why itself
  PERFORM public.roam_notify_stopped(NEW.operation,
-   CASE WHEN enqueued IS NULL OR enqueued+interval '15 minutes'<=clock_timestamp() THEN 'expired' ELSE 'revoked' END);
+   CASE WHEN OLD.lease IS NULL AND (enqueued IS NULL OR enqueued+interval '15 minutes'<=clock_timestamp()) THEN 'expired' ELSE 'unknown' END);
  RETURN NULL;
 END $unsent$;
 REVOKE ALL ON FUNCTION public.roam_notice_unsent_job() FROM PUBLIC,anon,authenticated,service_role;
@@ -143,11 +178,12 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $hosts$
 BEGIN
  IF NOT EXISTS(SELECT FROM public.feature_flags WHERE flag='roam_activity_enabled' AND enabled) THEN RETURN NULL; END IF;
  INSERT INTO public.roam_activity_deliveries(recipient,outing,topic,sender,source,source_kind,request_id,revision,sent)
- SELECT DISTINCT person,NEW.id,'hosts_changed',NEW.host_id,NEW.id,'roam_occurrences',p.request_id,NEW.checkpoint,clock_timestamp()
+ SELECT DISTINCT ON (person) person,NEW.id,'hosts_changed',NEW.host_id,NEW.id,'roam_occurrences',p.request_id,NEW.checkpoint,clock_timestamp()
  FROM public.roam_parties p
  LEFT JOIN public.roam_trip_links l ON l.id=p.request_id AND l.outing_id=p.outing_id AND l.booker=p.booker_id
  CROSS JOIN LATERAL unnest(CASE WHEN l.id IS NULL THEN ARRAY[p.booker_id] ELSE l.people END) person
  WHERE p.outing_id=NEW.id AND p.state='reconfirm' AND p.deadline>clock_timestamp() AND person<>NEW.host_id
+ ORDER BY person,p.request_id -- one row a person (review N75): a notice must never be able to refuse the host change itself
  ON CONFLICT (recipient,outing,topic,source_kind,sender,source)
  DO UPDATE SET revision=EXCLUDED.revision,sent=EXCLUDED.sent,request_id=EXCLUDED.request_id;
  RETURN NULL;

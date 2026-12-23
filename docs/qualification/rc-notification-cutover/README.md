@@ -848,15 +848,21 @@ any Roam activity topic today, and none is added here.
 |---|---|---|---|
 | `hosts_changed` | every member of an admitted group that must confirm again | Hosts changed: confirm again | The hosts of this outing changed. Everyone in your group must confirm again. The outing allows a limited time for this; after it your group is no longer on the outing. |
 | `request_expired` | the sender | Request not sent | Your request to join was not sent in time, so nothing was requested or charged. Send it again from your trip. |
-| `request_revoked` | the sender | Request stopped | The hosts or your trip's coordinator changed before your request was sent, so nothing was requested or charged. Everyone in your group needs to approve again. |
+| `request_revoked` | the sender, only where the reason is stored (a paired request) | Request stopped | The hosts or your trip's coordinator changed before your request was sent, so nothing was requested or charged. Everyone in your group needs to approve again. |
 | `request_review` | the sender | Request needs a check | Your request to join stopped part-way and we could not confirm how it ended. Do not send it again yet. Check the outing and your payment in your trip; if something is wrong, contact support. |
-| `group_request_stopped` | the other members, for all three reasons | Group request stopped | Your group's request to join this outing was stopped. The person who sent it can send it again. |
+| `request_unfinished` | the sender, where no reason is stored | Request not completed | Your request to join was not completed. Open the outing to see where it stands before you send it again. |
+| `group_request_stopped` | the other members, for every reason | Group request stopped | Your group's request to join this outing was stopped. Open the outing to see whether you need to approve again. |
 
 Files: `roam-notices-draft.sql` (this folder; installs on top of Codex's
 rehearsal fixtures and edits no migration and no fixture),
-`src/test/db/roamStopAndHostNotices.db.test.ts` (seven cases),
+`src/test/db/roamStopAndHostNotices.db.test.ts` (nine cases),
 `travel-buddy-standalone/app/roam/activity.tsx` and
 `src/features/roam/__tests__/roamActivityNotices.component.test.tsx`.
+
+When a notice ends (review N69, N72, N73): a stop notice is shown while the
+outing is on, the link is not retired, the request has no party and no other
+request of the link waits or was sent; the hosts notice is shown while the
+group still has to confirm that change. Nothing else keeps either alive.
 
 What a missed time to confirm does (read in 4233 and 4391, not run): the group's
 state counts as expired, it stops counting towards the outing's places, and
@@ -864,15 +870,24 @@ nothing has to run for that. Hence "no longer on the outing".
 
 Open, and said plainly:
 
-- No database has run the draft yet. The seven cases run only on GitHub.
+- No database has run the draft yet. The nine cases run only on GitHub.
 - The trigger for a PAIRED request (`trail_mixed_recoveries.stopped_for`) is
   written but not exercised: the test world has no pair. The three reasons are
   tested through the one writer it calls.
-- A request without a payment carries no stored reason. The draft reads "ran
-  out" from the 15 minutes and calls everything else "revoked"; a worker that
-  reports `needs_review` with an empty proof inside the 15 minutes would be read
-  as revoked. The exact repair is one call in Codex's `roam_end_unsubmitted`
-  callers. Reported to Codex through the reviewer.
+- A request without a payment carries no stored reason, and a refused worker
+  ends it the same way as a removed coordinator (review N71). The draft says
+  "not sent in time" only when the 15 minutes are over and no worker held the
+  job; every other case gets the neutral "Request not completed", which names
+  no reason and does not claim that nothing was requested. The exact repair is
+  Codex's: `roam_end_unsubmitted` is told why and passes it on.
+- A job that ends as `fenced` tells nobody (review N76).
+- No rollback script. A rollback removes, in this order: the rows with the six
+  new topics, the three triggers, their functions and `roam_notify_stopped`,
+  the two changes to `roam_activity_rows`, `roam_notice_addressed`, and only
+  then the old CHECK (review N77).
+- A member's own withdrawal that puts the group on hold is not driven by a
+  test; the rule that keeps the hosts notice away then is the one tested with a
+  moved meeting (review N72).
 - The line for changed hosts cannot name the time: the activity route returns
   no deadline for a notice. Naming it needs a change to the shared route.
 - "Nothing was requested or charged" rests on Codex's own rule for these two

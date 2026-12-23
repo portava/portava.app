@@ -34,10 +34,11 @@ const TEXTS: Array<[topic: string, label: string, line: RegExp]> = [
   ["request_expired", "Request not sent", /not sent in time, so nothing was requested or charged\. Send it again from your trip\./],
   ["request_revoked", "Request stopped", /changed before your request was sent, so nothing was requested or charged\. Everyone in your group needs to approve again\./],
   ["request_review", "Request needs a check", /Do not send it again yet\..*contact support\./],
-  ["group_request_stopped", "Group request stopped", /Your group's request to join this outing was stopped\. The person who sent it can send it again\./],
+  ["request_unfinished", "Request not completed", /^Your request to join was not completed\. Open the outing to see where it stands before you send it again\.$/],
+  ["group_request_stopped", "Group request stopped", /^Your group's request to join this outing was stopped\. Open the outing to see whether you need to approve again\.$/],
 ];
 
-it("shows a label and a line that says what to do for each of the five new notices", async () => {
+it("shows a label and a line that says what to do for each of the six new notices", async () => {
   request.mockResolvedValueOnce(listed(TEXTS.map(([topic]) => topic)));
   await render(<Activity />);
   for (const [, label, line] of TEXTS) {
@@ -60,3 +61,13 @@ it("keeps the earlier notices as they were (a label, no second line), and gives 
   expect(screen.getByText("Roam activity", { exact: true })).toBeTruthy();
   expect(screen.queryByText(/nothing was requested or charged|confirm again/)).toBeNull();
 });
+
+// Reviews N71 and N74: where the reason is not known, and for the other members of the group (who get one text for
+// every reason), the line claims no reason, no "nothing was requested", and nothing about sending again.
+it("the neutral notice and the members' notice claim nothing that is true for only some of the reasons", async () => {
+  request.mockResolvedValueOnce(listed(["request_unfinished", "group_request_stopped"]));
+  await render(<Activity />);
+  await screen.findByText("Request not completed");
+  expect(screen.queryByText(/nothing was requested|charged|hosts or your trip|can send it again|Everyone in your group/)).toBeNull();
+});
+
