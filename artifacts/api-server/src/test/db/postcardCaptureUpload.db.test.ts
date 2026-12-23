@@ -49,7 +49,7 @@ describe('postcard captures survive completion and recovery', {skip:PRESSED_SKIP
         return {data:{path},error:null};
       },
       list:async(folder:string)=>({data:[...bytes.entries()].filter(([path])=>path.startsWith(folder+'/')).map(([path,body])=>({name:path.slice(folder.length+1),metadata:{size:body.length},created_at:new Date().toISOString()})),error:null}),
-      remove:async(paths:string[])=>{paths.forEach(path=>bytes.delete(path));return {data:[],error:null};},
+      remove:async(paths:string[])=>{paths.forEach(path=>bytes.delete(path));return {data:paths.map(name=>({name})),error:null};},
     }) as ReturnType<typeof db.client.storage.from>;
     process.env.SUPABASE_URL='https://synthetic-postcard-storage.example.test';
     restoreDelivery=installMediaDeliveryFixture(read=>signedDownloads.push(read.path),(read,method)=>{

@@ -27,6 +27,7 @@
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/mediaPendingUploadRule.test.ts
  */
+import { OBJECT_MISSING } from "./helpers/storageAddress.js";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
@@ -50,7 +51,7 @@ const PATH = `${OWNER}/${POST}/${MEDIA}.mp4`;
 
 type Row = Record<string, unknown>;
 
-function world(opts: { reservedMinAgo: number; renewedMinAgo?: number; partMinAgo?: number; listFails?: boolean; holdAtClaim?: boolean }) {
+function world(opts: { reservedMinAgo: number; renewedMinAgo?: number; partMinAgo?: number; listFails?: boolean; omit?: string; holdAtClaim?: boolean }) {
   const rows: Row[] = [{
     id: MEDIA, user_id: OWNER, post_id: POST, storage_path: PATH, storage_bucket: "post-media",
     mime_type: "video/mp4", processing_status: "pending", moderation_status: "pending",
@@ -88,8 +89,15 @@ function world(opts: { reservedMinAgo: number; renewedMinAgo?: number; partMinAg
     return b;
   }
   const storage = {
+    getBucket: async (id: string) => ({ data: { id }, error: null }),
     from: () => ({
-      async remove(paths: string[]) { for (const p of paths) objects.delete(p); return { data: paths, error: null }; },
+      async remove(paths: string[]) {
+        const removed = paths.filter(p => p !== opts.omit && objects.delete(p));
+        return { data: removed.map(name => ({ name })), error: null };
+      },
+      async info(name: string) {
+        return objects.has(name) ? { data: { name }, error: null } : { data: null, error: OBJECT_MISSING };
+      },
       async list(folder: string) {
         if (opts.listFails) return { data: null, error: { message: "listing unavailable" } };
         const prefix = `${folder}/`;
@@ -125,6 +133,20 @@ async function pass(w: ReturnType<typeof world>) {
 }
 
 describe("the rule", () => {
+  for (const suffix of ["", ".feed.jpg", ".poster.jpg", ".parts/00000"]) {
+    it(`retains the cleanup row when Storage skips ${suffix || "the original"} and retries it`, async () => {
+      const omitted = PATH + suffix;
+      const opts = { reservedMinAgo: 600, partMinAgo: 500, omit: omitted };
+      const w = world(opts);
+      w.objects.set(omitted, new Date(NOW - 500 * MIN).toISOString());
+      const first = await pass(w);
+      assert.deepEqual([first.errors, first.swept, w.rows.length, w.objects.has(omitted)], [1, 0, 1, true]);
+      opts.omit = "";
+      const retry = await pass(w);
+      assert.deepEqual([retry.errors, retry.swept, w.rows.length, w.objects.size], [0, 1, 0, 0]);
+    });
+  }
+
   it("R1 — 61 minutes after reservation, nothing since: KEPT (its upload URL is still live)", async () => {
     const w = world({ reservedMinAgo: 61 });
     const r = await pass(w);

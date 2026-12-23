@@ -63,7 +63,8 @@ import { cleanupCancelledComposerUploads } from './CancelledComposerUploadCleanu
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ALLOWED_MEDIA_MIME } from "../../lib/mediaPipeline.js";
-import { removeTransportArtifacts, partsFolderFor, MAX_RESUMABLE_PARTS } from "../../lib/postcardMediaTransport.js";
+import { removeObjects } from "../../lib/media/objectRemoval.js";
+import { listParts, posterPathFor, partsFolderFor, MAX_RESUMABLE_PARTS } from "../../lib/postcardMediaTransport.js";
 import { logger as rootLogger } from "../../lib/logger.js";
 
 const moduleLogger = rootLogger.child({ service: "PendingUploadSweep" });
@@ -211,18 +212,20 @@ export async function sweepAbandonedPendingUploads(
         log.warn?.({ mediaId: row.id }, "pending-upload sweep: clean withdrawal unconfirmed — bytes retained");
         continue;
       }
-      // `remove` REPORTS failure in `{ error }`; a missing object is not one.
-      const { error: rmErr } = await bucket.remove([path, `${path}.feed.jpg`]);
-      if (rmErr) {
-        log.warn?.({ err: rmErr, mediaId: row.id, storagePath: path }, "pending-upload sweep: storage removal failed — row kept for retry");
+      // A successful removal can still skip an object. Keep the slot until
+      // every requested name has a receipt or a verified absence.
+      const listed = await listParts(bucket, path);
+      if (!listed.ok || listed.parts.length > MAX_RESUMABLE_PARTS ||
+          listed.parts.some(part => !/^\d{5}$/.test(part.name))) {
+        log.warn?.({ mediaId: row.id }, "pending-upload sweep: incomplete or unexpected part list — row kept");
         errors++;
         continue;
       }
-      // An abandoned resumable upload leaves its parts (and possibly a poster)
-      // beside the slot. Same rule: a failure keeps the row.
-      const { error: artErr } = await removeTransportArtifacts(bucket as any, path);
-      if (artErr) {
-        log.warn?.({ err: artErr, mediaId: row.id, storagePath: path }, "pending-upload sweep: transport artifact removal failed — row kept for retry");
+      const paths = [path, `${path}.feed.jpg`, posterPathFor(path),
+        ...listed.parts.map(part => `${partsFolderFor(path)}/${part.name}`)];
+      const removed = await removeObjects(sc, row.storage_bucket || PENDING_UPLOAD_BUCKET, paths);
+      if (removed.refused || removed.inDoubt.length) {
+        log.warn?.({ mediaId: row.id, outstanding: removed.inDoubt.length }, "pending-upload sweep: removal unconfirmed — row kept for retry");
         errors++;
         continue;
       }

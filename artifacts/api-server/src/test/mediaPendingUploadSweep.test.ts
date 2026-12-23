@@ -146,7 +146,7 @@ function client() {
         async remove(paths: string[]) {
           for (const p of paths) if (removeFailsFor.has(key(p))) return { data: null, error: { message: `remove refused: ${p}` } };
           for (const p of paths) objects.delete(key(p));
-          return { data: paths, error: null };
+          return { data: paths.map(name => ({ name })), error: null };
         },
         async list(folder: string) {
           const prefix = key(folder) + "/";
