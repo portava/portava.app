@@ -187,7 +187,7 @@ export default function BuddySafetyTools() {
         'The booking has been ended and your note recorded. No penalties apply when safety is the reason.',
         [{ text: 'OK', onPress: () => router.back() }],
       );
-    } else if (res.error === 'report_not_stored') { Alert.alert('Booking ended, report not sent', bookingErrorCopy(res.error), [{ text: 'Not now', style: 'cancel', onPress: () => router.back() }, { text: 'Send it again', onPress: () => { void handleEndBooking(reason, detail); } }]); } else {
+    } else if (res.error === 'report_not_stored' || res.error === 'exit_report_unconfirmed') { Alert.alert(res.error === 'exit_report_unconfirmed' ? 'Booking ended, report unconfirmed' : 'Booking ended, report not sent', bookingErrorCopy(res.error), [{ text: 'Not now', style: 'cancel', onPress: () => router.back() }, { text: 'Send it again', onPress: () => { void handleEndBooking(reason, detail); } }]); } else {
       Alert.alert('Could not end booking', bookingErrorCopy(res.error, 'Please try again.'));
     }
   }

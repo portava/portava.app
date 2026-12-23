@@ -36,7 +36,12 @@ jest.mock('../../../src/services/adminApi.ts', () => ({
   freshToken: async () => 'synthetic',
 }));
 
-import { endBookingEarly } from '../../../src/services/rentABuddy';
+const mockCurrent = jest.fn(() => true);
+jest.mock('../../../src/services/messagingOwnerRequest.ts', () => ({
+  ...jest.requireActual('../../../src/services/messagingOwnerRequest.ts'),
+  captureMessagingOwnerRequest: () => ({isCurrent: mockCurrent}),
+}));
+import { feelUnsafe, triggerEmergencyPhrase, endBookingEarly } from '../../../src/services/rentABuddy';
 import RentABuddyActive from '../active';
 import BuddySafetyTools from '../buddy-dashboard/safety';
 
@@ -56,6 +61,7 @@ const alerts = () => (Alert.alert as jest.Mock).mock.calls as Array<[string, str
 beforeEach(() => {
   jest.useFakeTimers();
   mockReplace.mockReset();
+  mockCurrent.mockReturnValue(true);
   exits = []; reasons = [];
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   global.fetch = (async (url: string, init?: RequestInit) => {
@@ -113,4 +119,64 @@ it('the Buddy reads the same, and the second try carries the same words', async 
   expect(alerts().at(-1)![0]).toBe('Booking ended early');
   expect(new Set(reasons).size).toBe(1);
   expect(reasons[2]).toMatch(/he followed me$/);
+});
+
+const unchecked: Answer = [503, { error:'degraded_unavailable', reason:'sign_in_unchecked', retryable:true }];
+
+it.each([
+  ['alert', () => feelUnsafe('bk-1')],
+  ['phrase', () => triggerEmergencyPhrase('bk-1')],
+  ['exit', () => endBookingEarly('bk-1', 'unsafe_behavior')],
+] as const)('retries the %s once with the same request only after a pre-action sign-in failure', async (_, send) => {
+  const sendMock = jest.fn().mockResolvedValue({ok:false, status:503, json:async () => unchecked[1]});
+  global.fetch = sendMock;
+  const pending = send();
+  await pass(2000);
+  expect(await pending).toMatchObject({ok:false});
+  expect(sendMock).toHaveBeenCalledTimes(2);
+  expect(sendMock.mock.calls[0]).toEqual(sendMock.mock.calls[1]);
+});
+
+it('recovers when the second sign-in succeeds', async () => {
+  exits = [unchecked, STORED];
+  const pending = endBookingEarly('bk-1', 'unsafe_behavior');
+  await pass(500);
+  expect(await pending).toMatchObject({ok:true});
+  expect(reasons).toHaveLength(2);
+});
+
+it('does not repeat an ambiguous 503', async () => {
+  exits = [[503, {error:'degraded_unavailable', retryable:true}], STORED];
+  const pending = endBookingEarly('bk-1', 'unsafe_behavior');
+  await pass(2000);
+  expect(await pending).toMatchObject({ok:false});
+  expect(reasons).toHaveLength(1);
+});
+
+it('cancels the retry after sign-out', async () => {
+  exits = [unchecked, STORED];
+  const pending = endBookingEarly('bk-1', 'unsafe_behavior');
+  await pass(100);
+  mockCurrent.mockReturnValue(false);
+  await pass(500);
+  expect(await pending).toMatchObject({ok:false});
+  expect(reasons).toHaveLength(1);
+});
+
+it('keeps a confirmed exit when the report retry has no clear answer', async () => {
+  exits = [LOST, [503, {error:'degraded_unavailable'}]];
+  const result = endBookingEarly('bk-1', 'unsafe_behavior');
+  await pass(1500);
+  expect(await result).toEqual({ok:false, error:'exit_report_unconfirmed'});
+  expect(reasons).toHaveLength(2);
+});
+
+it('does not send a report from a replacement account', async () => {
+  exits = [LOST, STORED];
+  const result = endBookingEarly('bk-1', 'unsafe_behavior');
+  await pass(100);
+  mockCurrent.mockReturnValue(false);
+  await pass(1500);
+  expect(await result).toMatchObject({ok:false, error:'report_not_stored'});
+  expect(reasons).toHaveLength(1);
 });

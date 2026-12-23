@@ -2250,10 +2250,10 @@ A THIRD class of refusal, beside the two `rentABuddyBookingErrors.ts` already ha
 | **actionable** | the person can clear this themselves | **persistent banner carrying the route, Book button LEFT ENABLED** |
 | genuine failure | something really broke | `Alert`, and "try again" is honest advice |
 
-- The registry: `travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:93#route: '/profile/verification'`,
-  read through `travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:104#export function bookingRefusalAction(`.
+- The registry: `travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:94#route: '/profile/verification'`,
+  read through `travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:105#export function bookingRefusalAction(`.
 - The three-way decision, which used to be two `if`s inside a screen and is now one function:
-  `travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:167#export function classifyBookingRefusal(`.
+  `travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:168#export function classifyBookingRefusal(`.
   Its ORDER is the behaviour — actionable must beat both of the others — and while it lived in a
   screen nothing could see that.
 - The checkout door: `travel-buddy-standalone/app/(rent-a-buddy)/checkout.tsx:450#router.push(actionableRefusal.action.route`,
@@ -3408,7 +3408,7 @@ And one client-side fail-open, in the same class:
 
 **Not moved, and why.** `TV-5b` stays **W**. Its §19.5 condition now holds: every age refusal the server
 sends is named on a client surface. Rent a Buddy checkout gives `age_requirement` a fourth, persistent
-`ineligible` class (`travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:202#export function isBookingIneligible(`).
+`ineligible` class (`travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:203#export function isBookingIneligible(`).
 The meetup screen and the circle-invite pane name `not_verified_adult`
 (`travel-buddy-standalone/src/lib/ageRefusal.ts:56#export function ageRefusalPresentation(`), and event
 refusals carry the server's own sentence through `json.message`. But §19.5 called that condition
@@ -4501,7 +4501,7 @@ exist. Two checkout defects nevertheless remain at this baseline:
   older `verification_required` understood by the client. The real booking service preserves the code,
   but the classifier answered it as a generic failure. It now offers the existing `/profile/verification`
   screen with copy that asks for a current check, without promising that one check lasts forever
-  (`travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:108#return BOOKING_REFUSAL_ACTIONS[code === 'identity_verification_required'`).
+  (`travel-buddy-standalone/src/services/rentABuddyBookingErrors.ts:109#return BOOKING_REFUSAL_ACTIONS[code === 'identity_verification_required'`).
 - The age-requirement banner existed, but Request Booking remained enabled. An earlier verification
   action also survived a later age refusal, outage, feature closure or successful booking. Submission
   now clears that stale action, and an age refusal disables and guards further submissions with the

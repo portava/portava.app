@@ -984,10 +984,24 @@ describe("D32-1 — a sensitive route checks now; an ordinary one keeps its 30 s
     });
   }
 
-  it("an ordinary route without a memory answers an outage as before", async () => {
-    setup((w) => { w.auth = OUTAGES[0]!; });
-    assert.equal((await callRequireUser(jwt({ exp: inSeconds(3600) }))).status, 401);
-  });
+  for (const outage of [...OUTAGES, "throws" as const]) {
+    it(`refuses an unverified safety request without signing out on ${typeof outage === "string" ? outage : outage.status}`, async () => {
+      const { w, client } = setup(world => { world.auth = outage; });
+      const token = jwt({ exp: inSeconds(3600) });
+      const s = sink();
+      const req = { ...reqWith(token), method:"POST", route:{path:"/rent-a-buddy/bookings/:bookingId/safety/feel-unsafe"} };
+      assert.equal(await requireUser(req as any, s.res), null);
+      assert.deepEqual([s.out.status, s.out.body.error, s.out.body.retryable], [503, "degraded_unavailable", true]);
+      assert.equal(s.out.body.reason, "sign_in_unchecked");
+      const stream = sink();
+      assert.equal(await requireUserFromToken(reqWith(token), stream.res, client, token), null);
+      assert.equal(stream.out.status, 503);
+      assert.equal((await sensitive(token)).status, 503);
+      w.auth = "ok";
+      assert.ok((await callRequireUser(token)).ok);
+      assert.equal(w.authCalls, 4);
+    });
+  }
 
   it("requireUserFromToken with \"current\" gives the same answers as a sensitive route", async () => {
     const cases: Array<[(w: World) => void, number]> = [

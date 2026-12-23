@@ -6,6 +6,7 @@
  * EXPO_PUBLIC_API_BASE_URL + Supabase Bearer token via authHeaders().
  */
 import { bookingFailureCode } from './rentABuddyBookingErrors.ts';
+import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { freshToken } from './adminApi.ts';
 import { cityCoordSpread } from '../lib/cityCoords.ts';
 import type { BuddyCancelledPayment, BuddyMoneyBack } from '../lib/buddyCancelledPayment.ts';
@@ -297,15 +298,26 @@ async function apiFetch<T>(
   includeTransportStatus=false,
 ): Promise<ApiResult<T>> {
   try {
+    const safety = opts.method === 'POST' && /^\/api\/rent-a-buddy\/bookings\/[^/]+\/safety\/(feel-unsafe|end-early|emergency-phrase)$/.test(path);
+    const owner = safety ? captureMessagingOwnerRequest() : null;
     const headers = await authHeaders();
     const url = `${apiBase()}${path}`;
+    if (owner && !owner.isCurrent()) return {ok:false, error:'unauthenticated'};
+    // Only the sign-in gate can confirm that no action ran. Never repeat a lost
+    // reply, an arbitrary 503 or a request from another sign-in.
+    const send = () => fetch(url, { ...opts, headers: { ...headers, ...(opts.headers as Record<string, string> | undefined) } });
     let res: Response;
-    try { res = await fetch(url, {
-      ...opts,
-      headers: { ...headers, ...(opts.headers as Record<string, string> | undefined) },
-    }); } catch (error) { return {ok:false,error:error instanceof Error?error.message:"network_error",...(includeTransportStatus?{transportFailed:true}:{})}; }
+    try { res = await send(); } catch (error) { return {ok:false,error:error instanceof Error?error.message:"network_error",...(includeTransportStatus?{transportFailed:true}:{})}; }
     if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
+      let body = await res.json().catch(() => ({}));
+      if (owner && headers.Authorization && res.status === 503 && body?.error === 'degraded_unavailable' &&
+          body.reason === 'sign_in_unchecked' && body.retryable === true) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        if (!owner.isCurrent()) return {ok:false, error:'unauthenticated'};
+        res = await send();
+        if (res.ok) return {ok:true, data:await res.json() as T};
+        body = await res.json().catch(() => ({}));
+      }
       return { ok: false, ...(includeTransportStatus?{httpStatus:res.status}:{}), error: bookingFailureCode(body, res.status), ...(typeof (body as any)?.gate === 'string' ? { gate: (body as any).gate as string } : {}), ...(typeof (body as any)?.reportStored === 'boolean' ? { reportStored: (body as any).reportStored as boolean } : {}) };
     }
     try { return { ok: true, data: await res.json() as T }; }
@@ -1090,9 +1102,19 @@ export async function feelUnsafe(bookingId: string, details?: string): Promise<A
 }
 
 export async function endBookingEarly(bookingId: string, reason?: string): Promise<ApiResult<{ ok: boolean }>> {
+  const owner = captureMessagingOwnerRequest();
   const press = () => apiFetch<{ ok: boolean }>(`/api/rent-a-buddy/bookings/${bookingId}/safety/end-early`, { method: 'POST', body: JSON.stringify({ reason }) });
   let r = await press(); // "report_not_stored" or `reportStored: false`: the session is over, but the report is not with the safety team
-  if (!r.ok && (r.error === 'report_not_stored' || r.reportStored === false)) { await new Promise((ok) => setTimeout(ok, 1500)); r = await press(); }
+  if (!r.ok && (r.error === 'report_not_stored' || r.reportStored === false) && owner) {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    if (owner.isCurrent()) {
+      r = await press();
+      // A failed report retry cannot undo the confirmed end of the session.
+      if (!r.ok && r.reportStored === undefined && r.error !== 'report_not_stored') {
+        return {ok:false, error:'exit_report_unconfirmed'};
+      }
+    }
+  }
   return r.ok || r.reportStored === undefined ? r : r.reportStored ? { ok: true, data: { ok: true } } : { ok: false, error: 'report_not_stored' };
 }
 

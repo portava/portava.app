@@ -358,7 +358,7 @@ export default function RentABuddyActive() {
       if (r.ok) {
         Alert.alert('Session ended', 'The session has been ended and our safety team can see why.');
         router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } });
-      } else if (r.error === 'report_not_stored') { const leave = () => router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } }); Alert.alert('Session ended, report not sent', bookingErrorCopy(r.error), [{ text: 'Not now', style: 'cancel', onPress: leave }, { text: 'Call emergency services', style: 'destructive', onPress: () => { void Linking.openURL('tel:112'); leave(); } }, { text: 'Send it again', onPress: () => { void choosePhraseOption(id); } }]); } else {
+      } else if (r.error === 'report_not_stored' || r.error === 'exit_report_unconfirmed') { const leave = () => router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } }); Alert.alert(r.error === 'exit_report_unconfirmed' ? 'Session ended, report unconfirmed' : 'Session ended, report not sent', bookingErrorCopy(r.error), [{ text: 'Not now', style: 'cancel', onPress: leave }, { text: 'Call emergency services', style: 'destructive', onPress: () => { void Linking.openURL('tel:112'); leave(); } }, { text: 'Send it again', onPress: () => { void choosePhraseOption(id); } }]); } else {
         Alert.alert('Could not end the session', 'Please call emergency services if you are in danger.', [
           { text: 'OK' },
           { text: 'Call emergency services', style: 'destructive', onPress: () => Linking.openURL('tel:112') },
@@ -539,8 +539,10 @@ export default function RentABuddyActive() {
                         ]);
                         const recorded = unsafeRes.status === 'fulfilled' && unsafeRes.value.ok;
                         const exit = exitRes.status === 'fulfilled' ? exitRes.value : null;
-                        const ended = exit?.ok || exit?.error === 'report_not_stored';
-                        const report = exit && !exit.ok && exit.error === 'report_not_stored' ? ' The separate exit report was not saved.' : '';
+                        const ended = exit?.ok || exit?.error === 'report_not_stored' || exit?.error === 'exit_report_unconfirmed';
+                        const report = !exit || exit.ok ? '' :
+                          exit.error === 'report_not_stored' ? ' The separate exit report was not saved.' :
+                          exit.error === 'exit_report_unconfirmed' ? ' We could not confirm delivery of the exit report.' : '';
                         Alert.alert(
                           recorded ? 'Safety alert recorded' : 'Safety alert not confirmed',
                           (ended ? 'This session has ended.' : 'We could not confirm that this session ended. It may still be active.') +

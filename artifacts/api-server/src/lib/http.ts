@@ -291,9 +291,9 @@ export async function requireUser(
   }
 
   const client = (_testClient ?? getServiceClient()!) as SupabaseClient;
-  const { data, error } = await verifiedBearerUser(client, token, freshness); // client.auth.getUser(token), remembered per lib/hotPathCache.ts (lib/accountStateGate.ts)
+  const { data, error } = await verifiedBearerUser(client, token, freshness, true); // client.auth.getUser(token), remembered per lib/hotPathCache.ts (lib/accountStateGate.ts)
   if (error || !data?.user) {
-    if (!sendSignInUnchecked(res, error, freshness)) sendTokenRefusal(res, error); // 503 when a current check got no answer; else 401 — or 403 `account_restricted` when the auth service refuses the token as banned
+    if (!sendSignInUnchecked(res, error)) sendTokenRefusal(res, error); // 503 when sign-in could not be checked; else 401 — or 403 `account_restricted` when the auth service refuses the token as banned
     return null;
   } if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token); sendError(res, "unauthenticated", REVOKED_DEVICE_MESSAGE); return null; } // §30A.7 T401: a revoked device's session (lib/deviceSessionGate.ts)
 

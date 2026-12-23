@@ -75,6 +75,7 @@ const GENERIC_BOOKING_ERROR =
 // the only fact that helps them. This class says what is missing AND where to
 // go and get it.
 const BOOKING_ACTIONABLE_COPY: Record<string, string> = {
+  exit_report_unconfirmed: 'Your session is over. We could not confirm whether the safety team received your report. You can send it again.',
   report_not_stored: 'Your session is over, but your report has not reached our safety team yet. Please send it again. If you are in danger, call emergency services.', handoff_review_required: 'Open the booking to review the remaining service and its price.',
   plan_consent_required: 'Open the service plan in this booking to review its dates and total.',
   verification_required:
