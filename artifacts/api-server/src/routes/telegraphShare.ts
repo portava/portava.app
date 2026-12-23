@@ -48,7 +48,7 @@ import {
   SHAREABLE_OBJECT_TYPES,
   type ShareRef,
 } from "../services/telegraph/shareables.js";
-import { msgTypeOf, type TelegraphObjectType } from "../services/telegraph/vocabulary.js";
+import { msgTypeOf, type TelegraphObjectType } from "../services/telegraph/vocabulary.js"; import { findEarlierShare } from "../services/telegraph/shareIdentity.js"; import { isIdempotencyConflict } from "../services/telegraphReliability.js"; // CB89
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { getServiceClient } from "../lib/supabase.js"; import { notifyNewMessage } from "../services/telegraph/messageNotifications.js"; // census-telegraph T256
 import {
@@ -120,8 +120,8 @@ router.post(
       sendThreadWriteRefusal(res, guard);
       return;
     }
-    const sc = client;
-
+    const sc = client; const again = () => findEarlierShare(sc, { threadId, senderId: user.id, clientId: req.body?.clientId, sent: buildPortavaObjectBody(objectType as TelegraphObjectType, objectId, caption ?? null) });
+    const earlier = await again(); if (earlier.kind === "found") { res.status(200).json(earlier.answer); return; } if (earlier.kind === "refused") { log.warn({ err: earlier.err, threadId, code: earlier.code }, "repeated share not answered"); sendError(res, earlier.code, earlier.message); return; } // CB89: the app repeats a share whose answer was lost under the same clientId, and gets the message that share wrote
     // §5.3, applied at the SEND end: you may only share what you can open.
     const shareable = shareableFor(sc, objectType as TelegraphObjectType, objectId, undefined, { log: req.log, conversationId: threadId });
     if (!shareable) {
@@ -164,11 +164,11 @@ router.post(
         // needs no migration; `subtype` names the family for renderers that
         // switch on it.
         msg_type: msgTypeOf("PORTAVA_OBJECT"),
-        subtype: objectType.toLowerCase(),
+        subtype: objectType.toLowerCase(), ...(earlier.key ? { idempotency_key: earlier.key } : {}),
       })
       .select("id, thread_id, sender_id, body, created_at, msg_type, subtype")
       .single();
-
+    if (msgErr && earlier.key && isIdempotencyConflict(msgErr)) { const won = await again(); if (won.kind === "found") { res.status(200).json(won.answer); return; } if (won.kind === "refused") { sendError(res, won.code, won.message); return; } } // CB89: two at once; the index lets one win, and the other is answered with it
     if (msgErr || !msg) {
       log.error({ err: msgErr, threadId }, "share message insert failed");
       sendError(res, "db_error", msgErr?.message ?? "Failed to share");

@@ -106,6 +106,41 @@ it('a reply that could not be delivered keeps the text and says why', async () =
   expect(screen.getByTestId('story-reply-input').props.value).toBe('hi');
 });
 
+describe('CB90: the answer comes when the story is no longer on the screen', () => {
+  const REFUSED = { ok: false, message: 'We could not check whether this chat is encrypted, so nothing was sent. Please try again.' };
+  let alert: jest.SpyInstance; let finish: (value: unknown) => void;
+  beforeEach(() => {
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    mockReply.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  });
+  afterEach(() => alert.mockRestore());
+  async function replyThen(leave: () => Promise<unknown>, result: unknown) {
+    await render(<StoryViewer visible feedUser={feedUser([story('s1'), story('s2')]) as never} onClose={() => {}} />);
+    await act(async () => { fireEvent.changeText(screen.getByTestId('story-reply-input'), 'hi'); });
+    await act(async () => { fireEvent.press(screen.getByTestId('story-reply-send')); });
+    await leave();
+    await act(async () => { finish(result); });
+  }
+  const close = () => screen.unmount();
+  const next = async () => { await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Next story' })); }); };
+
+  it.each([['the viewer was closed', close], ['the next story is shown', next]])('%s: the person hears once that the reply did not go out', async (_name, leave) => {
+    await replyThen(leave, REFUSED);
+    expect(alert.mock.calls).toEqual([['Could not send your reply', REFUSED.message]]);
+  });
+
+  it('CONTROL: with its story still on the screen, only the notice there says it', async () => {
+    await replyThen(async () => {}, REFUSED);
+    expect(await screen.findByText(REFUSED.message)).toBeTruthy();
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it.each([['another account is in use', { ok: false, message: 'Your sign-in changed.', ended: true }], ['it was sent', { ok: true, threadId: 't1' }]])('CONTROL: nothing is said when %s', async (_name, result) => {
+    await replyThen(close, result);
+    expect(alert).not.toHaveBeenCalled();
+  });
+});
+
 it('the owner sees no react/reply, and can save the story to a highlight', async () => {
   mockUserId = OWNER;
   mockSave.mockResolvedValue({ ok: true, highlightId: 'h1' });

@@ -160,7 +160,7 @@ it.each([false, true])('sends a canonical video as a typed reference or encrypte
   await fireEvent.press(ui.getByLabelText('Select Travel group 0'));
   await fireEvent.press(ui.getByText('Send'));
   if (encrypted) {expect(mockTyped).not.toHaveBeenCalled();expect(mockSend).toHaveBeenCalledWith('thread-0',url,{isE2ee:true,clientId:expect.any(String)});}
-  else {expect(mockTyped).toHaveBeenCalledWith('thread-0','MEDIA',id,null);expect(mockSend).not.toHaveBeenCalled();}
+  else {expect(mockTyped).toHaveBeenCalledWith('thread-0','MEDIA',id,null,{clientId:expect.any(String)});expect(mockSend).not.toHaveBeenCalled();}
 });
 
 it('does not send a withdrawn post into an already selected thread', async () => {

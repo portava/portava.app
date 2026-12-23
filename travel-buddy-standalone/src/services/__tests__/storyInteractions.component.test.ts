@@ -27,7 +27,7 @@
 const mockOpen = jest.fn();
 const mockSend = jest.fn();
 
-import { setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
+import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, seedObservedOwnerSession, observedOwnerAccessToken } from './observedOwnerSessionFixture.ts';
 jest.mock('../../lib/supabase.ts', () => require('./observedAuthStub.ts'));
 jest.mock('../apiToken.ts', () => ({
@@ -106,23 +106,59 @@ describe('reactToStory', () => {
   });
 });
 
+/** What the story route is given in place of the reply (CB88); today's server answers with what it stored. */
+const GATE = 'Private reply';
+
 /** GET /threads/:id/capabilities, which says whether the chat is encrypted. */
 const chat = (isE2ee: boolean | null) => ({ status: 200, json: { capabilities: {}, conversation: { isE2ee } } });
 
 describe('sendStoryReply', () => {
   it('gates on the story, then delivers into the direct thread', async () => {
-    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: 'Looks amazing' } });
+    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: GATE } });
     mockOpen.mockResolvedValue({ ok: true, data: { threadId: 't1', created: false } });
     responses.push(chat(false));
     mockSend.mockResolvedValue({ ok: true, data: { id: 'm1' } });
     const r = await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'Looks amazing' });
-    expect(calls[0]).toEqual({ url: `https://api.test/api/stories/${STORY}/reply`, method: 'POST', body: { message: 'Looks amazing' } });
-    expect(mockOpen).toHaveBeenCalledWith(OWNER);
+    expect(calls[0]).toEqual({ url: `https://api.test/api/stories/${STORY}/reply`, method: 'POST', body: { message: GATE } });
+    expect(mockOpen).toHaveBeenCalledWith(OWNER, expect.objectContaining({ ownerId: VIEWER })); // its own login, which a mute does not end
     expect(mockSend).toHaveBeenCalledTimes(1);
     expect(mockSend.mock.calls[0][0]).toBe('t1');
     expect(String(mockSend.mock.calls[0][1])).toContain('Looks amazing');
     expect(mockSend.mock.calls[0][2]?.isE2ee).toBeUndefined();
     expect(r).toEqual({ ok: true, threadId: 't1' });
+  });
+
+  it.each([['encrypted', chat(true)], ['unknown', 'throw' as const], ['plain', chat(false)]])(
+    'CB88: no request but the message itself carries the words, chat %s', async (_name, answer) => {
+      responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: GATE } }, answer);
+      mockOpen.mockResolvedValue({ ok: true, data: { threadId: 't1', created: false } });
+      mockSend.mockResolvedValue({ ok: true, data: { id: 'm1' } });
+      await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'Meet me at the old pier' });
+      expect(calls[0]!.url).toBe(`https://api.test/api/stories/${STORY}/reply`); // still the first request
+      expect((calls[0]!.body as { message: string }).message.trim().length).toBeGreaterThan(0); // today's server refuses an empty one
+      expect(JSON.stringify(calls)).not.toContain('old pier');
+      expect(mockSend.mock.calls.every(([, , options]) => _name === 'plain' || options.isE2ee === true)).toBe(true);
+      expect(mockSend).toHaveBeenCalledTimes(_name === 'unknown' ? 0 : 1);
+    });
+
+  it("CB91: the server's reason for a refusal is shown, and nobody is asked to try again", async () => {
+    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: GATE } }, chat(false));
+    mockOpen.mockResolvedValue({ ok: true, data: { threadId: 't1', created: false } });
+    mockSend.mockResolvedValue({ ok: false, data: null, errorKind: 'forbidden', retryable: false, message: 'This conversation is archived. New messages cannot be sent into it.' });
+    const r = await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' });
+    expect(r).toEqual({ ok: false, message: expect.stringMatching(/^This conversation is archived\. New messages cannot be sent into it\./) });
+    expect(!r.ok && r.message).not.toMatch(/try again/i);
+  });
+
+  it('CB90: a mute elsewhere does not drop the reply; only another account hears nothing', async () => {
+    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: GATE } }, chat(false));
+    mockOpen.mockImplementationOnce(async () => { invalidateDiscoveryCaches(); return { ok: true, data: { threadId: 't1' } }; });
+    mockSend.mockResolvedValue({ ok: true, data: { id: 'm1' } });
+    expect(await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' })).toEqual({ ok: true, threadId: 't1' });
+    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: GATE } });
+    mockOpen.mockImplementationOnce(async () => { signIn('other', 'other-session'); return { ok: true, data: { threadId: 't1' } }; });
+    expect(await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' })).toMatchObject({ ok: false, ended: true });
+    expect(mockSend).toHaveBeenCalledTimes(1);
   });
 
   it('a story the replier may no longer see stops before any message is sent', async () => {
@@ -134,7 +170,7 @@ describe('sendStoryReply', () => {
   });
 
   it('to an E2EE thread the reply goes out encrypted, and never as plain text first', async () => {
-    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: 'hi' } }, chat(true));
+    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: GATE } }, chat(true));
     mockOpen.mockResolvedValue({ ok: true, data: { threadId: 't1', created: false } });
     mockSend.mockResolvedValueOnce({ ok: true, data: { id: 'm1' } });
     const r = await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' });
@@ -145,21 +181,21 @@ describe('sendStoryReply', () => {
 
   it.each([['no answer', 'throw' as const], ['an answer without it', chat(null)]])(
     'nothing is sent while it is unknown whether the thread is E2EE: %s', async (_name, answer) => {
-      responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: 'hi' } }, answer);
+      responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: GATE } }, answer);
       mockOpen.mockResolvedValue({ ok: true, data: { threadId: 't1', created: false } });
       expect(await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' })).toMatchObject({ ok: false, message: expect.stringContaining('nothing was sent') });
       expect(mockSend).not.toHaveBeenCalled();
     });
 
   it('a reply that is stored for later is "not sent yet", never "try again"', async () => {
-    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: 'hi' } }, chat(false));
+    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: GATE } }, chat(false));
     mockOpen.mockResolvedValue({ ok: true, data: { threadId: 't1', created: false } });
     mockSend.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'network_unreachable', retryable: true });
     expect(await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' })).toMatchObject({ ok: true, threadId: 't1', waiting: { title: 'Not sent yet' } });
   });
 
   it('an encryption that cannot happen is reported, never downgraded', async () => {
-    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: 'hi' } }, chat(true));
+    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: GATE } }, chat(true));
     mockOpen.mockResolvedValue({ ok: true, data: { threadId: 't1', created: false } });
     mockSend.mockRejectedValueOnce(new Error('no device keys'));
     const r = await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' });
@@ -168,7 +204,7 @@ describe('sendStoryReply', () => {
   });
 
   it('a chat that cannot be opened is reported, not "sent"', async () => {
-    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: 'hi' } });
+    responses.push({ status: 201, json: { id: 'rep1', story_id: STORY, user_id: VIEWER, message: GATE } });
     mockOpen.mockResolvedValue({ ok: false, data: null, errorKind: 'forbidden', message: 'This person is not accepting messages' });
     const r = await sendStoryReply({ storyId: STORY, ownerId: OWNER, text: 'hi' });
     expect(r).toEqual({ ok: false, message: 'This person is not accepting messages' });

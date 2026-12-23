@@ -9,7 +9,9 @@
  *   1. The story route first. It is the gate: it re-checks, at send time, that
  *      the story is still active and still visible to the replier (block,
  *      audience, expiry). A story the replier can no longer see stops HERE,
- *      before anything reaches a chat.
+ *      before anything reaches a chat. It never gets the reply itself: the
+ *      server stores what it is given in plain text, and at this point nobody
+ *      knows yet whether the chat is encrypted (CB88).
  *   2. `openDirectThread(author)` — the one funnel every 1:1 entry point goes
  *      through, so the DM permission rules and new-thread E2EE negotiation
  *      apply exactly as they do everywhere else.
@@ -21,29 +23,35 @@
  * No server-side DM write was added: a second write path into threads would
  * skip the message-request and E2EE rules the send route already owns.
  */
-import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { captureMessagingLogin } from './messagingOwnerRequest.ts';
+import { currentAccountKey } from './observedOwnerSnapshot.ts';
 import { replyToStory } from './stories.ts';
 import { openDirectThread } from './messaging.ts'; import { sendSharedCard, type SharedCardSend } from '../features/telegraph/sharing/sendSharedCard.ts';
 
 /** `waiting`: stored on this device, not sent yet. The caller says so (tellNotSent); a second try would make a second reply. */
-export type StoryReplyResult = { ok: true; threadId: string; waiting?: Extract<SharedCardSend, { state: 'waiting' }> } | { ok: false; message: string };
+export type StoryReplyResult = { ok: true; threadId: string; waiting?: Extract<SharedCardSend, { state: 'waiting' }> } | { ok: false; message: string; /** Another account is in use now. It is told nothing. */ ended?: true };
 
 const REPLY_MAX = 1000;
+/** The story route wants a message. It gets this one for every reply; the words go to the chat alone. */
+const GATE_MESSAGE = 'Private reply';
 
 export async function sendStoryReply(input: { storyId: string; ownerId: string; text: string }): Promise<StoryReplyResult> {
   const text = input.text.trim();
   if (!text) return { ok: false, message: 'Write a reply first.' };
   if (text.length > REPLY_MAX) return { ok: false, message: `Replies can be up to ${REPLY_MAX} characters.` };
 
-  const changed = { ok: false as const, message: 'Your sign-in changed. Reopen Stories before replying.' };
-  const owner = captureMessagingOwnerRequest();
-  if (!owner?.isCurrent()) return changed;
-  const gated = await replyToStory(input.storyId, text, owner);
-  if (!owner.isCurrent()) return changed;
+  const account = currentAccountKey();
+  const changed = () => ({ ok: false as const, message: 'Your sign-in changed. Reopen Stories before replying.',
+    ...(currentAccountKey() === account ? {} : { ended: true as const }) });
+  // Ends with the login, not with a mute or "Not interested" elsewhere: the server checks the story itself.
+  const owner = captureMessagingLogin();
+  if (!owner?.isCurrent()) return changed();
+  const gated = await replyToStory(input.storyId, GATE_MESSAGE, owner);
+  if (!owner.isCurrent()) return changed();
   if (!gated.ok) return { ok: false, message: 'This story is no longer available to reply to.' };
 
-  const thread = await openDirectThread(input.ownerId);
-  if (!owner.isCurrent()) return changed;
+  const thread = await openDirectThread(input.ownerId, owner);
+  if (!owner.isCurrent()) return changed();
   if (!thread.ok || !thread.data?.threadId) {
     return { ok: false, message: (!thread.ok && thread.message) || 'Could not open a chat with this person. Please try again.' };
   }
@@ -53,7 +61,7 @@ export async function sendStoryReply(input: { storyId: string; ownerId: string; 
   const sent = await sendSharedCard(threadId, body, {});
   switch (sent.state) {
     case 'sent': return { ok: true, threadId };
-    case 'ended': return changed;
+    case 'ended': return changed();
     case 'waiting': return { ok: true, threadId, waiting: sent };
     default: return { ok: false, message: sent.message };
   }

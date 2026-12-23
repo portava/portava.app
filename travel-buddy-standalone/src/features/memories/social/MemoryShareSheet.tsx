@@ -19,7 +19,7 @@ import { PortavaSheet } from '../../../components/ui/PortavaSheet.tsx';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { prepareMemoryShare, type MemoryShareReference } from '../../../services/memorySocial.ts';
 import { getMyThreads, type ThreadSummary } from '../../../services/messaging.ts';
-import { shareObjectIntoThread } from '../../telegraph/sharing/shareApi.ts';
+import { shareObjectIntoThread } from '../../telegraph/sharing/shareApi.ts'; import { CHAT_NOT_CHECKED, chatIsEncrypted, sendSharedCard } from '../../telegraph/sharing/sendSharedCard.ts'; import { tellNotSent } from '../../telegraph/sharing/tellNotSent.ts';
 import { canonicalUrl } from '../../../constants/canonicalUrl.ts';
 
 type Phase =
@@ -122,13 +122,35 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
         await Share.share({ message: url, url });
         return;
       }
+      // The share route reads what it is given, so an encrypted chat gets an encrypted link or nothing.
+      const encrypted = await chatIsEncrypted(thread.id, thread.isE2ee);
+      if (!session.isCurrent()) return;
+      if (encrypted === null) {
+        Alert.alert(CHAT_NOT_CHECKED.title, CHAT_NOT_CHECKED.message);
+        return;
+      }
+      if (encrypted) {
+        if (!gate.share.public) {
+          Alert.alert("Couldn't share", 'This chat is encrypted. Only a public memory can be shared there, as a link. Nothing was sent.');
+          return;
+        }
+        const link = [note.trim(), canonicalUrl(gate.share.deepLink)].filter(Boolean).join('\n');
+        const sent = await sendSharedCard(thread.id, link, {}, { encrypted });
+        if (session.isCurrent() && (sent.state === 'sent' || sent.state === 'waiting')) {
+          close();
+          if (sent.state === 'sent') Alert.alert('Shared', `Memory link shared to ${threadLabel(thread)}.`);
+        }
+        if (sent.state !== 'sent') tellNotSent(sent, thread.id); // also after the sheet was closed
+        return;
+      }
       const result = await shareObjectIntoThread(thread.id, 'MEMORY', memoryId, note.trim() || null, {
         owner: detailSession(session), signal: session.signal, isCurrent: session.isCurrent,
       });
       if (!session.isCurrent()) return;
       close();
       if (result.ok) Alert.alert('Shared', `Memory shared to ${threadLabel(thread)}.`);
-      else Alert.alert('Sharing unconfirmed', 'Check the chat before trying again.');
+      else if (result.unconfirmed) Alert.alert('Sharing unconfirmed', 'Check the chat before trying again.');
+      else Alert.alert('Could not send', result.message ?? 'Nothing was sent. Please try again.');
     } catch {
       if (session.isCurrent()) Alert.alert('Could not open sharing', 'Please try again.');
     } finally {

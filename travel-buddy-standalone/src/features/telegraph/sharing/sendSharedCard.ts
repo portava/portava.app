@@ -4,6 +4,7 @@ import { E2eeSendBlockedError } from '../../../lib/e2ee/threadCrypto.ts';
 import { fetchConversationProjection } from '../conversation/conversationProjection.ts';
 import { shareObjectIntoThread } from './shareApi.ts';
 import type { MediaShareRef } from './canonicalMediaLink.ts';
+import { newShareAttempts, type ShareAttempts } from './shareAttempts.ts';
 import { CARD_REFUSED, CARD_REFUSED_MESSAGE, CARD_REFUSED_TITLE, tellRefusalMyself } from '../outbox/refusedCard.ts';
 
 export type SharedCardSend =
@@ -11,10 +12,12 @@ export type SharedCardSend =
   /** The account changed on the way. Whoever uses the phone now is told nothing. */
   | { state: 'ended' }
   /** Kept on this device; the open chat sends it again by itself (useThreadOutbox). Another try would make a second message. */
-  | { state: 'waiting'; title: string; message: string }
-  | { state: 'refused' | 'failed'; title: string; message: string };
+  | { state: 'waiting'; title: string; message: string; /** That chat is on the screen already. */ chatOpen?: true }
+  /** 'unconfirmed': it may have arrived, so nobody is told to send it again without looking. */
+  | { state: 'refused' | 'failed' | 'unconfirmed'; title: string; message: string };
 
 const FAILED = { state: 'failed', title: 'Could not send', message: 'Something went wrong. Please try again.' } as const;
+const UNCONFIRMED = { state: 'unconfirmed', title: 'Not confirmed', message: 'We could not confirm it. Look in the chat before sending again.' } as const;
 /** Nothing may leave the phone before it is known whether the chat is encrypted. */
 export const CHAT_NOT_CHECKED = { ...FAILED, message: 'We could not check whether this chat is encrypted, so nothing was sent. Please try again.' } as const;
 const NOT_IN_ENCRYPTED = { state: 'refused', title: CARD_REFUSED_TITLE, message: "This chat is encrypted, and this can't be shared there yet. Nothing was sent." } as const;
@@ -26,7 +29,17 @@ function waitingCard(result: MsgResult<unknown>, chatOpen: boolean): SharedCardS
     : result.errorKind === 'rate_limited' ? ['You are sending too fast.', seconds > 60 ? `in about ${Math.ceil(seconds / 60)} min` : 'in a minute']
     : ['Portava could not send it right now.', 'in a little while'];
   const next = chatOpen ? `Keep this chat open and it will try again ${when}.` : `Open the chat ${when} and it will try again.`;
-  return { state: 'waiting', title: 'Not sent yet', message: `${cause} It is saved on this device. ${next} You don't need to share it again.` };
+  return { state: 'waiting', title: 'Not sent yet', message: `${cause} It is saved on this device. ${next} You don't need to share it again.`, ...(chatOpen ? { chatOpen: true as const } : {}) };
+}
+
+/**
+ * The server said no for good, and why. Trying again changes nothing, so the
+ * words do not ask for it. The entry stays in the chat as a failed message;
+ * the person can remove it there, or send it once the reason is gone.
+ */
+function refusedByServer(result: MsgResult<unknown>): SharedCardSend | null {
+  const why = (result.refused || result.errorKind === 'forbidden') && result.message && !/^API \d+$/.test(result.message) ? result.message : null;
+  return why ? { state: 'refused', title: 'Could not send', message: `${why.replace(/[^.!?]$/, '$&.')} It stays in the chat as a message that was not sent.` } : null;
 }
 
 /** What the caller already knows wins; otherwise the server is asked. Null: no answer, so do not send. */
@@ -83,7 +96,7 @@ export async function sendSharedCard(
     leaveToChat();
     if (result.ok) return { state: 'sent' };
     return result.retryable || result.held || result.errorKind === 'network_unreachable'
-      ? waitingCard(result, typeof chatOpen === 'function' ? chatOpen() : chatOpen) : FAILED;
+      ? waitingCard(result, typeof chatOpen === 'function' ? chatOpen() : chatOpen) : refusedByServer(result) ?? FAILED;
   } catch (error) {
     leaveToChat();
     if (ended()) return { state: 'ended' };
@@ -92,12 +105,24 @@ export async function sendSharedCard(
   }
 }
 
-/** A post or video as a typed reference. It goes straight to the server and is never stored here, so another try is right. */
-export async function sendSharedReference(threadId: string, { objectType, objectId }: MediaShareRef, note: string | null): Promise<SharedCardSend> {
+/**
+ * A post or video as a typed reference. It goes straight to the server and is
+ * never stored here. When the answer is lost the message may be in the chat, so
+ * that is said, and a repetition carries the same id: a server that knows it
+ * writes no second message, and an older one is the reason to look first.
+ */
+export async function sendSharedReference(
+  threadId: string, { objectType, objectId }: MediaShareRef, note: string | null, attempts: ShareAttempts = newShareAttempts(),
+): Promise<SharedCardSend> {
   const account = currentAccountKey();
   // As above: a mute that completes meanwhile must not make a stored share look like a failed one.
   const owner = captureObservedOwnerSnapshot({ loginOnly: true });
-  const sent = await shareObjectIntoThread(threadId, objectType, objectId, note, ...(owner ? [{ owner }] : []));
+  const attempt = attempts.of(threadId, objectType, objectId, note);
+  const sent = await shareObjectIntoThread(threadId, objectType, objectId, note, { ...(owner ? { owner } : {}), clientId: attempt.clientId });
   if (currentAccountKey() !== account) return { state: 'ended' };
-  return sent.ok ? { state: 'sent' } : FAILED;
+  if (sent.ok) return { state: 'sent' };
+  // A refused repetition says nothing about the first try, whose answer was lost.
+  if (sent.unconfirmed) attempt.unconfirmed = true;
+  if (attempt.unconfirmed) return UNCONFIRMED;
+  return sent.message ? { state: 'refused', title: 'Could not send', message: sent.message } : FAILED;
 }

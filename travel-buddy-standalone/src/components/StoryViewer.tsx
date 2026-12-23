@@ -387,6 +387,11 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
     try {
       const res = await sendStoryReply({ storyId, ownerId: feedUser.userId, text: replyText.trim() }); const waiting = res.ok ? res.waiting : undefined;
       if (waiting && res.ok) tellNotSent(waiting, res.threadId, () => { if (!closed.current) closeNow(); }); // also after the viewer was closed
+      // A reply that did not go out is said here only while its story is still on the screen.
+      if (!res.ok && !res.ended && (!mounted.current || closed.current || liveRef.current[posRef.current]?.id !== storyId)) {
+        tellNotSent({ state: 'failed', title: 'Could not send your reply', message: res.message }, '');
+        return;
+      }
       if (!mounted.current) return;
       if (res.ok) {
         setDrafts(previous => {

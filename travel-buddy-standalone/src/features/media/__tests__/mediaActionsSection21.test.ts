@@ -388,7 +388,7 @@ test('rail: Telegraph share sends an object reference; Save Route / plan / invit
   assert.match(panels, /applyCompiledPlan\(plan, tripId, \(id, item\) => createPlanItem\(id, item, request.context\), request.current\)/);
   const share = read('components/ShareSheet.tsx');
   assert.match(share, /const reference = telegraphObject \?\?/);
-  assert.match(share, /if \(reference\) return sendSharedReference\(threadId, reference, note \|\| null\)/); assert.match(read('features/telegraph/sharing/sendSharedCard.ts'), /sent = await shareObjectIntoThread\(threadId, objectType, objectId, note,/);
+  assert.match(share, /if \(reference\) return sendSharedReference\(threadId, reference, note \|\| null, opening\.attempts\)/); assert.match(read('features/telegraph/sharing/sendSharedCard.ts'), /sent = await shareObjectIntoThread\(threadId, objectType, objectId, note,/);
   assert.match(share, /const msgRes = await sendToChat\(threadId,/, 'a newly opened direct message uses the reference dispatcher');
   assert.match(share, /const res = await sendToChat\(selectedId, thread\.isE2ee, source\)/, 'an existing thread uses the same dispatcher');
 });

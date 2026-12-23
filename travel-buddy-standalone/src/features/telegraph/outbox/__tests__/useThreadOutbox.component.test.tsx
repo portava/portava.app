@@ -104,6 +104,28 @@ it('leaving while the message after the card is still on its way loses nothing: 
   isCurrent.mockRestore(); invalidate.mockRestore();
 });
 
+it('a message the server took after the chat was left is not sent again, and nothing new goes out from a chat that is closed', async () => {
+  entries = [waiting('first', null), { ...waiting('second', null), createdAt: '2027-01-01T00:00:01.000Z' }];
+  let finish!: (value: unknown) => void;
+  let live = true;
+  const isCurrent = jest.spyOn(mockOwner, 'isCurrent').mockImplementation(() => live);
+  const invalidate = jest.spyOn(mockOwner, 'invalidate').mockImplementation(() => { live = false; return undefined; });
+  mockPost.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; })).mockResolvedValue({ ok: true, data: { id: 'server-2' } });
+  const left = await open();
+  await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+  await left.view.unmount();
+  await act(async () => { finish({ ok: true, data: { id: 'server-1' } }); });
+  expect(entries.map((entry) => entry.clientId)).toEqual(['second']);
+  expect(mockPost).toHaveBeenCalledTimes(1);
+  expect(left.calls.replayed).not.toHaveBeenCalled();
+  live = true;
+  const back = await open();
+  await waitFor(() => expect(back.calls.replayed).toHaveBeenCalledTimes(1));
+  expect(mockPost.mock.calls.map(([entry]) => entry.clientId)).toEqual(['first', 'second']);
+  await back.view.unmount();
+  isCurrent.mockRestore(); invalidate.mockRestore();
+});
+
 it('CONTROL: an entry of an older app version, blocked without a reason, still loads as a failed message', async () => {
   entries = [blocked('old')];
   const { calls, view } = await open();

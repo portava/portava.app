@@ -15,11 +15,14 @@ export function useThreadOutbox(threadId: string | null, ownerId: string | null 
     let login: MessagingOwnerRequest | null = null;
     const currentLogin = () => { if (!login?.isCurrent()) login = captureMessagingLogin(); return login?.ownerId === ownerId ? login : null; };
     let running = false;
+    // Leaving ends what is shown and what is sent next, never the login: the request on its way still
+    // has to record its answer, or a message the server has is sent again on the next visit.
+    let open = true;
     let shown: string[] = [];
     /** Makes the chat show what this device still holds, and returns that. */
     const show = async (owner: MessagingOwnerRequest) => {
       const entries = await messageOutbox.pending(owner, threadId);
-      if (!owner.isCurrent()) return [];
+      if (!open || !owner.isCurrent()) return [];
       const refused = entries.filter(isRefusedCard);
       const waiting = entries.filter((entry) => !isRefusedCard(entry));
       // A row whose entry is gone was taken back elsewhere, unless the server has the message.
@@ -34,24 +37,24 @@ export function useThreadOutbox(threadId: string | null, ownerId: string | null 
       return waiting;
     };
     const recover = async () => {
-      if (running || AppState.currentState !== 'active') return;
+      if (!open || running || AppState.currentState !== 'active') return;
       const owner = currentLogin(); if (!owner) return;
       running = true;
       try {
         const waiting = await show(owner);
         if (!owner.isCurrent() || !waiting.some((entry) => entry.state !== 'blocked' && entry.nextAttemptAt <= Date.now())) return;
-        const count = await messageOutbox.replay(owner, (entry, signal) => postOutboxEntry(entry, owner, signal), threadId);
-        if (!owner.isCurrent()) return;
+        const count = await messageOutbox.replay(owner, (entry, signal) => postOutboxEntry(entry, owner, signal), threadId, () => open);
+        if (!open || !owner.isCurrent()) return;
         if (count > 0) callbacks.current.replayed();
         // Also covers a request this replay only joined: its outcome is in the store.
         await show(owner);
       } catch {
-        if (owner.isCurrent()) callbacks.current.failed('Pending messages could not be restored from secure storage. Retry when this device is unlocked.');
+        if (open && owner.isCurrent()) callbacks.current.failed('Pending messages could not be restored from secure storage. Retry when this device is unlocked.');
       } finally { running = false; }
     };
     void recover();
     const timer = setInterval(() => void recover(), 10_000);
     const app = AppState.addEventListener('change', (state) => { if (state === 'active') void recover(); });
-    return () => { login?.invalidate(); clearInterval(timer); app.remove(); };
+    return () => { open = false; clearInterval(timer); app.remove(); };
   }, [threadId, ownerId]);
 }

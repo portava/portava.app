@@ -33,7 +33,7 @@ import { color, space, radius, type as t, avatar, icon } from '../theme/tokens.t
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { getMyThreads, openDirectThread } from '../services/messaging.ts';
 import type { ThreadSummary } from '../services/messaging.ts';
-import { sendSharedCard } from '../features/telegraph/sharing/sendSharedCard.ts'; import { tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts'; import { encryptedShareText } from '../features/telegraph/sharing/encryptedShareText.ts'; import { chatShareRef } from '../features/telegraph/sharing/shareApi.ts';
+import { sendSharedCard } from '../features/telegraph/sharing/sendSharedCard.ts'; import { tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts'; import { encryptedShareText } from '../features/telegraph/sharing/encryptedShareText.ts'; import { chatShareRef } from '../features/telegraph/sharing/shareApi.ts'; import { useShareOpening } from '../features/telegraph/sharing/useShareOpening.ts';
 import { searchUsers } from '../services/follows.ts';
 import type { TravelerSearchResult } from '../services/follows.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
@@ -138,6 +138,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
   const [userSearchFailed, setUserSearchFailed] = useState(false);
   const accountEpoch = useInputAccountEpoch();
   const context = useMemo(() => ({ active: false, scope: currentDiscoveryScope() }), [visible, accountEpoch, item?.sourceId, item?.sourceType]);
+  const opening = useShareOpening(visible, item && `${item.sourceType}:${item.sourceId}`);
   const currentContext = useRef(context);
   const scheduler = useMemo(createInputRequestScheduler, []);
   const actionVersionRef = useRef(0);
@@ -159,8 +160,13 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
   }
 
   function handleClose() {
-    if (!isCurrent()) return;
-    context.active = false;
+    if (isCurrent()) closeOpening();
+  }
+
+  /** Also from a send that began before Discovery changed, as long as it is still this opening. */
+  function closeOpening() {
+    opening.close();
+    currentContext.current.active = false;
     resetSearch();
     setThreads([]);
     onClose();
@@ -171,10 +177,17 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
     const isCurrentHydration = () => active && isCurrent();
     currentContext.current = context;
     context.active = visible;
-    resetSearch();
-    setCaption('');
-    setThreads([]);
-    setLoadingThreads(visible);
+    // Only Discovery changed while a share is on its way: the sheet waits for the answer with its choice intact.
+    if (opening.isSending()) {
+      setUserResults([]);
+      setSearchingUsers(false);
+      findPeople(threadSearch); // who may be found can have changed
+    } else {
+      resetSearch();
+      setCaption('');
+      setThreads([]);
+      setLoadingThreads(visible);
+    }
     if (visible) {
       getMyThreads()
         .then((res) => {
@@ -191,9 +204,14 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
   }, [context]);
 
   function handleSearchChange(text: string) {
-    if (!isCurrent()) return;
+    // A new search would unlock Send while the first message is still on its way.
+    if (!isCurrent() || sendingRef.current) return;
     resetSearch();
     setThreadSearch(text);
+    findPeople(text);
+  }
+
+  function findPeople(text: string) {
     if (!text.trim()) return;
     setSearchingUsers(true);
     scheduler.schedule(async (request) => {
@@ -235,9 +253,13 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
     if (!item || !isCurrentAction() || sendingRef.current || !userResults.includes(user)) return;
     sendingRef.current = true;
     setSending(true);
+    const endSend = opening.beginSend();
     try {
       const threadRes = await openDirectThread(user.id);
-      if (!isCurrentAction()) return;
+      if (!isCurrentAction()) {
+        if (opening.stillHere() && !isCurrentDiscoveryScope(context.scope)) Alert.alert('Could not send', 'Nothing was sent. Please try again.');
+        return;
+      }
       if (!threadRes.ok || !threadRes.data) {
         Alert.alert('Could not send', 'Could not open a chat with this user. Please try again.');
         return;
@@ -255,14 +277,14 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         caption: caption.trim() || undefined,
       };
       const sent = await sendSharedCard(threadId, JSON.stringify(payload), { msgType: 'system', subtype: 'discovery_card' }, forChat(threadId, payload));
-      const here = isCurrentAction();
-      if (here && (sent.state === 'sent' || sent.state === 'waiting')) handleClose();
+      const here = opening.stillHere();
+      if (here && (sent.state === 'sent' || sent.state === 'waiting')) closeOpening();
       if (sent.state !== 'sent') tellNotSent(sent, threadId); // also after the sheet was closed
       else if (here) Alert.alert('Sent!', 'Discovery place shared to your chat.');
     } catch {
-      if (isCurrentAction()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.stillHere()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
     } finally {
-      if (isCurrentAction()) {
+      if (endSend()) {
         sendingRef.current = false;
         setSending(false);
       }
@@ -288,6 +310,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
     if (!selectedId || !item || !isCurrentAction() || sendingRef.current || !threads.some(thread => thread.id === selectedId)) return;
     sendingRef.current = true;
     setSending(true);
+    const endSend = opening.beginSend();
     try {
       const payload = {
         sourceId: item.sourceId,
@@ -301,14 +324,14 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         caption: caption.trim() || undefined,
       };
       const sent = await sendSharedCard(selectedId, JSON.stringify(payload), { msgType: 'system', subtype: 'discovery_card' }, forChat(selectedId, payload));
-      const here = isCurrentAction();
-      if (here && (sent.state === 'sent' || sent.state === 'waiting')) handleClose();
+      const here = opening.stillHere();
+      if (here && (sent.state === 'sent' || sent.state === 'waiting')) closeOpening();
       if (sent.state !== 'sent') tellNotSent(sent, selectedId); // also after the sheet was closed
       else if (here) Alert.alert('Sent!', 'Discovery place shared to your chat.');
     } catch {
-      if (isCurrentAction()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.stillHere()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
     } finally {
-      if (isCurrentAction()) {
+      if (endSend()) {
         sendingRef.current = false;
         setSending(false);
       }
@@ -372,6 +395,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
             placeholderTextColor={color.faint}
             value={threadSearch}
             onChangeText={handleSearchChange}
+            editable={!sending}
             autoCorrect={false}
             autoCapitalize="none"
             returnKeyType="search"

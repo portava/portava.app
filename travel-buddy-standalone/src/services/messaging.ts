@@ -18,7 +18,7 @@ import { messageOutbox } from '../features/telegraph/outbox/runtime.ts';
 import type { OutboxEntry } from '../features/telegraph/outbox/types.ts';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { safeHistoryRow, safeInboxRow } from '../features/telegraph/sharing/historyVisibility.ts';
-import { captureMessagingOwnerRequest, messagingOwnerToken, assertMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { captureMessagingLogin, captureMessagingOwnerRequest, messagingOwnerToken, assertMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { telegraphIndexHeaders } from '../features/telegraph/negotiation/clientCapabilities.ts';
 import { freshToken as freshApiToken, isCurrentSessionToken } from './apiToken.ts'; import { noteTelegraphRequest } from '../features/telegraph/connection/connectionMonitor.ts'; import { networkDurationMs } from '../features/telegraph/connection/bandwidthSignal.ts'; import { telegraphReadHeaders, type TelegraphReadSurface } from '../features/telegraph/negotiation/clientCapabilities.ts'; // §30A.15: every answer (or none) feeds the connection banner; §17.4: the network share · T431: the §30A.16 capability headers
 
@@ -272,7 +272,7 @@ export interface MsgResult<T> {
   data: T | null;
   errorKind?: MsgErrorKind;
   retryable?: boolean;
-  message?: string; /** The server's own reason code, when it sent one. */ reason?: string; /** Seconds the server asked the client to wait (HTTP 429 `Retry-After`); null when it gave none. */ retryAfterSeconds?: number | null; /** Set by the outbox: the message is still stored here and goes out later. */ held?: boolean;
+  message?: string; /** The server's own reason code, when it sent one. */ reason?: string; /** The server said no for good, whatever its code: `message` is its reason. */ refused?: true; /** Seconds the server asked the client to wait (HTTP 429 `Retry-After`); null when it gave none. */ retryAfterSeconds?: number | null; /** Set by the outbox: the message is still stored here and goes out later. */ held?: boolean;
 }
 
 function apiBase(): string {
@@ -291,7 +291,7 @@ function mapApiError<T>(status: number, body: any, retryAfter?: string | null): 
     data: null,
     errorKind: known.includes(code) ? code : 'db_error',
     retryable: status >= 500 || status === 429,
-    message: body?.message ?? `API ${status}`, ...(typeof body?.reason === 'string' ? { reason: body.reason } : {}), ...(code === 'rate_limited' ? { retryAfterSeconds: parseRetryAfterSeconds(retryAfter) } : {}),
+    message: body?.message ?? `API ${status}`, ...(body?.message && (status === 403 || code as string === 'feature_disabled') ? { refused: true as const } : {}), ...(typeof body?.reason === 'string' ? { reason: body.reason } : {}), ...(code === 'rate_limited' ? { retryAfterSeconds: parseRetryAfterSeconds(retryAfter) } : {}),
   };
 }
 
@@ -875,13 +875,13 @@ export async function reportMessage(
  * Returns { threadId, created } on success.
  */
 export async function openDirectThread(
-  userId: string,
+  userId: string, asked: MessagingOwnerRequest | null = captureMessagingOwnerRequest(), // whose wish this is; a caller that outlives a mute passes its login
 ): Promise<MsgResult<{ threadId: string; created: boolean }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const owner = captureMessagingOwnerRequest();
-  if (!owner) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  const owner = captureMessagingLogin(); // from here on a mute elsewhere ends nothing: a chat the server just made would stay unencrypted for good
+  if (!owner || !asked) return { ok: false, data: null, errorKind: 'unauthenticated' };
   const token = await messagingOwnerToken(owner);
-  if (!token || !owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
+  if (!token || !owner.isCurrent() || !asked.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
   try {
     const res = await fetch(`${apiBase()}/api/users/${encodeURIComponent(userId)}/open-thread`, {
       method: 'POST',

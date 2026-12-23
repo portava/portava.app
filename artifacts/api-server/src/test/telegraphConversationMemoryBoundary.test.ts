@@ -1660,3 +1660,62 @@ it("T366 detects a Compass memory commit fed by conversation history", () => {
   assert.deepEqual(crossings[0]!.reads, ["messages"]);
   assert.deepEqual(crossings[0]!.creates, ["rpc:compass_commit_memory"]);
 });
+
+/**
+ * CB94 — the pin of the StoryViewer entry in REVIEWED_CLIENT_JSX_NON_FLOWS. Its argument: saveToHighlight gets the
+ * story id alone, from the owner's own press, and the viewer reads nothing of a chat but one yes or no. The entry
+ * covers the whole unit, so this names everything else that would make it untrue. Empty = the argument holds.
+ */
+function storyViewerProblems(viewer: string, service: string, card: string): string[] {
+  const out: string[] = [];
+  const code = stripComments(viewer);
+  const units = codeUnits(code);
+  const session = units.find((u) => u.declares.includes("StorySession"))?.code ?? "";
+  const uses = (text: string, name: string) => text.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0;
+  const saves = callArguments(code, "saveToHighlight");
+  if (JSON.stringify(saves) !== JSON.stringify([["storyId"]])) out.push(`saveToHighlight is called with ${JSON.stringify(saves)}`);
+  // One import and one call: no alias, no reference handed to something else.
+  if (uses(code, "saveToHighlight") !== 2) out.push("saveToHighlight is referred to other than by its import and its one call");
+  const save = /async function saveCurrentToHighlight\(\) \{([\s\S]*?)\n {2}\}/.exec(session)?.[1] ?? "";
+  if (!/const storyId = current\.id;[\s\S]*await saveToHighlight\(storyId\)/.test(save) || uses(save, "storyId") !== 6) out.push("the saved id is not simply the id of the story on the screen");
+  if (uses(code, "saveCurrentToHighlight") !== 2 || !/onPress=\{(?:\(\) => \{ void saveCurrentToHighlight\(\); \}|\(\) => void saveCurrentToHighlight\(\)|saveCurrentToHighlight)\}/.test(session)) out.push("the save does not come from one press");
+  // The conversation side: these two modules and these two names, and nothing that lists or opens a chat's messages.
+  const chat = moduleLinks(code, (spec) => spec).imports.filter((i) => /messag|telegraph|conversation|thread|chat|storyReply/i.test(i.target ?? ""))
+    .flatMap((i) => i.namespace ? [`* as ${i.namespace}`] : i.bindings.map((b) => b.exported)).sort();
+  if (JSON.stringify(chat) !== JSON.stringify(["sendStoryReply", "tellNotSent"])) out.push(`the viewer takes ${chat.join(", ")} from the conversation side`);
+  const reply = codeUnits(stripComments(service)).find((u) => u.declares.includes("saveToHighlight"))?.code ?? "";
+  if (!/function saveToHighlight\(storyId: string\)/.test(reply) || !/method: 'POST', body: \{\}/.test(reply)) out.push("saveToHighlight takes or sends more than the story id");
+  if (!/export async function chatIsEncrypted\([^)]*\): Promise<boolean \| null> \{/.test(stripComments(card))) out.push("chatIsEncrypted answers more than yes, no or unknown");
+  return out;
+}
+
+describe("T366 CB94 — PIN for the reviewed StoryViewer unit: a Highlight gets the story id and nothing of a chat", () => {
+  const read = (file: string) => readFileSync(join(CLIENT, file), "utf8");
+  const viewer = read("src/components/StoryViewer.tsx");
+  const service = read("src/services/stories.ts");
+  const card = read("src/features/telegraph/sharing/sendSharedCard.ts");
+  const change = (source: string, from: string, to: string) => {
+    assert.ok(source.includes(from), `the counter-example no longer applies: ${from}`);
+    return source.replace(from, to);
+  };
+
+  it("holds for the viewer as it is", () => {
+    assert.deepEqual(storyViewerProblems(viewer, service, card), []);
+  });
+
+  it("COUNTER-CHECK: fails as soon as anything but the story id could reach a Highlight", () => {
+    const CALL = "saveToHighlight(storyId)";
+    const mutants: Record<string, [string, string, string]> = {
+      "a second argument": [change(viewer, CALL, "saveToHighlight(storyId, replyText)"), service, card],
+      "another value in its place": [change(viewer, CALL, "saveToHighlight(replyText)"), service, card],
+      "the id replaced on the way": [change(viewer, `await ${CALL}`, `await (storyId = replyText, ${CALL})`), service, card],
+      "a second call": [change(viewer, "say(storyId, res.ok ? 'Reaction sent'", "void saveToHighlight(emoji); say(storyId, res.ok ? 'Reaction sent'"), service, card],
+      "an alias": [change(viewer, "async function react(", "const keep = saveToHighlight;\n  async function react("), service, card],
+      "a save without a press": [change(viewer, "async function react(", "useEffect(() => { void saveCurrentToHighlight(); }, []);\n  async function react("), service, card],
+      "the messages of a chat": [change(viewer, "import { sendStoryReply }", "import { getThreadMessages } from '../services/messaging.ts';\nimport { sendStoryReply }"), service, card],
+      "a wider service": [viewer, change(service, "saveToHighlight(storyId: string)", "saveToHighlight(storyId: string, note?: string)"), card],
+      "a check that answers with content": [viewer, service, change(card, "Promise<boolean | null> {", "Promise<{ last: string } | null> {")],
+    };
+    for (const [name, sources] of Object.entries(mutants)) assert.notDeepEqual(storyViewerProblems(...sources), [], name);
+  });
+});

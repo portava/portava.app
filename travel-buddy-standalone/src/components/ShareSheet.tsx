@@ -63,7 +63,7 @@ import type { TravelerSearchResult } from '../services/follows.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { createInputRequestScheduler } from '../platform/input-assistance/services/inputRequestScheduler.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
-import { tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts';
+import { tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts'; import { useShareOpening } from '../features/telegraph/sharing/useShareOpening.ts';
 import { PostSaveDestinationPanel } from './PostSaveDestinationPanel.tsx';
 
 export type ShareTarget = 'external' | 'copy_link' | 'dm' | 'group_chat' | 'trip_crew' | 'circle';
@@ -125,7 +125,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   const item = useMemo(() => ({ postId, url: canonicalLink?.url, type: telegraphObject?.objectType, id: telegraphObject?.objectId }),
     [postId, canonicalLink?.url, telegraphObject?.objectType, telegraphObject?.objectId]);
   const context = useMemo(() => ({ active: false, item, scope: currentDiscoveryScope() }), [visible, accountEpoch, item]);
-  const currentContext = useRef(context);
+  const opening = useShareOpening(visible, item); const currentContext = useRef(context);
   const scheduler = useMemo(createInputRequestScheduler, []);
   const pickerVersionRef = useRef(0);
   const pickerVersion = pickerVersionRef.current;
@@ -181,8 +181,13 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   }
 
   function handleClose() {
-    if (!isCurrent()) return;
-    context.active = false;
+    if (isCurrent()) closeOpening();
+  }
+
+  /** Also from a send that began before Discovery changed, as long as it is still this opening. */
+  function closeOpening() {
+    opening.close();
+    currentContext.current.active = false;
     pickerActive.current = false;
     pickerVersionRef.current++;
     resetSearch();
@@ -191,7 +196,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   }
 
   function closePicker() {
-    if (!isCurrentPicker()) return;
+    if (!isCurrentPicker() || sendingRef.current) return;
     pickerActive.current = false;
     pickerVersionRef.current++;
     resetSearch();
@@ -204,15 +209,23 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   useLayoutEffect(() => {
     currentContext.current = context;
     context.active = visible;
-    pickerActive.current = false;
-    pickerVersionRef.current++;
-    resetSearch();
-    setMode('menu');
-    setCaption('');
-    setThreads([]);
-    setLoadingThreads(false);
-    setThreadsFailed(false);
-    if (visible) nativeSharePending.current = null;
+    // Only Discovery changed while a share is on its way: the sheet waits for the answer with its choice intact.
+    if (opening.isSending()) {
+      setUserResults([]);
+      setSearchingUsers(false);
+      findPeople(threadSearch); // who may be found can have changed
+      if (loadingThreads) void loadThreads();
+    } else {
+      pickerActive.current = false;
+      pickerVersionRef.current++;
+      resetSearch();
+      setMode('menu');
+      setCaption('');
+      setThreads([]);
+      setLoadingThreads(false);
+      setThreadsFailed(false);
+      if (visible) nativeSharePending.current = null;
+    }
     return () => {
       context.active = false;
       scheduler.cancel();
@@ -248,9 +261,14 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   }
 
   function handleSearchChange(text: string) {
-    if (!isCurrentPicker()) return;
+    // A new search would unlock Send while the first message is still on its way.
+    if (!isCurrentPicker() || sendingRef.current) return;
     resetSearch();
     setThreadSearch(text);
+    findPeople(text);
+  }
+
+  function findPeople(text: string) {
     const query = text.trim().replace(/^@/, '').trim();
     if (!query) return;
     setSearchingUsers(true);
@@ -283,17 +301,24 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     setSelectedId(thread.id);
   }
 
+  /** True, and told, when Discovery changed before anything went out. The sheet is still open with its choice. */
+  function stoppedBeforeSending(): boolean {
+    if (!opening.stillHere() || isCurrentDiscoveryScope(context.scope)) return false;
+    Alert.alert('Could not send', 'Nothing was sent. Please try again.');
+    return true;
+  }
+
   async function sendToChat(threadId: string, knownEncryption: boolean | undefined, source: ReturnType<typeof prepareShare>): Promise<SharedCardSend> {
     // Closing the sheet before anything went out takes the share back; nothing more is said then.
     const encrypted = await chatIsEncrypted(threadId, knownEncryption);
-    if (!isCurrentAction() || !shareUrl) return { state: 'ended' };
+    if (!isCurrentAction() || !shareUrl) { stoppedBeforeSending(); return { state: 'ended' }; }
     if (encrypted === null) return CHAT_NOT_CHECKED;
-    const allowed = await source.allowed(false); if (!isCurrentAction() || !source.current()) return { state: 'ended' };
+    const allowed = await source.allowed(false); if (!isCurrentAction() || !source.current()) { stoppedBeforeSending(); return { state: 'ended' }; }
     if (!allowed) return { state: 'failed', ...UNAVAILABLE };
     const note = caption.trim(); const link = [note, shareUrl].filter(Boolean).join('\n');
     if (encrypted) return sendSharedCard(threadId, link, {}, { encrypted });
     const reference = telegraphObject ?? (linkOnly ? canonicalMediaLink(shareUrl) : null);
-    if (reference) return sendSharedReference(threadId, reference, note || null);
+    if (reference) return sendSharedReference(threadId, reference, note || null, opening.attempts);
     if (linkOnly) return sendSharedCard(threadId, link, {}, { encrypted });
     // Legacy readers understand post_card. Only the reference and sender's note belong in history.
     return sendSharedCard(threadId, JSON.stringify({postId, caption: note || undefined}), {msgType: 'system', subtype: 'post_card'}, { encrypted });
@@ -303,34 +328,35 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     if (!isCurrentAction() || sendingRef.current || !userResults.includes(user) || !shareUrl) return;
     sendingRef.current = true;
     setSending(true);
+    const endSend = opening.beginSend();
     try {
       const source = prepareShare();
       // Opening a direct chat can create it. Check before creation and again
       // at send time in case the audience changes while the room opens.
       if (!await source.allowed(false)) {
-        if (isCurrentAction() && source.current()) shareUnavailable();
+        if (isCurrentAction() && source.current()) shareUnavailable(); else stoppedBeforeSending();
         return;
       }
-      if (!isCurrentAction() || !source.current()) return;
+      if (!isCurrentAction() || !source.current()) { stoppedBeforeSending(); return; }
       const threadRes = await openDirectThread(user.id);
-      if (!isCurrentAction() || !source.current()) return;
+      if (!isCurrentAction() || !source.current()) { stoppedBeforeSending(); return; }
       if (!threadRes.ok || !threadRes.data) {
         Alert.alert('Could not send', 'Could not open a chat with this user. Please try again.');
         return;
       }
       const threadId = threadRes.data.threadId;
       const msgRes = await sendToChat(threadId, threads.find(t => t.id === threadId)?.isE2ee, source);
-      const here = isCurrentAction() && source.current();
+      const here = opening.stillHere();
       if (here && msgRes.state === 'sent') {
         onShareSuccess?.('dm');
-        handleClose();
+        closeOpening();
         Alert.alert('Sent!', linkOnly ? 'Link shared to your chat.' : 'Post shared to your chat.');
-      } else if (here && msgRes.state === 'waiting') handleClose();
+      } else if (here && msgRes.state === 'waiting') closeOpening();
       if (msgRes.state !== 'sent') tellNotSent(msgRes, threadId); // also after the sheet was closed
     } catch {
-      if (isCurrentAction()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.stillHere()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
     } finally {
-      if (isCurrentAction()) {
+      if (endSend()) {
         sendingRef.current = false;
         setSending(false);
       }
@@ -416,20 +442,21 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     if (!thread) return;
     sendingRef.current = true;
     setSending(true);
+    const endSend = opening.beginSend();
     try {
       const source = prepareShare();
       const res = await sendToChat(selectedId, thread.isE2ee, source);
-      const here = isCurrentAction() && source.current();
+      const here = opening.stillHere();
       if (here && res.state === 'sent') {
         onShareSuccess?.(targetForThread(thread.threadType));
-        handleClose();
+        closeOpening();
         Alert.alert('Sent!', linkOnly ? 'Link shared to your chat.' : 'Post shared to your chat.');
-      } else if (here && res.state === 'waiting') handleClose();
+      } else if (here && res.state === 'waiting') closeOpening();
       if (res.state !== 'sent') tellNotSent(res, selectedId); // also after the sheet was closed
     } catch {
-      if (isCurrentAction()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.stillHere()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
     } finally {
-      if (isCurrentAction()) {
+      if (endSend()) {
         sendingRef.current = false;
         setSending(false);
       }
@@ -581,6 +608,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                 placeholderTextColor={color.mute}
                 value={threadSearch}
                 onChangeText={handleSearchChange}
+                editable={!sending}
                 autoCorrect={false}
                 autoCapitalize="none"
                 returnKeyType="search"

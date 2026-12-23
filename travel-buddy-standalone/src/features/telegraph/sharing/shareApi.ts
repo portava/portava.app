@@ -14,7 +14,7 @@ import { stampPlaceLiveInformation } from './placeLiveInformation.ts';
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { fetchOwnedApi, type OwnedApiContext } from '../../../services/ownedApiRequest.ts';
+import { fetchOwnedApi, requestNotSent, type OwnedApiContext } from '../../../services/ownedApiRequest.ts';
 import type { TelegraphAction, TelegraphObjectType as ContextObjectType } from '../sharedContext/types.ts'; import { shareProjectionHeaders } from '../negotiation/clientCapabilities.ts'; // census-telegraph T431
 
 type TelegraphObjectType = ContextObjectType | 'MEDIA';
@@ -68,30 +68,30 @@ export interface ResolveResponse {
   unsupported: Array<{ objectType: string; objectId: string }>;
 }
 
-export type ShareResult<T> = { ok: true; data: T } | { ok: false; error: string };
+export type ShareResult<T> = { ok: true; data: T } | { ok: false; error: string; /** The server's own words for a refusal. */ message?: string; /** The request may have been carried out: its answer was lost, or says nothing about that. */ unconfirmed?: true };
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-}
+} /** A gateway or a server that broke off can answer after the write; "we could not check" is said before it. */ const mayHaveRun = (status: number, error: unknown) => status === 408 || (status >= 500 && error !== 'degraded_unavailable');
 
 async function post<T>(path: string, body: object, owner: MessagingOwnerRequest, extraHeaders?: Record<string, string>, context?: OwnedApiContext): Promise<ShareResult<T>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'unconfigured' };
-  if (!owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
+  if (!owner.isCurrent()) return { ok: false, error: 'unauthenticated' }; const lost = path.endsWith('/share') ? { unconfirmed: true as const } : {}; // a read has nothing to confirm
   try {
     const res = await fetchOwnedApi(path, { owner, method: 'POST', body, headers: extraHeaders, signal: context?.signal, isCurrent: context?.isCurrent });
-    if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
+    if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated', ...lost };
     if (!res.ok) {
       const parsed = await res.json().catch(() => ({}) as any);
-      if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
+      if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated', ...lost };
       const denied = res.status === 401 || res.status === 403;
-      return { ok: false, error: denied && path.endsWith('/share-projections') ? 'forbidden' : String(parsed?.error ?? res.status) };
+      return { ok: false, error: denied && path.endsWith('/share-projections') ? 'forbidden' : String(parsed?.error ?? res.status), ...(res.status === 403 && typeof parsed?.message === 'string' ? { message: parsed.message } : {}), ...(mayHaveRun(res.status, parsed?.error) ? lost : {}) };
     }
     const data = (await res.json()) as T;
-    if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
+    if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated', ...lost };
     return { ok: true, data };
-  } catch (e) {
-    if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated' };
-    return { ok: false, error: e instanceof Error ? e.message : 'network' };
+  } catch (e) { if (requestNotSent(e)) return { ok: false, error: owner && !owner.isCurrent() ? 'unauthenticated' : e instanceof Error ? e.message : 'network' };
+    if (owner && !owner.isCurrent()) return { ok: false, error: 'unauthenticated', ...lost };
+    return { ok: false, error: e instanceof Error ? e.message : 'network', ...lost };
   }
 }
 
@@ -120,20 +120,20 @@ export async function shareObjectIntoThread(
   objectType: TelegraphObjectType,
   objectId: string,
   caption?: string | null,
-  context?: OwnedApiContext,
+  context?: OwnedApiContext & { /** The same for every try of one share, so the server can answer a repeated one with the first (shareAttempts.ts). */ clientId?: string },
 ): Promise<ShareResult<{ id: string; msgType: string; subtype: string }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'unconfigured' };
   const owner = context?.owner ?? captureMessagingOwnerRequest();
   if (!owner) return { ok: false, error: 'unauthenticated' };
   const sent = await post<{ id: string; msgType: string; subtype: string; threadId: string; senderId: string; share: PortavaObjectBody }>(
-    `/api/threads/${encodeURIComponent(threadId)}/share`, { objectType, objectId, caption: caption ?? null }, owner, undefined, context);
+    `/api/threads/${encodeURIComponent(threadId)}/share`, { objectType, objectId, caption: caption ?? null, ...(context?.clientId ? { clientId: context.clientId } : {}) }, owner, undefined, context);
   if (sent.ok && objectType === 'MEMORY') {
     const row = sent.data;
     const ref = row?.share;
     if (!row || typeof row.id !== 'string' || !row.id.trim() || row.senderId !== owner.ownerId || row.threadId !== threadId
       || row.msgType !== 'portava_object' || row.subtype !== 'memory' || ref?.kind !== 'PORTAVA_OBJECT'
       || ref.shareProjectionVersion !== '1' || ref.objectType !== objectType || ref.objectId !== objectId
-      || ref.caption !== (caption?.trim().slice(0, 500) || null)) return { ok: false, error: 'invalid_response' };
+      || ref.caption !== (caption?.trim().slice(0, 500) || null)) return { ok: false, error: 'invalid_response', unconfirmed: true };
   }
   return sent;
 }

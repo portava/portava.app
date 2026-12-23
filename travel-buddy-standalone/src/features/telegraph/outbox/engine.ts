@@ -83,12 +83,12 @@ export class MessageOutbox<T> {
     try { await this.storage.put({ ...entry, attempts, state: retryable ? 'retryable' : 'blocked', nextAttemptAt: retryable ? this.now() + delay * 1000 : 0, failure: result.message ?? 'Message was not sent.', failureReason: retryable ? undefined : result.reason }, true); } catch { /* the immutable queued payload remains recoverable */ }
     return result;
   }
-  async replay(owner: OutboxOwner, send: (entry: OutboxEntry, signal: AbortSignal) => Promise<OutboxResult<T>>, threadId?: string): Promise<number> {
+  async replay(owner: OutboxOwner, send: (entry: OutboxEntry, signal: AbortSignal) => Promise<OutboxResult<T>>, threadId?: string, /** False: start no further entry. One that is on its way still records its answer. */ goOn: () => boolean = () => true): Promise<number> {
     let accepted = 0;
     const current = this.active(owner);
     const entries = await this.pending(owner, threadId);
     for (const entry of entries) {
-      if (!current()) return accepted;
+      if (!current() || !goOn()) return accepted;
       if (entry.state === 'blocked' || entry.nextAttemptAt > this.now()) continue;
       const result = await this.single(owner, entry.clientId, () => this.deliver(owner, entry, send));
       if (result.ok) accepted += 1;

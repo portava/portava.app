@@ -30,6 +30,10 @@ jest.mock('../../../src/hooks/useMediaPicker.ts', () => ({ useMediaPicker: () =>
 jest.mock('../../../src/services/memories.ts', () => ({
   ...jest.requireActual('../../../src/services/memories.ts'), addMemoryItem: (...args: unknown[]) => mockAdd(...(args as [])),
 }));
+const mockSendMessage = jest.fn(async (..._args: unknown[]) => ({ ok: true, data: { id: 'm1' } }));
+jest.mock('../../../src/services/messaging.ts', () => ({
+  ...jest.requireActual('../../../src/services/messaging.ts'), sendMessage: (...args: unknown[]) => mockSendMessage(...args),
+}));
 // NOTE: intentionally exhaustive — actions have separate suites.
 jest.mock('../../../src/features/memories/actions/MemoryActionBar.tsx', () => ({ MemoryActionBar: () => null, isAutoAction: () => false }));
 // NOTE: intentionally exhaustive — exercise the social controls without native animation.
@@ -284,7 +288,9 @@ describe('Memory social actions in the detail session', () => {
     id: second, threadId: chat, senderId: me, msgType: 'portava_object', subtype: 'memory',
     share: { kind: 'PORTAVA_OBJECT', objectType: 'MEMORY', objectId: first, shareProjectionVersion: '1', caption: 'hello' },
   });
-  const inbox = () => reply({ threads: [{ id: chat, title: 'Current crew', otherMembers: [], status: 'active' }] });
+  /** What the chat list says about encryption; undefined is an older server, which is then asked. */
+  let isE2ee: boolean | undefined;
+  const inbox = () => reply({ threads: [{ id: chat, title: 'Current crew', otherMembers: [], status: 'active', isE2ee }] });
   const sent = () => requests.filter(url => url.endsWith(sendPath));
   let gate: () => unknown;
   let send: () => unknown;
@@ -292,6 +298,7 @@ describe('Memory social actions in the detail session', () => {
     jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.sharedAction });
     gate = () => allowed();
     send = () => reply(receipt(), 201);
+    isE2ee = false;
     read = url => {
       if (url.endsWith(gatePath)) return gate();
       if (url.endsWith('/api/me/threads')) return inbox();
@@ -397,6 +404,35 @@ describe('Memory social actions in the detail session', () => {
     await act(async () => finish(allowed()));
     expect(sent()).toHaveLength(0);
     expect(Alert.alert).not.toHaveBeenCalled();
+  });
+  it.each([['a public', true], ['a private', false]])('sends no note and no memory id to the share route of an encrypted chat: %s memory', async (_name, isPublic) => {
+    isE2ee = true;
+    gate = () => allowed(isPublic);
+    await open();
+    await sendNote();
+    expect(sent()).toHaveLength(0);
+    const link = expect.stringMatching(new RegExp('^hello\\n.*/memory/' + first + '$'));
+    expect(mockSendMessage.mock.calls.map(([to, body, options]) => [to, body, options])).toEqual(isPublic ? [[chat, link, { isE2ee: true, clientId: expect.any(String) }]] : []);
+    expect(jest.mocked(Alert.alert).mock.calls.map(([title, text]) => [title, text])).toEqual([isPublic
+      ? ['Shared', 'Memory link shared to Current crew.'] : ["Couldn't share", expect.stringContaining('Nothing was sent.')]]);
+  });
+  it('sends nothing while it is unknown whether the chat is encrypted', async () => {
+    isE2ee = undefined;
+    await open();
+    await sendNote();
+    expect(sent()).toHaveLength(0);
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith('Could not send', expect.stringContaining('nothing was sent'));
+    expect(screen.getByText('Current crew')).toBeTruthy(); // the sheet stays, so the choice is not lost
+  });
+  it.each([
+    ['a refusal', () => ({ ok: false, status: 403, json: async () => ({ error: 'forbidden', message: 'You cannot message this user' }) }), 'Could not send', 'You cannot message this user'],
+    ['a lost answer', () => { throw new TypeError('Network request failed'); }, 'Sharing unconfirmed', 'Check the chat before trying again.'],
+  ])('tells %s for what it is', async (_name, answer, title, text) => {
+    send = answer;
+    await open();
+    await sendNote();
+    expect(jest.mocked(Alert.alert).mock.calls).toEqual([[title, text]]);
   });
   it('shares a permitted private reference without exposing a native link', async () => {
     gate = () => allowed(false);

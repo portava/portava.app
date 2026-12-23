@@ -6,7 +6,7 @@ import { realCryptoPort } from '../../lib/e2ee/realPort.ts';
 import { openDirectThread, sendMessage, getMyMessageSettings, updateMyMessageSettings } from '../messaging.ts';
 import { shareObjectIntoThread, resolveShareProjections } from '../../features/telegraph/sharing/shareApi.ts';
 import { captureMessagingOwnerRequest, initializeMessagingOwnerObserver, disposeMessagingOwnerObserver } from '../messagingOwnerRequest.ts';
-import { currentDiscoveryScope, setDiscoveryViewerFromSession, _resetDiscoveryViewerScopeForTests } from '../discoveryViewerScope.ts';
+import { currentDiscoveryScope, invalidateDiscoveryCaches, setDiscoveryViewerFromSession, _resetDiscoveryViewerScopeForTests } from '../discoveryViewerScope.ts';
 
 jest.mock('@supabase/supabase-js', () => {
   const listeners = new Set<AuthCallback>();
@@ -432,6 +432,14 @@ describe('message preparation and existing contracts', () => {
     });
   });
 
+  it.each([
+    [403, { error: 'trip_record_read_only', message: 'Read only.' }, true], [404, { error: 'feature_disabled', message: 'Switched off.' }, true],
+    [403, { error: 'trip_record_read_only' }, undefined], [500, { error: 'db_error', message: 'Later.' }, undefined],
+  ])('tells a final refusal with a reason from any other failure: %s %j', async (status, body, refused) => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(body, status));
+    expect((await sendMessage('thread-one', 'Hi')).refused).toBe(refused);
+  });
+
   it('preserves rate-limit retry information', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'rate_limited', message: 'Wait' }, 429));
     expect(await invoke('send')).toEqual({ ok: false, data: null, errorKind: 'rate_limited', message: 'Wait', retryAfterSeconds: 9, retryable: true });
@@ -516,6 +524,16 @@ describe('created-thread negotiation retains one original context', () => {
     expect(welcome.clientId).toBe(welcome.idempotencyKey);
     expect(JSON.parse(String(fetchMock.mock.calls[3][1]?.body))).toEqual({});
     expect(auth.onAuthStateChange).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['open-json', 0], ['consume-json', 1]] as const)('a mute that completes at %s does not leave the new chat unencrypted', async (_stage, at) => {
+    newlyCreated = true;
+    fetchMock.mockImplementation(async input => {
+      if (pathFor(input) === paths[at]) return { ...jsonResponse({}), json: async () => { invalidateDiscoveryCaches(); return routeData(pathFor(input)); } } as Response;
+      return jsonResponse(routeData(pathFor(input)));
+    });
+    expect(await openDirectThread('recipient')).toEqual({ ok: true, data: { threadId: 'thread-one', created: true } });
+    expect(wirePaths()).toEqual(paths);
   });
 
   it('keeps a current failed negotiation usable without issuing welcome or mark', async () => {

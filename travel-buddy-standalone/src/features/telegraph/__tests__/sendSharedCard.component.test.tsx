@@ -54,10 +54,13 @@ import { router } from 'expo-router';
 import { DiscoveryShareSheet } from '../../../components/DiscoveryShareSheet.tsx';
 import { ShareSheet } from '../../../components/ShareSheet.tsx';
 import { sendSharedCard } from '../sharing/sendSharedCard.ts';
+import { tellNotSent } from '../sharing/tellNotSent.ts';
 import { encryptedShareText } from '../sharing/encryptedShareText.ts';
 import { fetchConversationProjection } from '../conversation/conversationProjection.ts';
 import { E2eeSendBlockedError } from '../../../lib/e2ee/threadCrypto.ts';
 import { invalidateDiscoveryCaches, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
+import { searchUsers } from '../../../services/follows.ts';
+import { openDirectThread } from '../../../services/messaging.ts';
 
 const REFUSED = { ok: false, data: null, errorKind: 'invalid_payload', retryable: false, reason: 'card_source_required', message: "This can't be shared in a chat yet." };
 const OFFLINE = { ok: false, data: null, errorKind: 'network_unreachable', retryable: true };
@@ -266,5 +269,130 @@ describe('CB83: a chat that is encrypted', () => {
     await sendSharedCard('chat', '{}', { msgType: 'system', subtype: 'discovery_card' }, { encrypted: false });
     expect(fetchConversationProjection).not.toHaveBeenCalled();
     expect(mockPost.mock.calls[0][0].payload).toMatchObject({ body: '{}' });
+  });
+});
+
+describe('CB91: a refusal that another try cannot change', () => {
+  const NOT_ALLOWED = { ok: false, data: null, errorKind: 'forbidden', retryable: false, message: 'You cannot message this user' };
+
+  it("says the server's own sentence and where the message is, and does not ask for another try", async () => {
+    mockPost.mockResolvedValue(NOT_ALLOWED);
+    const sent = await sendSharedCard('chat', 'hello', {});
+    expect(sent).toEqual({ state: 'refused', title: 'Could not send', message: 'You cannot message this user. It stays in the chat as a message that was not sent.' });
+    expect(JSON.stringify(sent)).not.toMatch(/try again/i);
+    expect(mockEntries).toEqual([expect.objectContaining({ state: 'blocked' })]); // as the words say
+  });
+
+  it('also when the code of the refusal is one the app does not know', async () => {
+    mockPost.mockResolvedValue({ ...NOT_ALLOWED, errorKind: 'db_error', refused: true, message: 'Your access to this trip is read only.' });
+    expect(await sendSharedCard('chat', 'hello', {})).toMatchObject({ state: 'refused', message: 'Your access to this trip is read only. It stays in the chat as a message that was not sent.' });
+  });
+
+  it('CONTROL: a refusal without a sentence of its own stays general', async () => {
+    mockPost.mockResolvedValue({ ...NOT_ALLOWED, message: 'API 403' });
+    expect(await sendSharedCard('chat', 'hello', {})).toMatchObject({ state: 'failed', message: 'Something went wrong. Please try again.' });
+  });
+});
+
+describe('CB92: Discovery is read again while a share is on its way', () => {
+  let alert: jest.SpyInstance; let finish: (value: unknown) => void;
+  beforeEach(() => {
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    mockPost.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+  });
+  afterEach(() => alert.mockRestore());
+
+  it.each<[Sheet]>([['a place'], ['a post'], ['a link']])('%s: the open sheet keeps its choice, cannot send twice, and says "Sent!" once', async (sheet) => {
+    const onClose = jest.fn(); const shared = jest.fn();
+    await pressSend(sheet, onClose, shared);
+    await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+    await act(async () => { invalidateDiscoveryCaches(); });
+    expect(screen.getByText('Cebu crew')).toBeTruthy(); // not back at the start
+    for (const button of screen.queryAllByRole('button', { name: /send/i })) void fireEvent.press(button);
+    await act(async () => {});
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    await act(async () => { finish({ ok: true, data: { id: 'server' } }); });
+    await waitFor(() => expect(alert.mock.calls.map(([said]) => said)).toEqual(['Sent!']));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    if (sheet !== 'a place') expect(shared).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[Sheet]>([['a place'], ['a post']])('%s: after a failure the same sheet can send again', async (sheet) => {
+    await pressSend(sheet);
+    await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+    await act(async () => { invalidateDiscoveryCaches(); });
+    await act(async () => { finish(BLOCKED); });
+    await waitFor(() => expect(alert.mock.calls.map(([said]) => said)).toEqual(['Could not send']));
+    void fireEvent.press(sheet === 'a place' ? screen.getByRole('button', { name: /send/i }) : screen.getByText('Send'));
+    await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(2));
+  });
+
+  const SEARCH = 'Search chats or find someone…';
+  const bob = { id: 'bob', username: 'bob', displayName: 'Bob', avatarUrl: null };
+
+  it.each<[Sheet]>([['a place'], ['a post']])('%s: the person who was found is still there after a failure', async (sheet) => {
+    jest.mocked(searchUsers).mockResolvedValue({ ok: true, data: [bob] } as any);
+    jest.mocked(openDirectThread).mockResolvedValue({ ok: true, data: { threadId: 'dm', created: false } });
+    await render(sheets[sheet]());
+    if (sheet !== 'a place') await fireEvent.press(screen.getByText('Send in a chat'));
+    await fireEvent.changeText(screen.getByPlaceholderText(SEARCH), 'bob');
+    void fireEvent.press(await screen.findByText('@bob'));
+    await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+    await act(async () => { invalidateDiscoveryCaches(); });
+    await act(async () => { finish(BLOCKED); });
+    void fireEvent.press(await screen.findByText('@bob'));
+    await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/^No (people|results)/)).toBeNull();
+  });
+
+  it.each<[Sheet]>([['a place'], ['a post']])('%s: a search during a send does not unlock Send', async (sheet) => {
+    await pressSend(sheet);
+    await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+    const field = screen.getByPlaceholderText(SEARCH);
+    expect(field.props.editable).toBe(false);
+    await act(async () => { field.props.onChangeText('ceb'); }); // a keystroke that was already on its way
+    if (sheet !== 'a place') await fireEvent.press(screen.getByText('‹ Back'));
+    await fireEvent.press(screen.getByText('Cebu crew'));
+    for (const button of [...screen.queryAllByRole('button', { name: /send/i }), ...screen.queryAllByText('Send')]) void fireEvent.press(button);
+    await act(async () => {});
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(BLOCKED); });
+    expect(screen.getByPlaceholderText(SEARCH).props.editable).toBe(true);
+  });
+
+  it.each<[Sheet]>([['a place'], ['a post']])('CONTROL: %s: a sheet the person closed stays silent, also after a mute', async (sheet) => {
+    const onClose = jest.fn();
+    await pressSend(sheet, onClose);
+    await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+    await fireEvent.press(screen.getAllByLabelText('Close share sheet').at(-1)!);
+    await act(async () => { invalidateDiscoveryCaches(); });
+    await act(async () => { finish({ ok: true, data: { id: 'server' } }); });
+    expect(alert).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CB93: a card that waits in the chat that is open', () => {
+  let alert: jest.SpyInstance;
+  beforeEach(() => { alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined); mockPost.mockResolvedValue(OFFLINE); });
+  afterEach(() => alert.mockRestore());
+  const share = async (chatOpen: () => boolean) => {
+    const sent = await sendSharedCard('chat', '{}', { msgType: 'system', subtype: 'compass_card' }, { chatOpen });
+    if (sent.state !== 'sent') tellNotSent(sent, 'chat');
+    return alert.mock.calls[0]!;
+  };
+
+  it('is told without an offer to open that chat a second time', async () => {
+    const [, message, buttons] = await share(() => true);
+    expect(message).toContain('Keep this chat open');
+    expect(buttons).toBeUndefined();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: the chat was left meanwhile, so it is offered', async () => {
+    const [, message, buttons] = await share(() => false);
+    expect(message).toContain('Open the chat');
+    buttons.find((button: any) => button.text === 'Open chat').onPress();
+    expect(router.push).toHaveBeenCalledWith('/messages/chat');
   });
 });

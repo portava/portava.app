@@ -265,7 +265,7 @@ describe.each<Kind>(['ShareSheet', 'DiscoveryShareSheet'])('%s mounted lifecycle
     expect(mockOpenThread).not.toHaveBeenCalled(); expect(mockSend).not.toHaveBeenCalled();
   });
 
-  it.each(['account', 'query', 'close', 'unmount'] as const)('opening a direct chat cannot continue to send after %s changes', async change => {
+  it.each(['account', 'close', 'unmount'] as const)('opening a direct chat cannot continue to send after %s changes', async change => {
     const pending = deferred<{ ok: boolean; data: { threadId: string } }>();
     mockOpenThread.mockReturnValueOnce(pending.promise);
     await open(kind); await search('alice');
@@ -274,11 +274,25 @@ describe.each<Kind>(['ShareSheet', 'DiscoveryShareSheet'])('%s mounted lifecycle
     await act(async () => { void press(); });
     expect(mockOpenThread).toHaveBeenCalledWith('Alice');
     if (change === 'account') await changeOwner('owner-B');
-    if (change === 'query') await fireEvent.changeText(ui.getByPlaceholderText(placeholder), 'bob');
     if (change === 'close') await ui.rerender(<Host kind={kind} visible={false} />);
     if (change === 'unmount') await ui.unmount();
     await act(async () => { pending.resolve({ ok: true, data: { threadId: 'late-thread' } }); });
     expect(mockSend).not.toHaveBeenCalled(); expect(mockClose).not.toHaveBeenCalled();
+  });
+
+  it('nothing can be typed in the search while a direct chat opens, and the person who was pressed gets it once', async () => {
+    const pending = deferred<{ ok: boolean; data: { threadId: string } }>();
+    mockOpenThread.mockReturnValueOnce(pending.promise);
+    await open(kind); await search('alice');
+    await act(async () => { searches[0].resolve(response([user('Alice')])); });
+    await act(async () => { void capturedPress('Alice')(); });
+    const field = ui.getByPlaceholderText(placeholder);
+    expect(field.props.editable).toBe(false);
+    await act(async () => { field.props.onChangeText('bob'); });
+    expect(ui.getByPlaceholderText(placeholder).props.value).toBe('alice');
+    await act(async () => { pending.resolve({ ok: true, data: { threadId: 'alice-thread' } }); });
+    expect(mockOpenThread.mock.calls.map(([id]) => id)).toEqual(['Alice']);
+    expect(mockSend.mock.calls.map(([thread]) => thread)).toEqual(['alice-thread']);
   });
 
   it('current thread selection still sends the existing card and caption', async () => {
@@ -371,7 +385,7 @@ it('ShareSheet preserves the object-reference send path', async () => {
   await fireEvent.press(ui.getByText('Send in a chat'));
   await fireEvent.press(ui.getByText('Current thread'));
   await fireEvent.press(ui.getByText('Send'));
-  expect(mockShareObject).toHaveBeenCalledWith('Current thread', 'POST', 'synthetic-post', null);
+  expect(mockShareObject).toHaveBeenCalledWith('Current thread', 'POST', 'synthetic-post', null, { clientId: expect.any(String) });
   expect(mockSend).not.toHaveBeenCalled(); expect(mockShared).toHaveBeenCalledWith('dm');
 });
 
