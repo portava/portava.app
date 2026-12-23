@@ -50,7 +50,7 @@
 
 import { Router } from "express";
 import { getServiceClient } from "../lib/supabase";
-import { requireUser, sendError, requireUserFromToken } from "../lib/http";
+import { requireUser, sendError, requireUserFromToken, getGatedUser, isAccountGateRefusal } from "../lib/http"; import { authServiceDidNotAnswer } from "../lib/accountStateGate.js"; import { tokenExpiryMs } from "../lib/hotPathCache.js"; import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../lib/logger.js"; import { sessionIdFromAccessToken } from "../lib/deviceRevocation.js"; import { presentedDeviceId } from "../lib/preciseLocationDevice.js";
 import {
   subscribe,
@@ -290,7 +290,7 @@ router.get("/telegraph/stream", async (req, res) => {
   // An EventSource can only send `?token=`, so this cannot call requireUser. A bare `sc.auth.getUser` here
   // skipped the ban gate: a banned/suspended account kept a LIVE feed of its threads and history resume.
   // requireUserFromToken (lib/accountStateGate.ts) = requireUser's answers: 401 / 403 banned / 503 unreadable.
-  const authUser = await requireUserFromToken(req, res, sc, token);
+  const authUser = await requireUserFromToken(req, res, sc, token, "current"); // D32-1: a stream outlives the remembered sign-in
   if (!authUser) return;
   const userId = authUser.id;
 
@@ -423,7 +423,7 @@ router.get("/telegraph/stream", async (req, res) => {
   const cleanup = () => {
     if (cleanedUp) return;
     cleanedUp = true;
-    clearInterval(heartbeat);
+    clearInterval(heartbeat); stopSessionWatch();
     clearTimeout(maxAgeTimer);
     unregisterTerminator();
     unsubscribe();
@@ -452,15 +452,15 @@ router.get("/telegraph/stream", async (req, res) => {
    * The data payload includes `type` so the client parser can react immediately
    * (reset failure count, reconnect with a fresh token).
    */
-  const maxAgeTimer = setTimeout(() => {
+  const reconnect = (reason: string) => {
     try {
       res.write(
-        `event: reconnect\ndata: ${JSON.stringify({ type: "reconnect", reason: "max_age", ts: new Date().toISOString() })}\n\n`,
+        `event: reconnect\ndata: ${JSON.stringify({ type: "reconnect", reason, ts: new Date().toISOString() })}\n\n`,
       );
     } catch { /* socket already gone */ }
     res.end();
-  }, MAX_CONNECTION_AGE_MS);
-  maxAgeTimer.unref?.();
+  }; const maxAgeTimer = setTimeout(() => reconnect("max_age"), MAX_CONNECTION_AGE_MS);
+  maxAgeTimer.unref?.(); const stopSessionWatch = watchStreamSession({ client: sc, token, userId, log: req.log, closed: () => cleanedUp || res.writableEnded || res.destroyed, deny: terminate, reconnect: () => reconnect("token_expired"), drop: () => { res.end(); } });
 
   req.on("close", cleanup);
   res.on("close", cleanup);
@@ -535,3 +535,44 @@ router.post("/threads/:threadId/typing", async (req, res) => {
 });
 
 export default router;
+
+const SESSION_CHECK_MS = 25_000;
+
+/**
+ * D32-1: signing out ends an open stream within one check, instead of at its
+ * 30 minutes. The first check falls at a random point of the first period, so
+ * that streams opened together do not ask together.
+ *
+ *   refused, or restricted        `deny`: access.revoked, then closed
+ *   the token itself ran out      `reconnect`: the person is still signed in,
+ *                                 and the app comes back with a fresh token
+ *   no answer, twice in a row     `drop`: closed without a claim. One missed
+ *                                 answer is allowed: admission was checked.
+ */
+export function watchStreamSession(o: {
+  client: SupabaseClient; token: string; userId: string; log?: any;
+  closed: () => boolean; deny: () => void; reconnect: () => void; drop: () => void;
+}): () => void {
+  let unanswered = 0;
+  let stopped = false;
+  let timer: NodeJS.Timeout;
+  const schedule = (ms: number) => { timer = setTimeout(() => void check(), ms); timer.unref?.(); };
+  const check = async () => {
+    const expiresAt = tokenExpiryMs(o.token);
+    if (expiresAt !== null && expiresAt - Date.now() <= 5_000) return o.reconnect();
+    let verdict: "ok" | "refused" | "unanswered";
+    try {
+      const { data, error } = await getGatedUser(o.client, o.token, { freshness: "current", log: o.log });
+      verdict = authServiceDidNotAnswer(error) ? "unanswered" : !error && data.user?.id === o.userId ? "ok" : "refused";
+    } catch (err) {
+      verdict = isAccountGateRefusal(err) && err.status === 403 ? "refused" : "unanswered";
+    }
+    if (stopped || o.closed()) return;
+    if (verdict === "refused") return o.deny();
+    unanswered = verdict === "ok" ? 0 : unanswered + 1;
+    if (unanswered > 1) return o.drop();
+    schedule(SESSION_CHECK_MS);
+  };
+  schedule(Math.round(SESSION_CHECK_MS * (0.2 + 0.8 * Math.random())));
+  return () => { stopped = true; clearTimeout(timer); };
+}

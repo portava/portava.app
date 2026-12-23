@@ -130,7 +130,7 @@ export const tripLeave = Router({ mergeParams: true });
 
 tripLeave.use(asyncHandler(async (req, res, next) => {
   res.set("Cache-Control", "private, no-store");
-  const auth = await requireUser(req, res);
+  const auth = await requireUser(req, res, "current"); // D32-1: ends a person's access; this path is relative, so lib/sensitiveRoutes.ts cannot name it
   if (!auth) return;
   const tripId = String(req.params.tripId);
   if (!UUID.test(tripId)) { sendError(res, "invalid_payload", "Invalid trip id"); return; }

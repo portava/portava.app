@@ -42,7 +42,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { _setTestClient, _clearTestClient, requireUser, optionalUser } from "../lib/http.js";
 import { _setTestServiceClient, getServiceClient, isPostgrestBackedClient } from "../lib/supabase.js";
-import { getGatedUser, optionalUserFromToken, requireUserFromToken } from "../lib/accountStateGate.js";
+import { authServiceDidNotAnswer, getGatedUser, optionalUserFromToken, requireUserFromToken } from "../lib/accountStateGate.js";
 import { getFlagRow, isFlagEnabled, isKillSwitchEngaged, readFlagState } from "../lib/featureFlags.js";
 import {
   MAX_VERIFIED_TOKENS,
@@ -89,7 +89,7 @@ afterEach(() => { Date.now = realNow; _clearTestClient(); _setTestServiceClient(
 type Failure = { message: string; code?: string };
 interface World {
   user: { id: string; app_metadata: Record<string, unknown>; email?: string };
-  auth: "ok" | "invalid" | "banned" | "throws";
+  auth: "ok" | "invalid" | "banned" | "throws" | { name?: string; status?: number; message: string };
   authGate: Promise<void> | null; // when set, getUser waits on it (an in-flight verification)
   authCalls: number;
   accountStatus: string;
@@ -189,7 +189,7 @@ function makeClient(w: World): any {
         if (w.auth === "throws") throw new Error("fetch failed");
         if (w.auth === "invalid") return { data: { user: null }, error: { message: "invalid JWT", status: 401 } };
         if (w.auth === "banned") return { data: { user: null }, error: { message: "User is banned", code: "user_banned", status: 403 } };
-        return { data: { user: structuredClone(w.user) }, error: null };
+        return typeof w.auth === "object" ? { data: { user: null }, error: w.auth } : { data: { user: structuredClone(w.user) }, error: null };
       },
       admin: {
         async getUserById(_id: string) { return { data: { user: structuredClone(w.user) }, error: null }; },
@@ -923,5 +923,92 @@ describe("getServiceClient — built once per process", () => {
     const after = getServiceClient();
     assert.ok(after && after !== before, "a cleared double drops the memo");
     assert.equal(getServiceClient(), after);
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// D32-1 — sensitive routes (every one of them: sensitiveRouteClassification.test.ts)
+// ═════════════════════════════════════════════════════════════════════════════
+
+describe("D32-1 — a sensitive route checks now; an ordinary one keeps its 30 seconds", () => {
+  const SENSITIVE = { method: "GET", route: { path: "/payments/me/entries" } };
+  const OUTAGES = [
+    { name: "AuthRetryableFetchError", status: 0, message: "Network request failed" },
+    { name: "AuthRetryableFetchError", status: 503, message: "Service Unavailable" },
+    { name: "AuthApiError", status: 429, message: "Too many requests" },
+  ];
+  const warm = async (w: World) => {
+    const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+    assert.ok((await callRequireUser(token)).ok);
+    assert.equal(w.authCalls, 1);
+    return token;
+  };
+  async function sensitive(token: string) {
+    const s = sink();
+    const r = await requireUser({ ...reqWith(token), ...SENSITIVE } as any, s.res);
+    return { ok: r !== null, ...s.out };
+  }
+
+  it("signed out elsewhere: the sensitive route refuses and forgets, so the ordinary route refuses too", async () => {
+    const { w } = setup();
+    const token = await warm(w);
+    w.auth = "invalid";
+    assert.ok((await callRequireUser(token)).ok, "control: an ordinary route is still served from memory");
+    assert.equal((await sensitive(token)).status, 401);
+    assert.equal((await callRequireUser(token)).status, 401);
+  });
+
+  it("restricted elsewhere: 403 at once", async () => {
+    const { w } = setup();
+    const token = await warm(w);
+    w.states = [{ user_id: USER, state: "suspended", expires_at: null }];
+    assert.equal((await sensitive(token)).status, 403);
+  });
+
+  it("a successful check refreshes the memory: the next ordinary request asks nobody", async () => {
+    const { w } = setup();
+    const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+    assert.ok((await sensitive(token)).ok);
+    assert.ok((await callRequireUser(token)).ok);
+    assert.equal(w.authCalls, 1);
+  });
+
+  for (const outage of OUTAGES) {
+    it(`no answer (${outage.name} ${outage.status}): 503 to try again, never 401, and the ordinary routes keep their seconds`, async () => {
+      const { w } = setup();
+      const token = await warm(w);
+      w.auth = outage;
+      const r = await sensitive(token);
+      assert.deepEqual([r.ok, r.status, r.body.error, r.body.retryable], [false, 503, "degraded_unavailable", true]);
+      assert.ok((await callRequireUser(token)).ok);
+    });
+  }
+
+  it("an ordinary route without a memory answers an outage as before", async () => {
+    setup((w) => { w.auth = OUTAGES[0]!; });
+    assert.equal((await callRequireUser(jwt({ exp: inSeconds(3600) }))).status, 401);
+  });
+
+  it("requireUserFromToken with \"current\" gives the same answers as a sensitive route", async () => {
+    const cases: Array<[(w: World) => void, number]> = [
+      [(w) => { w.auth = "invalid"; }, 401], [(w) => { w.auth = OUTAGES[0]!; }, 503], [(w) => { w.auth = "banned"; }, 403],
+      [(w) => { w.states = [{ user_id: USER, state: "banned", expires_at: null }]; }, 403], [(w) => { w.profileError = { message: "x" }; }, 503],
+    ];
+    for (const [change, status] of cases) {
+      const { w, client } = setup();
+      const token = await warm(w);
+      change(w);
+      const s = sink();
+      assert.equal(await requireUserFromToken(reqWith(token), s.res, client, token, "current"), null);
+      assert.equal(s.out.status, status);
+      _resetHotPathCachesForTest();
+      assert.equal((await sensitive(token)).status, status);
+    }
+  });
+
+  it("only positive evidence counts as no answer", () => {
+    for (const error of [...OUTAGES, { status: 500 }, { status: 408 }, { name: "AuthUnknownError" }]) assert.equal(authServiceDidNotAnswer(error), true, JSON.stringify(error));
+    for (const error of [null, undefined, { message: "invalid JWT" }, { status: 401 }, { status: 403 }, { name: "AuthSessionMissingError", status: 400 }, { code: "user_banned", status: 500 }])
+      assert.equal(authServiceDidNotAnswer(error), false, JSON.stringify(error));
   });
 });

@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import type { Request, Response } from "express";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { getServiceClient, isServiceClientReady, _setTestServiceClient } from "./supabase"; import { REVOKED_DEVICE_MESSAGE, endRevokedSession, isRevokedDeviceSession } from "./deviceSessionGate.js";
-export { _setTestServiceClient } from "./supabase"; import { optionalUserFromToken, sendTokenRefusal, resolveGateAccountRestriction, verifiedBearerUser, restrictionRefusal, withRefusalReason } from "./accountStateGate.js"; export { AccountStatusUnavailableError, AccountRestrictedError, optionalUserFromToken, requireUserFromToken, enforceAccountState, resolveAccountRestriction, getGatedUser, rethrowAccountGateRefusal, isAccountGateRefusal } from "./accountStateGate.js"; import { bindIdempotencyKey, type IdempotencyBinding } from "./idempotencyKey"; // one line: census docs cite this file by line (PAY-046, 09 §7, rides on it too)
+export { _setTestServiceClient } from "./supabase"; import { optionalUserFromToken, sendTokenRefusal, resolveGateAccountRestriction, verifiedBearerUser, restrictionRefusal, withRefusalReason, sendSignInUnchecked } from "./accountStateGate.js"; import { isSensitiveRoute } from "./sensitiveRoutes.js"; export { AccountStatusUnavailableError, AccountRestrictedError, optionalUserFromToken, requireUserFromToken, enforceAccountState, resolveAccountRestriction, getGatedUser, rethrowAccountGateRefusal, isAccountGateRefusal } from "./accountStateGate.js"; import { bindIdempotencyKey, type IdempotencyBinding } from "./idempotencyKey"; // one line: census docs cite this file by line (PAY-046, 09 §7, rides on it too)
 
 /**
  * Constant-time comparison for shared secrets (internal API keys, webhook
@@ -271,9 +271,9 @@ export async function readAccountStatus(
  */
 export async function requireUser(
   req: Request,
-  res: Response, freshness: "cached" | "current" = "cached",
+  res: Response, asked: "cached" | "current" = "cached",
 ): Promise<{ client: SupabaseClient; user: User } | null> {
-  const ready = _testReady !== null ? _testReady : isServiceClientReady;
+  const freshness = asked === "current" || isSensitiveRoute(req) ? "current" : "cached"; const ready = _testReady !== null ? _testReady : isServiceClientReady; // D32-1: a sensitive route never uses the remembered sign-in
   if (!ready) {
     sendError(res, "server_not_configured", "SUPABASE_SERVICE_ROLE_KEY is missing");
     return null;
@@ -293,7 +293,7 @@ export async function requireUser(
   const client = (_testClient ?? getServiceClient()!) as SupabaseClient;
   const { data, error } = await verifiedBearerUser(client, token, freshness); // client.auth.getUser(token), remembered per lib/hotPathCache.ts (lib/accountStateGate.ts)
   if (error || !data?.user) {
-    sendTokenRefusal(res, error); // 401 — or 403 `account_restricted` when the auth service refuses the token as banned
+    if (!sendSignInUnchecked(res, error, freshness)) sendTokenRefusal(res, error); // 503 when a current check got no answer; else 401 — or 403 `account_restricted` when the auth service refuses the token as banned
     return null;
   } if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token); sendError(res, "unauthenticated", REVOKED_DEVICE_MESSAGE); return null; } // §30A.7 T401: a revoked device's session (lib/deviceSessionGate.ts)
 

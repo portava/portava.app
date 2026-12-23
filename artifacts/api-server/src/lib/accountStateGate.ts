@@ -470,15 +470,15 @@ export async function requireUserFromToken(
   req: Request,
   res: Response,
   client: SupabaseClient,
-  token: string,
+  token: string, freshness: "cached" | "current" = "cached",
 ): Promise<User | null> {
-  const { data, error } = await verifiedBearerUser(client, token); // auth.getUser, remembered per lib/hotPathCache.ts (foot of this file)
+  const { data, error } = await verifiedBearerUser(client, token, freshness); // auth.getUser, remembered per lib/hotPathCache.ts (foot of this file)
   if (error || !data?.user) {
     if (isAuthUserBannedError(error)) sendTokenRefusal(res, error);
-    else sendError(res, "unauthenticated", "Invalid token");
+    else if (!sendSignInUnchecked(res, error, freshness)) sendError(res, "unauthenticated", "Invalid token");
     return null;
   } if (isRevokedDeviceSession(data.user, token)) { await endRevokedSession(client, token); sendError(res, "unauthenticated", REVOKED_DEVICE_MESSAGE); return null; } // §30A.7 T401: a revoked device gets no stream
-  if (!(await enforceAccountState(req, res, client, data.user.id))) return null;
+  if (!(await enforceAccountState(req, res, client, data.user.id, freshness))) return null;
   return data.user as User;
 }
 
@@ -495,9 +495,9 @@ export async function enforceAccountState(
   req: Request,
   res: Response,
   client: SupabaseClient,
-  userId: string,
+  userId: string, freshness: "cached" | "current" = "cached",
 ): Promise<boolean> {
-  const read = await resolveGateAccountRestriction(client, userId); // resolveAccountRestriction; an unrestricted answer is remembered <=30s (foot of this file)
+  const read = await resolveGateAccountRestriction(client, userId, new Date(), freshness); // resolveAccountRestriction; an unrestricted answer is remembered <=30s (foot of this file)
   if (read.state === "unavailable") {
     (req as any).log?.error?.(
       { userId, reason: read.reason },
@@ -612,7 +612,7 @@ export async function verifiedBearerUser(client: SupabaseClient, token: string, 
   }
   const generation = authCacheGeneration();
   const answer: any = await client.auth.getUser(token);
-  if (cacheable && freshness === "current" && (answer?.error || !answer?.data?.user)) {
+  if (cacheable && freshness === "current" && (answer?.error || !answer?.data?.user) && !authServiceDidNotAnswer(answer?.error)) {
     invalidateUserAuthCache(rememberedVerifiedUser(token)?.id);
   }
   if (cacheable && answer && typeof answer === "object" && !answer.error && answer.data?.user) {
@@ -657,3 +657,26 @@ import {
   rememberVerifiedUser,
   rememberedVerifiedUser,
 } from "./hotPathCache.js";
+
+/**
+ * True only on positive evidence that the sign-in service did not answer: a
+ * network failure, a rate limit or a 5xx. An unnamed error without a status is
+ * a refusal, and so is a 400 (a signed-out session is reported as one).
+ */
+export function authServiceDidNotAnswer(error: any): boolean {
+  if (!error || isAuthUserBannedError(error)) return false;
+  if (error.name === "AuthRetryableFetchError" || error.name === "AuthUnknownError") return true;
+  const { status } = error;
+  return typeof status === "number" && (status === 0 || status === 408 || status === 429 || status >= 500);
+}
+
+/**
+ * D32-1: a current check without an answer cannot tell signed in from signed
+ * out. It refuses as 503, never as 401, which makes the app sign the person
+ * out. Returns whether it wrote the answer. A cached check answers as before.
+ */
+export function sendSignInUnchecked(res: Response, error: any, freshness: "cached" | "current"): boolean {
+  if (freshness !== "current" || !authServiceDidNotAnswer(error)) return false;
+  sendError(res, "degraded_unavailable", "Could not check your sign-in. Please try again.");
+  return true;
+}

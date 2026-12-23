@@ -70,8 +70,8 @@
  * console, a migration): a ban, suspension, device revocation, sign-out or
  * account deletion takes effect here within 30s; a flag change within 15s. On
  * the instance that made the change through the API, it takes effect on the
- * next request. A request served from memory in that window is served exactly
- * as it would have been served the moment before the change.
+ * next request. The owner accepted that window for ordinary routes only (D32-1):
+ * those in lib/sensitiveRoutes.ts, and every DELETE, ask at once.
  *
  * ── WHICH CLIENTS ────────────────────────────────────────────────────────────
  * Only answers from a client lib/supabase.ts built (the one service client,
@@ -170,7 +170,7 @@ export function tokenCacheKey(token: string): string {
  * The token's `exp` claim in ms, or null. Read only to BOUND how long a token
  * GoTrue has just verified may be remembered; it never admits anything.
  */
-function tokenExpiryMs(token: string): number | null {
+export function tokenExpiryMs(token: string): number | null {
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   try {
