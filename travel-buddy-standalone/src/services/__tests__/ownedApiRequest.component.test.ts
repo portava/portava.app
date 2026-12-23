@@ -924,6 +924,21 @@ describe('Telegraph safety messages', () => {
     expect(JSON.stringify(again)).not.toMatch(/not sent/i);
   });
 
+  it('the same call again while the first is on its way hears of the first, and sends nothing more', async () => {
+    let lose!: (reason: Error) => void;
+    fetchMock.mockReturnValueOnce(new Promise((_resolve, reject) => { lose = reject; }))
+      .mockResolvedValueOnce({ok:false,status:429,json:async()=>({error:'rate_limited',message:'Not sent.'})})
+      .mockResolvedValueOnce({ok:true,status:201,json:async()=>receipt});
+    const answers = Promise.all([send(), send()]);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    lose(new Error('lost'));
+    for (const answer of await answers) expect(answer).toMatchObject({ok:false,error:'unconfirmed',unconfirmed:true});
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await send()).toMatchObject({ok:false,error:'unconfirmed'});
+    expect(await send()).toMatchObject({ok:true});
+    expect(new Set(fetchMock.mock.calls.map(call => JSON.parse(call[1].body).clientId)).size).toBe(1);
+  });
+
   it('a call that was removed from the chat meanwhile was not sent now, and the next one is new', async () => {
     fetchMock.mockRejectedValueOnce(new Error('lost'))
       .mockResolvedValueOnce({ok:true,status:200,json:async()=>({...receipt,deleted:true})})

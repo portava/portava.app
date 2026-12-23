@@ -286,7 +286,7 @@ router.post(
       nowMs,
       locationShare: window.share, idempotencyKey: earlier.key,
     }, log);
-    if (!written.ok) { if (earlier.key && isIdempotencyConflict(written)) { const won = await again(); if (won.kind === "found") { res.status(200).json({ ...storedTypedAnswer(won.row, sent, clientId), ...(won.row.deleted_at ? {} : await beside(won.row.id)) }); return; } if (won.kind === "refused") { sendError(res, won.code, won.message, { reason: won.reason }); return; } } // two at once: the index lets one win, and the other is answered with it
+    if (!written.ok) { if (earlier.key && isIdempotencyConflict(written)) { const won = await again(); if (won.kind === "found") { res.status(200).json({ ...storedTypedAnswer(won.row, sent, clientId), ...(won.row.deleted_at ? {} : await beside(won.row.id)) }); return; } if (won.kind === "refused" && won.code === "conflict") { sendError(res, won.code, won.message, { reason: won.reason }); return; } } // two at once: the index lets one win, and the other is answered with it. If that one cannot be read, the 500 below says "not known", since it is in the chat
       log.error({ threadId, kind: parsed.data.kind, message: written.message }, "typed message insert failed");
       sendError(res, "db_error", written.message);
       return;

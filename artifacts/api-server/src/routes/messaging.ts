@@ -3359,7 +3359,7 @@ router.post('/threads/:threadId/media', async (req, res) => {
     .select('id, thread_id, sender_id, body, created_at, msg_type, media_url, media_type, media_thumbnail_url, media_duration_seconds')
     .single();
 
-  if (msgErr && earlier.key && isIdempotencyConflict(msgErr)) { const won = await again(); if (won.kind === 'found') { res.status(200).json(storedMediaAnswer(won.row, clientId)); return; } if (won.kind === 'refused') { sendError(res, won.code, won.message, { reason: won.reason }); return; } } if (msgErr || !msg) { // two at once: the index lets one win, and the other is answered with it
+  if (msgErr && earlier.key && isIdempotencyConflict(msgErr)) { const won = await again(); if (won.kind === 'found') { res.status(200).json(storedMediaAnswer(won.row, clientId)); return; } if (won.kind === 'refused' && won.code === 'conflict') { sendError(res, won.code, won.message, { reason: won.reason }); return; } } if (msgErr || !msg) { // two at once: the index lets one win, and the other is answered with it. If that one cannot be read, the 500 below says "not known", since it is in the chat
     req.log.error({ err: msgErr }, 'media message insert failed');
     sendError(res, 'db_error', msgErr?.message ?? 'Failed to insert media message');
     return;

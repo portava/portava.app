@@ -28,6 +28,8 @@ interface Options {
   noColumn?: boolean;
   /** `messages` cannot be read. */
   unreadable?: boolean;
+  /** It cannot be looked up any more once there is one. */
+  lostAfterwards?: boolean;
   /** Every lookup that ran before the first insert found nothing: two requests at once. */
   together?: number;
 }
@@ -62,7 +64,7 @@ function store(options: Options = {}) {
       }
       if (table === "messages" && asked.has("idempotency_key")) {
         if (options.noColumn) return { data: null, error: missing };
-        if (options.unreadable) return { data: null, error: { code: "XX000", message: "injected" } };
+        if (options.unreadable || (options.lostAfterwards && db.messages!.length > 0)) return { data: null, error: { code: "XX000", message: "injected" } };
         const seen = rows();
         await meet();
         return { data: seen, error: null };
@@ -130,6 +132,14 @@ describe("the same recording twice is one voice message", () => {
     assert.equal(db.messages!.length, 1);
     assert.deepEqual(answers.map((a) => a.status).sort(), [200, 201]);
     assert.equal(answers[0]!.body.id, answers[1]!.body.id);
+  });
+
+  it("two at once, and the one that won cannot be read: the other is told that nobody knows, not that it was not sent", async () => {
+    const db = store({ together: 2, lostAfterwards: true });
+    const answers = await Promise.all([voice({ clientId: KEY }), voice({ clientId: KEY })]);
+    assert.equal(db.messages!.length, 1);
+    assert.deepEqual(answers.map((a) => a.status).sort(), [201, 500]);
+    assert.equal(answers.find((a) => a.status === 500)!.body.error, "db_error"); // the app takes a 503 degraded_unavailable for "not sent"
   });
 
   it("the key belongs to one sender in one chat: anybody else's recording is their own", async () => {

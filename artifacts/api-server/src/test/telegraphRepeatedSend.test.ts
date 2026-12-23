@@ -31,6 +31,8 @@ interface Options {
   noColumn?: boolean;
   /** An earlier message cannot be looked up. */
   unreadable?: boolean;
+  /** It cannot be looked up any more once there is one. */
+  lostAfterwards?: boolean;
   /** The sender's other shares cannot be read. */
   sharesUnreadable?: boolean;
   /** Every lookup that ran before the first insert found nothing: this many requests at once. */
@@ -66,7 +68,7 @@ function store(options: Options = {}): Record<string, any[]> {
         }
       } else if (byKey) {
         if (options.noColumn) return { data: null, error: { code: "42703", message: "column messages.idempotency_key does not exist" } };
-        if (options.unreadable) return { data: null, error: { code: "XX000", message: "injected" } };
+        if (options.unreadable || (options.lostAfterwards && db.messages!.length > 0)) return { data: null, error: { code: "XX000", message: "injected" } };
         const found = await inner.maybeSingle();
         await meet();
         return found;
@@ -165,6 +167,14 @@ for (const [what, send] of SENDS) describe(`the same ${what} twice is one messag
     assert.equal(answers[0]!.body.id, answers[1]!.body.id);
     assert.equal(heard.notices, 1);
     assert.equal(heard.events.filter((type) => type === "message.created").length, 1);
+  });
+
+  it("two at once, and the one that won cannot be read: the other is told that nobody knows, not that it was not sent", async () => {
+    const db = store({ together: 2, lostAfterwards: true });
+    const answers = await Promise.all([send(KEY), send(KEY)]);
+    assert.equal(db.messages!.length, 1);
+    assert.deepEqual(answers.map((a) => a.status).sort(), [201, 500]);
+    assert.equal(answers.find((a) => a.status === 500)!.body.error, "db_error"); // the app takes a 503 degraded_unavailable for "not sent"
   });
 
   it("the key belongs to one sender in one chat", async () => {

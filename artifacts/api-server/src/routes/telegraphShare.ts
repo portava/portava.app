@@ -168,7 +168,7 @@ router.post(
       })
       .select("id, thread_id, sender_id, body, created_at, msg_type, subtype")
       .single();
-    if (msgErr && earlier.key && isIdempotencyConflict(msgErr)) { const won = await again(); if (won.kind === "found") { res.status(200).json(won.answer); return; } if (won.kind === "refused") { sendError(res, won.code, won.message); return; } } // CB89: two at once; the index lets one win, and the other is answered with it
+    if (msgErr && earlier.key && isIdempotencyConflict(msgErr)) { const won = await again(); if (won.kind === "found") { res.status(200).json(won.answer); return; } if (won.kind === "refused" && won.code === "conflict") { sendError(res, won.code, won.message); return; } } // two at once; the index lets one win, and the other is answered with it. If that one cannot be read, the 500 below says "not known", since it is in the chat
     if (msgErr || !msg) {
       log.error({ err: msgErr, threadId }, "share message insert failed");
       sendError(res, "db_error", msgErr?.message ?? "Failed to share");

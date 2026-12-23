@@ -8,7 +8,7 @@
  *   GET  /api/telegraph/message-kinds
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts'; import { typedAttempt } from './typedAttempts.ts';
+import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts'; import { typedAttempt, type TypedAttempt } from './typedAttempts.ts';
 import { fetchOwnedApi, requestNotSent } from '../../../services/ownedApiRequest.ts'; import { signInMissing } from '../../../services/signInMissing.ts';
 import { telegraphIndexHeaders } from '../negotiation/clientCapabilities.ts';
 
@@ -131,8 +131,27 @@ export async function sendTypedMessage(
   payload: unknown,
   cancelled: () => boolean = () => false, asNew = false,
 ): Promise<KindsResult<SentTyped>> {
-  const account = currentAccountKey();
-  const { attempt, payload: said, end } = typedAttempt(account, threadId, kind, payload); attempt.cancelled = cancelled;
+  const account = currentAccountKey(), tried = typedAttempt(account, threadId, kind, payload);
+  if (kind !== 'SAFETY') return sendTry(account, tried, threadId, kind, payload, cancelled, asNew);
+  const first = onTheWay.get(tried.attempt);
+  if (first) return first;
+  const answer = sendTry(account, tried, threadId, kind, payload, cancelled, asNew).finally(() => { onTheWay.delete(tried.attempt); });
+  onTheWay.set(tried.attempt, answer);
+  return answer;
+}
+
+/**
+ * The statuses whose answer is still waited for. Who leaves the chat, comes back and
+ * presses the same again hears of the first one: a refusal of a second request would
+ * say "not sent" while the first can still arrive.
+ */
+const onTheWay = new WeakMap<TypedAttempt, Promise<KindsResult<SentTyped>>>();
+
+async function sendTry(
+  account: string | undefined, { attempt, payload: said, end }: ReturnType<typeof typedAttempt>,
+  threadId: string, kind: SendableKind, payload: unknown, cancelled: () => boolean, asNew: boolean,
+): Promise<KindsResult<SentTyped>> {
+  attempt.cancelled = cancelled;
   const path = `/api/threads/${encodeURIComponent(threadId)}/typed-messages`, mayLeave = () => !cancelled();
   const sent = kind === 'SAFETY' ? await sendSafety(path, threadId, said, attempt.clientId, mayLeave) : await call<SentTyped & { deleted?: boolean }>(path, {
     method: 'POST',
