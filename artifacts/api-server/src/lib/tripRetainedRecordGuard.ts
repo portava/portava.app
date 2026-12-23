@@ -22,10 +22,10 @@
  * own safety list (server/trips/commandRoute.ts).
  *
  * WHO. The bearer token is resolved through the account gate
- * (optionalUserFromToken — never a hand-rolled `auth.getUser`, which
+ * (getGatedUser — never a hand-rolled `auth.getUser`, which
  * handRolledAuthAccountState.test.ts forbids). A request with no token, or a
  * token the auth service rejects, passes through untouched: the handler's own
- * requireUser answers it. An Auth transport THROW does not pass: it is 503 (below),
+ * requireUser answers it. A sign-in outage or timeout returns 503,
  * because a second, succeeding call in the handler would otherwise write on an
  * access level nobody read (verifier F6 on dc0107eda5).
  * A banned or suspended account, or an unreadable account state, is the gate's
@@ -47,7 +47,7 @@
  */
 import type { NextFunction, Request, Response } from "express";
 
-import { getServiceClient } from "./supabase.js"; import { optionalUserFromToken, isAccountGateRefusal } from "./accountStateGate.js";
+import { getServiceClient } from "./supabase.js"; import { getGatedUser, sendSignInUnchecked, isAccountGateRefusal } from "./accountStateGate.js";
 import { sendError } from "./http.js";
 import { RETAINED_RECORD_ONLY_MESSAGE } from "./tripTrustGate.js";
 
@@ -143,10 +143,11 @@ export function tripRetainedRecordWriteGuard() {
       if (!token) return next();
       const sc = getServiceClient();
       if (!sc) return next();
-      // An Auth transport THROW is not "anonymous" (verifier F6 on dc0107eda5): it reaches the catch below as 503, so
-      // a retained-record write can never proceed because the guard could not tell who asked. A REJECTED token is
-      // still null here, and the handler's own requireUser answers it.
-      const userId = (await optionalUserFromToken(sc, token, { log: (req as { log?: unknown }).log }))?.id ?? null;
+      // Preserve the provider error until the shared gate distinguishes an outage
+      // from a rejected sign-in. Only a definitive rejection belongs to the route.
+      const identity = await getGatedUser(sc, token, { log: (req as { log?: unknown }).log });
+      if (sendSignInUnchecked(res, identity.error)) return;
+      const userId = identity.data.user?.id;
       if (!userId) return next();
       if (exempt(req.method, rest, userId)) return next();
       const { data: row, error } = await sc.from("trip_members").select("permissions").eq("trip_id", tripId).eq("user_id", userId).maybeSingle();
