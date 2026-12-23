@@ -1,4 +1,5 @@
 import React from 'react';
+import { TripPlanReadError } from '../../features/trips/shared/tripApi.ts';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { TripPlanSection } from '../../features/trips/planning/TripPlanSection.tsx';
@@ -58,3 +59,41 @@ it('opens all three plan views with one read and makes another request on manual
   await fireEvent.press(screen.getByLabelText('Refresh trip plan'));
   expect(fetchPlan.mock.calls).toEqual([['trip'], ['trip']]);
 });
+
+describe('a plan refresh while editing', () => {
+  const plan = { canEdit: true, items: [{ id: 'stop', title: 'Museum', creatorId: 'viewer', category: 'activity', status: 'planned', warnings: [] }] };
+  const safeReturn = { session: null, asking: false, update: jest.fn(), dismiss: jest.fn(), refresh: jest.fn() };
+  const section = (loadPlans: jest.Mock) => (
+    <SafeAreaProvider initialMetrics={{
+      frame: { x: 0, y: 0, width: 390, height: 844 },
+      insets: { top: 44, bottom: 34, left: 0, right: 0 },
+    }}>
+      <TripPlanSection tripId="trip" currentUserId="viewer" isOwner={false} safeReturn={safeReturn} loadPlans={loadPlans} />
+    </SafeAreaProvider>
+  );
+  it.each([503, 401, 403])('handles a %i after opening an item', async status => {
+    const view = await render(section(jest.fn().mockResolvedValue(plan)));
+    await fireEvent.press(await screen.findByLabelText('Options for Museum'));
+    await fireEvent.press(await screen.findByText('Edit / Reschedule'));
+    await fireEvent.changeText(await screen.findByLabelText('Title'), 'Museum at noon');
+    await view.rerender(section(jest.fn().mockRejectedValue(new TripPlanReadError(status, null))));
+    if (status === 503) {
+      await screen.findByText(/Could not refresh the trip plan/);
+      expect(screen.getByDisplayValue('Museum at noon')).toBeTruthy();
+      await view.rerender(section(jest.fn().mockResolvedValue(plan)));
+      expect(screen.queryByText(/Could not refresh the trip plan/)).toBeNull();
+      expect(screen.getByDisplayValue('Museum at noon')).toBeTruthy();
+    } else {
+      await screen.findByText('Members-only');
+      expect(screen.queryByDisplayValue('Museum at noon')).toBeNull();
+      expect(screen.queryByText('Museum')).toBeNull();
+    }
+  });
+});
+
+// NOTE: intentional stub — keep this screen focused, including when a refreshed
+// shared loader replaces the previous callback without a navigation event.
+jest.mock('expo-router', () => ({
+  useRouter: () => ({}),
+  useFocusEffect: (effect: React.EffectCallback) => require('react').useEffect(effect, [effect]),
+}));

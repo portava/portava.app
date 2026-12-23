@@ -273,6 +273,9 @@ export function TripPlanSection({
   const [loading, setLoading] = useState(false);
   const [readFailed, setReadFailed] = useState(false);
   const loadId = useRef(0);
+  const loadedFor = useRef<string | null>(null);
+  const scope = JSON.stringify([tripId, currentUserId]);
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
@@ -306,12 +309,20 @@ export function TripPlanSection({
 
   const handleReadFailure = useCallback((error: unknown) => {
     const denied = /\b(401|403|forbidden|unauthorized)\b/i.test(String(error));
+    // A background refresh must not discard an edit. A denial, first load,
+    // or change of trip or viewer must never fall back to an earlier plan.
+    if (!denied && loadedFor.current === scope) {
+      setRefreshFailed(true);
+      return;
+    }
+    loadedFor.current = null;
+    setRefreshFailed(false);
     setItems([]);
     setCanEdit(false);
     setDetailItem(null);
     setAccessDenied(denied && !isOwner);
     setReadFailed(!denied || isOwner);
-  }, [isOwner]);
+  }, [isOwner, scope]);
 
   const load = useCallback(async () => {
     const request = ++loadId.current;
@@ -319,6 +330,8 @@ export function TripPlanSection({
     try {
       const result = await loadPlans(tripId);
       if (request !== loadId.current) return;
+      loadedFor.current = scope;
+      setRefreshFailed(false);
       setAccessDenied(false);
       setReadFailed(false);
       setItems(result.items);
@@ -328,7 +341,7 @@ export function TripPlanSection({
     } finally {
       if (request === loadId.current) setLoading(false);
     }
-  }, [tripId, loadPlans, handleReadFailure]);
+  }, [tripId, loadPlans, handleReadFailure, scope]);
 
   useFocusEffect(useCallback(() => {
     void load();
@@ -354,6 +367,7 @@ export function TripPlanSection({
   useEffect(() => () => { if (updatedHideTimer.current) clearTimeout(updatedHideTimer.current); }, []);
 
   const applyServerResult = useCallback((result: TripPlanResult) => {
+    setRefreshFailed(false);
     setCanEdit(result.canEdit);
     const { merged, changed } = mergePlanItems(itemsRef.current, result.items);
     if (!changed) return;
@@ -592,6 +606,9 @@ export function TripPlanSection({
           gate for them, even if the server response briefly looked denied. */}
       {!loading && accessDenied && !isOwner && (isPendingInvite ? <PendingInviteView /> : <PlanLockedView />)}
 
+      {!loading && refreshFailed && (
+        <Text accessibilityRole="alert" style={ps.emptyBody}>Could not refresh the trip plan. Showing the last available plan.</Text>
+      )}
       {!loading && readFailed && (
         <Text accessibilityRole="alert" style={ps.emptyBody}>Could not load the trip plan. Use Refresh trip plan to try again.</Text>
       )}
