@@ -2846,13 +2846,13 @@ check loosened, one map call site reverted — each reddened the suite; all rest
   testing-mode wiring; the client therefore offers **Alert the host** and says the location was
   not shared.
 - Client: `travel-buddy-standalone/src/services/circle.ts:475#export async function postNeedHelp(`;
-  the button's handler `travel-buddy-standalone/src/components/circle/CheckInActions.tsx:81#async function alertHost(login: MessagingOwnerRequest, account: string | undefined) {`,
+  the button's handler `travel-buddy-standalone/src/components/circle/CheckInActions.tsx:87#async function alertHost(login: MessagingOwnerRequest, account: string | undefined) {`,
   offered to a member beside **Open Safe Return**
-  (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:168#{ text: 'Alert the host', onPress: hostAction(login), style: 'destructive' },`).
+  (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:175#{ text: 'Alert the host', onPress: hostAction(login), style: 'destructive' },`).
   If sign-in ends, confirmation and retry report an unsent alert. An uncertain delivery after sign-out offers Safe Return without retry. Another account receives no result.
-  A host is offered Safe Return only (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:146#if (isHost) {`)
+  A host is offered Safe Return only (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:153#if (isHost) {`)
   — the alert would reach nobody but themselves. The screen passes the role in:
-  `travel-buddy-standalone/app/circle-presence.tsx:441#isHost={isHostParam}`.
+  `travel-buddy-standalone/app/circle-presence.tsx:482#isHost={isHostParam}`.
 - A confirmed refusal (including a recognized 429 or 403) shows **Alert not sent**. A timeout or uncertain outcome shows **Alert status unknown**. An acknowledgement shows **Alerting your host**.
 
 Tests: `travel-buddy-standalone/src/components/circle/__tests__/CheckInActions.needHelp.component.test.tsx:59#it('alerting the host calls the need-help route`

@@ -6610,7 +6610,7 @@ Any of the following makes the suites above go red:
    - Three of §14's eight are declared and refused by name (`artifacts/api-server/src/services/memory/memoryActionService.ts:155#export const DECLARED_UNBUILT`).
    - The routes: `artifacts/api-server/src/routes/memoryActions.ts:94#router.get("/memories/:id/actions"` and `artifacts/api-server/src/routes/memoryActions.ts:127#router.get("/memories/:id/actions/:action"`. They are read-only. Add to Trip compiles the current place for the trip's own write path (`POST /trips/:tripId/saved-places`) and writes no trip table.
    - The client is `MemoryActionBar` on the Memory screen.
-   - Evidence: `artifacts/api-server/src/test/memoryActions.test.ts:434#compiles a plan on the trip going THERE`, `artifacts/api-server/src/test/memoryActions.test.ts:283#refuses every venue action on a place the catalog says has CLOSED`, `artifacts/api-server/src/test/memoryActions.test.ts:346#withholds a protected Hidden Gem` and `artifacts/api-server/src/test/memoryActions.test.ts:615#BOOK_AGAIN, NEW_TRIP_WITH_CREW and USE_AS_INSPIRATION`. That is 31 cases, and 28 of 28 mutants were killed.
+   - Evidence: `artifacts/api-server/src/test/memoryActions.test.ts:439#compiles a plan on the trip going THERE`, `artifacts/api-server/src/test/memoryActions.test.ts:288#refuses every venue action on a place the catalog says has CLOSED`, `artifacts/api-server/src/test/memoryActions.test.ts:351#withholds a protected Hidden Gem` and `artifacts/api-server/src/test/memoryActions.test.ts:620#BOOK_AGAIN, NEW_TRIP_WITH_CREW and USE_AS_INSPIRATION`. That is 31 cases, and 28 of 28 mutants were killed.
 2. **§12's Highlight verbs.**
    - The route: `artifacts/api-server/src/routes/highlights.ts:3228#router.get("/highlights/:id/actions"`. It sits behind the same `resolveViewAccess` gate as every engagement route.
    - The venue verbs run on the Memory the Highlight projects, under the MEMORY's read gate for this viewer (`artifacts/api-server/src/services/highlights/highlightActions.ts:171#const loaded = await loadMemoryForViewer`).
@@ -6753,22 +6753,22 @@ The suites in §AC.1 assert each of these.
 6. **The place bridge.**
    - The defect: the action service had its own id crossing. It guessed between two catalog rows, applied `.limit(5)` before sorting, and the sibling route treated `canonical_location_id` as a place id.
    - The fix: the crossing now goes through `artifacts/api-server/src/lib/placeIdBridge.ts:397#export async function resolveMemoryPlaceRef`. The Memory's own `place_id` row wins. When several rows share its canonical location, the answer is PLACE_AMBIGUOUS (`artifacts/api-server/src/lib/placeIdBridge.ts:417#if (rows.length > 1) return { state: "ambiguous"`). `discovery_places` is never read. Its `canonical_location_id` is a `places.id`, the trap that `memories.canonical_location_id` (a `canonical_locations.id`) does not share.
-   - The tests: `artifacts/api-server/src/test/memoryActions.test.ts:681#BRIDGE: two catalog rows sharing the Memory's canonical location` and `artifacts/api-server/src/test/memoryActions.test.ts:690#BRIDGE: the Memory's OWN catalog row wins`.
+   - The tests: `artifacts/api-server/src/test/memoryActions.test.ts:686#BRIDGE: two catalog rows sharing the Memory's canonical location` and `artifacts/api-server/src/test/memoryActions.test.ts:695#BRIDGE: the Memory's OWN catalog row wins`.
 7. **The precision gate failed open.**
    - The defect: an unreadable `memory_location_precision_enabled` read as "off", which publishes at `exact`.
    - The fix: one helper now reads the gate in three states (`artifacts/api-server/src/lib/memoryPrecisionGate.ts:33#export async function readMemoryPrecisionGate`). Every site uses it, including the eight in `artifacts/api-server/src/routes/memories.ts:480#const precisionGate = await readMemoryPrecisionGate(sc)`. An unreadable gate clamps non-owner reads. A write that carries a rung is refused as retryable (`artifacts/api-server/src/routes/memories.ts:499#if (precisionGate === "unreadable" && d.locationPrecision !== undefined)`).
    - The tests: `artifacts/api-server/src/test/memoryLocationPrecision.test.ts:544#a non-owner gets NO location when the gate cannot be read`, the CREATE and PATCH refusals after it, and one case for each of the five list and projection sites (`artifacts/api-server/src/test/memoryLocationPrecision.test.ts:609#an UNREADABLE gate clamps every non-owner read site`). Each site case first serves the place with the gate off, so that its absence under an unreadable gate is shown to be the clamp. Mutants: 11 of 11 killed, covering the three-state read, the clamp, the column, both write refusals and all six clamp sites.
 8. **Bring Forward, the 21st trip, and the MOVED copy.**
-   - Bring Forward now follows merges through the same `followMergeChain` that Do Again uses (`artifacts/api-server/src/services/memory/memoryActionService.ts:958#const chain = await followMergeChain(sc, saved)`).
+   - Bring Forward now follows merges through the same `followMergeChain` that Do Again uses (`artifacts/api-server/src/services/memory/memoryActionService.ts:960#chains.set(id, await followMergeChain(sc, places.get(id)!))`).
    - Every current trip is kept for deciding. Only the list a person picks from is capped (`artifacts/api-server/src/services/memory/memoryActionService.ts:557#return { state: "ok", trips };`).
    - The MOVED caution no longer claims a new address, which nothing records.
-   - The tests: `artifacts/api-server/src/test/memoryActions.test.ts:701#the 21st current trip is still the viewer's own` and `artifacts/api-server/src/test/memoryActions.test.ts:718#Bring Forward follows a merge to the successor`.
+   - The tests: `artifacts/api-server/src/test/memoryActions.test.ts:706#the 21st current trip is still the viewer's own` and `artifacts/api-server/src/test/memoryActions.test.ts:723#Bring Forward follows a merge to the successor`.
 9. **Five boundary mutants now die.** Each has its own test:
-   - the rung admits `neighborhood` (`artifacts/api-server/src/test/memoryActions.test.ts:627#BOUNDARY: a 'neighborhood' rung withholds the venue`);
-   - the gem ceiling admits `neighborhood` (`artifacts/api-server/src/test/memoryActions.test.ts:638#BOUNDARY: an APPROXIMATE gem`);
-   - the deleted filter is dropped (`artifacts/api-server/src/test/memoryActions.test.ts:649#BOUNDARY: a deleted Memory has no actions`);
-   - closed is checked before withheld (`artifacts/api-server/src/test/memoryActions.test.ts:656#BOUNDARY: a closed place a non-owner may not be TOLD about`);
-   - the past `end_date` filter is dropped (`artifacts/api-server/src/test/memoryActions.test.ts:668#BOUNDARY: a trip whose end date has passed`).
+   - the rung admits `neighborhood` (`artifacts/api-server/src/test/memoryActions.test.ts:632#BOUNDARY: a 'neighborhood' rung withholds the venue`);
+   - the gem ceiling admits `neighborhood` (`artifacts/api-server/src/test/memoryActions.test.ts:643#BOUNDARY: an APPROXIMATE gem`);
+   - the deleted filter is dropped (`artifacts/api-server/src/test/memoryActions.test.ts:654#BOUNDARY: a deleted Memory has no actions`);
+   - closed is checked before withheld (`artifacts/api-server/src/test/memoryActions.test.ts:661#BOUNDARY: a closed place a non-owner may not be TOLD about`);
+   - the past `end_date` filter is dropped (`artifacts/api-server/src/test/memoryActions.test.ts:673#BOUNDARY: a trip whose end date has passed`).
 
 Mutation results for this wave: 18 of 18 server mutants killed (findings 3, 5, 6, 8 and 9) and 10 of 10 client mutants killed (finding 4). Findings 1, 2 and 7 were each committed with their own mutants.
 
@@ -7067,9 +7067,9 @@ callers.
 
 ### §AG.3 The tests, each mutation-proved (revert → red → restore, tree clean after)
 
-- `artifacts/api-server/src/test/memoryActions.test.ts:456#lead ruling D-67: anchored on the catalog place's own coordinates`
+- `artifacts/api-server/src/test/memoryActions.test.ts:461#lead ruling D-67: anchored on the catalog place's own coordinates`
   — red when the action passes any other point.
-- `artifacts/api-server/src/test/memoryActions.test.ts:461#lead ruling D-67: a catalog place with no coordinates is never looked up live`
+- `artifacts/api-server/src/test/memoryActions.test.ts:466#lead ruling D-67: a catalog place with no coordinates is never looked up live`
   — red when the no-coordinate short-circuit is removed.
 - `artifacts/api-server/src/test/memoryCompassTools.test.ts:730#passes the place's own coordinates, and a record there is a verified-live reading`
   — red when the tool passes no anchor, or when the lookup's request is not centred on it.

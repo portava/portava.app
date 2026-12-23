@@ -2871,7 +2871,7 @@ component tests in this repository; no database was read or written and no flag 
 TRUST-F13 is "read reviews for a place / trip / user, and vote on a place". The catalogue listed
 the five routes as having no client caller; measured at this tree that is **stale** — the reviews
 list already renders on place, trip, event and gem detail
-(`travel-buddy-standalone/app/trip/[id].tsx:956#<ReviewsSection`), the Worth-It vote row on place
+(`travel-buddy-standalone/app/trip/[id].tsx:954#<ReviewsSection`), the Worth-It vote row on place
 and gem detail (`travel-buddy-standalone/app/place/[id].tsx:504#<WorthItVoteRow entityId={canonicalPlace.id} entityType="place" />`),
 and host reviews on a profile's About tab
 (`travel-buddy-standalone/app/u/[username].tsx:1211#<HostReviewsSummary userId={profile.id} />`).
@@ -2984,7 +2984,7 @@ failure — a 503 as much as a 404 — into *"unavailable or has expired"*.
 - **The sharer is told the truth.** The start response carries `recipientNotified`; when it is
   false the sharer sees
   `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:292#const notice = liveShareNoticeCopy(`,
-  whose copy (`travel-buddy-standalone/src/lib/liveShareRecipient.ts:83#export function liveShareNoticeCopy(`)
+  whose copy (`travel-buddy-standalone/src/lib/liveShareRecipient.ts:86#export function liveShareNoticeCopy(`)
   says a contact without an account is not on Portava and otherwise says only that the contact was
   not notified. **A block is never disclosed to the sharer.**
 - **Failure honesty on the recipient view.** The fetch stays at
@@ -4402,7 +4402,7 @@ Buddy and group-proposal clauses (§37.2, §38.1 item 5). On `9e60178be`:
   Under `hosting`, a group-trip change is refused at every shared-plan door, and a solo trip goes through. The
   shared-plan doors are add, edit, remove, delete and reorder, plus add-to-plan from places, meetups, gems,
   reservations, events, the layover plan and Telegraph suggestions; the first is
-  `artifacts/api-server/src/routes/trips.ts:1858#refuseTripActionIfRestricted(`. The proposal doors (`/commands`
+  `artifacts/api-server/src/routes/trips.ts:1860#refuseTripActionIfRestricted(`. The proposal doors (`/commands`
   CREATE_PROPOSAL and `/replan`) refuse under `hosting` or `messaging`. Each refusal uses the restriction's own
   sentence.
 - **Compass.** The tools' create_proposal and add_to_trip, and both confirms (plan proposal and Autopilot), go through
