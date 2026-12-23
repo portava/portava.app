@@ -388,6 +388,52 @@ describe("starting a share", () => {
     `/me/safe-return/sessions/${SESSION}/live-share/start`, SHARER,
     { recipientContactId: CONTACT, reviewedRecipientUserId: recipient });
 
+  const keyed = (body: Record<string, unknown> = {}) => app.request("POST",
+    `/me/safe-return/sessions/${SESSION}/live-share/start`, SHARER,
+    { recipientContactId: CONTACT, reviewedRecipientUserId: RECIPIENT, requestId: OTHER_SHARE, durationMinutes: 35, ...body });
+
+  it("a keyed request needs the reviewed recipient and a valid request id", async () => {
+    assert.equal((await keyed({ reviewedRecipientUserId: undefined })).status, 400);
+    assert.equal((await keyed({ requestId: "bad" })).status, 400);
+    assert.equal(shares().length, 0);
+  });
+
+  it("a missing receipt command never falls back to inserting a fresh share", async () => {
+    const r = await keyed();
+    assert.equal(r.status, 503, r.text);
+    assertWithheld(r);
+    assert.equal(shares().length, 0);
+    assert.equal(store.rows("notifications").length, 0);
+  });
+
+  it("a keyed retry returns the same receipt without trying to notify twice", async () => {
+    let calls = 0;
+    const row = share();
+    Object.assign(store, { rpc: async (name: string, args: unknown) => {
+      assert.equal(name, "safe_return_start_live_share");
+      assert.deepEqual(args, { p_session_id: SESSION, p_user_id: SHARER, p_contact_id: CONTACT,
+        p_recipient: RECIPIENT, p_minutes: 35, p_request_id: OTHER_SHARE });
+      if (!calls++) shares().push(row);
+      return { data: [{ outcome: calls === 1 ? "ok" : "replayed", share: row }], error: null };
+    } });
+    const first = await keyed();
+    assert.equal(first.status, 201, first.text);
+    assert.equal(first.body.recipientNotified, true);
+    assert.equal(first.body.replayed, false);
+    assert.equal(store.rows("notifications").length, 1);
+    const retry = await keyed();
+    assert.equal(retry.status, 200, retry.text);
+    assert.deepEqual(retry.body.share, first.body.share);
+    assert.equal(retry.body.requestId, OTHER_SHARE);
+    assert.equal(retry.body.replayed, true);
+    assert.equal(retry.body.recipientNotified, null);
+    assert.equal(retry.body.recipientNoticeReason, "previous_delivery_unknown");
+    assert.equal(calls, 2);
+    assert.equal(store.rows("notifications").length, 1);
+    assert.equal(shares().length, 1);
+    assertNothingPrivate(retry.text);
+  });
+
   for (const [expected, actual] of [[RECIPIENT, OTHER_CONTACT_USER], [RECIPIENT, null], [null, OTHER_CONTACT_USER]] as const) {
     it(`a contact changed after selection (${expected} -> ${actual}) cannot start sharing`, async () => {
       theContact().contact_user_id = expected;

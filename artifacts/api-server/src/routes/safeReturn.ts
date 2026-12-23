@@ -54,7 +54,7 @@ import {
 import { alertFellShort } from "../services/safeReturn/SafeReturnNotificationService";
 import { deliverMissedAlerts } from "../services/safeReturn/MissedAlertRecovery.js";
 import {
-  startShare,
+  startShare, startShareWithReceipt,
   stopShareSettled, readCurrentGrant, sessionCarriesLiveShare, listSenderShares,
   getRecipientView,
 } from "../services/safeReturn/SafeReturnLiveShareService";
@@ -892,7 +892,7 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
 
   const schema = z.object({
     recipientContactId: z.string().uuid(),
-    reviewedRecipientUserId: z.string().uuid().nullable().optional(),
+    reviewedRecipientUserId: z.string().uuid().nullable().optional(), requestId: z.string().uuid().optional(),
     durationMinutes:    z.number().int().min(5).max(240).optional().default(60),
   });
 
@@ -936,7 +936,24 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
   if (reviewed !== undefined && reviewed !== contact.contact_user_id) {
     sendError(res, "conflict", "The contact changed. Choose a contact again."); return;
   }
-  const share = await startShare(
+  const requestId = parsed.data.requestId;
+  if (requestId && reviewed === undefined) {
+    sendError(res, "invalid_payload", "Review the recipient before starting a share."); return;
+  }
+  const receipt = requestId && reviewed !== undefined ? await startShareWithReceipt(db, {
+    sessionId: session.id, userId: user.id, recipientContactId: parsed.data.recipientContactId,
+    reviewedRecipientUserId: reviewed, durationMinutes: parsed.data.durationMinutes, requestId,
+  }) : null;
+  if (receipt && !("share" in receipt)) {
+    if (receipt.outcome === "unknown") {
+      sendError(res, "degraded_unavailable", "Sharing and notification are unconfirmed. Check your live shares before trying again.");
+    } else {
+      sendError(res, "conflict", receipt.outcome === "ended"
+        ? "This share has ended. Check your current shares." : "Review the session and contact before sharing again.");
+    }
+    return;
+  }
+  const share = receipt ? receipt.share : await startShare(
     db,
     session.id,
     user.id,
@@ -952,8 +969,10 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
       share.recipientContactId !== parsed.data.recipientContactId || share.recipientUserId !== reviewed)) {
     sendError(res, "degraded_unavailable", UNCONFIRMED_START); return;
   }
-  if (!await confirmStartedShare(db, req, res, share)) return; const recipientNotice = await noticeLiveShareRecipient(db, req, { shareId: share.id, sharerId: user.id, recipientUserId: share.recipientUserId, expiresAt: share.expiresAt ?? null });
-  res.status(201).json({ recipientNotified: recipientNotice.notified, ...(recipientNotice.reason ? { recipientNoticeReason: recipientNotice.reason } : {}),
+  if (!await confirmStartedShare(db, req, res, share, Boolean(receipt))) return;
+  const replayed = receipt?.outcome === "replayed";
+  const recipientNotice = replayed ? { notified: null, reason: "previous_delivery_unknown" } : await noticeLiveShareRecipient(db, req, { shareId: share.id, sharerId: user.id, recipientUserId: share.recipientUserId, expiresAt: share.expiresAt ?? null });
+  res.status(replayed ? 200 : 201).json({ ...(receipt && { requestId, replayed }), recipientNotified: recipientNotice.notified, ...(recipientNotice.reason ? { recipientNoticeReason: recipientNotice.reason } : {}),
     ok: true,
     share: {
       id: share.id,
@@ -1360,7 +1379,7 @@ import { prepareLayoverSafeReturn, bindLayoverSafeReturn, guardLayoverSafeReturn
  * the traveller hears that it is not confirmed and that the contact was not told.
  * It shows nobody more than it may, because each look at it reads the grant again.
  */
-async function confirmStartedShare(db: any, req: any, res: any, share: { id: string; userId: string; sessionId: string }): Promise<boolean> {
+async function confirmStartedShare(db: any, req: any, res: any, share: { id: string; userId: string; sessionId: string }, keyed = false): Promise<boolean> {
   const read = () => readCurrentGrant(db, share.id, share.userId).catch(() => ({ error: "unavailable" as const }));
   let grant = await read();
   for (const wait of [100, 300]) {
@@ -1371,7 +1390,7 @@ async function confirmStartedShare(db: any, req: any, res: any, share: { id: str
   if (!("error" in grant)) return true;
   if (grant.error === "unavailable") {
     req.log.warn({ shareId: share.id }, "safe-return live-share start: the share could not be read back; it stays open");
-    sendError(res, "degraded_unavailable", UNCONFIRMED_START);
+    sendError(res, "degraded_unavailable", keyed ? "Sharing and notification are unconfirmed. Check your live shares before trying again." : UNCONFIRMED_START);
     return false;
   }
   const stopped = await stopShareSettled(db, share.id, share.userId, share.sessionId);

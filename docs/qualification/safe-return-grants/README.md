@@ -39,9 +39,11 @@ The fixture requires the existing Safe Return tables, both feature flags and ser
 
 ## Combined rehearsal for the December 22 decision
 
-The required Safe Return replacement suite now tries [a six-argument receipt command](../../../artifacts/api-server/src/test/db/fixtures/safeReturnShareReceiptProposal.sql) over the existing replacement trigger in a disposable clone. It is separate from the historical seven-argument experiment. Hosted execution is pending. No numbered migration or server switch is included.
+The required Safe Return replacement suite now tries [a six-argument receipt command](../../../artifacts/api-server/src/test/db/fixtures/safeReturnShareReceiptProposal.sql) over the existing replacement trigger in a disposable clone. It is separate from the historical seven-argument experiment. Hosted execution is pending. No numbered migration is included. The server accepts a request ID only alongside an explicit reviewed recipient, including null for off-app contacts. Current mobile callers still use the legacy path.
 
 A new request takes the session lock and checks the reviewed recipient, contact permission and both flags before inserting. The trigger handles replacement for new and legacy callers. A retry with matching terms returns the same active grant and expiry. Only an original success may initiate a notice. A changed request, expired grant or intervening replacement cannot extend access. The tests cover concurrent retries, changed terms, two contacts for one person, off-app consent, failed event persistence and rollback across a legacy write.
+
+A keyed start uses the command exclusively. An unavailable command or an unreadable result returns 503 and requires a sender check. A fresh receipt returns 201. A replay returns 200 with the original expiry, replayed set to true and recipientNotified set to null because prior delivery is unknown. Replays never invoke the notifier. Roll out callers only after target qualification and retirement of servers that could ignore the request ID.
 
 Drain callers and remove the [receipt command and its index](../../../artifacts/api-server/src/test/db/fixtures/safeReturnShareReceiptRollbackProposal.sql) before removing the replacement trigger. Both rollbacks retain history. Existing duplicates are left for the next replacement or expiry.
 

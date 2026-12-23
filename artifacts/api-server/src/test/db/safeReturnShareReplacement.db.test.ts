@@ -12,7 +12,7 @@ import { HAVE_DB, exec, scalar, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { bodyOf, fixture, md5 } from "./proposalFixtures.ts";
 import { lit, makeBridge } from "./postgrestSqlBridge.ts";
-import { readCurrentGrant, startShare } from "../../services/safeReturn/SafeReturnLiveShareService.ts";
+import { readCurrentGrant, startShare, startShareWithReceipt } from "../../services/safeReturn/SafeReturnLiveShareService.ts";
 
 types.setTypeParser(1184, (v) => v);
 
@@ -27,6 +27,30 @@ const CATALOG = `SELECT jsonb_build_object(
 it("the rollback names the md5 of the proposed function", () => {
   assert.ok(DROP_RECEIPTS.includes(`IS DISTINCT FROM '${md5(bodyOf(RECEIPTS, "safe_return_start_live_share"))}'`));
   assert.ok(UNDO.includes(`IS DISTINCT FROM '${md5(bodyOf(LAYER, "start_safe_return_share"))}'`));
+});
+
+it("a lost, ambiguous or mismatched receipt never triggers a legacy write", async () => {
+  const input = { sessionId: randomUUID(), userId: randomUUID(), recipientContactId: randomUUID(),
+    reviewedRecipientUserId: randomUUID(), requestId: randomUUID(), durationMinutes: 30 };
+  const row = { id: randomUUID(), session_id: input.sessionId, user_id: input.userId, status: "active",
+    recipient_contact_id: input.recipientContactId, recipient_user_id: input.reviewedRecipientUserId,
+    started_at: "2026-12-23T10:00:00Z", expires_at: "2026-12-23T10:30:00Z" };
+  const ok = { outcome: "ok", share: row };
+  let writes = 0;
+  const call = (rpc: () => Promise<unknown>) => startShareWithReceipt({
+    rpc, from: () => { writes++; throw new Error("unexpected insert"); },
+  } as unknown as Parameters<typeof startShareWithReceipt>[0], input);
+  for (const data of [null, [], [ok, ok], [{ outcome: "unknown", share: row }],
+    ...[{ recipient_user_id: null }, { session_id: randomUUID() }, { user_id: randomUUID() },
+      { recipient_contact_id: randomUUID() }, { status: "stopped" }, { expires_at: row.started_at }]
+      .map(change => [{ outcome: "replayed", share: { ...row, ...change } }])]) {
+    assert.deepEqual(await call(async () => ({ data })), { outcome: "unknown" });
+  }
+  assert.deepEqual(await call(async () => { throw new Error("lost reply"); }), { outcome: "unknown" });
+  assert.deepEqual(await call(async () => ({ data: [ok], error: { code: "PGRST202" } })), { outcome: "unknown" });
+  assert.equal((await call(async () => ({ data: [ok] }))).outcome, "ok");
+  assert.equal((await call(async () => ({ data: [{ ...ok, outcome: "replayed" }] }))).outcome, "replayed");
+  assert.equal(writes, 0);
 });
 
 describe("PROPOSED: one live share per contact", { skip: !HAVE_DB }, () => {
@@ -234,6 +258,17 @@ describe("PROPOSED: one live share per contact", { skip: !HAVE_DB }, () => {
       assert.equal(await w.root.one("SELECT has_function_privilege($1::name,$2::text,'EXECUTE')", [role, COMMAND]), role === "service_role");
     }
     exec("INSERT INTO public.feature_flags(flag,enabled) VALUES ('safe_return_enabled',true),('safe_return_live_share_enabled',true) ON CONFLICT(flag) DO UPDATE SET enabled=true");
+  });
+
+  it("the application reads the original receipt through the service client without another insert", async () => {
+    const s = open(), db = bridge();
+    const input = { sessionId: s.session, userId: s.traveler, recipientContactId: s.contact,
+      reviewedRecipientUserId: s.friend, requestId: randomUUID(), durationMinutes: 45 };
+    const first = await startShareWithReceipt(db, input);
+    assert.ok(first.outcome === "ok");
+    assert.deepEqual(await startShareWithReceipt(db, input), { outcome: "replayed", share: first.share });
+    assert.deepEqual(await startShareWithReceipt(db, { ...input, durationMinutes: 60 }), { outcome: "refused" });
+    assert.equal(rows(s), "1/1");
   });
 
   it("two simultaneous attempts with the same request produce one grant and exactly one start receipt", async () => {
