@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {fork,spawn} from 'node:child_process';
 import {createHmac,randomBytes,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer} from 'node:net';
@@ -57,20 +57,6 @@ it('serves accepted succession, private copies and dated exports over the instal
   client.auth.getUser=(async(token?:string)=>({data:{user:token && people.includes(token)?{id:token,app_metadata:{},user_metadata:{}}:null},error:null})) as typeof client.auth.getUser;
   _setTestClient(client,true); _setTestServiceClient(client);
   const app=express();
-  // Drop one reply after the actual handler has confirmed the database write.
-  let loseReply:string|undefined;
-  app.use((req,res,next)=>{
-    if (loseReply && req.get('Idempotency-Key')===loseReply) {
-      const original=res.json.bind(res);
-      res.json=(body:unknown)=>{
-        if (res.statusCode!==200) return original(body);
-        loseReply=undefined;
-        res.destroy();
-        return res;
-      };
-    }
-    next();
-  });
   app.use(express.json());
   app.use((req,_res,next)=>{Object.assign(req,{log:{warn(){},error(){},debug(){},info(){}}});next();});
   app.use('/api',trips,reservations,requests,messaging,groupChat);
@@ -137,17 +123,43 @@ it('serves accepted succession, private copies and dated exports over the instal
       assert.equal(res.status,expected,JSON.stringify(result));
       return result;
     }
-    const retry = async (actor:string,path:string,body:object,key:string,expected=200,revision?:string) => {
-      const res=await fetch('http://127.0.0.1:'+appPort+'/api'+path,{method:"POST",
+    const retry = async (actor:string,path:string,body:object,key:string,expected=200,revision?:string,port=appPort) => {
+      const res=await fetch('http://127.0.0.1:'+port+'/api'+path,{method:"POST",
         headers:{authorization:'Bearer '+actor,'content-type':'application/json','Idempotency-Key':key,
           ...(revision?{'X-Trip-Invitation-Revision':revision}:{})},body:JSON.stringify(body)});
       const reply=await res.json();
       assert.equal(res.status,expected,JSON.stringify({path,reply}));
       return {reply,version:res.headers.get('x-trip-version')};
     };
+    // Wait for process termination before starting the next attempt.
+    async function isolated<T>(drop:boolean,run:(port:number)=>Promise<T>):Promise<T>{
+      const child=fork(new URL('./tripInvitationApiProcess.ts',import.meta.url),[],{
+        execArgv:['--import','tsx/esm'],env:{PATH:process.env.PATH,NODE_ENV:'test',
+          EVENT_MENU_RANKING_MODE:'shadow',SUPABASE_URL:'http://127.0.0.1:9',SUPABASE_SERVICE_ROLE_KEY:'dummy'},
+      });
+      const exit=once(child,'exit');
+      const timeout=setTimeout(()=>child.kill('SIGKILL'),45000);
+      try {
+        const ready=once(child,'message');
+        child.send({origin,service,actor:outsider,drop});
+        const [address]=await Promise.race([ready,exit.then(()=>{throw new Error('Invitation API exited before listening');})]);
+        const {port}=z.object({port:z.number().int().positive()}).parse(address);
+        return await run(port);
+      } finally {
+        if(!drop && child.exitCode===null) child.kill();
+        const [code,signal]=await exit;
+        clearTimeout(timeout);
+        assert.deepEqual([code,signal],drop?[86,null]:[null,'SIGTERM']);
+      }
+    }
+    const lost=async(path:string,key:string,review:string)=>isolated(true,async port=>{
+      await assert.rejects(retry(outsider,path,{},key,200,review,port),/fetch failed|socket|terminated/);
+    });
+    const restarted=(path:string,key:string,review:string)=>isolated(false,port=>retry(outsider,path,{},key,200,review,port));
     const snapshot=()=>scalar(`SELECT json_build_array(version,
       (SELECT count(*) FROM public.trip_events WHERE trip_id='${trip}'),
       (SELECT count(*) FROM public.trip_command_receipts WHERE trip_id='${trip}'),
+      (SELECT md5(jsonb_agg(to_jsonb(r) ORDER BY key_hash)::text) FROM public.trip_invitation_response_scope r WHERE trip_id='${trip}'),
       (SELECT count(*) FROM public.trip_outbox WHERE trip_id='${trip}'),
       (SELECT md5(jsonb_agg(to_jsonb(m) ORDER BY user_id)::text) FROM public.trip_members m WHERE trip_id='${trip}'),
       (SELECT md5(jsonb_agg(to_jsonb(c) ORDER BY user_id)::text) FROM public.user_interaction_cooldowns c WHERE target_user_id='${outsider}'))
@@ -209,11 +221,10 @@ it('serves accepted succession, private copies and dated exports over the instal
     await retry(outsider,declinePath,{},randomUUID(),409,currentReview);
     assert.equal(snapshot(),pendingSnapshot);
     const declineKey=randomUUID();
-    loseReply=declineKey;
-    await assert.rejects(retry(outsider,tripPath+'decline-invite',{},declineKey,200,newReview),/fetch failed|socket|terminated/);
-    assert.equal(loseReply,undefined);
+    await lost(tripPath+'decline-invite',declineKey,newReview);
     const afterLoss=snapshot();
-    const recovered=await retry(outsider,declinePath,{},declineKey,200,newReview);
+    assert.notEqual(afterLoss,pendingSnapshot,'decline committed before the first process exited');
+    const recovered=await restarted(declinePath,declineKey,newReview);
     assert.deepEqual(recovered.reply,{status:"declined",tripId:trip});
     assert.equal(recovered.version,scalar(`SELECT version FROM trips WHERE id='${trip}'`));
     await retry(outsider,acceptPath,{},declineKey,409,newReview);
@@ -270,11 +281,11 @@ it('serves accepted succession, private copies and dated exports over the instal
       t.diagnostic("Legacy decline rolled back on a forced cooldown failure. Retry committed a 48-hour wait and refused a new invitation.");
       exec(`UPDATE trip_members SET status='invited' WHERE trip_id='${trip}' AND user_id='${outsider}'`);
       const seen=await revision();
-      loseReply=legacyAccept;
-      await assert.rejects(retry(outsider,acceptPath,{},legacyAccept,200,seen),/fetch failed|socket|terminated/);
-      assert.equal(loseReply,undefined);
+      const beforeAcceptance=snapshot();
+      await lost(acceptPath,legacyAccept,seen);
       const joined=snapshot();
-      const confirmation=await retry(outsider,tripPath+'accept-invite',{},legacyAccept,200,seen);
+      assert.notEqual(joined,beforeAcceptance,'acceptance committed before the first process exited');
+      const confirmation=await restarted(tripPath+'accept-invite',legacyAccept,seen);
       assert.deepEqual(confirmation,{reply:{status:'accepted',tripId:trip,role:'member'},version:null});
       await retry(outsider,declinePath,{},legacyAccept,409);
       exec(`INSERT INTO public.blocks(blocker_id,blocked_id) VALUES ('${outsider}','${successor}')`);
@@ -295,7 +306,7 @@ it('serves accepted succession, private copies and dated exports over the instal
       exec("UPDATE feature_flags SET enabled=true WHERE flag='trip_kernel_enabled'");
     }
     assert.equal(scalar(`SELECT count(*) FROM trip_invitation_response_scope WHERE trip_id='${trip}'`),'5');
-    t.diagnostic("Two lost HTTP replies, cross-screen retries, old keys, replacement, changed host, actor, guest, action and failed write verified.");
+    t.diagnostic("Two API process exits before successful HTTP replies, cross-screen retries on fresh processes, old keys, replacement, changed host, actor, guest, action and failed write verified.");
     const [a,b]=[successor,outsider].sort();
     exec(`INSERT INTO public.user_friendships(user_a,user_b) VALUES ('${a}','${b}');
       INSERT INTO public.plan_editors(trip_id,user_id) VALUES ('${trip}','${owner}')`);

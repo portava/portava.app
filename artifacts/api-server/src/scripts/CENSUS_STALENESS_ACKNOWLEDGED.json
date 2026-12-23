@@ -3901,6 +3901,7 @@
       "review20261222BookingFinance": "Combined Finance coverage includes a hold after planning, dispute reversals, named refunds before and after payout with stale-screen and outstanding-claim checks, duplicate payouts and replacement payments. The confirmed-transfer, write-off and rollback scenarios exercise unnumbered SQL in isolation. The ten new test files include test-only adapters for the proposed schema, unnumbered proposals and their rollbacks. They run only on disposable databases and cannot change the deployed Trips verdict. The isolated capture fixture remains separate. Hosted verification is pending.",
       "review20261223Decisions": "Open-air places now require a current review if previously reviewed and are refused when unavailable. The old Telegraph GET only reads stored suggestions. Rehearsal changes await hosted coverage. No release verdict changes.",
       "census": "census-trips.md",
+      "review20261223InvitationRestart": "The invitation API child and continuity HTTP suite use the same installed Trips and Requests handlers in separate test processes. Only disposable CI fixtures change. Production caller paths, response shapes and census verdicts are unchanged.",
       "review20261223CompassLocks": "The new disposable 4367 database suite exercises Compass circle membership and preference locks, reapply and rollback. It does not change trip membership, policy or application behavior.",
       "review20261223SafeReturnReceipt": "The unnumbered receipt command and rollback run only in the disposable replacement suite. No production caller, flag, trip read or safety permission changed. The safety ownership and consent findings remain unchanged.",
       "review20261223PlanEdit": "An interrupted edit lives only in one focused trip read scope. Restoring requires a fresh editable version for the same person and item. Denials, removal, navigation and account changes discard it. The added type describes the form fields and creates no disk storage, grant or layover route.",
@@ -3998,6 +3999,7 @@
       "review20261222ReconfirmRollback": "Consolidated the proposed co-host rules in one trigger in a test fixture. The new meeting-move and recovery tests exercise expiry, repeated changes, concurrency, refusal of rollback over an amended function and reinstallation. These cover isolated tests only. Paired recovery and payment capture are separate.",
       "review20261222Crew": "Reviewed TR109, TR110, TR165 and TR383. The owner controls and tests cover saved visibility, refused stops, session replacement and removal of expired crew cards. They do not prove precise-location consent, trip-map pin expiry or trip closeout. Keep the historical grades and totals unchanged pending full remeasurement and native verification.",
       "files": [
+        "artifacts/api-server/src/test/db/tripInvitationApiProcess.ts",
         "artifacts/api-server/src/test/db/compassMemoryCommit.db.test.ts",
         "artifacts/api-server/src/test/db/fixtures/safeReturnShareReceiptProposal.sql",
         "artifacts/api-server/src/test/db/fixtures/safeReturnShareReceiptRollbackProposal.sql",
@@ -4987,6 +4989,7 @@
       "review20261218VenueSchedules": "docs/qualification/claude-venue-schedules-dec18.md. ReviewedVenueHours now also holds the one reader of the reviewed-hours view and the recheck before a replan fallback is accepted. A failed or invalid read makes a saved place UNCERTAIN where it could be EXECUTABLE, and every saved place is read. The eight compiler inputs, the opportunity accept route, the proposal rules and the kernel writer graded for TR224-TR253 are unchanged; the new database suite reads synthetic places and changes no Trips authority.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
+        "artifacts/api-server/src/test/db/tripInvitationApiProcess.ts": "7d1afb717aa974c5c6e371881a87ee6ca8ed3e85",
         "artifacts/api-server/src/test/db/compassMemoryCommit.db.test.ts": "7c8f3a3748162fcc046b472ac80545f31613c8d4",
         "artifacts/api-server/src/test/db/fixtures/safeReturnShareReceiptProposal.sql": "12646f64f5f1bda5720976f11741221366aa7e40",
         "artifacts/api-server/src/test/db/fixtures/safeReturnShareReceiptRollbackProposal.sql": "74b1992bdbf88cf959b5903bebefe5b35c2f24b7",
