@@ -52,19 +52,47 @@ it('a refusal is shown with the server\'s message, and the scope drawn does not 
   expect(screen.getByTestId('plan-privacy-scope-p1').props.children).toEqual(['Seen by: ', 'Trip crew']);
 });
 
-it('an unreachable server says nothing changed, and Try again re-sends the same choice', async () => {
-  const setScope = jest.fn()
-    .mockResolvedValueOnce({ state: 'unavailable', detail: 'service unavailable' })
-    .mockResolvedValueOnce({ state: 'saved', scope: 'public' });
-  await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={jest.fn().mockResolvedValue(own)} setScope={setScope} />);
-  await waitFor(() => screen.getByTestId('plan-privacy-p2'));
-  await fireEvent.press(screen.getByTestId('plan-privacy-set-p2-public'));
-  await waitFor(() => screen.getByTestId('plan-privacy-unavailable-p2'));
-  expect(screen.getByText(/Nothing changed/)).toBeTruthy();
-  expect(screen.getByTestId('plan-privacy-scope-p2').props.children).toEqual(['Seen by: ', 'not known']);
-  await fireEvent.press(screen.getByTestId('plan-privacy-retry-p2'));
-  await waitFor(() => screen.getByTestId('plan-privacy-saved-p2'));
-  expect(setScope.mock.calls).toEqual([['t1', 'p2', 'public'], ['t1', 'p2', 'public']]);
+it('reads back a possibly saved scope without retrying the write or showing a stale audience', async () => {
+  let finish!: () => void;
+  const load = jest.fn().mockResolvedValueOnce(own).mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ state: 'ok', data: [{ ...own.data[0], scope: 'public' }] });
+  }));
+  const setScope = jest.fn().mockResolvedValue({ state: 'unavailable', detail: 'lost response' });
+  await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} setScope={setScope} />);
+  await fireEvent.press(await screen.findByTestId('plan-privacy-set-p1-public'));
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText(/Nothing changed/)).toBeNull();
+  expect(screen.queryByText(/Seen by: Trip crew/)).toBeNull();
+  expect(screen.getByText(/could not confirm/i)).toBeTruthy();
+  await act(async () => finish());
+  expect(screen.getByTestId('plan-privacy-set-p1-public').props.accessibilityState.selected).toBe(true);
+  expect(screen.queryByTestId('plan-privacy-saved-p1')).toBeNull();
+  expect(setScope).toHaveBeenCalledTimes(1);
+});
+
+it('retries only the read after both the write reply and the immediate check fail', async () => {
+  const load = jest.fn().mockResolvedValueOnce(own).mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' }).mockResolvedValueOnce(own);
+  const setScope = jest.fn().mockRejectedValue(new Error('lost reply'));
+  await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} setScope={setScope} />);
+  await fireEvent.press(await screen.findByTestId('plan-privacy-set-p1-public'));
+  await fireEvent.press(await screen.findByTestId('plan-privacy-reread'));
+  expect((await screen.findByTestId('plan-privacy-set-p1-crew')).props.accessibilityState.selected).toBe(true);
+  expect(load).toHaveBeenCalledTimes(3);
+  expect(setScope).toHaveBeenCalledTimes(1);
+});
+
+it('does not launch a read for a previous viewer after a late write failure', async () => {
+  let finish!: () => void;
+  const load = jest.fn().mockResolvedValue(own);
+  const setScope = jest.fn().mockImplementation(() => new Promise(resolve => {
+    finish = () => resolve({ state: 'unavailable', detail: 'offline' });
+  }));
+  const view = await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} setScope={setScope} />);
+  await fireEvent.press(await screen.findByTestId('plan-privacy-set-p1-public'));
+  await view.rerender(<TripPlanPrivacyCard tripId="t1" currentUserId="other" load={load} setScope={setScope} />);
+  await act(async () => finish());
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText(/could not confirm/i)).toBeNull();
 });
 
 it('a plan read that failed is said, not drawn as no plans; Try again re-reads; an empty read says so', async () => {

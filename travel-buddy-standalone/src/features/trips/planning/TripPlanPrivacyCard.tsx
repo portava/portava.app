@@ -11,8 +11,8 @@
  * It does not show an audience it was not told. A scope the server did not
  * read is "not known", never "Trip crew". "Saved" is shown only on the
  * server's answer, and the scope then drawn is the one the server returned. A
- * refusal is shown with its message; an unreachable server is "nothing
- * changed" with a retry of the SAME choice. A plan read that failed is said,
+ * refusal is shown with its message. A lost reply triggers a fresh read
+ * because a write may already have succeeded. A plan read that failed is said,
  * not drawn as a trip with no plans.
  */
 import React, { useCallback, useEffect, useState } from 'react';
@@ -48,6 +48,13 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
   const [read, setRead] = useState<ApiRead<OwnPlanItem[]> | undefined>(undefined);
   const [changes, setChanges] = useState<Record<string, Change>>({});
 
+  const mounted = React.useRef(false);
+  React.useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const unconfirmed = Object.values(changes).some(({ result }) => result !== 'pending' && result.state === 'unavailable');
+
   const readScopes = useCallback(
     () => (loadPlans ? load(tripId, currentUserId, loadPlans) : load(tripId, currentUserId)),
     [tripId, currentUserId, loadPlans, load],
@@ -56,21 +63,32 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
   const beginRead = useLatestRead();
   const reload = useCallback(() => {
     const current = beginRead();
-    return readScopes().then(result => { if (current()) setRead(result); });
+    return readScopes().then(result => { if (current()) setRead(result); }, () => {
+      if (current()) setRead({ state: 'unavailable', detail: 'Please check your connection.' });
+    });
   }, [beginRead, readScopes]);
   useEffect(() => { void reload(); }, [reload]);
 
   const choose = useCallback(async (itemId: string, scope: TripPlanPrivacyScope) => {
     setChanges((c) => ({ ...c, [itemId]: { scope, result: 'pending' } }));
-    const result = await setScope(tripId, itemId, scope);
+    let result: ScopeWrite;
+    try {
+      result = await setScope(tripId, itemId, scope);
+    } catch {
+      result = { state: 'unavailable', detail: 'No reply received.' };
+    }
+    if (!mounted.current) return;
     setChanges((c) => ({ ...c, [itemId]: { scope, result } }));
-    if (result.state === 'saved') {
+    if (result.state === 'unavailable') {
+      setRead(undefined);
+      void reload();
+    } else if (result.state === 'saved') {
       // The server's answer, not the tap: if it says something else, that is what is true.
       setRead((r) => (r?.state === 'ok'
         ? { state: 'ok', data: r.data.map((it) => (it.id === itemId ? { ...it, scope: result.scope } : it)) }
         : r));
     }
-  }, [tripId, setScope]);
+  }, [tripId, setScope, reload]);
 
   return (
     <View style={s.wrap} testID="trip-plan-privacy-card">
@@ -78,6 +96,13 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
         <Eye size={14} color={color.deep} />
         <View style={{ flex: 1 }}>
           <Text style={s.title}>Who can see your plans</Text>
+          {unconfirmed ? (
+            <Text accessibilityRole="alert" style={[s.detail, { color: color.signalStrong }]}>
+              We could not confirm your change. {read?.state === 'ok'
+                ? 'The current settings are shown below.'
+                : 'Check who can see your plans before changing them again.'}
+            </Text>
+          ) : null}
           {read === undefined ? (
             <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="plan-privacy-reading" accessibilityLabel="Reading your plans" />
           ) : read.state !== 'ok' ? (
@@ -125,13 +150,6 @@ function ViewerPlanPrivacy({ tripId, currentUserId, loadPlans, load = readOwnPla
                   <Text style={[s.detail, { color: color.success }]} testID={`plan-privacy-saved-${item.id}`}>Saved</Text>
                 ) : res?.state === 'refused' ? (
                   <Text style={[s.detail, { color: color.signalStrong }]} testID={`plan-privacy-refused-${item.id}`}>Not changed — {res.detail}</Text>
-                ) : res?.state === 'unavailable' ? (
-                  <View testID={`plan-privacy-unavailable-${item.id}`}>
-                    <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip — {res.detail}. Nothing changed.</Text>
-                    <Pressable onPress={() => change && void choose(item.id, change.scope)} style={s.button} testID={`plan-privacy-retry-${item.id}`} accessibilityRole="button" accessibilityLabel="Try saving it again">
-                      <Text style={s.buttonText}>Try again</Text>
-                    </Pressable>
-                  </View>
                 ) : null}
               </View>
             );
