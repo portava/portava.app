@@ -64,7 +64,7 @@ export function useHelpRequest(threadId: string, isCovered: () => boolean, onUnc
       'Your request for help was not sent. Go back to the conversation to try again, or contact someone you trust directly.',
     ];
     const shown = showFailure({ title: TITLE, body: `${here}\n\n${NEED_HELP_EMERGENCY}`, retry: false });
-    if (!shown || !result.ok) showAlert(TITLE, `${shown ? here : elsewhere}\n\n${NEED_HELP_EMERGENCY}`);
+    if (!shown || !result.ok) showAlert(TITLE, `${shown ? here : elsewhere}\n\n${NEED_HELP_EMERGENCY}`, undefined, { account: account ?? null });
     if (unconfirmed && mounted.current) onUnconfirmed?.();
     return result.ok && mounted.current;
   }, [threadId, pending, setAlerting, clearFailure, showFailure, onUnconfirmed]);

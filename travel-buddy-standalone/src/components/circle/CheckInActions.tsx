@@ -1,4 +1,4 @@
-import React, { useState } from 'react'; import { showAlert } from '../../lib/showAlert.ts';
+import React, { useState } from 'react'; import { showAlert } from '../../lib/showAlert.ts'; import type { AccountAlertOptions } from '../../lib/webAlert.ts';
 import { View, Text, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 import { MapPin, Users, LogOut, Shield, AlertTriangle } from 'lucide-react-native';
 import { captureMessagingLogin, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
@@ -87,7 +87,7 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
   async function alertHost(login: MessagingOwnerRequest, account: string | undefined) {
     if (alertPending.current) return;
     if (!login.isCurrent() || currentAccountKey() !== account) {
-      showNeedHelpFailure(null, { reason: 'login_changed' });
+      showNeedHelpFailure(null, { reason: 'login_changed' }, { account: account ?? null });
       return;
     }
     // Never reveal an earlier alert to a new account. After signing out, or in
@@ -95,7 +95,7 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
     function endedLogin(unsent: boolean) {
       const viewer = currentAccountKey();
       if (viewer === account || viewer === ANONYMOUS_VIEWER || viewer === undefined) {
-        showNeedHelpFailure(null, { reason: unsent ? 'login_changed' : 'no_answer' });
+        showNeedHelpFailure(null, { reason: unsent ? 'login_changed' : 'no_answer' }, { account: account ?? null });
       }
     }
     alertPending.current = true;
@@ -179,7 +179,8 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
   }
 
   // Owner decision K: reason-specific wording, "Try Again" only where it can help, Safe Return always.
-  function showNeedHelpFailure(login: MessagingOwnerRequest | null, failure: { reason?: string | null; status?: number }) {
+  // `whose` names the caller where the login has ended: the next person who signs in must not read it.
+  function showNeedHelpFailure(login: MessagingOwnerRequest | null, failure: { reason?: string | null; status?: number }, whose?: AccountAlertOptions) {
     const copy = needHelpFailureCopy(failure, contextType);
     const again = login && copy.retry ? hostAction(login) : undefined;
     if (hostAlert?.showFailure({ ...copy, again })) return;
@@ -190,7 +191,7 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
       ...(again ? [{ text: 'Try Again', onPress: again }] : []),
       safeReturn,
       close,
-    ]);
+    ], whose);
   }
 
   return (

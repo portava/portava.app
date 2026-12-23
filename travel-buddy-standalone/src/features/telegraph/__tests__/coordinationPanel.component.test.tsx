@@ -526,7 +526,7 @@ describe('a quick state tells what became of it', () => {
     expect(await screen.findByText(UNCONFIRMED)).toBeTruthy();
     expect(screen.queryByText(/was not sent/)).toBeNull();
     expect(alert).toHaveBeenCalledTimes(1);
-    expect(alert).toHaveBeenCalledWith('Request for help', expect.stringMatching(UNCONFIRMED));
+    expect(alert).toHaveBeenCalledWith('Request for help', expect.stringMatching(UNCONFIRMED), undefined, { account: 'u:owner-a' });
     expect(onUnconfirmed).toHaveBeenCalledTimes(1);
     expect(onChanged).not.toHaveBeenCalled();
   });

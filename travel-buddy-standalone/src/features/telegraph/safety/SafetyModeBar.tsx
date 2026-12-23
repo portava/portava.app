@@ -54,14 +54,16 @@ const mayBeInChat = (failed: { error: string; unconfirmed?: true }) => failed.un
 
 /**
  * The login that sent the call for help has ended. After signing out, or in again, the same
- * person still needs the outcome. Another account is told nothing. The notice is a dialog,
- * because a new login mounts this bar again, and it offers no second send.
+ * person still needs the outcome. Another account is told nothing, also when it signs in while
+ * the notice is open. The notice is a dialog, because a new login mounts this bar again, and it
+ * offers no second send.
  */
 function tellHelpAfterLogin(account: string | undefined, unconfirmed: boolean) {
   const viewer = currentAccountKey();
   if (viewer !== account && viewer !== ANONYMOUS_VIEWER && viewer !== undefined) return;
   const outcome = unconfirmed ? 'we could not confirm your request for help' : 'your request for help was not sent';
-  showAlert('Request for help', `Your sign-in changed and ${outcome}. Contact someone you trust directly.\n\n${NEED_HELP_EMERGENCY}`);
+  showAlert('Request for help', `Your sign-in changed and ${outcome}. Contact someone you trust directly.\n\n${NEED_HELP_EMERGENCY}`,
+    undefined, { account: account ?? null });
 }
 
 export interface SafetyModeBarProps {

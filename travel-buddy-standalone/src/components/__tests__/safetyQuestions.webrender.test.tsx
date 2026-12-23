@@ -5,10 +5,13 @@
  */
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { Pressable, Text } from 'react-native';
 
 // A call for help goes by the login, so somebody is really signed in: the real observer, a synthetic account.
 jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
 jest.mock('../../services/circle.ts', () => ({ ...jest.requireActual('../../services/circle.ts'), postNeedHelp: jest.fn() }));
+jest.mock('../../features/telegraph/kinds/kindsApi.ts', () => ({ ...jest.requireActual('../../features/telegraph/kinds/kindsApi.ts'), sendTypedMessage: jest.fn() }));
+jest.mock('../../features/telegraph/coordination/coordinationApi.ts', () => ({ ...jest.requireActual('../../features/telegraph/coordination/coordinationApi.ts'), postQuickState: jest.fn() }));
 jest.mock('../../services/blocks.ts', () => ({ ...jest.requireActual('../../services/blocks.ts'), blockUser: jest.fn() }));
 jest.mock('../../services/reports.ts', () => ({ ...jest.requireActual('../../services/reports.ts'), reportContent: jest.fn() }));
 jest.mock('../../services/friends.ts', () => ({ ...jest.requireActual('../../services/friends.ts'), getCircleMembers: jest.fn(), removeCircleMember: jest.fn() }));
@@ -28,13 +31,17 @@ import { CircleMemberRow } from '../circle/CircleMemberRow.tsx';
 import { MyCircleMembersPanel } from '../circle/MyCircleMembersPanel.tsx';
 import { ThreadSafetySheet } from '../ThreadSafetySheet.tsx';
 import { TripSavedPlacesSection } from '../TripPage.tsx';
+import { SafetyModeBar } from '../../features/telegraph/safety/SafetyModeBar.tsx';
+import { useHelpRequest } from '../../features/telegraph/coordination/useHelpRequest.ts';
+import { sendTypedMessage } from '../../features/telegraph/kinds/kindsApi.ts';
+import { postQuickState } from '../../features/telegraph/coordination/coordinationApi.ts';
 import { postNeedHelp } from '../../services/circle.ts';
 import { blockUser } from '../../services/blocks.ts';
 import { reportContent } from '../../services/reports.ts';
 import { getCircleMembers, removeCircleMember } from '../../services/friends.ts';
 import { useTripSavedPlaces } from '../../hooks/useTripSavedPlaces.ts';
 import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
-import { seedObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
+import { emitObservedAuthEvent, seedObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
 
 let root: Root;
 let container: HTMLDivElement;
@@ -95,6 +102,56 @@ describe('"I need help" in a circle', () => {
     await click('[data-testid="circle-need-help"]');
     await answer('Open Safe Return');
     expect(safeReturn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('what became of a call for help, when its sender has signed out before the answer', () => {
+  const signOut = () => act(async () => { emitObservedAuthEvent('SIGNED_OUT', null); setDiscoveryViewerFromSession(null); });
+  const signIn = (who: string) => act(async () => { setDiscoveryViewerFromSession(who); seedObservedOwnerSession(who, `web-${who}`); });
+  afterEach(async () => { while (choices().length) await answer(choices().at(-1)!.textContent!); await signIn('me'); });
+
+  function Panel() {
+    const { ask } = useHelpRequest('t1', () => false);
+    return <Pressable testID="panel-help" accessibilityRole="button" onPress={() => { void ask(); }}><Text>Need help</Text></Pressable>;
+  }
+  const raised = { mode: 'SAFETY_EVENT', reason: 'Someone asked for help.', affordances: { promoted: ['CURRENT_STATUS'], deprioritized: [] } } as never;
+  const refused = { ok: false, error: 'not_sent' } as never;
+  const CALLS = {
+    'the host of a circle': { screen: <CheckInActions contextType="trip" contextId="t1" onCheckInComplete={() => {}} onNeedHelp={() => {}} />,
+      press: async () => { await click('[data-testid="circle-need-help"]'); await answer('Alert the host'); }, send: postNeedHelp },
+    'a conversation in safety mode': { screen: <SafetyModeBar threadId="t1" initialResponse={raised} />,
+      press: () => click('[data-testid="telegraph-safety-affordance-CURRENT_STATUS-help"]'), send: sendTypedMessage },
+    'a conversation, from the coordination panel': { screen: <Panel />, press: () => click('[data-testid="panel-help"]'), send: postQuickState },
+  };
+
+  it.each(Object.keys(CALLS) as (keyof typeof CALLS)[])('to %s: the sender reads it, also after signing in again, and the next person does not', async name => {
+    const { screen, press, send } = CALLS[name];
+    let finish!: () => void;
+    jest.mocked(send as jest.Mock).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(refused); }));
+    await show(screen);
+    await press();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(question()).toBeNull();
+    await signOut();
+    await act(async () => { finish(); });
+    expect(question()!.textContent).toMatch(/not sent/);
+    await signIn('me');
+    expect(question()!.textContent).toMatch(/not sent/);
+    await signOut();
+    expect(question()).not.toBeNull();
+    await signIn('ben');
+    expect(question()).toBeNull();
+  });
+
+  it('the host question itself, answered after signing out, sends nothing and says so to its sender alone', async () => {
+    await show(CALLS['the host of a circle'].screen);
+    await click('[data-testid="circle-need-help"]');
+    await signOut();
+    await answer('Alert the host');
+    expect(postNeedHelp).not.toHaveBeenCalled();
+    expect(question()!.textContent).toMatch(/not sent/);
+    await signIn('ben');
+    expect(question()).toBeNull();
   });
 });
 
@@ -165,7 +222,7 @@ it('"Clear all" of the saved places of a trip asks, and clears', async () => {
   const clearAll = jest.fn().mockResolvedValue(undefined);
   jest.mocked(useTripSavedPlaces).mockReturnValue({
     places: [{ id: 'p', name: 'Place', category: 'food', savedAt: 1, address: null, type: null }],
-    loading: false, error: null, syncLabel: null, toggle: jest.fn(), clearAll, remove: jest.fn(), refresh: jest.fn(),
+    loading: false, error: null, syncLabel: null, toggle: jest.fn(), clearAll, remove: jest.fn(), isRemoving: () => false, refresh: jest.fn(),
   } as never);
   await show(<TripSavedPlacesSection tripId="t1" />);
   await clickText('Clear all');
