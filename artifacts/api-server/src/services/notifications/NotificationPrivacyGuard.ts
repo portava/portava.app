@@ -7,13 +7,15 @@
  *   1. Strip exact GPS coordinates from title/body (lat/lng patterns).
  *   2. Replace private stay locations with a vague label.
  *   3. Block delivery to users whose membership was removed from a trip.
- *   4. Block location/status-based notifications for users in Ghost Mode.
+ *   4. Block location notices about a sender who is hidden by the invisible-mode rule (lib/invisibleMode.ts).
  *   5. Hide reporter identity in trust notifications.
  *   6. Exclude live-share coordinates from push previews.
  *   7. Block delivery of private plan location to pending (invited) users.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
+
+import { resolveInvisibleMode, type InvisibleModeInputs } from "../../lib/invisibleMode.js";
 
 const logger = rootLogger.child({ service: "NotificationPrivacyGuard" });
 
@@ -87,9 +89,9 @@ export class NotificationPrivacyGuard {
 
     // 4. Ghost Mode: suppress location/status notifications about ghost users
     if (ctx.senderId && LOCATION_CATEGORIES.has(ctx.category)) {
-      const ghost = await this.ghostModeOf(ctx.senderId);
+      const ghost = await this.ghostModeOf(ctx.senderId, ctx.category);
       if (ghost !== 'visible') {
-        logger.info('PrivacyGuard: blocked — sender in Ghost Mode');
+        logger.info('PrivacyGuard: blocked — sender is hidden');
         return { title: safeTitle, body: safeBody, blocked: true, blockReason: 'ghost_mode', privacyLevel: 'ghost_hidden', ...(ghost === 'unreadable' ? { unreadable: true as const } : {}) };
       }
     }
@@ -130,18 +132,24 @@ export class NotificationPrivacyGuard {
    *
    * A suppressed notification is recoverable; a leaked location is not.
    */
-  private async ghostModeOf(userId: string): Promise<'ghost' | 'visible' | 'unreadable'> {
+  private async ghostModeOf(userId: string, category: string): Promise<'ghost' | 'visible' | 'unreadable'> {
     try {
       const { data, error } = await this.db
         .from('location_preferences')
-        .select('location_mode')
+        .select('location_mode, sharing_paused, discovery_visibility')
         .eq('user_id', userId)
         .maybeSingle();
       if (error) {
         logger.error('PrivacyGuard: ghost-mode read failed; treating as GHOST and suppressing');
         return 'unreadable';
       }
-      return (data as any)?.location_mode === 'ghost' ? 'ghost' : 'visible';
+      // N34 (owner, 2026-12-22): the sender is hidden by the supported rule, lib/invisibleMode.ts (location off,
+      // sharing paused, or discoverable to nobody). `location_mode = 'ghost'` was looked for here, a value the column
+      // cannot hold, so this rule never applied to a stored choice. Safe Return notices are left as they were (only an
+      // unreadable read holds them): whether a hidden sender's safety alert is held back is not decided, and a safety
+      // exemption is not removed without a decision.
+      if (category === 'safe_return') return 'visible';
+      return resolveInvisibleMode({ prefs: data as InvisibleModeInputs['prefs'], prefsError: null }).invisible ? 'ghost' : 'visible';
     } catch (err) {
       logger.error('PrivacyGuard: ghost-mode read threw; treating as GHOST and suppressing');
       return 'unreadable';
