@@ -518,11 +518,12 @@ describe('rollout', () => {
     await press(screen.getByText('Advance'));
     await act(async () => { calls().at(-1)![2].find((b: { text: string }) => b.text === 'Override with reason').onPress(); }); await settle();
     await fireEvent.changeText(screen.getByPlaceholderText('Enter override justification…'), 'Checked by hand');
-    hold();
+    const lose = hold();
     await press(screen.getByText('Advance'));
     await press(screen.getByText('Confirm Override'));
     expect(sent).toHaveLength(2);
     expect(screen.getByDisplayValue('Checked by hand')).toBeTruthy();
+    await lose(); // left open, its time limit would run out in the middle of another test file
   });
 
   it.each([['Controls', "Couldn't load the global controls"], ['Beta', "Couldn't load the beta access list"], ['QA', "Couldn't load the QA checklists"], ['Audit', "Couldn't load the audit log"]])('the %s tab says that it could not be read', async (tab, title) => {
