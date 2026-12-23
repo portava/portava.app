@@ -2846,10 +2846,11 @@ check loosened, one map call site reverted — each reddened the suite; all rest
   testing-mode wiring; the client therefore offers **Alert the host** and says the location was
   not shared.
 - Client: `travel-buddy-standalone/src/services/circle.ts:475#export async function postNeedHelp(`;
-  the button's handler `travel-buddy-standalone/src/components/circle/CheckInActions.tsx:76#async function alertHost(login: MessagingOwnerRequest) {`,
+  the button's handler `travel-buddy-standalone/src/components/circle/CheckInActions.tsx:81#async function alertHost(login: MessagingOwnerRequest, account: string | undefined) {`,
   offered to a member beside **Open Safe Return**
-  (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:152#{ text: 'Alert the host', onPress: forThisAccount(() => alertHost(login)), style: 'destructive' },`).
-  A host is offered Safe Return only (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:130#if (isHost) {`)
+  (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:168#{ text: 'Alert the host', onPress: hostAction(login), style: 'destructive' },`).
+  If sign-in ends, confirmation and retry report an unsent alert. An uncertain delivery after sign-out offers Safe Return without retry. Another account receives no result.
+  A host is offered Safe Return only (`travel-buddy-standalone/src/components/circle/CheckInActions.tsx:146#if (isHost) {`)
   — the alert would reach nobody but themselves. The screen passes the role in:
   `travel-buddy-standalone/app/circle-presence.tsx:441#isHost={isHostParam}`.
 - A confirmed refusal (including a recognized 429 or 403) shows **Alert not sent**. A timeout or uncertain outcome shows **Alert status unknown**. An acknowledgement shows **Alerting your host**.

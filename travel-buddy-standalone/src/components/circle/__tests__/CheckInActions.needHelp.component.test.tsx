@@ -40,7 +40,7 @@ jest.setTimeout(20000);
 describe('CheckInActions — need help', () => {
   let alertSpy: jest.SpyInstance;
   beforeEach(() => { jest.clearAllMocks(); current = true; captureLogin.mockReturnValue(login); alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {}); });
-  afterEach(() => alertSpy.mockRestore());
+  afterEach(() => { alertSpy.mockRestore(); setDiscoveryViewerFromSession(null); });
 
   async function mount(isHost = false) {
     const onNeedHelp = jest.fn(); const onHostAlerted = jest.fn();
@@ -165,15 +165,45 @@ describe('CheckInActions — need help', () => {
     expect(alertSpy.mock.calls.at(-1)?.[1]).toMatch(/emergency services/);
   });
 
-  it.each(['success', 'refusal', 'throw'])('drops a late %s after sign-out', async outcome => {
+  it.each(['Alert the host', 'Try Again'])('explains an unsent alert after sign-out before pressing %s', async button => {
+    setDiscoveryViewerFromSession('me');
+    if (button === 'Try Again') circle.postNeedHelp.mockResolvedValueOnce({ ok: false, error: 'not_sent' });
+    const { onNeedHelp } = button === 'Try Again' ? await press() : await mount();
+    const action = lastButtons(alertSpy).find(b => b.text === button)!;
+    current = false;
+    setDiscoveryViewerFromSession(null);
+    await act(async () => { action.onPress!(); });
+    expect(circle.postNeedHelp).toHaveBeenCalledTimes(button === 'Try Again' ? 1 : 0);
+    expect(alertSpy.mock.calls.at(-1)?.[0]).toBe('Alert not sent');
+    expect(alertSpy.mock.calls.at(-1)?.[1]).toContain(EMERGENCY);
+    expect(lastButtons(alertSpy).map(b => b.text)).toEqual(['Open Safe Return', 'Close']);
+    lastButtons(alertSpy)[0]!.onPress!();
+    expect(onNeedHelp).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])('keeps Safe Return available after sign-out (host %s)', async host => {
+    setDiscoveryViewerFromSession('me');
+    const { onNeedHelp } = await mount(host);
+    current = false;
+    setDiscoveryViewerFromSession(null);
+    lastButtons(alertSpy).find(b => b.text === 'Open Safe Return')!.onPress!();
+    expect(onNeedHelp).toHaveBeenCalledTimes(1);
+    expect(circle.postNeedHelp).not.toHaveBeenCalled();
+  });
+
+  it.each(['success', 'refusal', 'throw', 'uncertain'])('reports a late %s after sign-out without offering another send', async outcome => {
+    setDiscoveryViewerFromSession('me');
     circle.postNeedHelp.mockImplementationOnce(async () => {
       current = false;
+      setDiscoveryViewerFromSession(null);
       if (outcome === 'throw') throw new Error('offline');
-      return outcome === 'success' ? { ok: true } : { ok: false, error: 'sign_in_unchecked' };
+      return outcome === 'success' ? { ok: true } : { ok: false, error: outcome === 'refusal' ? 'sign_in_unchecked' : 'delivery_uncertain' };
     });
-    const { onHostAlerted } = await press();
+    const { onHostAlerted, title, body, buttons } = await press();
     expect(onHostAlerted).not.toHaveBeenCalled();
-    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(title).toBe(outcome === 'refusal' ? 'Alert not sent' : 'Alert status unknown');
+    expect(body).toContain(EMERGENCY);
+    expect(buttons).toEqual(['Open Safe Return', 'Close']);
   });
 
   it('an alert that somebody else confirms after signing in is not sent', async () => {
@@ -182,10 +212,10 @@ describe('CheckInActions — need help', () => {
     await mount();
     const ask = lastButtons(alertSpy).find((b) => b.text === 'Alert the host')!;
     setDiscoveryViewerFromSession('other');
-    await ask.onPress!();
+    await act(async () => { await ask.onPress!(); });
     expect(circle.postNeedHelp).not.toHaveBeenCalled();
     setDiscoveryViewerFromSession('me');
-    await ask.onPress!();
+    await act(async () => { await ask.onPress!(); });
     const again = lastButtons(alertSpy).find((b) => b.text === 'Try Again')!;
     setDiscoveryViewerFromSession('other');
     await again.onPress!();
@@ -198,7 +228,7 @@ describe('CheckInActions — need help', () => {
     let finish!: () => void;
     circle.postNeedHelp.mockReturnValue(new Promise((resolve, reject) => { finish = () => (how === 'lost' ? reject(new Error('offline')) : resolve({ ok: false, error: 'not_sent', status: 200 })); }));
     await mount();
-    lastButtons(alertSpy).find((b) => b.text === 'Alert the host')!.onPress!();
+    await act(async () => { lastButtons(alertSpy).find((b) => b.text === 'Alert the host')!.onPress!(); });
     alertSpy.mockClear();
     setDiscoveryViewerFromSession('other');
     await act(async () => { finish(); });
