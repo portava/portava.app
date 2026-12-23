@@ -452,6 +452,37 @@ describe("D38-1 through route(): a phone whose sign-in has ended is not sent to 
     assert.deepEqual(out.queued.map((q) => q.last_error), ["push_address_session_ended"]);
   });
 
+  it("N62, joined on one claim: the dispatch dies between its record and its queue row, the phone registers again, and the alert is sent once", async () => {
+    const { _resetPushSessionGate } = await import("../lib/pushSessionGate.js");
+    const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
+    _resetPushSessionGate();
+    let ended = [S_PHONE]; const fail: Array<"claim-insert"> = ["claim-insert"];
+    const devices = (where: string): Row[] => where.includes("auth_session_id") ? [{ id: "d1", user_id: USER, push_token: PHONE, last_used_at: at, auth_session_id: S_PHONE, auth_session_at: at }] : [{ push_token: PHONE }];
+    const w = world({ claim: "held", fail, rows: { notification_devices: devices, profiles: { expo_push_token: PHONE }, feature_flags: flags(false), notifications: stored() } });
+    (w.db as unknown as { rpc: unknown }).rpc = async (name: string, args: { p_session_ids: string[] }) => name !== "auth_sessions_ended" ? { data: null, error: null } : { data: args.p_session_ids.filter((sid) => ended.includes(sid)), error: null };
+    const sentTo: string[] = [];
+    // The provider stand-in is set before EACH step: routed() takes it away when it returns, and without one the real provider would be asked.
+    const counted = () => { _setTestFetch((async (_url: unknown, init: { body: string }) => {
+      const messages = JSON.parse(init.body) as Array<{ to: string }>; sentTo.push(...messages.map((m) => m.to));
+      return { ok: true, status: 200, json: async () => ({ data: messages.map(() => ({ status: "ok", id: "t-1" })) }) };
+    }) as unknown as typeof fetch); _setTestRetryAudience(async () => true); };
+    try {
+      // 1. The first dispatch: every address has an ended sign-in. It records the deferral, and its queue row is never stored.
+      counted();
+      const first = await routed(w, notice({}));
+      assert.equal(first, "Push retry enqueue unconfirmed");
+      assert.deepEqual([w.attempts.map((a) => [a.status, a.error_message]), w.seen.claimEnded, w.newClaims.length, sentTo],
+        [[["failed", "push_address_session_ended; queued for retry"]], false, 0, []], w.log.join(" | "));
+      // The worker's rule for that record: not an outcome, so the claim is carried out and does not give way to it.
+      assert.equal(pushAttemptIsInterim(w.attempts[0]!.status, w.attempts[0]!.error_message), true);
+      // 2. The phone signs in and registers again; the worker carries the same claim out (resumePush is what it calls).
+      ended = []; fail.length = 0; _resetPushSessionGate();
+      counted();
+      await new NotificationRouter(w.db).resumePush(notice({}), CLAIM, null);
+      assert.deepEqual([sentTo, w.attempts.at(-1)!.status, w.seen.claimEnded], [[PHONE], "sent", true], w.log.join(" | "));
+    } finally { _setTestFetch(null); _setTestRetryAudience(null); _resetPushSessionGate(); }
+  });
+
   it("N47, the controls: an ordinary notice in the same state ends as 'no push tokens', and a person with no phone at all is still a lost alert", async () => {
     const ordinary = await send([S_PHONE, S_TABLET], "there", { category: "trips", eventType: "trip.updated", priority: "normal", sourceType: null });
     assert.deepEqual([ordinary.attempts.map((a) => [a.status, a.error_message]), ordinary.queued.length], [[["suppressed", "no push tokens"]], 0]);
