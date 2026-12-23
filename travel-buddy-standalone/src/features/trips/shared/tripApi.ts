@@ -7,9 +7,9 @@
  *   ok / done     the server answered and the answer is the data.
  *   refused       the server considered the request and said no, by name
  *                 (`reason` is the route's error code or the kernel's reason).
- *   unavailable   the request did not get an answer — offline, 503, a body
- *                 that could not be read. NEVER merged with `refused` and
- *                 never drawn as empty: nothing was decided (DV-83).
+ *   unavailable   the request did not get an answer — offline, any 5xx, an
+ *                 unreadable body. NEVER merged with `refused`, never drawn as
+ *                 empty (DV-83). A write that ends this way may be stored.
  *   off           this build is not configured, or nobody is signed in.
  *                 Nothing was asked, so nothing is claimed.
  *
@@ -67,15 +67,15 @@ export async function readTripJson<T>(path: string, valid: (b: any) => boolean):
 }
 
 /**
- * Send a write. A 2xx is `done` (a 204 carries `null`); a 503 or a body that
+ * Send a write. A 2xx is `done` (a 204 carries `null`); a 5xx or a body that
  * cannot be read on a failure is `unavailable`; any other failure is a named
- * refusal.
+ * refusal. `signal` ends a request that nobody answers.
  */
 export async function sendTripWrite<T = unknown>(
   method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: unknown,
-  opts: { idempotencyKey?: string } = {},
+  opts: { idempotencyKey?: string; signal?: AbortSignal } = {},
 ): Promise<ApiWrite<T>> {
   if (!isConfigured() || !apiBase()) return { state: 'unavailable', detail: 'not configured' };
   const token = await bearerToken();
@@ -89,6 +89,7 @@ export async function sendTripWrite<T = unknown>(
       method,
       headers,
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(opts.signal ? { signal: opts.signal } : {}),
     });
   } catch (e: any) {
     // It may or may not have reached the server: retry with the SAME key.
@@ -103,7 +104,8 @@ export async function sendTripWrite<T = unknown>(
     return { state: 'done', data: parsed as T, status: res.status, ...told };
   }
   const err = (parsed ?? null) as ErrBody;
-  if (res.status === 503) {
+  // A 500 also comes when the database stored the write and only its reply was lost.
+  if (res.status >= 500) {
     return { state: 'unavailable', detail: err?.detail ?? err?.message ?? err?.reason ?? 'service unavailable' };
   }
   if (!err || (typeof err.reason !== 'string' && typeof err.error !== 'string')) {
@@ -117,9 +119,9 @@ export async function sendTripWrite<T = unknown>(
   };
 }
 
-/** One sentence for a failed write, for an Alert or an inline line. */
+/** What to say about a failed write, for an Alert or an inline line. Only a refusal means that nothing was saved. */
 export function writeFailureText(w: Exclude<ApiWrite<unknown>, { state: 'done' }>): string {
-  return w.state === 'refused' ? w.detail : `Not saved — ${w.detail}. Try again.`;
+  return w.state === 'refused' ? w.detail : `We could not confirm this change. Check it before you try again. (${w.detail})`;
 }
 
 /** A plan read the server refused. `detail` is its own words, for a card that shows them. */

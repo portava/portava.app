@@ -9,8 +9,9 @@ import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-
 
 import { TripPlanPrivacyCard } from '../TripPlanPrivacyCard.tsx';
 import { TripPlanAttendanceCard } from '../../plans/TripPlanAttendanceCard.tsx';
-import { PRIVACY_SCOPE_LABEL } from '../tripPlanPrivacy.ts';
+import { PRIVACY_SCOPE_LABEL, SCOPE_WRITE_LIMIT_MS } from '../tripPlanPrivacy.ts';
 import { shareCardRead } from '../shareCardRead.ts';
+import { _setTestToken } from '../../shared/auth.ts';
 import { TripPlanReadError } from '../../shared/tripApi.ts';
 import type { TripPlanResult } from '../tripPlan.ts';
 
@@ -277,6 +278,68 @@ describe('while a choice whose reply was lost may still take effect', () => {
     expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.public);
     expect(load).toHaveBeenCalledTimes(3);
     expect(setScope).toHaveBeenCalledTimes(1);
+  });
+
+  describe('with the real write', () => {
+    const env = { ...process.env };
+    const realFetch = global.fetch;
+    const answer = (status: number, body: unknown) => ({ ok: status < 400, status, headers: { get: () => null }, json: async () => body });
+    let http: jest.Mock;
+    beforeEach(() => {
+      Object.assign(process.env, { EXPO_PUBLIC_SUPABASE_URL: 'https://example.test', EXPO_PUBLIC_SUPABASE_ANON_KEY: 'anon', EXPO_PUBLIC_API_BASE_URL: 'https://api.test' });
+      _setTestToken(async () => 'tok');
+      http = jest.fn();
+      global.fetch = http as never;
+    });
+    afterEach(() => { process.env = env; global.fetch = realFetch; _setTestToken(null); });
+
+    it('a 500 does not say "Not changed": the plan may have become public', async () => {
+      http.mockResolvedValue(answer(500, { error: 'db_error', message: 'fetch failed' }));
+      const load = jest.fn().mockResolvedValueOnce(reads('private')).mockResolvedValueOnce(reads('private')).mockResolvedValue(reads('public'));
+      await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} />);
+      await press('public');
+      expect(screen.queryByText(/Not changed/)).toBeNull();
+      expectOpen();
+      expect(load).toHaveBeenCalledTimes(2);
+      await wait(5_000);
+      expect(load).toHaveBeenCalledTimes(3);
+      expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.public);
+      expect(screen.queryByText(/Not changed/)).toBeNull();
+      expect(http).toHaveBeenCalledTimes(1);
+    });
+
+    it('a 403 still says "Not changed" and starts no read', async () => {
+      http.mockResolvedValue(answer(403, { error: 'forbidden', message: 'Only the person who added this plan can do that.' }));
+      const load = jest.fn().mockResolvedValue(own);
+      await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} />);
+      await press('public');
+      expect(screen.getByText(/Not changed — Only the person/)).toBeTruthy();
+      expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.crew);
+      await wait(60_000);
+      expect(load).toHaveBeenCalledTimes(1);
+    });
+
+    it('a request that never ends is given up, and only then does a card opened again say that it checks', async () => {
+      http.mockReturnValue(new Promise(() => {}));
+      const load = jest.fn().mockResolvedValue(reads('public'));
+      const card = <TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} />;
+      const view = await render(card);
+      await press('private');
+      await view.unmount();
+      await render(card);
+      await wait(1_000);
+      expectOpen();
+      expect(screen.queryByText(/checking again/)).toBeNull();
+      await wait(SCOPE_WRITE_LIMIT_MS - 1_000);
+      expectOpen();
+      expect(screen.getByText(/We are checking again/)).toBeTruthy();
+      expect(load).toHaveBeenCalledTimes(2);
+      await wait(5_000);
+      expect(load).toHaveBeenCalledTimes(3);
+      expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.public);
+      expect(screen.queryByText(/may still take effect/)).toBeNull();
+      expect(http).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('two open cards for one trip both wait, and both end on the later read', async () => {

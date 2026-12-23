@@ -47,12 +47,13 @@ const SETTLE_MS = 5_000;
 
 /**
  * A choice the server has not answered. `sending`: its card still waits for the
- * reply. `lost`: no reply came, or its card has gone, so it may still take
- * effect. `due`: it has had its time, and a read that starts now decides.
+ * reply. `left`: its card has gone, and the request still runs. `lost`: no reply
+ * came, so it may still take effect, and a check is planned. `due`: it has had
+ * its time, and a read that starts now decides.
  * `proves`: a read that shows its audience means it was stored. Not so when the
  * plan already had that audience, or when another open choice asked for it too.
  */
-type OpenChoice = { itemId: string; scope: TripPlanPrivacyScope; state: 'sending' | 'lost' | 'due'; proves: boolean };
+type OpenChoice = { itemId: string; scope: TripPlanPrivacyScope; state: 'sending' | 'left' | 'lost' | 'due'; proves: boolean };
 
 // Kept by viewer and trip outside the card: a write does not stop when its card closes.
 const NONE: OpenChoice[] = [];
@@ -108,8 +109,8 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = read
     mounted.current = true;
     return () => {
       mounted.current = false;
-      // Nobody waits for these replies any more.
-      for (const choice of openIn(view)) if (choice.state === 'sending') choice.state = 'lost';
+      // Nobody waits for these replies any more. The reply, or the write's time limit, plans the check.
+      for (const choice of openIn(view)) if (choice.state === 'sending') choice.state = 'left';
     };
   }, [view]);
 
@@ -154,8 +155,10 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = read
     };
   }, [view, reload]);
 
-  const isSettling = (item: OwnPlanItem) => open.some((c) => c.itemId === item.id && c.state !== 'sending' && c.scope !== item.scope);
+  const settlingChoices = (item: OwnPlanItem) => open.filter((c) => c.itemId === item.id && c.state !== 'sending' && c.scope !== item.scope);
+  const isSettling = (item: OwnPlanItem) => settlingChoices(item).length > 0;
   const settling = read?.state === 'ok' && read.data.some(isSettling);
+  const checkPlanned = read?.state === 'ok' && read.data.some((item) => settlingChoices(item).some((c) => c.state !== 'left'));
   const lastLost = Object.values(changes).some(({ result }) => result !== 'pending' && result.state === 'unavailable');
   const unconfirmed = settling || lastLost;
 
@@ -198,7 +201,7 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = read
           {unconfirmed ? (
             <Text accessibilityRole="alert" style={[s.detail, { color: color.signalStrong }]}>
               {settling && !lastLost ? 'We could not confirm an earlier change.' : 'We could not confirm your change.'} {settling
-                ? 'It may still take effect. We are checking again.'
+                ? `It may still take effect.${checkPlanned ? ' We are checking again.' : ''}`
                 : read?.state === 'ok'
                 ? 'The current settings are shown below.'
                 : 'Check who can see your plans before changing them again.'}

@@ -39,10 +39,10 @@
  * PATCH /trips/:tripId/plan/items/:itemId with `{ privacyScope }`. The server
  * derives `visibility` from the scope and applies the owner's narrow-only rule
  * (OD-1012-PRIV-5) for anyone who is not the author; a refusal comes back by
- * name and is shown, never swallowed. A 503 (for example a database without
- * 2770) is `unavailable`: nothing was changed, and the same write may be retried.
+ * name and is shown, never swallowed. A 5xx, or no reply within the time limit,
+ * is `unavailable`: the scope may have been stored, and only a later read tells.
  */
-import { readTripJson, sendTripWrite, TripPlanReadError, type ApiRead } from '../shared/tripApi.ts'; import type { TripPlanResult } from './tripPlan.ts';
+import { readTripJson, sendTripWrite, TripPlanReadError, type ApiRead } from '../shared/tripApi.ts'; import type { TripPlanResult } from './tripPlan.ts'; import { answerWithin } from '../../../lib/answerWithin.ts';
 
 /** §6.3's six, in 2770's order — the server's TRIP_PLAN_PRIVACY_SCOPES, character for character. */
 export const TRIP_PLAN_PRIVACY_SCOPES = ['private', 'selected_participants', 'crew', 'friends_nearby', 'trip', 'public'] as const;
@@ -112,10 +112,17 @@ export async function setPlanItemPrivacyScope(tripId: string, itemId: string, sc
   if (!isTripPlanPrivacyScope(scope)) {
     return { state: 'refused', status: 0, reason: 'LOCAL_INVALID', detail: 'pick one of the offered options' };
   }
-  const w = await sendTripWrite<unknown>('PATCH', `/api/trips/${tripId}/plan/items/${itemId}`, { privacyScope: scope });
+  const w = await answerWithin(
+    SCOPE_WRITE_LIMIT_MS,
+    (signal) => sendTripWrite<unknown>('PATCH', `/api/trips/${tripId}/plan/items/${itemId}`, { privacyScope: scope }, { signal }),
+    { state: 'unavailable' as const, detail: 'No reply received.' },
+  );
   if (w.state === 'done') return { state: 'saved', scope: readPrivacyScope(w.data) };
   return w;
 }
+
+/** How long the scope write may take. A request can stay open without an answer, and nothing else ends it. */
+export const SCOPE_WRITE_LIMIT_MS = 15_000;
 
 /** The plan read a screen's cards share, so `/plan` is asked for once. */
 export type SharedPlanRead = (tripId: string) => Promise<TripPlanResult>;

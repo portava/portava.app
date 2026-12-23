@@ -4,7 +4,7 @@
  * the write is the plan route's PATCH and its refusals arrive by name.
  * Run: node --import tsx/esm --test src/features/trips/planning/__tests__/tripPlanPrivacy.test.ts
  */
-import { describe, it, before, beforeEach, after } from 'node:test';
+import { describe, it, before, beforeEach, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +15,7 @@ let mod: Mod;
 
 type Call = { url: string; method: string; body: unknown; auth: string | null };
 let calls: Call[] = [];
-let respond: (url: string, method: string) => Response = () => new Response('{}', { status: 200 });
+let respond: (url: string, method: string, signal?: AbortSignal | null) => Response | Promise<Response> = () => new Response('{}', { status: 200 });
 
 const realFetch = globalThis.fetch;
 const env = { ...process.env };
@@ -34,7 +34,7 @@ describe('plan privacy scope on the client (TR116)', () => {
       const method = init?.method ?? 'GET';
       const headers = new Headers(init?.headers);
       calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined, auth: headers.get('Authorization') });
-      return respond(url, method);
+      return respond(url, method, init?.signal);
     }) as typeof fetch;
     mod = await import('../tripPlanPrivacy.ts');
     const { _setTestToken } = await import('../../shared/auth.ts');
@@ -110,5 +110,50 @@ describe('plan privacy scope on the client (TR116)', () => {
     calls = [];
     assert.equal((await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'everyone')).state, 'refused');
     assert.deepEqual(calls, [], 'an unknown scope reached the server');
+  });
+
+  it('no 5xx is a refusal: the change may have been stored before the server lost its own answer', async () => {
+    for (const [status, body] of [
+      [500, { error: 'db_error', message: 'fetch failed' }],
+      [500, { error: 'db_error', message: 'Trip kernel unavailable', reason: 'TRIP_KERNEL_UNAVAILABLE' }],
+      [502, { error: 'upstream_error', message: 'Bad gateway' }],
+    ] as const) {
+      respond = () => json(status, body);
+      assert.deepEqual(await mod.setPlanItemPrivacyScope('trip-1', 'p1', 'public'), { state: 'unavailable', detail: body.message });
+    }
+  });
+
+  it('every trip write reads a 5xx the same way, and its sentence does not claim that nothing was saved', async () => {
+    const { sendTripWrite, writeFailureText } = await import('../../shared/tripApi.ts');
+    respond = () => json(500, { error: 'db_error', message: 'Trip kernel unavailable', reason: 'TRIP_KERNEL_UNAVAILABLE' });
+    const lost = await sendTripWrite('POST', '/api/trips/trip-1/cancel');
+    assert.equal(lost.state, 'unavailable');
+    assert.ok(lost.state !== 'done');
+    assert.match(writeFailureText(lost), /could not confirm/);
+    assert.match(writeFailureText(lost), /Trip kernel unavailable/);
+    assert.doesNotMatch(writeFailureText(lost), /not saved/i);
+    respond = () => json(409, { error: 'conflict', message: 'This trip has ended.' });
+    const refused = await sendTripWrite('POST', '/api/trips/trip-1/cancel');
+    assert.ok(refused.state === 'refused');
+    assert.equal(writeFailureText(refused), 'This trip has ended.');
+  });
+
+  it('a write that nobody answers ends as unavailable at the time limit, and its request is aborted', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      let signal: AbortSignal | null | undefined;
+      respond = (_url, _method, given) => { signal = given; return new Promise<Response>(() => {}); };
+      let result: Awaited<ReturnType<Mod['setPlanItemPrivacyScope']>> | undefined;
+      const write = mod.setPlanItemPrivacyScope('trip-1', 'p1', 'private').then((r) => { result = r; });
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      mock.timers.tick(mod.SCOPE_WRITE_LIMIT_MS - 1);
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      assert.equal(result, undefined);
+      assert.equal(signal?.aborted, false);
+      mock.timers.tick(1);
+      await write;
+      assert.equal(result?.state, 'unavailable');
+      assert.equal(signal?.aborted, true);
+    } finally { mock.timers.reset(); }
   });
 });
