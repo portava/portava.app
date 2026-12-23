@@ -21,7 +21,7 @@ import { _setTestPushDeps, deliverIncomingCallPush } from "../lib/calls/callSign
 import type { CallParticipant } from "../lib/calls/callTypes.js";
 import { CALL_CONFIG } from "../lib/calls/callTypes.js";
 import { _resetRateLimit } from "../lib/rateLimit.js";
-import { makeCallGateway } from "../lib/calls/callGatewayAdapter.js";
+import { makeCallGateway } from "../lib/calls/callGatewayAdapter.js"; import { world } from "./helpers/circleWorld.js";
 
 // ── Test server ───────────────────────────────────────────────────────────────
 
@@ -391,6 +391,33 @@ describe("call routes", () => {
       assert.equal(degraded.body.reason, "degraded_unavailable");
       assert.equal(degraded.body.retryable, true, "must carry a retry signal for the client to act on");
       assert.equal(store.__sessions.size, 0, "no session persisted on either deny");
+    });
+
+    it("who is in the conversation cannot be read: 503 that may be repeated, at the start and at the acceptance; a conversation without members is still not found", async () => {
+      const roster = (members: string[], down = "") => {
+        const w = world({ fail: (op) => op.table === down });
+        w.tables.message_threads = [{ id: THREAD_ID, thread_type: "direct", circle_owner_id: null }];
+        w.tables.message_thread_members = members.map((user_id) => ({ thread_id: THREAD_ID, user_id, role: "member", left_at: null }));
+        return makeCallGateway(w.sc).getThreadParticipants;
+      };
+      const both = [CALLER_ID, CALLEE_ID];
+      for (const table of ["message_threads", "message_thread_members"]) {
+        wireDeps({ getThreadParticipants: roster(both, table) });
+        const start = await req("POST", "/api/calls", startBody);
+        assert.deepEqual([start.status, start.body.reason, start.body.retryable, store.__sessions.size], [503, "degraded_unavailable", true, 0], table);
+        wireDeps({ getThreadParticipants: roster(both) });
+        const made = await req("POST", "/api/calls", startBody);
+        assert.equal(made.status, 201, "control");
+        const accept = () => req("POST", `/api/calls/${made.body.session.id}/accept`, {}, CALLEE_TOKEN);
+        gateway.getThreadParticipants = roster(both, table);
+        const refused = await accept();
+        assert.deepEqual([refused.status, refused.body.reason, refused.body.retryable, [...store.__sessions.values()][0]!.status], [503, "degraded_unavailable", true, "ringing"], table);
+        gateway.getThreadParticipants = roster(both);
+        assert.equal((await accept()).status, 200, "the next attempt gets in");
+      }
+      wireDeps({ getThreadParticipants: roster([]) });
+      const none = await req("POST", "/api/calls", startBody);
+      assert.deepEqual([none.status, none.body.reason, none.body.retryable], [404, "context_not_found", undefined]);
     });
 
     it("denies video when callee disabled video (video_calls_disabled)", async () => {

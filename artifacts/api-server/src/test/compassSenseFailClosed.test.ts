@@ -203,7 +203,7 @@ function baseStore(level = "active", categories: Record<string, boolean> = {}): 
 
 function seedSavedEvent(s: Record<string, Row[]>, nowMs: number): void {
   s.event_saves = [{ event_id: "evt-1", user_id: USER_ID }];
-  s.events = [{ id: "evt-1", title: "Night market", starts_at: new Date(nowMs + 60 * 60_000).toISOString(), state: "published" }];
+  s.events = [{ id: "evt-1", title: "Night market", starts_at: new Date(nowMs + 60 * 60_000).toISOString(), state: "published", host_id: "a-host", visibility: "public" }];
 }
 
 /** `n` nudges already delivered today (distinct dedupe keys, so dedupe never fires). */

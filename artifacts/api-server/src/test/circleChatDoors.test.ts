@@ -11,9 +11,6 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import express from "express";
 import { _clearTestClient, _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
@@ -32,6 +29,7 @@ import { readThreadNotificationStates } from "../services/telegraph/threadNotifi
 import { configuredStorageOrigin } from "../lib/mediaUrl.js"; import { readSequenceResume } from "../services/telegraphStreamSequenceResume.js";
 import { activeMediaAccountRead } from "./helpers/mediaAccountReadFixture.js";
 import { ANA, BEN, CAM, DAN, DIRECTIONS, JOINED, world, type Row, type World } from "./helpers/circleWorld.js";
+import { databaseReaders, databaseReadersUsed, migrations, readers, namesOf, readsOf, serverCode } from "./helpers/tableReaders.js";
 
 const CHAT = "12345678-1111-4111-8111-111111111111", TRIP_CHAT = "87654321-1111-4111-8111-111111111111";
 const MSG = "99999999-1111-4111-8111-111111111111", MINE = "99999999-2222-4222-8222-222222222222";
@@ -311,7 +309,7 @@ describe("what goes to the members of a circle's chat", () => {
     ["a message's notification", told((w, deps) => notifyNewMessage(w.sc, { ...act, senderId: CAM, msgType: "text" }, { deps })), ["notified", ANA, BEN], ["notified", ANA], ["refused"]],
     ["a coordination notification", told((w, deps) => notifyCoordinationAct(w.sc, { ...act, actorId: CAM, act: "ARRIVED" }, { deps })), ["notified", ANA, BEN], ["notified", ANA], ["refused"]],
     ["a request for help", told((w, deps) => notifySafetySignal(w.sc, { ...act, senderId: CAM, signal: "need_help" }, { deps, retryDelaysMs: [] })), ["notified", ANA, BEN], ["notified", ANA], ["refused"]],
-    ["a call", async (w) => (await makeCallGateway(w.sc).getThreadParticipants(CHAT) ?? []).sort(), [ANA, BEN, CAM], [ANA, CAM], []],
+    ["a call", async (w) => { const there = await makeCallGateway(w.sc).getThreadParticipants(CHAT); return Array.isArray(there) ? there.sort() : [there]; }, [ANA, BEN, CAM], [ANA, CAM], ["unreadable"]],
     ["the choice to be told", async (w) => { const r = await readThreadNotificationStates(w.sc, CHAT, [BEN, CAM]); return r.ok ? [...r.states.keys()].sort() : ["unreadable"]; }, [BEN, CAM], [CAM], ["unreadable"]],
     ["the profile header", async (w) => [(await allowTelegraphHeader(w.sc, CHAT, BEN, CAM) as Row).allowed], [true], [false], [false]],
     ["the missed messages", async (w) => { const r = await readSequenceResume(w.sc, BEN, new Map([[CHAT, 0]])); return r.ok ? r.frames.map((f) => f.id) : [r.reason]; }, [MSG], [], ["read_failed"]],
@@ -379,81 +377,106 @@ describe("withoutBlockedSeats", () => {
 
 describe("the list of the doors", () => {
   /**
-   * Every file that asks for rows of message_thread_members: how often, how many answers pass withoutBlockedSeats, and
-   * why the rest need not. A new read changes the numbers here. If it decides what somebody may see, do or be told, pass
-   * it through withoutBlockedSeats; otherwise say here why it does not have to.
+   * Every file that asks for rows of message_thread_members: how often, how many calls of withoutBlockedSeats it has, and
+   * why the reads that do not stand directly inside such a call need not. Those are named one by one, by their function
+   * or route (helpers/tableReaders.ts). "Two forms of one read" are built first and then given to the gate. A new read
+   * changes the list. If it decides what somebody may see, do or be told, pass it through withoutBlockedSeats; otherwise
+   * say here why it does not have to.
    */
-  const LIST: Record<string, readonly [number, number, string?]> = {
-    "compass/CompassFallbackFeedBuilder.ts": [1, 0, "people met in conversations; leaves out threads with a blocked participant itself"],
-    "compass/TelegraphConversationTools.ts": [2, 1, "the roster, after the gate"],
+  const LIST: Record<string, readonly [reads: number, gates: number, why?: string, ...open: string[]]> = {
+    "compass/CompassFallbackFeedBuilder.ts": [1, 0, "people met in conversations; leaves out threads with a blocked participant itself", "fetchTelegraphThreads"],
+    "compass/TelegraphConversationTools.ts": [2, 1, "the roster, after the gate", "gateConversation (2)"],
     "domain/telegraph/policies/conversationCapabilityPolicy.ts": [2, 2],
-    "domain/telegraph/policies/groupControlsPolicy.ts": [1, 0, "is somebody a host: groups only, asked after the member gate"],
-    "domain/telegraph/policies/restrictionSendPolicy.ts": [1, 0, "who else is there, after the send gate"],
-    "domain/telegraph/policies/sendRateLimit.ts": [1, 0, "how many are there, for the allowance"],
+    "domain/telegraph/policies/groupControlsPolicy.ts": [1, 0, "is somebody a host: groups only, asked after the member gate", "isConversationHost"],
+    "domain/telegraph/policies/restrictionSendPolicy.ts": [1, 0, "who else is there, after the send gate", "decideRestrictedSendInThread"],
+    "domain/telegraph/policies/sendRateLimit.ts": [1, 0, "how many are there, for the allowance", "resolveSendTier"],
     "lib/calls/callGatewayAdapter.ts": [1, 1],
-    "lib/circleSeat.ts": [1, 2, "the gate itself, and the owner's own row"],
-    "lib/chatSync.ts": [6, 0, "writes the rows; seats nobody across a block (circleConsent.ts)"],
-    "lib/inputAssistance/socialIdentity.ts": [2, 0, "people met in conversations; leaves out blocked people itself"],
+    "lib/chatSync.ts": [6, 0, "writes the rows; seats nobody across a block (circleConsent.ts)", "syncTripChatMembers", "syncTripChatMembers (2)", "syncTripChatMembers (3)", "syncTripChatMembers (4)", "seats", "closeCircleChatSeat"],
+    "lib/circleSeat.ts": [1, 1, "the gate itself, and the owner's own row", "ownCircleChatWithoutSync"],
+    "lib/inputAssistance/socialIdentity.ts": [2, 0, "people met in conversations; leaves out blocked people itself", "fetchRecipientCandidateIds", "fetchRecipientCandidateIds (2)"],
     "lib/liveReferenceMessages.ts": [1, 1],
     "lib/mediaAccess.ts": [1, 1],
     "lib/pushRetrySafety.ts": [1, 1],
-    "lib/rentBuddyBookingChat.ts": [1, 0, "the chat of a booking"],
-    "lib/rentBuddyEndingNotices.ts": [1, 0, "the chat of a booking"],
-    "lib/reportTargetAccess.ts": [2, 1, "two forms of one read"],
-    "lib/reportedPeople.ts": [1, 0, "who is reported with a conversation, for moderators"],
+    "lib/rentBuddyBookingChat.ts": [1, 0, "the chat of a booking", "keptOutByABlock"],
+    "lib/rentBuddyEndingNotices.ts": [1, 0, "the chat of a booking", "archive"],
+    "lib/reportTargetAccess.ts": [2, 1, "two forms of one read", "readMembership", "readMembership (2)"],
+    "lib/reportedPeople.ts": [1, 0, "who is reported with a conversation, for moderators", "chatsWith"],
     "lib/telegraphEvents.ts": [1, 1],
-    "lib/telegraphThreadWrite.ts": [3, 2, "who else is there, after the gate"],
-    "routes/compass.ts": [2, 1, "the roster, after the gate"],
-    "routes/events.ts": [3, 0, "the chat of an event"],
-    "routes/follows.ts": [2, 0, "people met in conversations, for the relation shown between two people"],
-    "routes/groupChat.ts": [2, 1, "two forms of one read"],
+    "lib/telegraphThreadWrite.ts": [3, 2, "who else is there, after the gate", "refuseRestrictedSend"],
+    "routes/compass.ts": [2, 1, "the roster, after the gate", "GET /compass/telegraph (2)"],
+    "routes/events.ts": [3, 0, "the chat of an event", "createEventChatThread", "addUserToChatThread", "removeUserFromChatThread"],
+    "routes/follows.ts": [2, 0, "people met in conversations, for the relation shown between two people", "GET /users/suggestions", "GET /users/suggestions (2)"],
+    "routes/groupChat.ts": [2, 1, "two forms of one read", "isActiveThreadMember", "isActiveThreadMember (2)"],
     "routes/meetups.ts": [1, 1],
-    "routes/messaging.ts": [22, 16, "rosters after the gate, two forms of one read, the direct-message pair, and leaving, which stays possible"],
+    "routes/messaging.ts": [22, 16, "rosters after the gate, two forms of one read, the direct-message pair, and leaving, which stays possible", "POST /threads/:threadId/read (2)", "POST /messages/:messageId/translate/retry", "GET /threads/:threadId/messages/:messageId/edits", "GET /threads/:threadId/messages/:messageId/edits (2)", "GET /trips/:tripId/chat", "POST /threads/:threadId/leave", "readAcceptProgress", "leaveWithoutTripExitMarker"],
     "routes/telegraphChat.ts": [1, 1],
-    "routes/telegraphCoordination.ts": [6, 3, "rosters after the gate, two forms of one read"],
-    "routes/telegraphForward.ts": [2, 1, "two forms of one read"],
-    "routes/telegraphGroups.ts": [3, 1, "groups with a host only"],
+    "routes/telegraphCoordination.ts": [6, 3, "rosters after the gate, two forms of one read", "GET /threads/:threadId/coordination", "GET /threads/:threadId/announcements", "GET /me/coordination-sessions", "GET /me/coordination-sessions (2)"],
+    "routes/telegraphForward.ts": [2, 1, "two forms of one read", "canSeeMessage", "canSeeMessage (2)"],
+    "routes/telegraphGroups.ts": [3, 1, "groups with a host only", "moderationTarget", "POST /threads/:threadId/moderation/:userId/remove"],
     "routes/telegraphKinds.ts": [1, 1],
-    "routes/telegraphLifecycle.ts": [5, 1, "the roster of a receipt and the own row, after the gate"],
-    "routes/telegraphLinkPreview.ts": [3, 2, "two forms of one read"],
+    "routes/telegraphLifecycle.ts": [5, 1, "the roster of a receipt and the own row, after the gate", "readMembers", "readMembers (2)", "POST /threads/:threadId/seen", "POST /threads/:threadId/seen (2)"],
+    "routes/telegraphLinkPreview.ts": [3, 2, "two forms of one read", "linkPreviewGetHandler", "linkPreviewGetHandler (2)"],
     "routes/telegraphMemory.ts": [2, 2],
-    "routes/telegraphShare.ts": [1, 1],
-    "routes/telegraphSharedContext.ts": [2, 1, "the roster, after the gate"],
-    "routes/telegraphStream.ts": [3, 2, "two forms of one read"],
+    "routes/telegraphShare.ts": [1, 1, "the query is built first and then given to the gate", "membership"],
+    "routes/telegraphSharedContext.ts": [2, 1, "the roster, after the gate", "loadThreadContext (2)"],
+    "routes/telegraphStream.ts": [3, 2, "two forms of one read", "readResume", "readResume (2)"],
     "server/telegraph/capabilityRoute.ts": [1, 1],
     "server/telegraph/commandRoute.ts": [1, 1],
-    "server/telegraph/conversationFacts.ts": [2, 0, "after the capability policy"],
-    "server/telegraph/readReceiptsRoute.ts": [3, 0, "after the capability policy"],
-    "services/groupChatSync.ts": [5, 0, "writes the rows; seats nobody across a block (circleConsent.ts)"],
-    "services/messageTranslation.ts": [2, 1, "the recipients, each of whom then passes the gate"],
+    "server/telegraph/conversationFacts.ts": [2, 0, "after the capability policy", "readConversationFacts", "readConversationFacts (2)"],
+    "server/telegraph/readReceiptsRoute.ts": [3, 0, "after the capability policy", "GET /threads/:threadId/read-receipts", "GET /threads/:threadId/read-receipts (2)", "GET /threads/:threadId/read-receipts (3)"],
+    "services/groupChatSync.ts": [5, 0, "writes the rows; seats nobody across a block (circleConsent.ts)", "syncTripChatMembers", "syncTripChatMembers (2)", "syncTripChatMembers (3)", "syncTripChatMembers (4)", "syncTripChatMembers (5)"],
+    "services/messageTranslation.ts": [2, 1, "the recipients, each of whom then passes the gate", "translateMessageForThread", "readTranslationRecipient"],
     "services/passport/PassportConsumerAccess.ts": [1, 1],
-    "services/tagging/TaggingService.ts": [3, 1, "have the two ever shared a conversation"],
-    "services/telegraph/absentBookingPartner.ts": [1, 0, "the chat of a booking"],
-    "services/telegraph/contextKernel.ts": [2, 1, "the roster, after the gate"],
+    "services/tagging/TaggingService.ts": [3, 1, "have the two ever shared a conversation", "processMentions (2)", "processMentions (3)"],
+    "services/telegraph/absentBookingPartner.ts": [1, 0, "the chat of a booking", "absentBookingPartner"],
+    "services/telegraph/contextKernel.ts": [2, 1, "the roster, after the gate", "assembleContextKernel (2)"],
     "services/telegraph/coordinationNotifications.ts": [1, 1],
-    "services/telegraph/directConversation.ts": [7, 0, "conversations of two people"],
-    "services/telegraph/groupFormation.ts": [2, 0, "starts from a conversation of two people; a circle is refused"],
-    "services/telegraph/inboxReads.ts": [1, 0, "the people in the inbox's threads, after the gate"],
+    "services/telegraph/directConversation.ts": [7, 0, "conversations of two people", "findDirectThreadBetween", "findDirectThreadBetween (2)", "pickDirectThread", "rejoin", "ensureDirectPair", "ensureDirectPair (2)", "chatDespiteMessageSetting"],
+    "services/telegraph/groupFormation.ts": [2, 0, "starts from a conversation of two people; a circle is refused", "formGroupFromDirect", "formGroupFromDirect (2)"],
+    "services/telegraph/inboxReads.ts": [1, 0, "the people in the inbox's threads, after the gate", "readRosterPaged"],
     "services/telegraph/memorySource.ts": [1, 1],
     "services/telegraph/messageNotifications.ts": [1, 1],
-    "services/telegraph/replyQuote.ts": [2, 0, "after the send gate"],
+    "services/telegraph/replyQuote.ts": [2, 0, "after the send gate", "replyQuoteForSender", "replyQuoteForSender (2)"],
     "services/telegraph/safetyNotifications.ts": [2, 2],
-    "services/telegraph/shareables.ts": [1, 1],
-    "services/telegraph/threadArchive.ts": [2, 1, "the write after the gate"],
-    "services/telegraph/threadNotificationState.ts": [3, 1, "two forms of one read, and the write after it"],
-    "services/telegraphSearch.ts": [2, 1, "two forms of one read"],
-    "services/telegraphStreamSequenceResume.ts": [2, 1, "two forms of one read"],
+    "services/telegraph/shareables.ts": [1, 1, "the query is built first and then given to the gate", "ownerSharedIntoThread"],
+    "services/telegraph/threadArchive.ts": [2, 1, "the write after the gate", "unarchiveOwnMembership (2)"],
+    "services/telegraph/threadNotificationState.ts": [3, 1, "two forms of one read, and the write after it", "readThreadNotificationStates", "readThreadNotificationStates (2)", "writeThreadNotificationChoice"],
+    "services/telegraphSearch.ts": [2, 1, "two forms of one read", "authorizedConversationScope", "authorizedConversationScope (2)"],
+    "services/telegraphStreamSequenceResume.ts": [2, 1, "two forms of one read", "readSequenceResume", "readSequenceResume (2)"],
   };
-  it("is complete", () => {
-    const src = join(dirname(fileURLToPath(import.meta.url)), ".."), found: Record<string, [number, number]> = {};
-    const files = (readdirSync(src, { recursive: true }) as string[]).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && !/^(test|scripts)\//.test(f));
-    for (const file of files) {
-      const code = readFileSync(join(src, file), "utf8");
-      const reads = code.match(/from\(\s*(?:["'`]message_thread_members["'`]|THREAD_MEMBERS_TABLE)\s*\)/g)?.length ?? 0;
-      if (reads > 0) found[file] = [reads, code.match(/withoutBlockedSeats(?:<.*?>)?\(/g)?.length ?? 0];
-    }
-    assert.ok(files.length > 500);
-    assert.deepEqual(found, Object.fromEntries(Object.entries(LIST).map(([file, [reads, gated]]) => [file, [reads, gated]])));
-    for (const [file, [reads, gated, why]] of Object.entries(LIST)) assert.ok(reads === gated || why, `${file}: why is a read not gated?`);
+  /** Where the name of the table stands without a read of it. An embedded read, a helper or a constant would be one of them. */
+  const NAMED = {
+    "lib/capability/v2SchemaCapability.ts": ["required"], // which columns a request asks for
+    "lib/deletionDispositions.ts": ["the file"], // the deletion of an account
+    "lib/liveReferenceMessages.ts": ["the file"], // THREAD_MEMBERS_TABLE; its reads are found under its name
+    "lib/reportTargetAccess.ts": ["reporterCanSeeThread", "reporterCanSeeMessage"], // which table could not be read
+    "routes/messaging.ts": ["GET /me/threads"], // the same
+  };
+  /** Who calls a database function that asks the table itself. None of them knows blocks with a circle's owner. */
+  const CALLED = {
+    "domain/telegraph/policies/conversationMemoryBoundary.ts": ["telegraph_memory_draft_execute"], // a list of names
+    "lib/mediaAccess.ts": ["telegraph_can_read_forward_media"], // then circleSeatRefusal
+    "lib/memoryCommandBus.ts": ["telegraph_memory_draft_execute"], // after readLiveMessageSource in routes/telegraphMemory.ts
+    // The chat of a booking, which is between two people.
+    "lib/rentBuddyBookingChat.ts": ["rab_open_booking_chat"], "lib/rentBuddyRequestSweeper.ts": ["rab_expire_late_rescues"],
+    "routes/rentABuddy.ts": ["rab_close_late_rescue", "rab_elect_replacement", "rab_owner_action", "rab_plan_accept", "rab_plan_confirm", "rab_plan_confirm_selection", "rab_quote_action", "rab_reconcile_owner_operation", "rab_withdraw_unserved"],
+    "routes/rentABuddyMarketplace.ts": ["rab_assignment_unavailable"], "routes/rentBuddyProducts.ts": ["rab_intro_action"],
+    "routes/messaging.ts": ["telegraph_request_introduction"], // a conversation of two people
+    "routes/telegraphForward.ts": ["telegraph_set_content_capability"], // after canSeeMessage
+    "routes/telegraphMemory.ts": ["telegraph_outcome_context", "telegraph_record_outcome"], // after circleSeatRefusal
+    "services/telegraph/forwardAttachments.ts": ["telegraph_finish_media_forward", "telegraph_prepare_media_forward"], // after canSeeMessage and the send gate in routes/telegraphForward.ts
+    "services/telegraph/sequenceState.ts": ["telegraph_ack_message"], // after memberGate or circleSeatRefusal in routes/telegraphLifecycle.ts
+    "services/telegraph/unsend.ts": ["telegraph_unsend_message_before_seen"], // after memberGate there, and the gate in server/telegraph/commandRoute.ts
+  };
+  const code = serverCode();
+  it("is complete, whichever way the table is read", () => {
+    const found = readers(code, "message_thread_members", "withoutBlockedSeats");
+    assert.ok(code.size > 500);
+    assert.deepEqual(readsOf(found), Object.fromEntries(Object.entries(LIST).map(([file, [reads, gates, , ...open]]) => [file, [reads, gates, ...open]])));
+    for (const [file, [reads, gates, why]] of Object.entries(LIST)) assert.ok(reads === gates || why, `${file}: why is a read not gated?`);
+    assert.deepEqual(namesOf(found), NAMED);
+  });
+  it("so is the list of who calls a database function that reads it", () => {
+    assert.deepEqual(databaseReadersUsed(code, databaseReaders(migrations(), "message_thread_members")), CALLED);
   });
 });

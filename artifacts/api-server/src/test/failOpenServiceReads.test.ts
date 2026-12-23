@@ -483,7 +483,7 @@ function senseSeed(): Record<string, any[]> {
     compass_sense_settings: [{ user_id: USER, presence_level: "active", categories: {} }],
     event_saves: [{ event_id: "evt-1", user_id: USER }],
     events: [{
-      id: "evt-1", title: "Rooftop set", state: "published",
+      id: "evt-1", title: "Rooftop set", state: "published", host_id: "a-host", visibility: "public",
       starts_at: new Date(Date.now() + 3_600_000).toISOString(),
     }],
     compass_sense_nudges: [],

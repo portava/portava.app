@@ -202,7 +202,7 @@ function baseStore(level = "active"): Record<string, Row[]> {
 
 function seedSavedEvent(s: Record<string, Row[]>): void {
   s.event_saves = [{ event_id: "evt-1", user_id: USER_ID }];
-  s.events = [{ id: "evt-1", title: "Night market", starts_at: iso(60 * 60_000), state: "published" }];
+  s.events = [{ id: "evt-1", title: "Night market", starts_at: iso(60 * 60_000), state: "published", host_id: "a-host", visibility: "public" }];
 }
 
 function seedLeaveEarlier(s: Record<string, Row[]>): void {

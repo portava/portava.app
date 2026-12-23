@@ -134,8 +134,8 @@ async function circleInvitesAcrossNoBlock<T>(sc: SupabaseClient, viewer: string,
 /* =============================================================================
  * GET /me/requests
  * =============================================================================
- * Returns all social request items regardless of status (pending, accepted,
- * declined, cancelled, invited) so the UI can display history and status chips.
+ * Returns social request items of every status (pending, accepted, declined, cancelled, invited) for history and
+ * status chips, except a circle invitation the viewer sent and the other person declined.
  * Items are sorted globally newest-first.
  * =============================================================================
  */
@@ -191,7 +191,7 @@ router.get("/me/requests", async (req, res) => {
 
   const [circleIn, circleOut] = await Promise.all([
     circleInvitesAcrossNoBlock(sc,user.id,ciIn,r => r.owner_id),
-    circleInvitesAcrossNoBlock(sc,user.id,ciOut,r => r.recipient_id),
+    circleInvitesAcrossNoBlock(sc,user.id,ciOut.filter(r => r.status !== "declined"),r => r.recipient_id), // left out as across a block, so this list does not name a decline
   ]);
   if (!circleIn || !circleOut) { sendError(res,"degraded_unavailable","Could not check circle invitations."); return; }
 
@@ -493,7 +493,7 @@ router.post("/me/requests/circle_invite/:id/cancel", async (req, res) => {
   if (!inv) { sendError(res, "not_found", "Circle invite not found"); return; }
   if (inv.owner_id !== user.id) { sendError(res, "forbidden", "Only the invite owner may cancel this invite"); return; }
 
-  const refused = await closeCircleInvite(sc, inv, "cancelled");
+  const refused = await closeCircleInvite(sc, inv, "cancelled", req.log);
   if (refused) {
     req.log.error({ err: refused.err, inviteId: id, code: refused.code }, "circle invite cancel: not cancelled");
     sendCircleRefusal(res, refused);
@@ -524,25 +524,15 @@ router.post("/me/requests/circle_invite/:id/decline", async (req, res) => {
   if (!inv) { sendError(res, "not_found", "Circle invite not found"); return; }
   if (inv.recipient_id !== user.id) { sendError(res, "forbidden", "Only the recipient may decline this invite"); return; }
 
-  const refused = await closeCircleInvite(sc, inv, "declined");
+  const refused = await closeCircleInvite(sc, inv, "declined", req.log);
   if (refused) {
     req.log.error({ err: refused.err, inviteId: id, code: refused.code }, "circle invite decline: not declined");
     sendCircleRefusal(res, refused);
     return;
   }
 
-  // Anti-retaliation cooldown: invite owner cannot re-invite for 48 hours after a decline
-  const ciPermSc = getServiceClient();
-  if (ciPermSc) {
-    const { error: ciCooldownErr } = await ciPermSc.from("user_interaction_cooldowns").upsert({
-      user_id:        inv.owner_id,
-      target_user_id: user.id,
-      cooldown_type:  "circle_invite",
-      expires_at:     new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
-    }, { onConflict: "user_id,target_user_id,cooldown_type" });
-    if (ciCooldownErr) req.log.warn({ err: ciCooldownErr, inviteId: id }, "circle invite decline: the 48 h cooldown was not written");
-  }
-
+  // closeCircleInvite has also written the pause: the owner cannot invite this person again for 48 hours
+  // (POST /circle-invites in routes/friends.ts asks for it).
   res.status(200).json({ status: "declined" });
 });
 

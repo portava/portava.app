@@ -46,7 +46,7 @@ import { wrapUgc } from "./CompassStructuredContext.js";
 // The ONE place a date of birth becomes an age a gate may act on. This file
 // used to carry its own `ageFromDob()` and is the ninth gate that copy fed;
 // it now consumes an already-RESOLVED `GateAge` and does no age arithmetic.
-import type { GateAge } from "../lib/gateAge.js";
+import type { GateAge } from "../lib/gateAge.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js";
 
 // ── Travel compatibility ──────────────────────────────────────────────────────
 
@@ -423,13 +423,13 @@ async function activeContexts(sc: SupabaseClient, userId: string): Promise<Activ
       if (eventIds.length > 0) {
         const { data: events, error: eventsErr } = await sc
           .from("events")
-          .select("id, title, starts_at")
+          .select("id, title, starts_at, host_id, state, visibility, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max")
           .in("id", eventIds)
           .gte("starts_at", cutoff)
           .order("starts_at", { ascending: true })
-          .limit(3);
-        if (eventsErr) unread.push("events");
-        else for (const e of (events ?? []) as any[]) {
+          .limit(12); const open = eventsErr ? null : await eventsStillOpenTo(sc, (events ?? []) as any[], userId); // "going" outlives a block and a place in the circle; more than three are read, so that closed ones do not crowd out the rest
+        if (!open) unread.push("events");
+        else for (const e of open.slice(0, 3)) {
           out.push({ type: "event", id: e.id, title: String(e.title ?? "Event") });
         }
       }

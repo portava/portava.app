@@ -400,6 +400,152 @@ describe("the clean-up of a block that failed", () => {
   });
 });
 
+describe("DELETE /circles/:circleOwnerId/members/:memberId, while an acceptance is not finished", () => {
+  const REMOVE = `/circles/${ANA}/members/${BEN}`;
+  const alone = (w: World) => [w.inCircle(BEN), w.open(BEN), w.inCircle(CAM), w.open(CAM)];
+  for (const path of PATHS) {
+    it(`${path(":id")} fails at the mark: after the removal the old invitation does not put the person back`, async () => {
+      const w = await halfway(path, "of the mark");
+      assert.deepEqual([w.invite().status, w.inCircle(BEN)], ["pending", true], "the case");
+      assert.deepEqual([(await call(w, ANA, "DELETE", REMOVE)).status, w.invite().status, alone(w)], [200, "cancelled", [false, false, true, true]]);
+      for (const again of PATHS) {
+        const r = await call(w, BEN, "POST", again(INVITE));
+        assert.deepEqual([r.status, r.body.message, w.writes.filter((write) => !write.endsWith("_members:update"))], [400, "Invite is already cancelled", []], "at most a chat row is closed");
+      }
+      await later();
+      assert.deepEqual(alone(w), [false, false, true, true]);
+      assert.equal((await call(w, ANA, "POST", "/circle-invites", { recipientId: BEN })).body.status, "pending", "the owner may invite again");
+    });
+  }
+  const accept = async (w: World) => {
+    const refused = await acceptCircleInvite(w.sc, w.sc, { id: INVITE, owner_id: ANA, recipient_id: BEN, status: "pending" }, log);
+    if (!refused) await syncCircleChatSoon(ANA, w.sc, log, []);
+    return refused;
+  };
+  it("the removal at any point of an acceptance: whoever was removed is out, with no invitation to come back by", async () => {
+    const answers = new Set<number>();
+    for (let at = 0; at < 40; at += 1) {
+      const w = world();
+      let removed: any;
+      await w.during(() => accept(w), async (n) => { if (n === at) removed = await call(w, ANA, "DELETE", REMOVE); });
+      if (!removed) break;
+      answers.add(removed.status);
+      if (removed.status === 200) assert.deepEqual([w.invite().status, alone(w)], ["cancelled", [false, false, true, true]], `before statement ${at}`);
+      else assert.deepEqual([removed.status, w.invite().status, w.inCircle(BEN)], [404, "accepted", true], `before statement ${at}: nobody to remove yet`);
+    }
+    assert.deepEqual([...answers].sort(), [200, 404], "both orders happened");
+  });
+  it("the acceptance again, at any point of the removal of a half-finished one: never in the circle on a cancelled invitation", async () => {
+    const ends = new Set<boolean>();
+    for (let at = 0; at < 40; at += 1) {
+      const w = await halfway(PATHS[0]!, "of the mark");
+      let accepted: unknown = "not run", removed: any;
+      await w.during(async () => { removed = await call(w, ANA, "DELETE", REMOVE); }, async (n) => { if (n === at) accepted = await accept(w); });
+      if (accepted === "not run") break;
+      assert.deepEqual([removed.status, w.invite().status, alone(w)], [200, "cancelled", [false, false, true, true]], `before statement ${at}`);
+      ends.add(accepted === null);
+    }
+    assert.equal(ends.size, 2, "both orders happened");
+  });
+});
+
+describe("the pause after a declined circle invitation", () => {
+  const DECLINES = [`/circle-invites/${INVITE}/decline`, `/me/requests/circle_invite/${INVITE}/decline`];
+  const invite = (w: World, whom = BEN) => call(w, ANA, "POST", "/circle-invites", { recipientId: whom });
+  const pause = (w: World) => w.tables.user_interaction_cooldowns ?? [];
+  const NOW = "You cannot invite this person to your circle right now.";
+  for (const decline of DECLINES) {
+    it(`${decline.replace(INVITE, ":id")}: no new invitation for 48 hours, and the refusal has the words of the one across a block`, async () => {
+      const w = world(), from = Date.now();
+      assert.deepEqual(await call(w, BEN, "POST", decline), { status: 200, body: { status: "declined" } });
+      assert.deepEqual(pause(w).map((r) => [r.user_id, r.target_user_id, r.cooldown_type]), [[ANA, BEN, "circle_invite"]]);
+      const hours = (Date.parse(pause(w)[0]!.expires_at) - from) / 3_600_000;
+      assert.ok(hours >= 48 && hours < 48.1, `${hours}`);
+      const r = await invite(w);
+      assert.deepEqual([r.status, r.body.error, r.body.message, w.invite().status, w.writes], [403, "forbidden", NOW, "declined", []]);
+      for (const [, by, whom] of DIRECTIONS) { const blocked = world(); blocked.block(by, whom); assert.deepEqual(await invite(blocked), r, "the words are the same across a block"); }
+      assert.equal((await invite(w, DAN)).status, 201, "others can be invited");
+      pause(w)[0]!.expires_at = new Date(Date.now() - 1000).toISOString();
+      const after = await invite(w);
+      assert.deepEqual([after.status, after.body.status, w.invite().status], [200, "pending", "pending"]);
+    });
+    it(`${decline.replace(INVITE, ":id")}: declining again does not make the pause longer; one that cannot be written does not undo the decline`, async () => {
+      const w = world();
+      await call(w, BEN, "POST", decline);
+      pause(w)[0]!.expires_at = "2026-01-01T00:00:00.000Z";
+      assert.equal((await call(w, BEN, "POST", decline)).status, 200);
+      assert.equal(pause(w)[0]!.expires_at, "2026-01-01T00:00:00.000Z");
+      const down = world({ fail: (op) => op.table === "user_interaction_cooldowns" });
+      assert.equal((await call(down, BEN, "POST", decline)).status, 200);
+      assert.equal(down.invite().status, "declined");
+    });
+  }
+  it("a pause that cannot be read: a 503 that may be repeated, and no invitation, neither the old one nor a new one", async () => {
+    for (const old of [true, false]) {
+      const w = world({ fail: (op) => op.table === "user_interaction_cooldowns" });
+      if (old) w.invite().status = "declined"; else w.tables.circle_invites!.pop();
+      const r = await invite(w);
+      assert.deepEqual([r.status, r.body.error, r.body.retryable, w.writes], [503, "degraded_unavailable", true, []]);
+    }
+  });
+  it("it also holds when the declined invitation itself is gone, and it is the owner's alone", async () => {
+    const w = world();
+    await call(w, BEN, "POST", DECLINES[0]!);
+    w.tables.circle_invites = w.tables.circle_invites!.filter((r) => r.id !== INVITE);
+    assert.equal((await invite(w)).status, 403);
+    assert.equal((await call(w, BEN, "POST", "/circle-invites", { recipientId: ANA })).status, 201);
+  });
+  it("cancelled by the owner is no decline: they may invite again at once", async () => {
+    const w = world();
+    assert.equal((await call(w, ANA, "POST", `/me/requests/circle_invite/${INVITE}/cancel`)).status, 200);
+    assert.deepEqual([pause(w), (await invite(w)).body.status], [[], "pending"]);
+  });
+});
+
+describe("the owner's invitation routes do not name a decline", () => {
+  const cancel = (w: World) => call(w, ANA, "POST", `/me/requests/circle_invite/${INVITE}/cancel`);
+  const listed = async (w: World, who: string) => (await call(w, who, "GET", "/me/requests")).body.items.filter((i: Row) => i.id === INVITE).map((i: Row) => [i.direction, i.status]);
+  /** What the routes of the invitation and the member list answer Ana; accept and decline are for the person who is invited. It is not all she can ask: GET /users/:id/interaction-context says whether Ben blocked her, and a refused invitation without a block means the pause after a decline. */
+  const seen = async (w: World) => ({
+    list: await listed(w, ANA),
+    cancel: await cancel(w), again: await cancel(w), listAfter: await listed(w, ANA),
+    invite: await call(w, ANA, "POST", "/circle-invites", { recipientId: BEN }),
+    members: await call(w, ANA, "GET", `/circles/${ANA}/members`),
+    others: await Promise.all([...PATHS, (id: string) => `/circle-invites/${id}/decline`, (id: string) => `/me/requests/circle_invite/${id}/decline`].map((path) => call(w, ANA, "POST", path(INVITE)))),
+  });
+  for (const decline of [`/circle-invites/${INVITE}/decline`, `/me/requests/circle_invite/${INVITE}/decline`]) {
+    it(`${decline.replace(INVITE, ":id")}: each of these answers to the owner is the one after a block; the invited person still sees their own answer`, async () => {
+      const w = world();
+      assert.equal((await call(w, BEN, "POST", decline)).status, 200);
+      const declined = await seen(w);
+      assert.deepEqual([declined.list, declined.cancel, declined.again], [[], { status: 200, body: { status: "cancelled" } }, { status: 200, body: { status: "cancelled" } }]);
+      for (const stored of ["cancelled", "declined"]) for (const [who, by, whom] of DIRECTIONS) { // what the block found: a pending one, which it ends, or one declined before
+        const blocked = world();
+        blocked.invite().status = stored;
+        blocked.block(by, whom);
+        assert.deepEqual(await seen(blocked), declined, `${who}, ${stored}`);
+      }
+      assert.doesNotMatch(JSON.stringify(declined), /declin(?!e this invite)/i, "none of these answers names it");
+      assert.deepEqual([w.invite().status, await listed(w, BEN)], ["declined", [["incoming", "declined"]]]);
+    });
+  }
+  it("declined at any point of the owner's cancelling: the answer is the same", async () => {
+    const ends = new Set<string>();
+    for (let at = 0; at < 20; at += 1) {
+      const w = world();
+      let answer: any, ran = false;
+      await w.during(async () => { answer = await cancel(w); }, async (n) => { if (n === at) { ran = true; if (w.invite().status === "pending") w.invite().status = "declined"; } });
+      assert.deepEqual(answer, { status: 200, body: { status: "cancelled" } }, `before statement ${at}`);
+      ends.add(w.invite().status);
+      if (!ran) break;
+    }
+    assert.deepEqual(ends, new Set(["declined", "cancelled"]), "both orders happened");
+  });
+  it("an open, an accepted and a cancelled invitation stay in the owner's list, with their state", async () => {
+    for (const status of ["pending", "accepted", "cancelled"]) { const w = world(); w.invite().status = status; assert.deepEqual(await listed(w, ANA), [["outgoing", status]]); }
+  });
+});
+
 describe("circle invitations across a block elsewhere", () => {
   const circle = (r: any) => r.body.items.filter((i: any) => i.type === "circle_invite").map((i: any) => i.id).sort();
   for (const [who, by, whom] of DIRECTIONS) {

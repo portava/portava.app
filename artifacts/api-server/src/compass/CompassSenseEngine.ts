@@ -47,7 +47,7 @@ import { NotificationService } from "../services/notifications/NotificationServi
 import { freeGapFromPlan } from "../domain/trips/invariants/TripFreedomEngine.js"; import { buildTripCompassDayPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 import { fetchUserTimezone, localHourFor, nowUtcInstant } from "../lib/localTime.js";
-import { resolveCurrentTrip } from "./CompassCurrentTrip.js"; import { circleMeetupsClosedTo, readMeetupTripPeople } from "../lib/meetupTripAccess.js";
+import { resolveCurrentTrip } from "./CompassCurrentTrip.js"; import { circleMeetupsClosedTo, readMeetupTripPeople } from "../lib/meetupTripAccess.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js";
 import { compassPolicyContract, type CompassPolicy } from "../lib/compassPolicy.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -257,14 +257,14 @@ async function evalSavedEventStarting(
     const toIso = new Date(nowMs + SAVED_EVENT_WINDOW_MS).toISOString();
     const { data: events, error: eventsErr } = await sc
       .from("events")
-      .select("id, title, starts_at, state")
+      .select("id, title, starts_at, state, host_id, visibility, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max")
       .in("id", ids)
       .gte("starts_at", fromIso)
       .lte("starts_at", toIso);
 
-    return senseRows("events", events, eventsErr)
-      .filter((e) => !["cancelled", "deleted", "banned"].includes(String(e.state ?? "")))
-      .map((e) => ({
+    const open = await eventsStillOpenTo(sc, senseRows("events", events, eventsErr).filter((e) => !["cancelled", "deleted", "banned"].includes(String(e.state ?? ""))), userId);
+    if (!open) throw new SenseReadError("events", "whether the saved events are still open to this person could not be read"); // a save outlives a block, and a place in the circle
+    return open.map((e) => ({
         type: "saved_event_starting" as const,
         category: "events" as const,
         dedupeKey: `event_start:${e.id}`,

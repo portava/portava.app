@@ -190,7 +190,7 @@ function savedEventSignal(store: Record<string, Row[]>, n = 1, startHours = 1): 
   for (let i = 0; i < n; i++) {
     const id = `evt-${i}`;
     store.event_saves.push({ event_id: id, user_id: USER_ID });
-    store.events.push({ id, title: `Event ${i}`, starts_at: hoursFromNow(startHours), state: "published" });
+    store.events.push({ id, title: `Event ${i}`, starts_at: hoursFromNow(startHours), state: "published", host_id: "a-host", visibility: "public" });
   }
 }
 

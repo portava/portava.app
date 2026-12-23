@@ -163,6 +163,47 @@ describe("GET /users/:id/telegraph-relationship — derived from data that exist
     });
     assert.deepEqual((await rel()).body.origins, ["PLAN"]);
   });
+  describe("a meetup made in a circle, across a block of one of the two with the circle's owner", () => {
+    const OWNER = "0a0a0a0a-1111-4111-8111-111111111111", HOST = "0b0b0b0b-1111-4111-8111-111111111111";
+    const plan = (blocks: any[], meetup: Record<string, unknown> = {}, opts: FakeDbOptions = {}) => use({
+      blocks,
+      meetups: [{ id: MEET, creator_id: HOST, circle_owner_id: OWNER, trip_id: null, status: "active", starts_at: "2099-01-01T00:00:00.000Z", ends_at: null, ...meetup }],
+      meetup_invites: [A, B].map((user_id) => ({ meetup_id: MEET, user_id, status: "going" })),
+    }, opts);
+    const block = (blocker_id: string, blocked_id: string) => [{ blocker_id, blocked_id }];
+    it("is no plan of theirs any more, in all four directions, seen by either of them", async () => {
+      plan([]);
+      assert.deepEqual((await rel()).body.origins, ["PLAN"], "control");
+      for (const [by, whom] of [[OWNER, B], [B, OWNER], [OWNER, A], [A, OWNER]] as const) for (const [as, other] of [[A, B], [B, A]] as const) {
+        plan(block(by, whom));
+        const r = await rel(as, other);
+        assert.deepEqual([r.status, r.body.state, r.body.origins], [200, "REQUEST_ONLY", []], `${by} ${whom}`);
+      }
+    });
+    it("stays one for its creator, on a trip, and across a block with somebody else", async () => {
+      plan(block(OWNER, B), { creator_id: B });
+      assert.deepEqual((await rel()).body.origins, ["PLAN"]);
+      plan(block(OWNER, HOST));
+      assert.deepEqual((await rel()).body.origins, ["PLAN"]);
+      plan(block(OWNER, B), { circle_owner_id: null });
+      assert.deepEqual((await rel()).body.origins, ["PLAN"]);
+    });
+    it("the blocks with that owner cannot be read: a 503, not 'nothing in common'", async () => {
+      const c = plan([]), from = c.from.bind(c);
+      let asked = false;
+      (c as any).from = (table: string) => {
+        const q: any = from(table);
+        if (table !== "blocks") return q;
+        const was = q.in.bind(q), failed = { data: null, error: { message: "connection reset" } };
+        q.in = (column: string, values: string[]) => { const next = was(column, values); if (!values.includes(OWNER)) return next; asked = true; return { then: (done: any) => Promise.resolve(failed).then(done), eq: () => ({ then: (done: any) => Promise.resolve(failed).then(done) }) }; };
+        const eq = q.eq.bind(q);
+        q.eq = (column: string, value: string) => { const next = eq(column, value); if (value !== OWNER) return next; asked = true; const down: any = { eq: () => down, in: () => down, or: () => down, limit: () => down, then: (done: any) => Promise.resolve(failed).then(done) }; return down; };
+        return q;
+      };
+      const r = await rel();
+      assert.deepEqual([asked, r.status], [true, 503], JSON.stringify(r.body));
+    });
+  });
   it("a block in either direction: BLOCKED, with no origins, whatever else is true", async () => {
     use({ blocks: [{ blocker_id: B, blocked_id: A }], message_requests: [{ id: "r1", sender_id: B, recipient_id: A, status: "accepted" }] });
     const r = await rel();

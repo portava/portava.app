@@ -194,7 +194,7 @@ describe("Existing canonical projection and legitimate consumer controls", () =>
       const store = fixture();
       store.trips = [];
       store.trip_members = [];
-      store.events = [{ id: EVENT, title: "Event", starts_at: "2099-01-01T00:00:00Z" }];
+      store.events = [{ id: EVENT, title: "Event", starts_at: "2099-01-01T00:00:00Z", state: "open", host_id: "a-host", visibility: "public" }];
       store.event_rsvps = [VIEWER, MEMBER].map((user_id) => ({ event_id: EVENT, user_id, status: "going" }));
       store.event_attendees = [VIEWER, MEMBER].map((user_id) => ({ event_id: EVENT, user_id }));
       store.circle_presence = store.circle_presence.map((row) => ({ ...row, context_type: "event", context_id: EVENT }));

@@ -119,8 +119,8 @@ export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
         .from("message_thread_members")
         .select("user_id")
         .eq("thread_id", threadId)
-        .is("left_at", null));
-      if (error || !data || data.length === 0) return null;
+        .is("left_at", null)); if (error) { console.warn("[callGateway] getThreadParticipants failed — could not check, not 'no such conversation'", error); return "unreadable"; }
+      if (!data || data.length === 0) return null;
       return (data as any[]).map((r) => r.user_id as string);
     },
 

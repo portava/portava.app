@@ -69,7 +69,7 @@ const membershipOf = (sc: SupabaseClient, inv: Invitation) => sc.from("circle_me
  * repetition finds the invitation as it wanted it and ends what is left.
  */
 export async function closeCircleInvite(
-  sc: SupabaseClient, inv: Invitation & { status: string }, status: "cancelled" | "declined",
+  sc: SupabaseClient, inv: Invitation & { status: string }, status: "cancelled" | "declined", log: Log,
 ): Promise<Refusal | null> {
   let now = inv.status;
   if (now === "pending") {
@@ -83,10 +83,36 @@ export async function closeCircleInvite(
       if (!current) return NOT_FOUND;
       now = current.status;
       if (now === "pending") return tryAgain("still pending");
-    } else now = status;
+    } else {
+      now = status;
+      if (status === "declined") await pauseInvitations(sc, inv, log);
+    }
   }
   if (now === "accepted") return already(now);
-  return (await endLeftovers(sc, inv)) ?? (now === status ? null : already(now));
+  return (await endLeftovers(sc, inv)) ?? (now === status || (now === "declined" && status === "cancelled") ? null : already(now)); // this answer does not name a decline: after a block it is the same
+}
+
+/** How long the owner of a circle cannot invite somebody again who declined: as long as after a declined trip invitation. */
+const PAUSE_AFTER_DECLINE_MS = 48 * 60 * 60 * 1000;
+const PAUSE = "circle_invite";
+
+/** Written once, by the decline itself, so that repeating the decline does not make the pause longer. The decline stands without it. */
+async function pauseInvitations(sc: SupabaseClient, inv: Invitation, log: Log): Promise<void> {
+  const { error } = await sc.from("user_interaction_cooldowns").upsert({
+    user_id: inv.owner_id, target_user_id: inv.recipient_id, cooldown_type: PAUSE,
+    expires_at: new Date(Date.now() + PAUSE_AFTER_DECLINE_MS).toISOString(),
+  }, { onConflict: "user_id,target_user_id,cooldown_type" });
+  if (error) log.warn({ err: error, inviteId: inv.id }, "circle invite decline: the 48 h pause was not written");
+}
+
+/** Whether such a pause is in force now. One that cannot be read is neither "yes" nor "no": the caller sends nothing. */
+export async function circleInvitationsPaused(sc: SupabaseClient, ownerId: string, recipientId: string): Promise<boolean | { unreadable: unknown }> {
+  const { data, error } = await sc.from("user_interaction_cooldowns").select("expires_at")
+    .eq("user_id", ownerId).eq("target_user_id", recipientId).eq("cooldown_type", PAUSE).maybeSingle();
+  if (error) return { unreadable: error };
+  if (!data) return false;
+  const until = data.expires_at === null ? Infinity : Date.parse(data.expires_at); // without an end it does not end
+  return Number.isNaN(until) ? { unreadable: "a pause without a readable end" } : until > Date.now();
 }
 
 /** What a cancelled or declined invitation left behind in the circle. Usually nothing, and then nothing is written. */

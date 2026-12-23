@@ -10,8 +10,8 @@ import {
 } from "../lib/friendDecisions";
 import { getServiceClient } from "../lib/supabase";
 import { notifyFriendRequested } from "../services/notifications/socialActivityNotifier.js";
-import { closeCircleChatSeat, syncCircleChatSoon } from "../lib/chatSync"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
-import { acceptCircleInvite, closeCircleInvite, sendCircleRefusal } from "../lib/circleStanding.js";
+import { closeCircleChatSeat, syncCircleChatSoon } from "../lib/chatSync"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
+import { acceptCircleInvite, circleInvitationsPaused, closeCircleInvite, sendCircleRefusal } from "../lib/circleStanding.js";
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine";
@@ -498,7 +498,7 @@ router.get("/me/friends", async (req, res) => {
   const friendIds = entries.map((e) => e.friendId);
   let profileMap: Record<string, any> = {};
   if (friendIds.length > 0) {
-    const { data: profiles } = await sc.from("profiles").select(PROFILE_PUBLIC).in("id", friendIds);
+    const { data: profiles, error: profilesErr } = await sc.from("profiles").select(PROFILE_PUBLIC).in("id", friendIds); if (profilesErr) { req.log.error({ err: profilesErr }, "me/friends: profiles unreadable"); sendError(res, "degraded_unavailable", "Friend list is temporarily unavailable"); return; } // a friend without a profile is left out below
     const allowedNames = await nameVisibilitySet(sc, friendIds);
     for (const p of profiles ?? []) profileMap[p.id] = sanitizeIdentity(p as any, allowedNames, user.id);
   }
@@ -517,7 +517,7 @@ router.get("/me/friends", async (req, res) => {
  * GET /circles/:circleOwnerId/members  — list circle members (for invite picker)
  * ===========================================================================
  * Returns profiles of all circle members, excluding the caller.
- * Caller must be the owner or a member of this circle.
+ * Caller must be the owner or a member of this circle. Two members across a block see no handle, name or photo of each other.
  */
 router.get("/circles/:circleOwnerId/members", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -562,11 +562,11 @@ router.get("/circles/:circleOwnerId/members", async (req, res) => {
 
   if (profErr) { sendError(res, "db_error", profErr.message); return; }
 
-  const allowedNames = await nameVisibilitySet(sc, memberIds);
-
+  const allowedNames = await nameVisibilitySet(sc, memberIds); const across = isOwner ? null : await identityWithheldAcrossBlocks(sc, user.id, memberIds);
+  if (across?.unreadable) req.log.warn({ circleOwnerId }, "circles/members: blocks unreadable — nobody else is named"); // the owner's list is without who is across a block already
   res.status(200).json({
     members: (profiles ?? []).map((p: any) => {
-      const s = sanitizeIdentity(p as any, allowedNames, user.id);
+      const s = across?.withhold(p.id) ? { id: p.id, handle: "", name: "", avatar_url: null } : sanitizeIdentity(p as any, allowedNames, user.id);
       return {
         id: s.id as string,
         handle: s.handle as string,
@@ -638,7 +638,7 @@ router.get("/circles/:circleOwnerId/invitable-users", async (req, res) => {
   const allIds = [...groupMemberIds, ...otherFollowerIds];
   const profileMap: Record<string, any> = {};
   if (allIds.length > 0) {
-    const { data: profiles } = await sc.from("profiles").select(PROFILE_PUBLIC).in("id", allIds);
+    const { data: profiles, error: profilesErr } = await sc.from("profiles").select(PROFILE_PUBLIC).in("id", allIds); if (profilesErr) { circleUnreadable(req, res, profilesErr); return; } // toUser leaves out who has none
     const allowedNames = await nameVisibilitySet(sc, allIds);
     for (const p of profiles ?? []) profileMap[(p as any).id] = sanitizeIdentity(p as any, allowedNames, user.id);
   }
@@ -762,7 +762,7 @@ router.post("/circle-invites", async (req, res) => {
   // Nobody is invited across a block, in either direction (the same rule as for friend requests and trips).
   const blocked = await readBlockExclusions(sc, user.id, { among: [recipientId] });
   if (!blocked.ok) { sendExclusionsUnavailable(req, res, blocked, "circle-invites"); return; }
-  if (isExcluded(blocked, recipientId)) { sendError(res, "forbidden", "Cannot invite this user to your circle"); return; }
+  if (isExcluded(blocked, recipientId)) { sendError(res, "forbidden", CANNOT_INVITE_NOW); return; }
 
   // An unreadable circle_invites resolves as `{ data: null }`, which is also
   // "never invited". Reading it that way skips the pending/accepted
@@ -795,7 +795,7 @@ router.post("/circle-invites", async (req, res) => {
       if (member) { res.status(200).json({ inviteId: (existing as any).id, status: "accepted" }); return; }
       // Accepted, but not in the circle: an acceptance that failed halfway (CB119). Only a new invitation leads out of it.
     }
-    const now = new Date().toISOString();
+    if (await refusedByPause(req, res, sc, user.id, recipientId)) return;
     // A WRITE WITH NO `.error` CHECK REPORTS SUCCESS BLIND. supabase-js resolves
     // a failed UPDATE as `{ error }`, and this one was awaited into nothing --
     // so a reactivation that never happened answered 200 `reactivated: true`,
@@ -812,7 +812,7 @@ router.post("/circle-invites", async (req, res) => {
     return;
   }
 
-  const { data: invite, error } = await sc
+  if (await refusedByPause(req, res, sc, user.id, recipientId)) return; const { data: invite, error } = await sc
     .from("circle_invites")
     .insert({ owner_id: user.id, recipient_id: recipientId })
     .select("id").single();
@@ -913,7 +913,7 @@ router.post("/circle-invites/:inviteId/decline", async (req, res) => {
   // `{ status: "declined" }`. Refusing to join is exactly the answer that must
   // not be assumed, so a failed write is now reported instead of asserted, and
   // what an unfinished acceptance left in the circle ends too (lib/circleStanding.ts).
-  const refused = await closeCircleInvite(sc, inv, "declined");
+  const refused = await closeCircleInvite(sc, inv, "declined", req.log);
   if (refused) {
     req.log.error({ err: refused.err, inviteId, code: refused.code }, "circle invite decline: not declined");
     sendCircleRefusal(res, refused);
@@ -966,18 +966,18 @@ router.delete("/circles/:circleOwnerId/members/:memberId", async (req, res) => {
   }
   if (!membership) { sendError(res, "not_found", "Membership not found"); return; }
 
-  // The accepted invitation ends with the membership: lib/circleConsent.ts reads it as the member's
-  // consent, so a membership that came back without a new invitation would pass on the old one. It is
-  // ended FIRST: if the delete below fails, the membership alone gives the owner nothing and the owner
-  // can try again. POST /circle-invites turns a cancelled invitation into a new, pending one.
+  // The invitation ends with the membership. An accepted one is the member's consent (lib/circleConsent.ts), and a
+  // pending one belongs to an acceptance that stopped halfway: with it the person could put themselves back. It is
+  // ended FIRST: if the delete below fails, the owner can try again, and an acceptance at this same moment finds its
+  // invitation cancelled and takes its membership back (enterCircle). POST /circle-invites opens a cancelled one again.
   const { error: inviteErr } = await sc
     .from("circle_invites")
     .update({ status: "cancelled", updated_at: new Date().toISOString() })
     .eq("owner_id", circleOwnerId)
     .eq("recipient_id", memberId)
-    .eq("status", "accepted");
+    .in("status", ["pending", "accepted"]);
   if (inviteErr) {
-    req.log.error({ err: inviteErr, circleOwnerId, memberId }, "circle member removal: the accepted invitation could not be ended — nothing removed");
+    req.log.error({ err: inviteErr, circleOwnerId, memberId }, "circle member removal: the invitation could not be ended — nothing removed");
     sendError(res, "db_error", inviteErr.message);
     return;
   }
@@ -1076,4 +1076,17 @@ export default router;
 function circleUnreadable(req: Request, res: Response, err: unknown): void {
   req.log.error({ err }, "circle unreadable");
   sendError(res, "degraded_unavailable", "We could not load this circle right now. Please try again shortly.");
+}
+
+/** The same words across a block and in the pause after a declined invitation. Alone they do not say which; with what GET /users/:id/interaction-context says about a block, the owner can tell. */
+const CANNOT_INVITE_NOW = "You cannot invite this person to your circle right now.";
+
+/** Asked before an invitation is opened. After a decline there is a pause (lib/circleStanding.ts); true when the answer is sent. */
+async function refusedByPause(req: Request, res: Response, sc: Parameters<typeof circleInvitationsPaused>[0], ownerId: string, recipientId: string): Promise<boolean> {
+  const paused = await circleInvitationsPaused(sc, ownerId, recipientId);
+  if (paused === false) return false;
+  if (paused === true) { sendError(res, "forbidden", CANNOT_INVITE_NOW); return true; }
+  req.log.error({ err: paused.unreadable, recipientId }, "circle invite: the pause after a decline is unreadable — nothing sent");
+  sendError(res, "degraded_unavailable", "We could not check whether you can invite this person right now. Please try again shortly.");
+  return true;
 }

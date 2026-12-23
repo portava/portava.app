@@ -16,6 +16,16 @@
       "why": "The helper returns unreadable on a thrown exclusion lookup. The booking route returns degraded_unavailable before opening the existing thread."
     },
     {
+      "key": "compass/CompassEventAccess.ts::eventsStillOpenTo::catch#1",
+      "kind": "catch",
+      "reads": [
+        "readBlockExclusions"
+      ],
+      "fingerprint": "9a64ef9f58d225a0",
+      "closedBy": "denies",
+      "why": "A thrown block read answers null, as an unreadable one does: no event is named. CompassSenseEngine throws SenseReadError for the source events, and CompassSocialEngine lists events among what it could not read; neither says that there is no event."
+    },
+    {
       "key": "compass/CompassNotificationEngine.ts::evaluateNotification::catch#1",
       "kind": "catch",
       "reads": [

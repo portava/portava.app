@@ -191,7 +191,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireTripMember, requireUser, sendError, type ApiErrorCode } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
-import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
+import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js"; import { readFlagState } from "../lib/capability/schemaCapability.js";  // census-trust §30: eventTrustGatesRun
@@ -213,7 +213,7 @@ import {
 } from "../lib/gateAge.js";
 import { readVerifiedAgeSignal } from "../lib/travelerVerification.js";
 import { tripKernelClient, executeTripCommand, TRIP_VERSION_RESPONSE_HEADER } from "../domain/trips/commands/tripKernel.js";
-import { readBlockExclusions, sendExclusionsUnavailable, readPairExclusion, type ExclusionSet } from "../lib/exclusionSet.js";
+import { readBlockExclusions, sendExclusionsUnavailable, readPairExclusion, type ExclusionSet } from "../lib/exclusionSet.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; // a person across a block keeps their row in an event list, without handle, name and photo
 import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { namesAnotherPersonsFile, isOwnStoredRef, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { COHOST_COVER_ACTION } from "../lib/sharedCover.js"; import { postMediaModerationHold, postMediaHoldRefusal } from "../lib/media/postMediaModerationHold.js"; // census-media MD269 (a), lead ruling D-82
 import { pushOfferWithdrawals } from "../lib/eventOfferWithdrawals.js"; import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { WAITLIST_OFFER_BODY, offerEventStands } from "../lib/pushRetrySafety.js"; import { pushWaitlistOffer } from "../lib/eventOfferPush.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
@@ -1056,7 +1056,7 @@ router.post("/events", async (req, res) => {
 async function filterEventCards(
   req: import("express").Request, res: import("express").Response | null,
   sc: NonNullable<ReturnType<typeof getServiceClient>>, user: { id: string },
-  rows: any[], saved?: Map<string, string>, knownBlocks?: ExclusionSet,
+  rows: any[], saved?: Map<string, string>, knownBlocks?: ExclusionSet, perEvent = false, // perEvent: a gate input that cannot be read is a 503 only for an event it decides, and is one then, as on the event page
 ) {
   // ── Batched visibility filtering ────────────────────────────────────────────
   // Same rules as the old per-row loop (block → friends_only → eligibility with
@@ -1147,7 +1147,7 @@ async function filterEventCards(
   let trustGatesEnabled = false;
   let viewerVerified = false;
   let viewerAge: number | null = null;
-  let viewerTrust = 50;
+  let viewerTrust = 50; let unread = { profiles: null as unknown, trust: false, age: false };
   if (needsGates) {
     trustGatesEnabled = await eventTrustGatesRun(sc);  // census-trust §30: an UNREAD flag keeps the gates on
     if (trustGatesEnabled) {
@@ -1167,7 +1167,7 @@ async function filterEventCards(
         // and it keeps this gate at two reads rather than three.
         readVerifiedAgeSignal(sc, user.id),
       ]);
-      if ((profileRes as any).error) throw new EventAccessUnavailableError("profiles", (profileRes as any).error); const profile = (profileRes as any).data; // wave 5 (event reads): an unread profile hid every verified-only / age-gated event in silence
+      if ((profileRes as any).error && !perEvent) throw new EventAccessUnavailableError("profiles", (profileRes as any).error); const profile = (profileRes as any).data; // wave 5 (event reads): an unread profile hid every verified-only / age-gated event in silence
       viewerVerified = !!profile?.verified;
       // WAS: "Ranking/visibility input rather than an authorization gate, so
       // this one is left substituting rather than failing closed." It is not a
@@ -1178,7 +1178,7 @@ async function filterEventCards(
       // every event with a threshold at or below 50, which is most of them.
       //
       // The three now agree: unreadable is refused, absent is 50.
-      if (tpRes.state === "unavailable") {
+      if (tpRes.state === "unavailable" && !perEvent) {
         if (res) sendError(res, "degraded_unavailable", "Event visibility could not be checked. Please try again.");
         return;
       }
@@ -1186,8 +1186,8 @@ async function filterEventCards(
       // `null` here already means "hide every age-restricted event" (the filter
       // below returns false on it), so collapsing a contradiction or an outage
       // to null is the fail-closed answer and tells the viewer nothing untrue —
-      // the events simply are not listed.
-      viewerAge = ageForFailClosedFilter(gateAgeFrom(profile?.date_of_birth, ageSignal));
+      // the events simply are not listed. `perEvent` says 503 for the outage.
+      const gateAge = gateAgeFrom(profile?.date_of_birth, ageSignal); viewerAge = ageForFailClosedFilter(gateAge); if (perEvent) unread = { profiles: (profileRes as any).error, trust: tpRes.state === "unavailable", age: gateAge.state === "unreadable" };
     }
   }
 
@@ -1199,10 +1199,10 @@ async function filterEventCards(
     if (role === "co_host" || role === "moderator") return true;
     if (role === "banned") return false;
     if (trustGatesEnabled) {
-      if (ev.verified_only && !viewerVerified) return false;
-      if (ev.trust_score_min != null && viewerTrust < ev.trust_score_min) return false;
+      if (ev.verified_only && unread.profiles) throw new EventAccessUnavailableError("profiles", unread.profiles); if (ev.verified_only && !viewerVerified) return false;
+      if (ev.trust_score_min != null && unread.trust) throw new EventAccessUnavailableError("trust_profiles", "unreadable"); if (ev.trust_score_min != null && viewerTrust < ev.trust_score_min) return false;
       if (ev.age_min != null || ev.age_max != null) {
-        if (viewerAge == null) return false;
+        if (unread.profiles || unread.age) throw new EventAccessUnavailableError(unread.profiles ? "profiles" : "identity_verifications", unread.profiles ?? "unreadable"); if (viewerAge == null) return false;
         if (ev.age_min != null && viewerAge < ev.age_min) return false;
         if (ev.age_max != null && viewerAge > ev.age_max) return false;
       }
@@ -1810,35 +1810,43 @@ router.get("/events/circles", async (req, res) => {
     ...(((memberRows as any[]) ?? []).map((r: any) => r.user_id as string)),
   ])];
 
-  // Step 2 — Fetch candidate events linked to these circles
-  let query = sc
-    .from("events")
-    .select("*")
-    .in("circle_id", circleIds)
-    .not("state", "in", '("cancelled","archived","draft")')
-    .order("starts_at", { ascending: true, nullsFirst: false })
-    .limit(limit * 3); // over-fetch to allow for post-filter attrition
+  // Step 2 — Fetch candidate events linked to these circles. Events that are
+  // closed to the reader do not end the list: it reads on, for three rounds at
+  // the most, and if there may be more then, the cursor is the last event READ.
+  let rsvps = new Map<string, string>(), more = true, readTo: string | null = null;
+  const kept = new Map<string, any>();
+  for (let round = 0, at = 0; more && kept.size < limit && round < 3; round += 1) {
+    const size = round === 0 ? limit * 3 : 150; // over-fetch to allow for post-filter attrition
+    let query = sc.from("events").select("*").in("circle_id", circleIds)
+      .not("state", "in", '("cancelled","archived","draft")')
+      .order("starts_at", { ascending: true, nullsFirst: false }).order("id").range(at, at + size - 1);
+    if (cursor) query = query.gt("starts_at", cursor);
+    const { data: events, error } = await query;
+    if (error) { req.log.error({ err: error }, "circle events"); sendError(res, "db_error", error.message); return; }
+    const candidates = (events as any[]) ?? [];
+    at += size; more = candidates.length >= size;
+    if (candidates.length === 0) break;
+    readTo = candidates[candidates.length - 1].starts_at ?? null;
 
-  if (cursor) query = query.gt("starts_at", cursor);
-
-  const { data: events, error } = await query;
-  if (error) { req.log.error({ err: error }, "circle events"); sendError(res, "db_error", error.message); return; }
-
-  // Step 3 — Apply the same access gates as other browse endpoints:
-  //   • block check (viewer blocked by or has blocked host)
-  //   • invite_only: viewer must be host, a circle member is allowed since
-  //     the event is explicitly scoped to the circle they belong to
-  //   • age / trust / verified-profile eligibility
-  const filtered: any[] = [];
-  for (const ev of (events as any[]) ?? []) {
-    if (filtered.length >= limit) break;
-    // Block check — skip events whose host the viewer has blocked or vice versa
-    if (await isBlocked(sc, user.id, (ev as any).host_id)) continue;
-    // Eligibility gate (age / trust / verified)
-    const elig = await checkEventEligibility(sc, ev as any, user.id);
-    if (!elig.ok) { if (elig.unavailable) throw new EventAccessUnavailableError("eligibility", elig.message); continue; } // wave 5 (event reads): an unread gate input dropped the event in silence
-    filtered.push(ev);
+    // Step 3 — Apply the same access gates as the event page (GET /events/:id),
+    // for a round's candidates together, in a number of reads that does not grow with them:
+    //   • block check (viewer blocked by or has blocked host)
+    //   • visibility, as lib/eventViewAccess.ts decides it. An event can be in a
+    //     circle and be for others (friends_only, invite_only, trip): being in
+    //     the circle does not open it, so it is listed only to those it is for
+    //   • a ban, and age / trust / verified-profile eligibility
+    // An input that cannot be read is a 503 when it decides an event, never an event left out in silence.
+    // A host who is out of the circle and changes who can see the event takes it out of the
+    // circle (circleForEvent); this also covers rows stored before that.
+    const answers = await readViewerEventRsvps(sc, user, candidates.map((e: any) => e.id as string));
+    rsvps = new Map([...rsvps, ...answers]);
+    const blocks = await readBlockExclusions(sc, user.id, { among: [...new Set(candidates.map((e: any) => e.host_id as string))] });
+    if (!blocks.ok) { sendExclusionsUnavailable(req, res, blocks, "GET /events/circles host filter"); return; }
+    const viewable = await filterEventCards(req, res, sc, user, candidates, answers, blocks, true);
+    if (!viewable) return; // the refusal is sent
+    for (const e of viewable) kept.set(e.id as string, e);
   }
+  const filtered: any[] = [...kept.values()].slice(0, limit);
 
   // Step 4 — Batch-fetch host profiles for card display
   const hostIdSet = [...new Set(filtered.map((e: any) => e.host_id as string))];
@@ -1849,27 +1857,19 @@ router.get("/events/circles", async (req, res) => {
     for (const p of (hps as any[]) ?? []) hpMap[p.id as string] = sanitizeIdentity(p, allowedNames, user.id);
   }
 
-  // Step 5 — Batch-fetch viewer RSVP state so card CTAs are accurate
-  const filteredIds = filtered.map((e: any) => e.id as string);
-  let rsvpMap: Record<string, string> = {};
-  if (filteredIds.length > 0) {
-    const { data: rsvps, error: rsvpsErr } = await sc
-      .from("event_rsvps")
-      .select("event_id, status")
-      .eq("user_id", user.id)
-      .in("event_id", filteredIds); if (rsvpsErr) throw new EventAccessUnavailableError("event_rsvps", rsvpsErr);
-    for (const r of (rsvps as any[]) ?? []) rsvpMap[(r as any).event_id as string] = (r as any).status as string;
-  }
+  // Step 5 — The viewer's own answer to each event, so card CTAs are accurate.
+  // It was read in step 3: an answer opens an event to the person who gave it.
+  const cardOf = (e: any) => ({
+    ...formatEvent(e, user.id, { hostProfile: hpMap[e.host_id as string] }),
+    myRsvp: rsvps.get(e.id as string) ?? null,
+  });
 
   const nextCursor = filtered.length === limit
     ? (filtered[filtered.length - 1].starts_at ?? null)
-    : null;
+    : more ? readTo : null;
 
   res.json({
-    events: filtered.map((e: any) => ({
-      ...formatEvent(e, user.id, { hostProfile: hpMap[e.host_id as string] }),
-      myRsvp: rsvpMap[e.id as string] ?? null,
-    })),
+    events: filtered.map(cardOf),
     cursor: nextCursor,
   });
 });
@@ -2006,8 +2006,8 @@ router.get("/events/invites", async (req, res) => {
   }
   if (inviterIds.length > 0) {
     const { data: profiles, error: profilesErr } = await sc.from("profiles").select("id, handle, name, avatar_url").in("id", inviterIds); if (profilesErr) req.log?.warn({ err: profilesErr }, "list invites: inviter profiles unreadable — served without inviter names");
-    const allowedNames = await nameVisibilitySet(sc, inviterIds);
-    for (const p of (profiles as any[]) ?? []) inviterMap[p.id as string] = sanitizeIdentity(p, allowedNames, user.id);
+    const allowedNames = await nameVisibilitySet(sc, inviterIds); const across = await identityWithheldAcrossBlocks(sc, user.id, inviterIds);
+    for (const p of (profiles as any[]) ?? []) if (!across.withhold(p.id)) inviterMap[p.id as string] = sanitizeIdentity(p, allowedNames, user.id);
   }
 
   res.json({
@@ -2649,8 +2649,8 @@ router.get("/events/:id", async (req, res) => {
   let goingProfiles: any[] = [];
   if (isParticipant && goingAvatars.length > 0) {
     const { data: gp, error: gpErr } = await sc.from("profiles").select("id, handle, name, avatar_url").in("id", goingAvatars); if (gpErr) req.log?.warn({ err: gpErr, eventId: id }, "event detail: going avatars unreadable — served without them");
-    const allowedGoing = await nameVisibilitySet(sc, goingAvatars);
-    goingProfiles = ((gp as any[]) ?? []).map((p) => sanitizeIdentity(p, allowedGoing, user.id));
+    const allowedGoing = await nameVisibilitySet(sc, goingAvatars); const across = await identityWithheldAcrossBlocks(sc, user.id, goingAvatars);
+    goingProfiles = ((gp as any[]) ?? []).map((p) => across.withhold(p.id) ? { id: p.id } : sanitizeIdentity(p, allowedGoing, user.id));
   }
 
   const { data: waitlistData, error: waitlistDataErr } = await sc
@@ -2735,8 +2735,8 @@ router.patch("/events/:id", async (req, res) => {
   // Fetch current event to detect key-detail changes for notifications
   const { data: current, error: currentErr } = await sc.from("events").select("*").eq("id", id).maybeSingle(); if (currentErr) { sendError(res, "degraded_unavailable", "The event could not be read right now, so nothing was changed. Please try again."); return; } // a failed read answered 404 (wave 5)
   if (!current) { sendError(res, "not_found", "Event not found"); return; }
-  if (namesAnotherPersonsFile(b.coverUrl, user.id, (current as any).cover_url, { type: "event", id })) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } if (refuseTicketUrlOnUpdate(res, b, current)) return; const visTo = b.visibility !== undefined && b.visibility !== (current as any).visibility ? b.visibility : null; const stateChanges = b.state !== undefined && b.state !== (current as any).state; const held = await refuseHostWriteUnderModeration(sc, id, { visibility: visTo !== null, stateFrom: stateChanges ? (current as any).state : null }); if (!held.ok) { sendError(res, held.code, held.message); return; } // REV-020: before the state write, so a refusal changes nothing (helper at the end of this file); so is the moderation hold (wave 5: a host un-hid a moderator-hidden event here)
-  const storedCircle: string | null = (current as any).circle_id ?? null; const circle = await circleForEvent(sc, (current as any).host_id, b.circleId, { stored: storedCircle, opens: visTo === "circle" }); if (!circle.ok) { sendError(res, "forbidden", NOT_THE_HOSTS_CIRCLE); return; } // ── the state transition, through the one authority ───────────────────────
+  if (namesAnotherPersonsFile(b.coverUrl, user.id, (current as any).cover_url, { type: "event", id })) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } if (refuseTicketUrlOnUpdate(res, b, current)) return; const visTo = b.visibility !== undefined && b.visibility !== (current as any).visibility ? b.visibility : null, visFrom = (current as any).visibility, opened = (current as any).state === "draft" && b.state === "open"; const stateChanges = b.state !== undefined && b.state !== (current as any).state; const held = await refuseHostWriteUnderModeration(sc, id, { visibility: visTo !== null, stateFrom: stateChanges ? (current as any).state : null }); if (!held.ok) { sendError(res, held.code, held.message); return; } // REV-020: before the state write, so a refusal changes nothing (helper at the end of this file); so is the moderation hold (wave 5: a host un-hid a moderator-hidden event here)
+  const storedCircle: string | null = (current as any).circle_id ?? null; const circle = await circleForEvent(sc, (current as any).host_id, b.circleId, { id, stored: storedCircle, asks: visTo !== null || opened, visibility: b.visibility ?? visFrom }); if (!circle.ok) { sendError(res, "forbidden", circle.message); return; } if (visTo === "circle" && circle.circleId === null) { sendError(res, "invalid_payload", EVENT_NEEDS_A_CIRCLE); return; } // ── the state transition, through the one authority ───────────────────────
   // `started` is refused here by NAME rather than by the table: the table says
   // open|full|waitlist -> started is a structurally legal pair, but WHO may
   // perform it is the open EVENT_START_TRANSITION owner decision, and a raw
@@ -2750,8 +2750,8 @@ router.patch("/events/:id", async (req, res) => {
         `An event is not started by editing it. Starting is gated by ${EVENT_START_TRANSITION_FLAG}.`);
       return;
     }
-    const stateWrite = await writeEventState(sc, id, (current as any).state, b.state as EventState);
-    if (!stateWrite.ok) { sendError(res, stateWrite.code, stateWrite.message); return; }
+    const seenAt = visTo === null ? {} : { updatedAt: (current as any).updated_at }, unmoved = opened ? await moveDraft(sc, id, storedCircle, circle.circleId, { from: visFrom, ...seenAt }, visTo) : null; if (unmoved) { sendError(res, unmoved.code, unmoved.message); return; } const stateWrite = await writeEventState(sc, id, (current as any).state, b.state as EventState);
+    if (!stateWrite.ok) { if (opened) await moveDraft(sc, id, circle.circleId, storedCircle, visTo === null ? null : { from: visTo, ...seenAt }, visTo === null ? null : visFrom); sendError(res, stateWrite.code, stateWrite.message); return; }
   }
 
   const KEY_FIELDS = ["starts_at", "ends_at", "location_name", "age_min", "trust_score_min", "verified_only"] as const;
@@ -2790,11 +2790,11 @@ router.patch("/events/:id", async (req, res) => {
   if (b.country            !== undefined) patch.country             = b.country;
   if (b.showHeaderPublicly !== undefined) patch.show_header_publicly = b.showHeaderPublicly; if (b.safetyNotes !== undefined) patch.safety_notes = b.safetyNotes?.trim() || null; if (isCapacityOnlyEdit(b, patch)) delete patch.updated_at; // D12-1: capacity alone does not make an open card stale
 
-  const visGuard: HostVisibilityGuard | null = visTo !== null ? { from: (current as any).visibility, ...(stateChanges ? {} : { updatedAt: (current as any).updated_at }) } : null; const { data: updated, error } = await guardHostVisibilityWrite(sc // a visibility change is conditional on what was read: a moderator's hide (it stamps updated_at) landing since the hold read wins
+  const visGuard: HostVisibilityGuard | null = visTo !== null ? { from: opened ? visTo : visFrom, ...(stateChanges ? {} : { updatedAt: (current as any).updated_at }) } : null; const { data: updated, error } = await guardHostVisibilityWrite(sc // a visibility change is conditional on what was read: a moderator's hide (it stamps updated_at) landing since the hold read wins
     .from("events").update(patch).eq("id", id), visGuard).select("*").single();
   if (error && visGuard && (error as any).code === "PGRST116") { sendError(res, "conflict", "The event changed while this request was in flight (it may have been moderated) — reload and try again"); return; } // the guarded write matched no row: nothing written by it
   if (error) { req.log.error({ err: error }, "update event"); sendError(res, "db_error", error.message); return; } if (role === "co_host" && isOwnStoredRef(b.coverUrl, user.id)) await logEventActivity(sc, id, user.id, COHOST_COVER_ACTION); /* the share image shows a co-host's upload only with this record (lib/sharedCover.ts) */ if (b.maxAttendees !== undefined) { await syncEventState(sc, id); void pushOfferWithdrawals(sc, id); } // wave 5 follow-up B2: a capacity edit runs the capacity cycle — a raised capacity is offered to the queue first (offerFreedSeatToQueue), never straight to walk-ins
-  if (visGuard) { const rec = await recordHostVisibilityChange(sc, { eventId: id, actorId: user.id, from: visGuard.from, to: visTo, via: "edit" }); if (rec.error) req.log.error({ err: rec.error, eventId: id }, "host visibility change: its record (visibility_changed) could not be written — the change stands unrecorded"); } // from / to: what a later restore reads as the host's own value (wave 5)
+  if (visGuard) { const rec = await recordHostVisibilityChange(sc, { eventId: id, actorId: user.id, from: visFrom, to: visTo, via: "edit" }); if (rec.error) req.log.error({ err: rec.error, eventId: id }, "host visibility change: its record (visibility_changed) could not be written — the change stands unrecorded"); } // from / to: what a later restore reads as the host's own value (wave 5)
   // Notify attendees if key details changed (fire-and-forget)
   const changed = KEY_FIELDS.some((f) => {
     const snakeToCamel = f.replace(/_([a-z])/g, (_, c) => c.toUpperCase()) as string;
@@ -3617,8 +3617,8 @@ router.get("/events/:id/waitlist", async (req, res) => {
 
   const profileMap: Record<string, any> = {};
   {
-    const allowedNames = await nameVisibilitySet(sc, userIds);
-    for (const p of (profiles as any[]) ?? []) profileMap[p.id as string] = sanitizeIdentity(p, allowedNames, user.id);
+    const allowedNames = await nameVisibilitySet(sc, userIds); const across = await identityWithheldAcrossBlocks(sc, user.id, userIds);
+    for (const p of (profiles as any[]) ?? []) if (!across.withhold(p.id)) profileMap[p.id as string] = sanitizeIdentity(p, allowedNames, user.id);
   }
 
   res.json({
@@ -3749,9 +3749,9 @@ router.get("/events/:id/requests", async (req, res) => {
       .from("profiles")
       .select("id, handle, name, avatar_url")
       .in("id", userIds); if (profilesErr) req.log?.warn({ err: profilesErr, eventId: id }, "join requests: profiles unreadable — served without names");
-    const allowedNames = await nameVisibilitySet(sc, userIds);
+    const allowedNames = await nameVisibilitySet(sc, userIds); const across = await identityWithheldAcrossBlocks(sc, user.id, userIds);
     for (const p of (profiles as any[]) ?? []) {
-      profileMap[p.id as string] = sanitizeIdentity(p, allowedNames, user.id);
+      if (!across.withhold(p.id)) profileMap[p.id as string] = sanitizeIdentity(p, allowedNames, user.id);
     }
   }
 
@@ -4221,8 +4221,8 @@ router.get("/events/:id/attendees", async (req, res) => {
 
   const profileMap: Record<string, any> = {};
   {
-    const allowedNames = await nameVisibilitySet(sc, userIds);
-    for (const p of profiles) profileMap[p.id] = sanitizeIdentity(p, allowedNames, user.id);
+    const allowedNames = await nameVisibilitySet(sc, userIds); const across = await identityWithheldAcrossBlocks(sc, user.id, userIds);
+    for (const p of profiles) if (!across.withhold(p.id)) profileMap[p.id] = sanitizeIdentity(p, allowedNames, user.id);
   }
 
   const stateMap: Record<string, any> = {};
@@ -4831,7 +4831,7 @@ router.get("/events/:id/reviews", async (req, res) => {
   const reviewerIds = shownReviews
     .filter((r: any) => !r.anonymous)
     .map((r: any) => r.reviewer_id as string);
-  const allowedReviewerNames = await nameVisibilitySet(sc, reviewerIds);
+  const allowedReviewerNames = await nameVisibilitySet(sc, reviewerIds); const across = await identityWithheldAcrossBlocks(sc, user.id, reviewerIds);
 
   res.json({
     reviews: shownReviews.map((r: any) => ({
@@ -4840,7 +4840,7 @@ router.get("/events/:id/reviews", async (req, res) => {
       body:      r.body ?? null,
       anonymous: r.anonymous,
       createdAt: r.created_at,
-      reviewer:  r.anonymous ? null : {
+      reviewer:  r.anonymous ? null : across.withhold(r.reviewer_id) ? { id: r.reviewer_id, handle: null, displayName: null, avatarUrl: null } : {
         id:          r.reviewer_id,
         handle:      r.profiles?.handle ?? null,
         displayName: (r.reviewer_id === ctx.user.id || allowedReviewerNames.has(r.reviewer_id as string))
@@ -4950,9 +4950,9 @@ router.post("/events/:id/publish", async (req, res) => {
     await logEventActivity(sc, id, user.id, "publish_rejected_duplicate", {});
     sendError(res, "duplicate_event", "An event with the same host, location, and time already exists"); return;
   }
-
-  const publishWrite = await writeEventState(sc, id, (ev as any).state, "open");
-  if (!publishWrite.ok) {
+  const circle = await circleForEvent(sc, e.host_id, undefined, { id, stored: e.circle_id ?? null, asks: true, visibility: e.visibility }); if (!circle.ok) { sendError(res, "forbidden", circle.message); return; } // the host may have left that circle, or been put out of it, since the draft was made or the event was postponed
+  const unmoved = await moveDraft(sc, id, e.circle_id ?? null, circle.circleId, { from: e.visibility }); if (unmoved) { sendError(res, unmoved.code, unmoved.message); return; } const publishWrite = await writeEventState(sc, id, (ev as any).state, "open");
+  if (!publishWrite.ok) { await moveDraft(sc, id, circle.circleId, e.circle_id ?? null);
     if (publishWrite.code === "db_error") req.log.error({ eventId: id, message: publishWrite.message }, "publish event");
     sendError(res, publishWrite.code, publishWrite.message); return;
   }
@@ -6099,7 +6099,7 @@ router.get("/events/:id/posts", async (req, res) => {
   let authorMap: Record<string, any> = {};
   if (authorIds.length > 0) {
     const { data: profiles, error: profilesErr } = await sc.from("profiles").select("id, handle, name, avatar_url").in("id", authorIds); if (profilesErr) req.log?.warn({ err: profilesErr, eventId: id }, "event posts: author profiles unreadable — served without authors");
-    const allowedAuthors = await nameVisibilitySet(sc, authorIds); for (const p of (profiles as any[]) ?? []) authorMap[p.id as string] = sanitizeIdentity(p, allowedAuthors, user.id);
+    const allowedAuthors = await nameVisibilitySet(sc, authorIds), across = await identityWithheldAcrossBlocks(sc, user.id, authorIds); for (const p of (profiles as any[]) ?? []) if (!across.withhold(p.id)) authorMap[p.id as string] = sanitizeIdentity(p, allowedAuthors, user.id);
   }
 
   res.json({
@@ -7251,9 +7251,9 @@ async function publicIdentityMap(sc: any, userIds: string[], viewerId: string): 
   const ids = [...new Set(userIds.filter(Boolean))];
   if (ids.length === 0) return {};
   const { data: profiles, error: profilesErr } = await sc.from("profiles").select("id, handle, name, avatar_url").in("id", ids); if (profilesErr) logger.warn({ err: profilesErr, users: ids.length }, "event identities: profiles unreadable — names and avatars left blank");
-  const allowed = await nameVisibilitySet(sc, ids);
+  const allowed = await nameVisibilitySet(sc, ids), across = await identityWithheldAcrossBlocks(sc, viewerId, ids);
   const out: Record<string, any> = {};
-  for (const p of (profiles as any[]) ?? []) {
+  for (const p of (profiles as any[]) ?? []) { if (across.withhold(p.id)) continue;
     const safe = sanitizeIdentity(p, allowed, viewerId);
     out[p.id as string] = { id: p.id, handle: safe.handle ?? null, displayName: safe.name ?? null, avatarUrl: safe.avatar_url ?? null };
   }
@@ -8029,7 +8029,12 @@ function isCapacityOnlyEdit(body: { state?: unknown }, patch: Record<string, unk
 }
 
 /** What a host reads who puts an event into a circle that is not theirs, also when they were in it before. */
-const NOT_THE_HOSTS_CIRCLE = "You can only put an event in your own circle or in one you are in. Choose another circle.";
+const NOT_THE_HOSTS_CIRCLE = "You can only put an event in your own circle or in one you are in. Choose another circle, or change who can see the event.";
+/** The same while a moderator's hide of an event for that circle holds: its host cannot change who can see it then. */
+const NOT_THE_HOSTS_CIRCLE_HIDDEN = "You can only put an event in your own circle or in one you are in. A moderator has hidden this event, so who can see it cannot be changed until a moderator restores it or an appeal is approved. You can still choose another circle.";
+
+/** What a host reads who opens an event to a circle and the event would have none: only the host and helpers could open it then. */
+const EVENT_NEEDS_A_CIRCLE = "An event that only a circle can see needs a circle, and none is chosen for this event. Choose a circle, or choose somebody else who can see the event. Nothing was changed.";
 
 /** The owner of a row of `circles`, or null when there is no such circle. */
 async function circleOwner(sc: any, circleId: string): Promise<string | null> {
@@ -8043,20 +8048,46 @@ async function circleOwner(sc: any, circleId: string): Promise<string | null> {
  * the circle's OWNER, as circle_memberships does. The app sends circles.id, which is another id, so that is looked up.
  * An id that is no circle and a circle of others get the same refusal.
  *
- * `event` is the one an edit changes: `sent` is undefined when the edit names no circle, and `opens` says that it opens the
- * event to its circle. An edit that does neither, or names the circle the event has, under either id, is not refused: a
- * host who has left the circle, or was put out of it, must still be able to correct the event, close it and call it off.
+ * `event` is the one an edit changes: `sent` is undefined when the edit names no circle. `asks` says that the edit changes
+ * who can see the event, or publishes a draft or a postponed event; `visibility` is the one after the edit. An edit that
+ * does neither is not refused when it names no circle or the one the event has, under either id: a host who is out of that
+ * circle must still be able to correct the event, close it and call it off. An event that the edit publishes or opens for
+ * others than the circle leaves the circle its host is out of. A moderator's hide stores invite_only, and a restore puts back
+ * what it found: an event that goes back to the circle then is judged as one for the circle. If the hide did not record what
+ * it found, nobody can tell, and the event keeps the circle it has.
  */
 async function circleForEvent(
-  sc: any, hostId: string, sent: string | null | undefined, event?: { stored: string | null; opens: boolean },
-): Promise<{ ok: true; circleId: string | null } | { ok: false }> {
-  const stored = event?.stored ?? null, staysAsItIs = event?.opens === false;
+  sc: any, hostId: string, sent: string | null | undefined, event?: { id: string; stored: string | null; asks: boolean; visibility: string | null },
+): Promise<{ ok: true; circleId: string | null } | { ok: false; message: string }> {
+  const stored = event?.stored ?? null, staysAsItIs = event?.asks === false;
   const asked = (sent === undefined ? stored : sent)?.toLowerCase();
   if (!asked) return { ok: true, circleId: null };
   if (staysAsItIs && asked === stored?.toLowerCase()) return { ok: true, circleId: stored };
   if (await isCircleMember(sc, asked, hostId)) return { ok: true, circleId: asked };
   const ownerId = await circleOwner(sc, asked);
   if (ownerId && await isCircleMember(sc, ownerId, hostId)) return { ok: true, circleId: ownerId };
-  if (staysAsItIs && stored && (ownerId ?? asked) === (await circleOwner(sc, stored) ?? stored)) return { ok: true, circleId: stored };
-  return { ok: false };
+  if (!event || !stored || (ownerId ?? asked) !== (await circleOwner(sc, stored) ?? stored)) return { ok: false, message: NOT_THE_HOSTS_CIRCLE };
+  if (staysAsItIs) return { ok: true, circleId: stored };
+  if (event.visibility === "circle") return { ok: false, message: NOT_THE_HOSTS_CIRCLE };
+  const restored = await decideRestoredEventVisibility(sc, event);
+  if (!restored.ok && restored.code === "db_error") throw new EventAccessUnavailableError("event_activity_log", restored.message);
+  if (!restored.ok) return { ok: true, circleId: stored };
+  return restored.decision?.to === "circle" ? { ok: false, message: NOT_THE_HOSTS_CIRCLE_HIDDEN } : { ok: true, circleId: null };
+}
+
+/**
+ * Stores the circle of a draft that is being published, before its state: so it is never open to a circle it leaves. Null
+ * when that is done, or when there is nothing to change. If the state cannot be written afterwards, the caller moves it back
+ * as well as it can. Only the draft that was read is changed, with the circle it had then, and with the visibility in `seen`:
+ * a moderator who hides or restores the event meanwhile wins. `visibility` is the new one when the same edit changes it: both
+ * are one write, so a hide in between never records "for the circle" on an event that has no circle any more.
+ */
+async function moveDraft(sc: any, eventId: string, from: string | null, to: string | null, seen: HostVisibilityGuard | null = null, visibility: string | null = null): Promise<{ code: ApiErrorCode; message: string } | null> {
+  if (from === to && visibility === null) return null;
+  const write = visibility === null ? sc.from("events").update({ circle_id: to }) : sc.from("events").update({ circle_id: to, visibility });
+  const draft = guardHostVisibilityWrite(write.eq("id", eventId).eq("state", "draft"), seen);
+  const { data, error } = await (from === null ? draft.is("circle_id", null) : draft.eq("circle_id", from)).select("id");
+  if (error) logger.warn({ err: error, eventId }, "event publish: the circle of the draft was not changed");
+  if (error) return { code: "db_error", message: String(error.message ?? error) };
+  return Array.isArray(data) && data.length > 0 ? null : { code: "conflict", message: "The event changed while this request was in flight — reload and try again" };
 }

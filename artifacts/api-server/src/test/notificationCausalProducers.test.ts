@@ -310,7 +310,7 @@ describe("T397 — one Plan change, two producers (Plan and Compass), one notifi
   });
 
   it("a nudge that reports no change carries no id (rain today, a saved event starting)", async () => {
-    const sc = store({ feature_flags: [{ flag: "COMPASS_ENABLED", enabled: true }], compass_sense_settings: [{ user_id: BOB, presence_level: "active", categories: {} }], event_saves: [{ event_id: "e1", user_id: BOB }], events: [{ id: "e1", title: "Jazz", starts_at: new Date(Date.now() + 3600_000).toISOString(), state: "published" }], notifications: [] });
+    const sc = store({ feature_flags: [{ flag: "COMPASS_ENABLED", enabled: true }], compass_sense_settings: [{ user_id: BOB, presence_level: "active", categories: {} }], event_saves: [{ event_id: "e1", user_id: BOB }], events: [{ id: "e1", title: "Jazz", starts_at: new Date(Date.now() + 3600_000).toISOString(), state: "published", host_id: "a-host", visibility: "public" }], notifications: [] });
     const r = await runSense(sc, BOB, { hourUtc: 12, nowMinutes: 720 });
     assert.equal(r.delivered.length, 1);
     assert.equal(r.delivered[0]!.causalEventId, undefined);

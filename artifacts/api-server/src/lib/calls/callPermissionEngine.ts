@@ -40,8 +40,8 @@ export interface CallPreferences {
 }
 
 export interface CallContextGateway {
-  /** Thread exists → its participant user ids; null when not found. */
-  getThreadParticipants(threadId: string): Promise<string[] | null>;
+  /** Thread exists → its participant user ids; null when not found; 'unreadable' when that could not be checked. */
+  getThreadParticipants(threadId: string): Promise<string[] | null | 'unreadable'>;
   /** Existing Telegraph permission: may A message B in this thread context? */
   canMessage(userA: string, userB: string, threadId: string): Promise<boolean>;
   /** True when either user blocks the other. */
@@ -113,7 +113,7 @@ export async function canUserStartCall(
   }
 
   // 2–4. Thread exists; both parties belong to it
-  const participants = await gw.getThreadParticipants(threadId);
+  const participants = await gw.getThreadParticipants(threadId); if (participants === 'unreadable') return deny('degraded_unavailable');
   if (!participants) return deny('context_not_found');
   if (!participants.includes(callerId)) return deny('not_a_participant');
   if (!participants.includes(calleeId)) return deny('callee_not_participant');
@@ -240,7 +240,7 @@ export async function canUserJoinCall(
 
   if (input.contextType === 'telegraph_dm' || input.contextType === 'rent_a_buddy') {
     if (!input.threadId) return deny('context_not_found');
-    const participants = await gw.getThreadParticipants(input.threadId);
+    const participants = await gw.getThreadParticipants(input.threadId); if (participants === 'unreadable') return deny('degraded_unavailable');
     if (!participants) return deny('context_not_found');
     if (!participants.includes(input.userId)) return deny('not_a_participant');
     // Blocks re-validated at join time (accept ≠ immune to a block landed mid-ring).

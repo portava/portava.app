@@ -73,7 +73,7 @@ function makeClient(o: Opts) {
       update: (p: any) => { op = "update"; patch = p; return b; },
       upsert: () => { op = "upsert"; return b; },
       delete: () => { op = "delete"; return b; },
-      eq: (c: string, v: string) => { where.push(`${c}=${v}`); return b; }, in: () => b, or: () => b, order: () => b, limit: () => b,
+      eq: (c: string, v: string) => { where.push(`${c}=${v}`); return b; }, in: (c: string, v: string[]) => { where.push(`${c} in ${v.join("|")}`); return b; }, or: () => b, order: () => b, limit: () => b,
       maybeSingle: () => Promise.resolve(settle()),
       single: () => Promise.resolve(settle()),
       then: (resolve: (v: any) => any, reject?: any) => Promise.resolve(settle()).then(resolve, reject),
@@ -162,14 +162,14 @@ describe("DELETE /circles/:circleOwnerId/members/:memberId", () => {
     assert.notEqual(r.body.status, "removed");
   });
 
-  it("ends the accepted invitation first, so that a membership written back by hand opens nothing", async () => {
+  it("ends the invitation first, accepted or left pending by an acceptance that stopped halfway, so that a membership written back by hand opens nothing", async () => {
     const writes: string[] = [];
     install({ membershipPresent: true, writes });
     assert.equal((await del(PATH)).status, 200);
     assert.deepEqual(writes.slice(0, 2), [
-      `update circle_invites to cancelled where owner_id=${OWNER}, recipient_id=${MEMBER}, status=accepted`,
+      `update circle_invites to cancelled where owner_id=${OWNER}, recipient_id=${MEMBER}, status in pending|accepted`,
       `delete circle_memberships where user_id=${OWNER}, other_id=${MEMBER}`,
-    ], "a pending invitation is left alone, and so is the one the member sent");
+    ], "the invitation the member sent for their own circle is left alone");
   });
 
   it("invitation update FAILS: refuses before anything is removed, so the owner can try again", async () => {

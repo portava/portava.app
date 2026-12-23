@@ -618,6 +618,7 @@ describe("F. structural — no host write of visibility or state skips the hold"
       { file: "routes/events.ts", enclosing: "writeEventState", arg: /^\{ state: to, updated_at: [^,]+, \.\.\.extraPatch \}$/, why: "state only: every call passes no extraPatch (eventModerationStateAuthority B)" },
       { file: "routes/events.ts", enclosing: "recountEventWaitlist", arg: /^\{ waitlist_count:[^}]*\.\.\.\(extra \?\? \{\}\) \}$/, why: "extra is { updated_at } or nothing (eventModerationStateAuthority B)" },
       { file: "routes/events.ts", enclosing: "route /events/:id", arg: /^patch$/, why: "PATCH: the hold, then a guarded write (below)" },
+      { file: "routes/events.ts", enclosing: "moveDraft", arg: /^\{ circle_id: to, visibility \}$/, why: "PATCH that publishes a draft and changes its visibility: the hold, then a write guarded on what was read (below)" },
       { file: "routes/events.ts", enclosing: "route /events/:id/link-circle", arg: /^patch$/, why: "link-circle: the hold, then a guarded write (below)" },
     ];
     const unexpected = visibilityCapable.filter((s) => !LISTED.some((l) => l.file === s.file && l.enclosing === s.enclosing && l.arg.test(norm(s.arg)))).map((s) => `${s.file}:${s.line} (${s.enclosing}) .update(${norm(s.arg).slice(0, 100)})`);
@@ -631,7 +632,10 @@ describe("F. structural — no host write of visibility or state skips the hold"
     assert.ok(hold >= 0, "PATCH does not ask the hold");
     assert.ok(hold < pat.at(/await writeEventState\(/), "PATCH writes state before it asks the hold");
     assert.ok(pat.has(/await guardHostVisibilityWrite\(sc[^]*?\.from\("events"\)\.update\(patch\)\.eq\("id", id\), visGuard\)\.select\("\*"\)\.single\(\)/), "PATCH's write is not guarded");
-    assert.ok(pat.has(/await recordHostVisibilityChange\(sc, \{ eventId: id, actorId: user\.id, from: visGuard\.from, to: visTo, via: "edit" \}\)/), "PATCH does not record the host's change");
+    assert.ok(pat.has(/await recordHostVisibilityChange\(sc, \{ eventId: id, actorId: user\.id, from: visFrom, to: visTo, via: "edit" \}\)/), "PATCH does not record the host's change");
+    const draftWrite = pat.at(/await moveDraft\(sc, id, storedCircle, circle\.circleId, \{ from: visFrom, \.\.\.seenAt \}, visTo\)/);
+    assert.ok(hold < draftWrite, "PATCH writes the visibility of a draft before it asks the hold, or not conditional on what it read");
+    assert.ok(region("routes/events.ts", "async function moveDraft(", "\n}\n").has(/guardHostVisibilityWrite\(write\.eq\("id", eventId\)\.eq\("state", "draft"\), seen\)/), "moveDraft's write is not guarded");
     const lc = region("routes/events.ts", 'router.post("/events/:id/link-circle",', 'res.json({ ok: true, circleId });');
     const lcHold = lc.at(/await refuseHostWriteUnderModeration\(sc, id, \{ visibility: true, stateFrom: null \}\)/);
     assert.ok(lcHold >= 0 && lcHold < lc.at(/\.update\(patch\)/), "link-circle does not ask the hold before its write");

@@ -136,7 +136,7 @@ function savedEventSignal(store: Record<string, Row[]>, userId: string, n: numbe
   for (let i = 0; i < n; i++) {
     const id = `${prefix}-${userId.slice(-2)}-${i}`;
     store.event_saves.push({ event_id: id, user_id: userId });
-    store.events.push({ id, title: `Event ${id}`, starts_at: hoursFromNow(1), state: "published" });
+    store.events.push({ id, title: `Event ${id}`, starts_at: hoursFromNow(1), state: "published", host_id: "a-host", visibility: "public" });
   }
 }
 
