@@ -4,6 +4,15 @@
 --
 -- It refuses once Finance has decided about a second payment or confirmed a bank transfer: nothing else holds that. And as long as a booking that was paid
 -- twice waits for such a decision, because this file is what keeps the Buddy from being paid for both.
+--
+-- A bank transfer that was entered and never confirmed (SELECT * FROM public.rab_unconfirmed_transfers()) stops it only while
+-- payouts are on. 4393's rule holds again without this file, and pays the Buddy for that payment without a confirmation; the
+-- owner decided on 2026-12-22 that the payout waits. So, with such entries:
+--  1. Switch payouts off (rab_disable_payouts), and save the list above. Nothing names these entries afterwards.
+--  2. Run this file. It warns with their number and their refunds.
+--  3. Settle each entry on the saved list. Only then may payouts be switched on again (rab_enable_payouts does not look at it).
+--  4. Leave 4394 in place until then: its switch is what keeps the payouts back. Its own rollback refuses once payouts were ever
+--     on, but goes through where they never were, and the server and the guard from before it have no switch.
 BEGIN;
 SET LOCAL lock_timeout='5s';
 LOCK TABLE public.rent_buddy_bookings,public.rent_buddy_booking_payments,public.rent_buddy_payment_refunds,public.rent_buddy_monthly_payouts,public.rab_finance_decisions IN ACCESS EXCLUSIVE MODE;
@@ -15,6 +24,13 @@ BEGIN
   RAISE EXCEPTION 'duplicate_decisions_in_use' USING HINT='Finance has decided about a second payment, or confirmed a bank transfer. That record is kept.'; END IF;
  IF EXISTS(SELECT FROM (SELECT booking_id FROM public.rent_buddy_booking_payments WHERE amount_captured_minor>0 GROUP BY booking_id HAVING count(*)>1) b WHERE public.rab_second_payment_waits(b.booking_id)) THEN
   RAISE EXCEPTION 'second_payment_undecided' USING HINT='A booking that was paid twice waits for Finance.'; END IF;
+ -- After the tables, as rab_enable_payouts and a worker take the two.
+ PERFORM pg_advisory_xact_lock(hashtextextended('rab_payout_switch',0));
+ IF EXISTS(SELECT FROM public.rab_unconfirmed_transfers()) THEN
+  IF public.rab_payouts_enabled() THEN
+   RAISE EXCEPTION 'transfer_not_confirmed' USING HINT='A bank transfer was entered and never confirmed. Confirm it, open the refund again, or switch payouts off first.'; END IF;
+  RAISE WARNING '% bank transfer(s) were never confirmed. Settle each one before payouts are switched on again.',(SELECT count(*) FROM public.rab_unconfirmed_transfers())
+   USING DETAIL=(SELECT 'Refunds: '||string_agg(refund_id::text,', ' ORDER BY refund_id) FROM public.rab_unconfirmed_transfers()); END IF;
 END $check$;
 
 -- 4393's functions, without what was put into them.
@@ -38,6 +54,12 @@ BEGIN
  IF (length(was)-length(replace(was,ours,'')))/length(ours)<>1 OR (length(was)-length(replace(was,kept,'')))/length(kept)<>1 THEN RAISE EXCEPTION 'rab_charge_position is not the one of rabDuplicateDecisionsProposal'; END IF;
  EXECUTE replace(replace(was,ours,''),kept,'');
 END $position$;
+DO $balance$
+DECLARE was text:=pg_get_functiondef('public.rab_payout_position(uuid,text,uuid)'::regprocedure); ours text:='-public.rab_transfers_waiting(p_party,p_currency,p_exclude)';
+BEGIN
+ IF (length(was)-length(replace(was,ours,'')))/length(ours)<>1 THEN RAISE EXCEPTION 'rab_payout_position is not the one of rabDuplicateDecisionsProposal'; END IF;
+ EXECUTE replace(was,ours,'');
+END $balance$;
 DO $with$
 DECLARE was text:=pg_get_functiondef('public.rab_charge_with(public.rent_buddy_booking_payments,text[],bigint)'::regprocedure); ours text:='public.rab_paid_by_another(p)+';
 BEGIN
@@ -58,7 +80,7 @@ BEGIN
 END $findings$;
 DROP TRIGGER rab_second_payment_payout_guard ON public.rent_buddy_monthly_payouts;
 DROP TRIGGER zz_rab_second_payment_replacement_guard ON public.rent_buddy_bookings;
-DROP FUNCTION public.rab_confirm_transfer(uuid,uuid,bigint,text,text,date,text),public.rab_reopen_refund(uuid,uuid,uuid,text),public.rab_refund_open_again(public.rent_buddy_payment_refunds,public.rent_buddy_payment_refunds),public.rab_unconfirmed_transfers(),public.rab_booking_transfers(uuid),public.rab_take_back_transfer(uuid,uuid,text),public.rab_with_transfers(public.rent_buddy_booking_payments),public.rab_kept_for_transfers(uuid),public.rab_transfer_held(public.rent_buddy_booking_payments),public.rab_confirmed_outside(uuid),public.rab_transfers(uuid),
+DROP FUNCTION public.rab_confirm_transfer(uuid,uuid,bigint,text,text,date,text),public.rab_reopen_refund(uuid,uuid,uuid,text),public.rab_refund_open_again(public.rent_buddy_payment_refunds,public.rent_buddy_payment_refunds),public.rab_unconfirmed_transfers(),public.rab_transfers_waiting(uuid,text,uuid),public.rab_transfer_waits(uuid),public.rab_transfer_open(public.rent_buddy_payment_refunds),public.rab_booking_transfers(uuid),public.rab_take_back_transfer(uuid,uuid,text),public.rab_with_transfers(public.rent_buddy_booking_payments),public.rab_kept_for_transfers(uuid),public.rab_transfer_held(public.rent_buddy_booking_payments),public.rab_outside_kept(public.rent_buddy_booking_payments,bigint),public.rab_confirmed_outside(uuid),public.rab_transfers(uuid),
  public.rab_own_booking(uuid,uuid),public.rab_paid_by_another(public.rent_buddy_booking_payments),public.rab_debt_is_repaid(uuid),public.rab_paid_for_the_same(public.rent_buddy_booking_payments),public.rab_payment_was_for(public.rent_buddy_booking_payments),public.rab_payment_made_for(public.rent_buddy_booking_payments),public.rab_money_left(public.rent_buddy_booking_payments),public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_second_payment_payout_guard(),public.rab_second_payment_replacement_guard(),public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb),public.rab_replacement_refused(uuid),
  public.rab_second_payment_waits(uuid),public.rab_payment_slot(public.rent_buddy_booking_payments),public.rab_finance_duplicate_decision(uuid),public.rab_duplicate_standing(uuid),
  public.rab_duplicate_returned(uuid),public.rab_duplicate_decision_stands(public.rab_finance_decisions),public.rab_refund_waits(public.rent_buddy_booking_payments);

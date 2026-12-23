@@ -710,10 +710,10 @@ describe("money that went back for something else", () => {
       close(back, outside); sent = [];
       assert.deepEqual([await settle(), await money(), await chargeWaits(), sent], [NOTHING_WAITS, [4400, 0, outside, 0, 500], outside ? "refund_not_settled" : null, []], `${outside} paid outside`);
       completed();
-      assert.deepEqual(await plan(), { planned: [], waits: ["change_money_kept"] });
+      assert.deepEqual(await plan(), { planned: [], waits: [outside ? "transfer_not_confirmed" : "change_money_kept"] });
       if (!outside) continue;
       confirm(back, 1000, 1000);
-      assert.deepEqual([await money(), await chargeWaits(), await plan()], [[4400, 1000, 100, 0, 500], "refund_not_settled", { planned: [], waits: ["change_money_kept"] }], "1.00 of it is not confirmed");
+      assert.deepEqual([await money(), await chargeWaits(), await plan()], [[4400, 1000, 100, 0, 500], "refund_not_settled", { planned: [], waits: ["transfer_not_confirmed"] }], "1.00 of it is not confirmed");
       confirm(back, 100, 1100);
       assert.deepEqual([await settle(), await money(), await chargeWaits(), sent, await plan()], [NOTHING_WAITS, [4400, 1100, 0, 0, 500], null, [], { planned: [2700], waits: [] }]);
     }
@@ -727,10 +727,10 @@ describe("money that went back for something else", () => {
       await bounce(back); close(back, outside);
       await goodwill(first(), 1100);
       completed();
-      assert.deepEqual(await plan(), { planned: [], waits: ["change_money_kept"] }, `${outside} paid outside`);
+      assert.deepEqual(await plan(), { planned: [], waits: [outside ? "transfer_not_confirmed" : "change_money_kept"] }, `${outside} paid outside`);
       if (!outside) continue;
       confirm([...store.refunds.values()].at(-1)!, 1100, 1100);
-      assert.deepEqual(await plan(), { planned: [], waits: ["change_money_kept"] }, "a transfer for the other refund is not one for the lower price");
+      assert.deepEqual(await plan(), { planned: [], waits: ["transfer_not_confirmed"] }, "a transfer for the other refund is not one for the lower price");
       transfers = []; confirm(back, 1100, 900); // Portava's 2.00 went back with the failed one, and the other refund had them
       assert.deepEqual(await plan(), { planned: [1800], waits: [] }, "both are gone");
     }
@@ -933,7 +933,7 @@ describe("money that went back for something else", () => {
     changes.covers.push({ id: "said-1", changeId: "c1", paymentId: p.id, covers: true });
     assert.deepEqual([await settle(), sent, changes.adjustments.map((a) => a.coveredBy)], [NOTHING_WAITS, [], ["said-1"]]);
     completed();
-    assert.deepEqual(await plan(), { planned: [], waits: ["change_money_kept"] });
+    assert.deepEqual(await plan(), { planned: [], waits: ["transfer_not_confirmed"] });
     confirm(instead, 1100, 1100);
     assert.deepEqual([await settle(), sent, await money(), await plan()], [NOTHING_WAITS, [], [4400, 1100, 0, 0, 0], { planned: [2700], waits: [] }]);
   });

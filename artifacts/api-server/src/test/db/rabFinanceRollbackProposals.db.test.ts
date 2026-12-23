@@ -17,7 +17,7 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { settleBookingChanges } from "../../services/payments/bookingPayments/changeRefunds.ts";
 import { resolveDuplicatePayment, supabaseDuplicateFinance } from "../../services/payments/bookingPayments/duplicateResolution.ts";
-import { financeProposalWorld, raised, type FinanceWorld } from "./financeProposalWorld.ts";
+import { NET, financeProposalWorld, raised, type FinanceWorld } from "./financeProposalWorld.ts";
 import { HAVE_DB } from "./localDb.ts";
 
 const at = (name: string) => new URL(`./fixtures/${name}.sql`, import.meta.url), text = (name: string) => readFileSync(at(name), "utf8");
@@ -69,6 +69,29 @@ describe("taking back Finance's decisions about second payments", { skip: !HAVE_
     await same(installed, "installed again");
   });
 
+  it("a bank transfer was entered and nobody confirmed it: it stays while payouts are on. With payouts off it goes away, and nothing is paid out", async () => {
+    const { duplicates: _, transfers: __, ...older } = f.deps, on = (yes: boolean) => f.w.one(`SELECT public.rab_${yes ? "enable" : "disable"}_payouts('database owner','Taking the file back')`);
+    const b = await f.completed(await f.paid("entered"));
+    await f.refunded(b, b.payment, 1100);
+    const r = await f.w.one<{ id: string; ref: string }>("SELECT jsonb_build_object('id',id,'ref',refund_ref) FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=$1", [b.payment]);
+    f.sim.control.settleRefund(r.ref, "failed");
+    await f.deliver();
+    const closed = await f.w.one<Record<string, unknown>>("SELECT public.rab_close_failed_refund($1,$2,1100,1100,$3)", [f.fin, r.id, WHY]);
+    assert.equal(closed["refused"], undefined, JSON.stringify(closed));
+    const planned = async () => { assert.deepEqual(await f.planning(1, [b.payment], older), [null]); return (await f.payoutOf(b.payment))!; };
+    const installed = await shape();
+    assert.equal(await run(undo(NAME)), "transfer_not_confirmed");
+    await same(installed, "after the refusal");
+    assert.equal(await f.send(await planned(), older), "transfer_not_confirmed");
+    assert.equal(await on(false), true);
+    assert.equal(await run(undo(NAME)), "allowed");
+    assert.equal(await f.w.one("SELECT to_regprocedure('public.rab_unconfirmed_transfers()')"), null);
+    const payout = await planned();
+    assert.equal(await f.send(payout, older), "payouts_not_enabled");
+    assert.deepEqual([await run(NAME), await on(true), await f.send(payout, older)], ["allowed", true, "transfer_not_confirmed"]);
+    await same(installed, "installed again");
+  });
+
   it("a booking that was paid twice waits for Finance, and after that Finance's decision is on record: it stays, whole", async () => {
     const b = await f.paid("twice"), late = await f.again(b), installed = await shape();
     assert.equal(await run(undo(NAME)), "second_payment_undecided");
@@ -91,9 +114,6 @@ describe("taking back Finance's decisions about second payments", { skip: !HAVE_
     await f.deliver();
     const closed = await f.w.one<Record<string, unknown>>("SELECT public.rab_close_failed_refund($1,$2,4400,4400,$3)", [f.fin, r!.id, WHY]);
     assert.equal(closed["refused"], undefined, JSON.stringify(closed));
-    assert.equal(await run(undo(NAME)), "allowed", "what was only entered is 4393's own record");
-    assert.equal(await run(NAME), "allowed");
-    await same(installed, "installed again");
     // Entered wrongly, opened again, and closed again: that record goes nowhere either.
     const opened = await f.reopened(r!.id);
     assert.deepEqual([opened.httpStatus, await run(undo(NAME))], [200, "duplicate_decisions_in_use"], JSON.stringify(opened.body));
@@ -103,6 +123,52 @@ describe("taking back Finance's decisions about second payments", { skip: !HAVE_
     assert.equal((await f.transferBack(String(sent.body["decisionId"]))).httpStatus, 200);
     assert.equal(await run(undo(NAME)), "duplicate_decisions_in_use");
     await same(installed, "after three refusals");
+  });
+});
+
+describe("bank transfers that were entered before Finance's file about them was installed", { skip: !HAVE_DB }, () => {
+  let f: FinanceWorld;
+  const { run } = parts(() => f), NAME = "rabDuplicateDecisionsProposal";
+  before(async () => { f = await financeProposalWorld([]); });
+  after(async () => { await f?.close(); });
+  afterEach(() => f.checked());
+
+  it("one that is not paid out yet waits from then on. Where the Buddy had been paid it, nothing is taken from other bookings until Finance confirms the transfer, and then it comes off later ones", async () => {
+    const { duplicates: _, transfers: __, ...older } = f.deps, one = <T,>(sql: string, ...of: unknown[]) => f.w.one<T>(sql, of);
+    const balance = (id: string) => one<number>("SELECT public.rab_payout_balance((SELECT recipient_party_id FROM public.rent_buddy_booking_payments WHERE id=$1),'USD',NULL)::int", id);
+    const pays = async (back: number, id: string, by = f.deps): Promise<unknown[]> => { assert.deepEqual(await f.planning(back, [id], by), [null]); const payout = (await f.payoutOf(id))!; return [await f.send(payout, by), (await f.payoutRow(payout))["amount"], await balance(id)]; };
+    const bouncedAndEntered = async (id: string) => {
+      const r = (await f.w.all<{ id: string; refund_ref: string }>("SELECT id, refund_ref FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=$1", [id]))[0]!;
+      f.sim.control.settleRefund(r.refund_ref, "failed");
+      await f.deliver(older);
+      const closed = await one<Record<string, unknown>>("SELECT public.rab_close_failed_refund($1,$2,1100,1100,$3)", f.fin, r.id, WHY);
+      assert.equal(closed["refused"], undefined, JSON.stringify(closed));
+      return r.id;
+    };
+    // The first Buddy was paid the rest of a booking, then its refund bounced, and 4393 paid them the 11.00 with their next one.
+    const b = await f.completed(await f.paid("before", older)), next = await f.completed(await f.another(b, older));
+    for (const [months, x] of [[2, b], [1, next]] as const) await f.w.db.query("UPDATE public.rent_buddy_bookings SET completed_at=completed_at-make_interval(months=>$2), dispute_window_expires_at=dispute_window_expires_at-make_interval(months=>$2) WHERE id=$1", [x.booking, months]);
+    await f.refunded(b, b.payment, 1100, older);
+    assert.deepEqual(await pays(4, b.payment, older), ["requested", NET - 900, 0], f.trouble());
+    const paidOut = await bouncedAndEntered(b.payment);
+    assert.deepEqual([await balance(b.payment), await pays(3, next.payment, older)], [1100, ["requested", NET + 1100, 0]], f.trouble());
+    // The second one's payment was planned after the entry, and has not left.
+    const c = await f.completed(await f.paid("planned", older));
+    await f.refunded(c, c.payment, 1100, older);
+    const waiting = await bouncedAndEntered(c.payment);
+    assert.deepEqual(await f.planning(2, [c.payment], older), [null]);
+    const plan = (await f.payoutOf(c.payment))!;
+
+    assert.equal(await run(NAME), "allowed");
+    assert.deepEqual((await f.w.all<Record<string, unknown>>("SELECT refund_id, open_minor::int, already_paid_out FROM public.rab_unconfirmed_transfers()")).map((x) => Object.values(x)).sort(), [[paidOut, 1100, true], [waiting, 1100, false]].sort());
+    assert.deepEqual([await f.send(plan, older), await f.planning(2, [c.payment])], ["transfer_not_confirmed", ["transfer_not_confirmed"]]);
+    assert.equal((await f.transfer(waiting, 1100)).httpStatus, 200);
+    assert.deepEqual(await pays(2, c.payment), ["requested", NET - 900, 0], f.trouble());
+
+    const third = await f.completed(await f.another(b));
+    assert.deepEqual([await balance(b.payment), await pays(2, third.payment)], [0, ["requested", NET, 0]], f.trouble());
+    assert.deepEqual([(await f.transfer(paidOut, 1100)).httpStatus, await balance(b.payment)], [200, -1100]);
+    assert.deepEqual(await pays(1, (await f.completed(await f.another(b))).payment), ["requested", NET - 1100, 0], f.trouble());
   });
 });
 

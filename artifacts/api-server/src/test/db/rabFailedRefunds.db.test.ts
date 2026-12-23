@@ -286,6 +286,8 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
     return { held, amount: p?.["amount"] ?? null, send: async () => ((await executePlannedPayouts(then, [p!["id"]])).body["results"] as Json[])[0]!["result"] };
   }
   const paidOut = (b: Paid) => postsTo(/^\/v1\/payouts$/, b).map((r) => Number(r.formMap["amount"]));
+  /** Where Finance confirms bank transfers (the draft rabDuplicateDecisionsProposal), the Buddy's money waits for that (owner, 2026-12-22). */
+  const transfersWait = () => w.one<boolean>("SELECT to_regprocedure('public.rab_transfer_waits(uuid)') IS NOT NULL");
   /** The month's payout is sent, and reaches the Buddy's bank unless it is still `onItsWay`. The journal has it only then. */
   async function payOut(b: Paid, amount: number, n = 0, onItsWay = false) {
     const month = await plan(b, n);
@@ -553,6 +555,10 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
     assert.deepEqual([previous, Date.parse(updatedAt)], [{ state: "failed", amountMinor: 1100, capturedMinor: 4400, refundedMinor: lowersCharge ? byHand : 1100 }, stood!["updated_at"].getTime()]);
     // Nothing is sent for it any more, and nothing is left to report.
     assert.deepEqual([(await repeat(b.refund)).body["error"], (await back(b)).body["error"], asked(b).length, await reported(b.refund)], ["refund_given_up", "refund_given_up", 1, []]);
+    if (owed && (await transfersWait())) { // this server plans it as before, and the database does not let it leave
+      const month = await plan(b);
+      return assert.deepEqual([month.amount, await month.send(), paidOut(b), await payable(b)], [payout, "transfer_not_confirmed", [], payout]);
+    }
     await payOut(b, payout);
     assert.deepEqual([paidOut(b), await payable(b)], [[payout], 0]);
   });
@@ -560,6 +566,7 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
   it("given up after the payout had left: the next month pays out what came back", async () => {
     const b = await failed("given_up_late", { between: (x) => payOut(x, 2700) });
     assert.equal((await giveUp(b.refund, 1100)).status, 200);
+    if (await transfersWait()) return assert.deepEqual([(await plan(b, 1)).amount, paidOut(b), await payable(b)], [null, [2700], 1100]);
     await payOut(b, 1100, 1);
     assert.deepEqual([paidOut(b), await payable(b)], [[2700, 1100], 0]);
   });
@@ -1000,7 +1007,7 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
       if (end === "given up") {
         const [[, owed]] = replaced ? await reported(refund) as [[string, number]] : [[null, 0]];
         assert.deepEqual([owed, (await giveUp(refund, owed)).status], [replaced ? 2200 : 0, 200]);
-        return assert.equal((await plan(x, 1)).amount, amount);
+        return assert.equal((await plan(x, 1)).amount, owed && (await transfersWait()) ? null : amount);
       }
       assert.equal((await repeat(refund)).status, 202);
       await hear();

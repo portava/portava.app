@@ -598,7 +598,7 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     await given(b);
     // The bank sends it back: Ana is owed it again, and that payment waits. The further charge has nothing to do with it.
     await f.transferBack(String(sent.body["decisionId"]));
-    assert.deepEqual([await f.planning(1, [b.payment, more], deps), await owes(b)], [["change_money_kept", null], [0, 1100]]);
+    assert.deepEqual([await f.planning(1, [b.payment, more], deps), await owes(b)], [["transfer_not_confirmed", null], [0, 1100]]);
     assert.equal((await f.transfer(r!["id"], 1100)).httpStatus, 200);
     await done(b);
     // 30.00 and 5.00 less 10% commission. The 11.00 on the Buddy's balance are not in it.

@@ -9,7 +9,8 @@
  *   also when the charge's payout has left, as long as the money that came back is still there.
  *   GIVE IT UP. The traveller was paid some other way, or is owed nothing. Only a Finance operator decides that, with a
  *   reason, the amount they were shown, and how much of it the traveller was paid outside the provider: no later refund of
- *   the charge sends that much. It is one row in rab_finance_decisions, and the Buddy has the money again.
+ *   the charge sends that much. It is one row in rab_finance_decisions, and the Buddy has the money again. Where Finance
+ *   confirms such transfers (confirmedTransfers.ts), the Buddy's money waits until it has confirmed this one.
  *
  * The refund of a reviewed settlement cannot be given up while that settlement is open: only money that goes back on the
  * charge settles it. It is asked for again, or made by hand at the provider.

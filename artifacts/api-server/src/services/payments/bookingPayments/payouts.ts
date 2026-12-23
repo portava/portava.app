@@ -48,7 +48,7 @@ import type { UnavailableReason } from "../PaymentProvider.js";
 import { bothAgreed } from "./changeAccounting.js";
 import { workOutObligation } from "./changeObligation.js";
 import { agreedSupplements, changesHold, readChanges } from "./changeRecords.js";
-import { transfersOf, type ConfirmedTransfers } from "./confirmedTransfers.js";
+import { confirmedMinor, transfersOf, type ConfirmedTransfers } from "./confirmedTransfers.js";
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import { duplicateStanding } from "./duplicateDecisions.js";
 import type { DisputeEvidence } from "./disputeEvidence.js";
@@ -93,6 +93,7 @@ export type IneligibleReason =
   | "not_settled"
   | "refund_pending"
   | "refund_failed"
+  | "transfer_not_confirmed"
   | "booking_paid_twice"
   | "change_not_settled"
   | "change_money_kept"
@@ -135,8 +136,8 @@ const KEY_KEPT_MS = 23 * 3_600_000;
  * owes this Buddy less than the payout, or Finance confirmed a transfer meanwhile, so that less of a payment is theirs.
  */
 const NOT_ALLOWED: ReadonlySet<string> = new Set(["payouts_not_enabled", "earlier_payout_not_settled", "server_clock_is_slow", "journal_does_not_cover_payout", "transfer_not_counted"]);
-/** The same, for one booking in the payout only: it was paid twice and Finance has not decided about it, or it was changed and nobody could work out what that means. That can last, and the others do not wait for it. */
-const OF_ONE_BOOKING: ReadonlySet<string> = new Set(["finance_answer_required", "second_payment_undecided", "duplicate_capture_reconciliation_required"]);
+/** The same, for one booking in the payout only: it was paid twice and Finance has not decided about it, it was changed and nobody could work out what that means, or its traveller was paid by a bank transfer that nobody has confirmed. That can last, and the others do not wait for it. */
+const OF_ONE_BOOKING: ReadonlySet<string> = new Set(["finance_answer_required", "second_payment_undecided", "duplicate_capture_reconciliation_required", "transfer_not_confirmed"]);
 
 /**
  * The refusals that the provider keeps under the key: it looked at the request and turned it down. rab_payout_api_guard
@@ -180,6 +181,17 @@ async function withoutTransfers(transfers: ConfirmedTransfers, paymentId: string
   if (amount === null || amount <= 0) return amount;
   const kept = await transfers.keptMinor(paymentId);
   return kept.ok ? Math.max(0, amount - kept.value) : null;
+}
+
+/**
+ * A refund of this payment failed at the bank, and somebody entered that the traveller was paid by bank transfer instead. Until
+ * Finance has confirmed that, the Buddy is not paid for it (owner, 2026-12-22: "Yes, make it wait"). Finance ends the waiting
+ * either way: it confirms the transfer, or opens the refund again (confirmedTransfers.ts). rab_transfer_waits is the same rule.
+ */
+function transferHold(deps: PaymentSliceDeps, p: BookingPaymentRecord, refunds: readonly RefundRecord[]): Promise<"transfer_not_confirmed" | "unreadable" | null> | null {
+  const entered = refunds.filter((r) => (r.state === "failed" || r.state === "canceled") && (r.paidOutsideMinor ?? 0) > 0);
+  if (!deps.transfers || entered.length === 0) return null; // without the records nobody could confirm one
+  return transfersOf(deps, p.bookingId).then((confirmed) => (!confirmed.ok ? "unreadable" : entered.some((r) => (r.paidOutsideMinor ?? 0) > confirmedMinor(confirmed.value, { refundId: r.id })) ? "transfer_not_confirmed" : null));
 }
 
 /**
@@ -234,6 +246,8 @@ async function checkedPayout(deps: PaymentSliceDeps, payout: MonthlyPayoutRecord
     const held = await reviewOf(deps, p.bookingId, booking.value); if (held) return held === "unreadable" ? "payments_unreadable" : held;
     const refundWaits = refundHold(p, refunds.value);
     if (refundWaits) return refundWaits;
+    const asks = transferHold(deps, p, refunds.value), unconfirmed = asks && (await asks);
+    if (unconfirmed) return unconfirmed === "unreadable" ? "payments_unreadable" : unconfirmed;
     const twice = await bookingPaidTwice(deps, p);
     if (twice) return twice === "unreadable" ? "payments_unreadable" : twice;
     const amount = await available(deps, p);
@@ -360,6 +374,8 @@ export async function planMonthlyPayouts(deps: PaymentSliceDeps, policy: PayoutP
     if (!refunds.ok) { ineligible.push({ paymentId: p.id, reason: "booking_unreadable" }); continue; }
     const refundWaits = refundHold(p, refunds.value);
     if (refundWaits) { ineligible.push({ paymentId: p.id, reason: refundWaits }); continue; }
+    const asks = transferHold(deps, p, refunds.value), unconfirmed = asks && (await asks);
+    if (unconfirmed) { ineligible.push({ paymentId: p.id, reason: unconfirmed === "unreadable" ? "booking_unreadable" : unconfirmed }); continue; }
     const twice = await bookingPaidTwice(deps, p);
     if (twice) { ineligible.push({ paymentId: p.id, reason: twice === "unreadable" ? "booking_unreadable" : twice === "change_not_worked_out" ? "change_not_settled" : twice }); continue; }
     const settled = p.settlement?.settled.currency;
@@ -534,7 +550,7 @@ export async function executePlannedPayouts(deps: PaymentSliceDeps, payoutIds: r
       const settled = back.ok || back.conflict ? await settlePlan(deps, id) : "unsettled";
       results.push({ payoutId: id, result, ...(settled === "unsettled" && { unresolved: "payout_not_settled" }) });
     };
-    if (checked === "refund_failed" || checked === "segment_settlement_review" || checked === "booking_paid_twice" || checked === "change_not_settled" || checked === "change_money_kept") { await without(checked, payout); continue; }
+    if (checked === "refund_failed" || checked === "transfer_not_confirmed" || checked === "segment_settlement_review" || checked === "booking_paid_twice" || checked === "change_not_settled" || checked === "change_money_kept") { await without(checked, payout); continue; }
     if (checked === "payments_changed") {
       // It holds other charges than it lists, or one was refunded since, so no run can ever send it as it was planned: the
       // plan is taken back, and the next one takes what is left of them. One that holds nothing stays, for Finance to look at.

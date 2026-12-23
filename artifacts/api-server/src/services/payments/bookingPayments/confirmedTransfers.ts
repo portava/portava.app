@@ -3,8 +3,9 @@
  *
  * Finance closes such a refund with the amount that was paid outside the provider (failedRefunds.ts, migration 4393). That is
  * what somebody entered. It counts as a refund once Finance has confirmed the transfer, with the bank's own reference and the
- * day (owner, 2026-12-22). Until then it settles nothing, no refund sends the money again either, and Finance's report lists it
- * (transfer_not_confirmed). An entry that was wrong is taken back by reopenRefund: the refund is owed again, and can be sent.
+ * day (owner, 2026-12-22). Until then it settles nothing, no refund sends the money again either, the Buddy is not paid for this
+ * payment (owner, 2026-12-22: "Yes, make it wait"), and Finance's report lists it (transfer_not_confirmed). An entry that was
+ * wrong is taken back by reopenRefund: the refund is owed again, and can be sent.
  *
  * Confirmed, it counts wherever a refund counts: for Finance's decision about a payment that was one too many, for a lower
  * price, for a rescue, and for the Buddy. The money itself is still on the Buddy's balance at the provider, while Portava paid
