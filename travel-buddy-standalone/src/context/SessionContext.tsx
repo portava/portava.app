@@ -198,11 +198,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         if (outgoingUserId) clearPostAuthRedirect();
       }
       if (changed) { telegraphRealtime.setViewer(null); clearThreadCursors(); }
+      lastUid = uid;
+      setDiscoveryViewerFromSession(uid);
       const before = outgoingUserId || savedUid;
       const endedUid = before && before !== uid ? before : null;
-      lastUid = uid;
       savedUid = uid ? null : before;
-      setDiscoveryViewerFromSession(uid);
       if (uid && uid === outgoingUserId) notifyMediaCredentialsChanged();
       const publish = () => {
         if (!active || epoch !== authEpoch) return;
