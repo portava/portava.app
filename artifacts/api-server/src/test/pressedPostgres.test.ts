@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { resetFixtureTransaction, assertSnapshotFixturesEmpty, assertSnapshotRestorable, reusableDatabaseName, assertReusableDatabaseIdentity, assertSnapshotToolchain } from "./db/pressedSnapshot.js";
 import { Client } from 'pg';
 import { pressedPostgresServer, pressedPostgresConnection } from "./db/pressedPostgres.js";
-import { pressedMigrationOmissions, executePressedMigrationChain, pressedMigrationSql } from './db/pressedLayoverDb.js';
+import { pressedMigrationOmissions, executePressedMigrationChain, pressedMigrationSql, watchRequests } from './db/pressedLayoverDb.js';
 
 test("destructive PostgreSQL proof harness refuses hosted and overridden destinations", () => {
   for (const url of [
@@ -161,4 +161,21 @@ test("a historical Memory replay repins only when both kernel changes are presen
   assert.deepEqual(pressedMigrationOmissions(order, ["4036"]).get("4096_repin.sql"), ["4042_conflicts.sql"]);
   assert.deepEqual(pressedMigrationOmissions(order, ["4067"]).get("4096_repin.sql"), ["4067_participants.sql"]);
   assert.equal(pressedMigrationOmissions(order, ["4036"]).has("4067_participants.sql"), false);
+});
+
+test('a database closes only after the writes that a route left behind, and never waits for good', async () => {
+  const written: string[] = [], open: Array<() => void> = [];
+  const engine = { request: async ([step]: string[]) => { await new Promise<void>((done) => { open.push(done); }); written.push(step!); return 'null'; } };
+  const quiet = watchRequests(engine), ask = (step: string) => engine.request([step]);
+  const left = (async () => { await ask('stamp'); await ask('credit'); return performance.now(); })();
+  let closed = 0;
+  const close = quiet(40).then(() => { closed = performance.now(); });
+  for (const before of [[], ['stamp']]) {
+    await new Promise((done) => { setTimeout(done, 80); });
+    assert.equal(closed, 0); assert.deepEqual(written, before);
+    open.shift()!();
+  }
+  const ended = await left; await close;
+  assert.deepEqual(written, ['stamp', 'credit']); assert.ok(closed - ended >= 39, `closed ${closed - ended} ms after the last write`);
+  void ask('never'); await quiet(40, 80); assert.deepEqual(written, ['stamp', 'credit']);
 });

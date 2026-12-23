@@ -408,6 +408,21 @@ export interface PressedDb {
   close(): Promise<void>;
 }
 
+const realTimeout = setTimeout; // a test may replace the timers
+
+/**
+ * A route answers before everything is written: a stamp or a credit follows in the background. This counts the requests
+ * that are under way. The answer waits until there has been none for `ms`, but never longer than `most`.
+ */
+export function watchRequests(engine: Pick<BridgeEngine, "request">): (ms?: number, most?: number) => Promise<void> {
+  const send = engine.request.bind(engine); let underWay = 0, last = performance.now();
+  engine.request = async (...args) => { underWay++; try { return await send(...args); } finally { underWay--; last = performance.now(); } };
+  return async (ms = 250, most = 10_000) => {
+    const until = performance.now() + most;
+    while ((underWay > 0 || performance.now() - last < ms) && performance.now() < until) await new Promise<void>((done) => { realTimeout(done, 10); });
+  };
+}
+
 let instanceSeq = 0;
 
 export async function openPressedLayoverDb(opts: { without?: readonly string[] } = {}): Promise<PressedDb> {
@@ -459,6 +474,7 @@ export async function openPressedLayoverDb(opts: { without?: readonly string[] }
     });
     engine = isolated.engine; report = isolated.report; databaseUrl = isolated.url;
   }
+  const quiet = watchRequests(engine);
 
   const url = `http://pressed-layover-${process.pid}-${++instanceSeq}.invalid`;
   const bridge = makeBridge(engine, { url, tokens: () => tokens });
@@ -534,6 +550,7 @@ export async function openPressedLayoverDb(opts: { without?: readonly string[] }
       return Boolean(r[0]?.["ok"]);
     },
     async close() {
+      await quiet(); // otherwise a write that a route left behind fails, and takes the whole test file with it
       await engine.close();
     },
   };
