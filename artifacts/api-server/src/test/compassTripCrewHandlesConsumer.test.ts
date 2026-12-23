@@ -61,7 +61,7 @@ function member(index: number, values: Row = {}): Row {
 }
 
 function isCrewRead(url: URL): boolean {
-  return url.pathname.endsWith("/trip_members") && url.searchParams.get("select") === "profiles(handle),role,status";
+  return url.pathname.endsWith("/trip_members") && url.searchParams.get("select") === "user_id,profiles(handle),role,status";
 }
 
 function setup(rows = [member(0), member(1)], override?: Override, customize?: (client: Client) => void, live = false) {
@@ -76,7 +76,7 @@ function setup(rows = [member(0), member(1)], override?: Override, customize?: (
     if (!isCrewRead(url)) return undefined;
     const selected = rows.filter((row) => `eq.${row.trip_id}` === url.searchParams.get("trip_id")
       && `eq.${row.status}` === url.searchParams.get("status")).slice(0, Number(url.searchParams.get("limit")));
-    return json(selected.map((row) => ({ profiles: row.profiles == null ? row.profiles : { handle: (row.profiles as Row).handle },
+    return json(selected.map((row) => ({ user_id: row.user_id, profiles: row.profiles == null ? row.profiles : { handle: (row.profiles as Row).handle },
       role: row.role, status: row.status })));
   });
   customize?.(client);
@@ -89,7 +89,7 @@ function assertCrewQuery(requests: Requests, expectedReads = 1): void {
   for (const { url, method } of reads) {
     assert.equal(method, "GET");
     assert.deepEqual(Object.fromEntries(url.searchParams), {
-      select: "profiles(handle),role,status", trip_id: `eq.${TRIP}`, status: "eq.accepted", limit: "8",
+      select: "user_id,profiles(handle),role,status", trip_id: `eq.${TRIP}`, status: "eq.accepted", limit: "8",
     });
   }
 }
@@ -252,13 +252,29 @@ describe("CT02 crew handles on the mounted main-model prompt path", () => {
     assert.doesNotMatch(prompt, /\[Trip context\]/);
   });
 
-  it("does not replace handle context with presence, location, blocks or a crew-map gate", async () => {
+  it("does not replace handle context with presence, location or a crew-map gate; blocks are read only to withhold a handle", async () => {
     const { context, requests } = await world();
     assert.deepEqual(context.crew, ["@handle-0", "@handle-1"]);
     const absent = ["trip_crew_location_preferences", "trip_crew_location_sessions", "user_location_state", "location_preferences",
-      "safe_return_sessions", "blocks", "profiles"];
+      "safe_return_sessions", "profiles"];
     assert.ok(!requests.some(({ url }) => absent.some((table) => url.pathname.endsWith(`/${table}`))));
     assert.ok(!requests.some(({ url }) => url.searchParams.get("flag") === "eq.trip_crew_map_enabled"));
+  });
+
+  it("across a block the model gets no handle, and is not told that the traveller is alone", async () => {
+    const block = (url: URL) => url.pathname.endsWith("/blocks") ? json([{ blocker_id: OTHER, blocked_id: VIEWER }]) : undefined;
+    const three = await ask([member(0), member(1), member(2)], block);
+    assert.match(three.prompt, /Crew: @handle-0, @handle-2, 1 more without a name to show/);
+    assert.doesNotMatch(three.prompt, /handle-1/);
+    const { lines } = await world([member(1)], block);
+    assert.match(lines, /Crew: 1 without a name to show/);
+    assert.doesNotMatch(lines, /travelling solo/);
+  });
+
+  it("with unread blocks the crew is unread, never solo", async () => {
+    const { lines } = await world(undefined, (url) => url.pathname.endsWith("/blocks") ? json({ code: "XX000", message: "blocks unread" }, 400) : undefined);
+    assert.match(lines, /Crew: could not be read/);
+    assert.doesNotMatch(lines, /handle-|travelling solo/);
   });
 
   it("keeps unread canonical version consumable as unattributable without a fallback crew read", async () => {

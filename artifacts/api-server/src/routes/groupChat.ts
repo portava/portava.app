@@ -27,7 +27,7 @@ import {
   senderLanguageFrom,
   type TranslationStatusValue,
 } from '../services/messageTranslation';
-import { nameVisibilitySet } from '../lib/publicIdentity';
+import { nameVisibilitySet } from '../lib/publicIdentity'; import { identityWithheldAcrossBlocks } from '../services/telegraph/identityAcrossBlocks.js';
 import { asyncHandler } from '../lib/asyncHandler'; import { ownCircleChatWithoutSync, withoutBlockedSeats } from '../lib/circleSeat.js'; import { withoutBlockedMembers } from '../lib/circleMembers.js';
 // Telegraph §13.2 message.deleted — census T182 measured the delete as silent.
 import { publishMessageMutation } from '../lib/telegraphOutboxDrainScheduler.js'; import { withholdLocationAcrossBlocks, isLocationWithheld } from '../services/telegraph/locationAcrossBlocks.js'; import { applySharedCardTruth } from '../services/telegraph/sharedCardTruth.js'; // census-telegraph T448 (lane w-tg-cardtruth); PR-TREL-5 (§76.1): the trip/circle chat doors withhold a location across a block like every other message reader
@@ -223,10 +223,10 @@ async function fetchMessagesForThread(
   // Universal display-name rule: sender real names default to hidden (@handle)
   // unless the sender has opted in. Viewer always sees their own name.
   const senderIds = [...new Set(rows.map((m) => m.sender_id as string))];
-  const allowedNames = await nameVisibilitySet(sc, senderIds);
+  const allowedNames = await nameVisibilitySet(sc, senderIds); const senderIdentity = await identityWithheldAcrossBlocks(sc, userId, senderIds); // no sender identity across a block, either way (unreadable withholds every other sender's), as routes/messaging.ts
 
   const messages = rows.map((m) => {
-    const p = m.profile ?? {};
+    const p = senderIdentity.withhold(m.sender_id) ? {} : m.profile ?? {};
     const isDeleted = Boolean(m.deleted_at);
     const nameAllowed = m.sender_id === userId || allowedNames.has(m.sender_id);
     const tRow = translationMap[m.id] ?? null;

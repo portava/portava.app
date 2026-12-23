@@ -13,7 +13,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http.js";
-import { getServiceClient } from "../lib/supabase.js";
+import { getServiceClient } from "../lib/supabase.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { nameVisibilitySet } from "../lib/publicIdentity.js";
 import { calculateDistanceMeters } from "../lib/locationVerify.js";
 import { checkAndRecordSnapshot } from "../services/location/LocationSafetyService.js";
@@ -985,7 +985,7 @@ router.get("/trips/:tripId/geofence/attendance", async (req, res) => {
       .select("id, handle, name, avatar_url")
       .in("id", allIds);
     if (profilesErr) req.log.warn({ err: profilesErr, tripId }, "geofence attendance: profiles read failed — names omitted");
-    for (const p of profiles ?? []) profileMap[(p as any).id] = p;
+    const across = await identityWithheldAcrossBlocks(db, user.id, allIds); for (const p of profiles ?? []) if (!across.withhold((p as any).id)) profileMap[(p as any).id] = p; // across a block: the status without a name
   }
 
   // Build attendee list (status text only — never map pins or coordinates)

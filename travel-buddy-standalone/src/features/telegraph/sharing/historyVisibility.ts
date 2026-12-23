@@ -46,9 +46,9 @@ export function offlineInbox(threads: ThreadSummary[]): ThreadSummary[] {
   });
 }
 
-/** A message may be retranslated, redacted or reauthorized without being edited. */
+/** A message may be retranslated, redacted or reauthorized, or lose its sender's name to a block, without being edited. */
 export function historyRowChanged(row: Message, next: Message): boolean {
-  return next.editedAt !== row.editedAt || next.deleted !== row.deleted ||
+  return senderShown(next) !== senderShown(row) || next.editedAt !== row.editedAt || next.deleted !== row.deleted ||
     next.replyToBody !== row.replyToBody || next.body !== row.body || next.mediaUrl !== row.mediaUrl ||
     next.translationStatus !== row.translationStatus || next.translated !== row.translated ||
     next.translationLabel !== row.translationLabel || next.displayBody !== row.displayBody ||
@@ -56,4 +56,9 @@ export function historyRowChanged(row: Message, next: Message): boolean {
     next.canShowOriginal !== row.canShowOriginal || next.showOriginalAlongside !== row.showOriginalAlongside ||
     next.translationConfidence !== row.translationConfidence ||
     (!!(next.card || row.card) && JSON.stringify(next.card) !== JSON.stringify(row.card));
+}
+
+/** Who the row shows as its sender and as the person it quotes; an absent field reads like null. */
+function senderShown(row: Message): string {
+  return JSON.stringify([row.senderHandle ?? null, row.senderName ?? null, row.senderAvatarUrl ?? null, row.replyToSenderName ?? null]);
 }

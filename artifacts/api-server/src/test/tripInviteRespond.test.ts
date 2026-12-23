@@ -30,7 +30,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
-import tripsRouter from "../routes/trips.js";
+import tripsRouter from "../routes/trips.js"; import { _setTestFetch } from "../lib/push.js"; import { _resetTripPushBudget } from "../domain/trips/policies/tripPush.js";
 
 // ── ID constants (valid UUIDs) ────────────────────────────────────────────────
 
@@ -467,5 +467,33 @@ describe("POST /api/trips/:tripId/accept-invite — an unread trust restriction 
     assert.equal(errorOf(r), "degraded_unavailable");
     assert.equal(s.trip_members.find((m) => m.user_id === BOB_ID)?.role, "invited");
     await close();
+  });
+});
+
+describe("the push that an invitation was declined", () => {
+  const declined = async (blocks: Array<{ blocker_id: string; blocked_id: string }>, readErrors?: State["readErrors"]) => {
+    const s = { ...baseState(), blocks, feature_flags: [{ flag: "push_notifications_enabled", enabled: true }], readErrors } as State;
+    s.profiles = [{ id: ALICE_ID, display_name: "Alice", expo_push_token: "ExponentPushToken[alice]" }, { id: BOB_ID, handle: "bob" } as State["profiles"][number]];
+    s.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID, role: "invited" });
+    const pushed: Array<{ to: string; body: string }> = [];
+    _resetTripPushBudget();
+    _setTestFetch((async (_url: string, init: { body: string }) => { pushed.push(...[JSON.parse(init.body)].flat()); return { ok: true, status: 200, json: async () => ({ data: [{ status: "ok", id: "t" }] }) }; }) as never);
+    const { port, close } = await startServer(s);
+    try {
+      const r = await post(port, `/api/trips/${TRIP_ID}/decline-invite`, "bob-tok");
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.equal(s.trip_members.length, 0, "the invitation is declined whatever the push may say");
+      for (let i = 0; i < 100 && pushed.length === 0; i++) await new Promise((done) => setTimeout(done, 5));
+      return pushed.map((p) => [p.to, p.body]);
+    } finally { await close(); _setTestFetch(null); }
+  };
+  const told = (who: string) => [["ExponentPushToken[alice]", `${who} declined your invitation to Beach Trip`]];
+
+  it("CONTROL: without a block the owner hears who declined", async () => { assert.deepEqual(await declined([]), told("@bob")); });
+  for (const [way, row] of [["the owner blocked them", { blocker_id: ALICE_ID, blocked_id: BOB_ID }], ["they blocked the owner", { blocker_id: BOB_ID, blocked_id: ALICE_ID }]] as const) {
+    it(`${way}: the owner hears that someone declined, not who`, async () => { assert.deepEqual(await declined([row]), told("Someone")); });
+  }
+  it("while blocks cannot be read the owner is told without a name", async () => {
+    assert.deepEqual(await declined([], { blocks: { code: "08006", message: "connection reset" } }), told("Someone"));
   });
 });

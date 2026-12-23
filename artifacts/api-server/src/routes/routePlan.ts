@@ -35,7 +35,7 @@ import { resolveLocalHour } from "../lib/localTime.js";
 import { canSeePlanItemLocation, PLAN_ITEM_PRIVACY_COLUMNS } from "../domain/trips/policies/privateAnchorAccess.js";
 import { planItemAccessFor, withheldPlanItemStopIds } from "../server/trips/privateAnchorShares.js";
 import { ownerOnlyAccess, WITHHELD_PLAN_TITLE } from "../domain/trips/policies/privateAnchorAccess.js";
-import { logger } from "../lib/logger.js"; import { readPlanItemsInOrder } from "./plan.js";
+import { logger } from "../lib/logger.js"; import { readPlanItemsInOrder } from "./plan.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 
 import { completeRouteQuote, publishMeasuredFare, requestRouteQuote, pendingRouteQuotes } from "../lib/masterRanking/publish.js";
 const router = Router();
@@ -721,7 +721,7 @@ router.get("/route-plans/:id/members", asyncHandler(async (req, res) => {
     getServiceClient(),
     (members ?? []).map((m: any) => m.user_id),
   );
-  const result = ((members as any[]) ?? []).map((row: any) => ({ ...row, profiles: memberProfiles.get(row.user_id) ?? null })).map((m: any) => ({ // census-trips wave 5: step two's profile under the embed's old key
+  const across = await identityWithheldAcrossBlocks(getServiceClient() ?? client, user.id, (members ?? []).map((m: any) => m.user_id)); for (const m of (members ?? []) as any[]) if (across.withhold(m.user_id)) { memberProfiles.delete(m.user_id); allowedMemberNames.delete(m.user_id); } /* across a block: "Traveler", no photo */ const result = ((members as any[]) ?? []).map((row: any) => ({ ...row, profiles: memberProfiles.get(row.user_id) ?? null })).map((m: any) => ({ // census-trips wave 5: step two's profile under the embed's old key
     userId:      m.user_id,
     displayName: (m.user_id === user.id || allowedMemberNames.has(m.user_id as string))
       ? (m.profiles?.display_name ?? "Traveler")

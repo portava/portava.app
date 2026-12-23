@@ -21,7 +21,7 @@ import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { logger } from "../lib/logger.js";
-import { requireUser, requireTripMember, sendError } from "../lib/http.js";
+import { requireUser, requireTripMember, sendError } from "../lib/http.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { tripOperationalProjectionsGate } from "../domain/trips/policies/tripOperationalProjections.js";
 import type { ReadinessStage } from "../domain/trips/services/tripReadiness.js";
@@ -435,8 +435,8 @@ router.get("/trips/:tripId/arrival-board", asyncHandler(async (req, res) => {
         c.from("profiles").select("id, handle").in("id", memberIds),
       )
     : [];
-  const handleMap = new Map<string, string | null>(
-    profileRows.map((p) => [(p as any).id as string, (p as any).handle as string | null ?? null]),
+  const across = await identityWithheldAcrossBlocks(sc, user.id, memberIds); const handleMap = new Map<string, string | null>( // no handle across a block, so nothing to open
+    profileRows.filter((p) => !across.withhold((p as any).id)).map((p) => [(p as any).id as string, (p as any).handle as string | null ?? null]),
   );
 
   // Flight reservations — defensive: the table may not exist yet.

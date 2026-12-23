@@ -260,6 +260,7 @@ describe("the organizer's notice, stored by the real notification service", () =
   const CAM = "cccccccc-0000-4000-8000-000000000003";
   /** The trip now, and each person's place on it: what the notice asks before every attempt. */
   let trip: Row, seats: Record<string, Row>;
+  let blocks: Row[] = [], named: string[] = []; // `named`: who shows their name
   let stored: Row[], pushed: Row[], down: (path: string, method: string) => boolean;
   /** A ledger that applies the filters the duplicate rules send. The guarded insert is not installed here. */
   const ledger = (queue?: (name: string, args: Row) => unknown, lostInsert?: (args: Row) => void) => createClient("http://supabase.test", "key", { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (async (input: any, init: any = {}) => {
@@ -275,12 +276,14 @@ describe("the organizer's notice, stored by the real notification service", () =
     }
     if (url.pathname.includes("/rpc/")) return json(404, { code: "PGRST202", message: "Could not find the function" });
     if (url.pathname.endsWith("/profiles")) {
-      const id = url.searchParams.get("id")?.slice(3), row = { id, handle: id === BEN ? "ben" : "cam", display_name: null, expo_push_token: id === ANA ? "ExponentPushToken[ana]" : null };
+      const id = url.searchParams.get("id")?.slice(3), row = { id, handle: id === BEN ? "ben" : "cam", display_name: id && named.includes(id) ? "Ben Reis" : null, expo_push_token: id === ANA ? "ExponentPushToken[ana]" : null };
       return json(200, one ? row : [row]);
     }
     if (url.pathname.endsWith("/trips")) return json(200, one ? trip : [trip]);
     if (url.pathname.endsWith("/trip_members")) { const row = seats[url.searchParams.get("user_id")!.slice(3)]; return json(200, one ? row ?? null : row ? [row] : []); }
     if (url.pathname.endsWith("/feature_flags")) { const on = { flag: "push_notifications_enabled", enabled: true }; return json(200, one ? on : [on]); }
+    if (url.pathname.endsWith("/blocks")) return json(200, blocks);
+    if (url.pathname.endsWith("/profile_privacy_settings")) return json(200, named.map((user_id) => ({ user_id, show_real_name: true })));
     if (!url.pathname.endsWith("/notifications")) return json(200, one ? null : []);
     if (init.method === "POST") {
       const row = { ...JSON.parse(String(init.body)), id: `n${stored.length}`, created_at: new Date().toISOString() };
@@ -295,7 +298,7 @@ describe("the organizer's notice, stored by the real notification service", () =
   beforeEach(() => {
     trip = { owner_id: ANA, status: "planning", end_date: null, timezone: "UTC", title: "Porto" };
     seats = Object.fromEntries([BEN, CAM].map((who) => [who, { role: "member", status: "left", permissions: {}, created_at: JOINED, updated_at: JOINED, joined_at: JOINED }]));
-    stored = []; pushed = []; down = () => false; leaveEffects.retryAfterMs = [1, 1]; _resetTripPushBudget();
+    blocks = []; named = []; stored = []; pushed = []; down = () => false; leaveEffects.retryAfterMs = [1, 1]; _resetTripPushBudget();
     _setTestFetch((async (_url: string, init: any) => { pushed.push(...[JSON.parse(init.body)].flat()); return { ok: true, status: 200, json: async () => ({ data: [{ status: "ok", id: "t" }] }) }; }) as never);
   });
   afterEach(() => { _setTestFetch(null as never); });
@@ -366,6 +369,28 @@ describe("the organizer's notice, stored by the real notification service", () =
     assert.deepEqual(stored.map((r) => r.source_id), [`${TRIP}:${BEN}:${Date.parse(JOINED)}`, `${TRIP}:${CAM}:${Date.parse(JOINED)}`, `${TRIP}:${BEN}:${Date.parse("2026-11-01T10:00:00+00:00")}`]);
     assert.deepEqual([...new Set(stored.map((r) => [r.user_id, r.event_type, r.source_type].join()))], [`${ANA},trip.member_left,trip_departure`]);
     assert.deepEqual(pushed.map((p) => [p.to, p.data.actionUrl]), stored.map(() => ["ExponentPushToken[ana]", `/trip/${TRIP}`]), "each one reaches the organizer's phone and opens the trip");
+  });
+
+  for (const [way, row] of [["the organizer blocked them", { blocker_id: ANA, blocked_id: BEN }], ["they blocked the organizer", { blocker_id: BEN, blocked_id: ANA }]] as const) {
+    it(`across a block (${way}) the organizer hears that someone left, not who; the next traveler is named`, async () => {
+      blocks = [row];
+      for (const who of [BEN, CAM]) await originals.tellOrganizer(ledger() as never, TRIP, who, JOINED);
+      assert.deepEqual(pushed.map((p) => p.body), ["Someone left your trip.", "@cam left your trip."]);
+      assert.doesNotMatch(JSON.stringify([stored[0], pushed[0]]), /@ben/);
+      assert.match(JSON.stringify(stored[1]), /@cam/);
+    });
+    it(`nor is somebody who shows their name to everybody named then (${way})`, async () => {
+      named = [BEN];
+      for (const rows of [[], [row]]) { blocks = rows; stored = []; await originals.tellOrganizer(ledger() as never, TRIP, BEN, JOINED); }
+      assert.deepEqual(pushed.map((p) => p.body), ["Ben Reis left your trip.", "Someone left your trip."]);
+      assert.doesNotMatch(JSON.stringify([stored, pushed[1]]), /Ben Reis|@ben/);
+    });
+  }
+
+  it("while blocks cannot be read the organizer is told without a name", async () => {
+    down = (path) => path.endsWith("/blocks");
+    await originals.tellOrganizer(ledger() as never, TRIP, CAM, JOINED);
+    assert.deepEqual(pushed.map((p) => p.body), ["Someone left your trip."]);
   });
 
   const tellBen = () => originals.tellOrganizer(ledger() as never, TRIP, BEN, JOINED);

@@ -36,7 +36,7 @@ import {
   AGE_CHECK_UNAVAILABLE_MESSAGE,
 } from "../lib/gateAge.js";
 import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js";
-import { truncateDisplayName } from "../lib/displayName.js"; import { circleMeetupsClosedTo, meetupEntry, peopleOfCircleMeetup, readMeetupTripPeople, type MeetupTripPeople } from "../lib/meetupTripAccess.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js"; import { isExcluded, readBlockExclusions, sendExclusionsUnavailable } from "../lib/exclusionSet.js";
+import { truncateDisplayName } from "../lib/displayName.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; import { circleMeetupsClosedTo, meetupEntry, peopleOfCircleMeetup, readMeetupTripPeople, type MeetupTripPeople } from "../lib/meetupTripAccess.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js"; import { isExcluded, readBlockExclusions, sendExclusionsUnavailable } from "../lib/exclusionSet.js";
 
 const router = Router();
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -350,13 +350,13 @@ router.get("/meetups/:meetupId", async (req, res) => {
     ]);
     // Universal display-name rule: names default to hidden (@handle) unless the
     // subject opted in. Viewer always sees their own name.
-    const allowedNames = await nameVisibilitySet(sc, [meetup.creator_id, ...goingIds]);
+    const allowedNames = await nameVisibilitySet(sc, [meetup.creator_id, ...goingIds]); const across = await identityWithheldAcrossBlocks(sc, user.id, [meetup.creator_id, ...goingIds]); const named = (p: any) => across.withhold(p.id) ? { id: p.id } : p; // across a block the person stays, without handle, name and photo
     if (creatorResult.data) {
-      const cp = creatorResult.data as any;
+      const cp = named(creatorResult.data);
       const cpAllowed = cp.id === user.id || allowedNames.has(cp.id);
       creator = { id: cp.id, handle: (cp.handle as string | null) ?? null, displayName: cpAllowed ? (cp.name ?? null) : null, avatarUrl: cp.avatar_url ?? null };
     }
-    goingAttendees = ((goingResult as any).data ?? []).map((p: any) => ({
+    goingAttendees = ((goingResult as any).data ?? []).map(named).map((p: any) => ({
       id:          p.id as string,
       handle:      (p.handle as string | null) ?? null,
       displayName: (p.id === user.id || allowedNames.has(p.id)) ? ((p.name as string | null) ?? null) : null,
@@ -959,7 +959,7 @@ async function notifyMeetupTimeConfirmed(
     (confirmerHandle ? `@${confirmerHandle}` : null) ??
     "The organizer");
 
-  const when = formatMeetupWhen(startsAt);
+  const when = formatMeetupWhen(startsAt); const across = await identityWithheldAcrossBlocks(sc, confirmerId, recipientIds); // somebody across a block still hears of the time, not who set it
 
   // census-telegraph T397 — through the notification ledger, carrying the
   // change's causal id (PLAN:<id>@confirmed:<start>), so Compass Sense's report
@@ -967,7 +967,7 @@ async function notifyMeetupTimeConfirmed(
   // duplicate. The push is the router's now: tokens, the RSVP's preferences and
   // quiet hours, the delivery log, the tap target /meetup/:id. Same words.
   await notifyPlanTimeConfirmed(sc, {
-    meetupId, actorId: confirmerId, actorLabel: confirmerName, recipientIds,
+    meetupId, actorId: confirmerId, actorLabel: confirmerName, unnamedFor: across.withhold, recipientIds,
     meetupTitle, when, storedStartsAt,
   });
   // (was: sendPushWithRetry to the RSVPs holding a token — no row, no dedupe)
@@ -1305,11 +1305,11 @@ router.get("/me/meetup-invites", async (req, res) => {
   const creatorIds = [...new Set(openMeetups.map((m: any) => m.creator_id as string | null))].filter((id): id is string => Boolean(id)); // one NULL (a deleted account) in the list fails the read for every name
   const { data: profiles } = await client.from("profiles").select("id, handle, name, avatar_url").in("id", creatorIds);
   // Universal display-name rule: creator real names default to hidden (@handle).
-  const allowedNames = await nameVisibilitySet(client, creatorIds);
+  const allowedNames = await nameVisibilitySet(client, creatorIds); const across = await identityWithheldAcrossBlocks(client, user.id, creatorIds);
   const profileMap: Record<string, any> = {};
   for (const p of profiles ?? []) {
     const allowed = p.id === user.id || allowedNames.has(p.id);
-    profileMap[p.id] = { ...p, name: allowed ? p.name : null };
+    if (!across.withhold(p.id)) profileMap[p.id] = { ...p, name: allowed ? p.name : null };
   }
 
   const result = (invites as any[])

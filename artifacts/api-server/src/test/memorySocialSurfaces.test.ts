@@ -25,7 +25,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js"; import { orPredicate } from "./helpers/postgrestOrFilter.js"; // census-telegraph T220: a real `.or()` (the shared block readers narrow inside one)
-import memoriesRouter from "../routes/memories.js";
+import memoriesRouter from "../routes/memories.js"; import { _setTestFetch } from "../lib/push.js";
 
 const OWNER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const VIEWER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -288,4 +288,32 @@ describe("HM-F13 — POST /memories/:id/share is a gate, not a stub", () => {
     const app = await startApp(baseState());
     try { assert.equal((await call(app.baseUrl, "POST", `/api/memories/${M_PUBLIC}/share`)).status, 401); } finally { await app.close(); }
   });
+});
+
+describe("the push that somebody was tagged in a Memory", () => {
+  const tagged = async (blocks: Row[], down: string[] = []) => {
+    const state = baseState();
+    state.blocks = blocks;
+    state.feature_flags = [{ flag: "push_notifications_enabled", enabled: true }];
+    state.profiles = state.profiles.map((p) => (p.id === CREW ? { ...p, expo_push_token: "ExponentPushToken[cam]" } : p));
+    const pushed: Row[] = [];
+    _setTestFetch((async (_url: string, init: { body: string }) => { pushed.push(...[JSON.parse(init.body)].flat()); return { ok: true, status: 200, json: async () => ({ data: [{ status: "ok", id: "t" }] }) }; }) as never);
+    const app = await startApp(state, new Set(down));
+    try {
+      const res = await fetch(`${app.baseUrl}/api/memories`, {
+        method: "POST", headers: { connection: "close", authorization: "Bearer owner-tok", "content-type": "application/json" },
+        body: JSON.stringify({ title: "Porto", visibility: "only_me", taggedUserIds: [CREW] }),
+      });
+      assert.equal(res.status, 201, await res.text());
+      for (let i = 0; i < 100 && pushed.length === 0; i++) await new Promise((done) => setTimeout(done, 5));
+      return pushed.map((p) => [p.to, p.body]);
+    } finally { await app.close(); _setTestFetch(null); }
+  };
+  const told = (who: string) => [["ExponentPushToken[cam]", `${who} tagged you in a memory. Tap to approve or remove.`]];
+
+  it("CONTROL: without a block the tagged person hears who tagged them", async () => { assert.deepEqual(await tagged([]), told("@olive")); });
+  for (const [way, row] of [["the owner blocked them", { blocker_id: OWNER, blocked_id: CREW }], ["they blocked the owner", { blocker_id: CREW, blocked_id: OWNER }]] as const) {
+    it(`${way}: they hear of the tag, not who made it`, async () => { assert.deepEqual(await tagged([row]), told("Someone")); });
+  }
+  it("while blocks cannot be read nobody is named", async () => { assert.deepEqual(await tagged([], ["blocks"]), told("Someone")); });
 });

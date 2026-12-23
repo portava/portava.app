@@ -8,7 +8,7 @@
  */
 import { Router, type Response } from "express"; import { isAcceptedStatus, isEndedMembership } from "../domain/trips/invariants/tripMembership.js";
 import { governDiscoveryPlaces } from "../lib/discoveryPlaceGovernance.js";
-import { isBlockedBetween } from "../lib/blockGuard.js";
+import { isBlockedBetween } from "../lib/blockGuard.js"; import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { z } from "zod";
 import crypto from "node:crypto";
 import { getServiceClient } from "../lib/supabase.js";
@@ -322,7 +322,7 @@ router.get("/trips/invites", async (req, res) => {
   const tripMap: Record<string, any> = {};
   for (const t of trips ?? []) tripMap[(t as any).id] = t;
 
-  const ownerIds = [...new Set((trips ?? []).map((t: any) => t.owner_id as string))];
+  const ownerIds = [...new Set((trips ?? []).map((t: any) => t.owner_id as string))]; const blocked = await readBlockExclusions(sc, user.id, { among: ownerIds.filter(Boolean) }); if (!blocked.ok) { sendExclusionsUnavailable(req, res, blocked, "trips/invites"); return; } // as GET /me/trip-invites/pending
   const profileMap: Record<string, any> = {};
   if (ownerIds.length > 0) {
     // Enrichment only: an unreadable `profiles` leaves `inviter: null` on the
@@ -338,7 +338,7 @@ router.get("/trips/invites", async (req, res) => {
 
   const invites = (rows as any[]).map((row) => {
     const trip = tripMap[row.trip_id];
-    if (!trip || tripHasEnded(trip)) return null;
+    if (!trip || tripHasEnded(trip) || isExcluded(blocked, trip.owner_id)) return null;
     const inviter = profileMap[trip.owner_id] ?? null;
     return {
       tripId:             trip.id,
@@ -408,8 +408,8 @@ router.get("/trips/join-requests", async (req, res) => {
       .from("profiles")
       .select("id, handle, name, avatar_url")
       .in("id", userIds);
-    const allowedNames = await nameVisibilitySet(sc, userIds);
-    for (const p of profiles ?? []) profileMap[(p as any).id] = sanitizeIdentity(p as any, allowedNames, user.id);
+    const allowedNames = await nameVisibilitySet(sc, userIds); const across = await identityWithheldAcrossBlocks(sc, user.id, userIds); // a co-host and somebody across a block: `user: null`, and the request can still be answered
+    for (const p of profiles ?? []) if (!across.withhold((p as any).id)) profileMap[(p as any).id] = sanitizeIdentity(p as any, allowedNames, user.id);
   }
 
   res.json({
@@ -1455,8 +1455,8 @@ router.get("/trips/:tripId/invite-links", async (req, res) => {
       .from("profiles")
       .select("id, display_name, name, full_name, username, avatar_url")
       .in("id", allJoinerIds);
-    const allowedNames = await nameVisibilitySet(sc, allJoinerIds);
-    for (const p of (profiles ?? []) as any[]) {
+    const allowedNames = await nameVisibilitySet(sc, allJoinerIds); const across = await identityWithheldAcrossBlocks(sc, user.id, allJoinerIds);
+    for (const p of (profiles ?? []) as any[]) { if (across.withhold(p.id)) continue; // across a block: the same nameless row
       const nameAllowed = (p.id as string) === user.id || allowedNames.has(p.id as string);
       profileMap.set(p.id as string, {
         id: p.id as string,

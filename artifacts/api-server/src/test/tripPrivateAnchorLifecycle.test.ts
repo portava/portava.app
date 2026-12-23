@@ -261,7 +261,7 @@ describe("Accepted membership response integrity", () => {
         assert.equal(init?.method, "GET");
         if (table === errorTable) return Response.json({ code: "42501", message: "fixture read failure" }, { status: 400 });
         if (table === "feature_flags") return Response.json({ enabled: url.searchParams.get("flag") === "eq.trip_private_anchor_sharing_enabled" });
-        if (table === "trip_private_anchor_shares") return Response.json([{ plan_item_id: HOTEL, owner_id: grantOwner }]);
+        if (table === "trip_private_anchor_shares") return Response.json([{ plan_item_id: HOTEL, owner_id: grantOwner }]); if (table === "blocks") return Response.json([]); // and nobody here blocked anybody
         if (table === "trips") {
           assert.equal(url.searchParams.get("id"), `eq.${TRIP}`);
           assert.equal(url.searchParams.get("select"), "owner_id");

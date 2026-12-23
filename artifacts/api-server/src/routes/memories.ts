@@ -1,4 +1,4 @@
-import { insertInAppNotice } from "../services/notifications/insertInAppNotice.js";
+import { insertInAppNotice } from "../services/notifications/insertInAppNotice.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { memoryEditBase } from '../services/memory/memoryEditBase.js';
 /**
  * Memory System routes
@@ -371,8 +371,8 @@ async function notifyTagged(sc: any, memory: any, taggedUserId: string): Promise
       .maybeSingle();
 
     if (tagged?.expo_push_token) {
-      const ownerNameAllowed = await nameVisibleFor(sc, memory.owner_id);
-      const ownerName = truncateDisplayName(ownerNameAllowed
+      const ownerNameAllowed = await nameVisibleFor(sc, memory.owner_id); const across = await identityWithheldAcrossBlocks(sc, taggedUserId, [memory.owner_id]); // across a block the tagged person hears of the tag, which they may remove, and not who made it
+      const ownerName = across.withhold(memory.owner_id) ? "Someone" : truncateDisplayName(ownerNameAllowed
         ? (owner?.name ?? (owner?.handle ? `@${owner.handle}` : "Someone"))
         : (owner?.handle ? `@${owner.handle}` : "Someone"));
       await sendPushWithRetry(sc, { userId: taggedUserId, tokens: [tagged.expo_push_token] }, {

@@ -100,7 +100,7 @@ import { enrichSpans } from '../lib/enrichSpans';
 import { circleThreadTitle } from '../lib/displayName'; import { readRecentMessages, readRosterPaged, selectByIdsChunked, asSupabaseResult, asPageResult, sortByActivityDesc, nameVisibilitySetChunked, catchUpInbox, readNewestVisibleMessage, mapLimit, INBOX_CATCHUP_CONCURRENCY } from '../services/telegraph/inboxReads.js'; // past db-max-rows (TELEGRAPH lane 2026-10-03)
 import { NotificationService } from '../services/notifications/NotificationService.js'; import { readThreadNotificationStates, NO_THREAD_CHOICE, writeThreadNotificationChoice } from '../services/telegraph/threadNotificationState.js'; import { decideThreadNotification } from '../domain/telegraph/policies/threadNotificationPolicy.js'; // §30A.6, census T398 — on this line so no cited line moves
 import { NotificationRouter } from '../services/notifications/NotificationRouter.js';
-import { readBlockExclusions, isExcluded } from '../lib/exclusionSet.js'; import { withholdLocationAcrossBlocks, isLocationWithheld, LOCATION_WITHHELD_BODY } from '../services/telegraph/locationAcrossBlocks.js'; import { applySharedCardTruth, withheldCardBody, isSharedCardRow } from '../services/telegraph/sharedCardTruth.js'; // census-telegraph T448/T359/T445 (lane w-tg-cardtruth): a shared card is served as its source is NOW, for this viewer — PR-TREL-5 (§76): a location never crosses a block on the read path
+import { readBlockExclusions, isExcluded } from '../lib/exclusionSet.js'; import { withholdLocationAcrossBlocks, isLocationWithheld } from '../services/telegraph/locationAcrossBlocks.js'; import { applySharedCardTruth, withheldCardBody, isSharedCardRow } from '../services/telegraph/sharedCardTruth.js'; // census-telegraph T448/T359/T445 (lane w-tg-cardtruth): a shared card is served as its source is NOW, for this viewer — PR-TREL-5 (§76): a location never crosses a block on the read path
 
 const router = Router();
 
@@ -3864,10 +3864,10 @@ router.get('/threads/:threadId/messages/:messageId/edits', async (req, res) => {
     messageId,
     threadId,
     senderId: (msg.sender_id as string | null) ?? null,
-    ...(await (async () => { const wl = await withholdLocationAcrossBlocks(sc, user.id, [msg]); const hide = wl.withheld.size > 0; const now = (await applySharedCardTruth(sc, user.id, [msg], { threadId, log: req.log })).rows[0]; return { /* census-telegraph T448: a card's current body is its source NOW; its old versions carry nothing from the source */ // PR-TREL-5: a location's history across a block is the placeholder, every version
-    currentBody: hide ? LOCATION_WITHHELD_BODY : ((now.body as string | null) ?? null),
+    ...(await (async () => { const wl = await withholdLocationAcrossBlocks(sc, user.id, [msg]); const hide = wl.withheld.size > 0, held = wl.rows[0].body; /* a place, or a crew call line that names its starter */ const now = (await applySharedCardTruth(sc, user.id, [msg], { threadId, log: req.log })).rows[0]; return { /* census-telegraph T448: a card's current body is its source NOW; its old versions carry nothing from the source */ // PR-TREL-5: a location's history across a block is the placeholder, every version
+    currentBody: hide ? held : ((now.body as string | null) ?? null),
     editedAt: (msg.edited_at as string | null) ?? null,
-    versions: orderEditsNewestFirst(((editRows ?? []) as any[]).map((e) => (hide ? { ...e, previous_body: LOCATION_WITHHELD_BODY } : isSharedCardRow(msg) ? { ...e, previous_body: withheldCardBody({ ...msg, body: e.previous_body }) } : e))) }; })()),
+    versions: orderEditsNewestFirst(((editRows ?? []) as any[]).map((e) => (hide ? { ...e, previous_body: held } : isSharedCardRow(msg) ? { ...e, previous_body: withheldCardBody({ ...msg, body: e.previous_body }) } : e))) }; })()),
   });
 });
 

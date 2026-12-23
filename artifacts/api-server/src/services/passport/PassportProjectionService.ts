@@ -64,7 +64,7 @@ import {
 import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { LOCATE_FRIENDS_CREW_PRESENCE } from "../../lib/capability/registry.js";
 import { resolveCapability } from "../../lib/capability/schemaCapability.js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js";
-import { logger as rootLogger } from "../../lib/logger.js"; import { ownerAvailabilityWithheld } from "../telegraph/availabilityInvisibility.js"; // lead ruling P-T1
+import { logger as rootLogger } from "../../lib/logger.js"; import { readPairDirections } from "../../lib/exclusionSet.js"; import { ownerAvailabilityWithheld } from "../telegraph/availabilityInvisibility.js"; // lead ruling P-T1
 import { THREAD_ALLOWED_STATUSES, isOneOf } from "../../lib/rentBuddyBookingStatus.js";
 
 // The TABLE 24 owner field opt-outs now live in PassportPrivacyGuard so the
@@ -2127,7 +2127,7 @@ export async function buildPassportProjection(
   const identity = buildIdentity(profile, permissions, ownerVisibility, nameAllowed, viewerId);
 
   // 3. Blocked / unavailable → minimal restricted card (§4/§22/§30).
-  if (permissions.isBlocked || permissions.isUnavailable) {
+  if (permissions.isBlocked || permissions.isUnavailable) { const pair = permissions.isUnavailable ? await readPairDirections(sc, viewerId ?? "", userId) : null; const nameless = pair ? !pair.ok || pair.aBlockedB || pair.bBlockedA : ["blocks_you", "mutual_block"].includes(permissions.relationshipLabel); // the engine answers "unavailable" before it asks about blocks, so they are read here; unread is not "no block"
     const ownerCaps = buildOwnerCapabilities({
       publicLevel: "new_traveler",
       verified: identity.verified,
@@ -2136,7 +2136,7 @@ export async function buildPassportProjection(
     });
     return {
       userId,
-      identity: { ...identity, homeBase: null, homeCountry: null },
+      identity: { ...identity, homeBase: null, homeCountry: null, ...(nameless ? { name: null, handle: null, avatarUrl: null, coverUrl: null } : {}) }, // whoever was blocked is not told by whom; the one who blocked still sees the name (GET /me/blocks, which unblocking uses, names them in every case)
       credentials: [],
       stats: { countries: 0, cities: 0, stamps: 0, trips: 0 },
       stamps: [],

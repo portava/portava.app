@@ -50,7 +50,7 @@ import {
   publishCallEvent, sendIncomingCallPush, sessionDto,
 } from "../lib/calls/callSignaling";
 import type { ParticipantRole, CallParticipant } from "../lib/calls/callTypes";
-import { nameVisibilitySet, presentedName } from "../lib/publicIdentity";
+import { nameVisibilitySet, presentedName } from "../lib/publicIdentity"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
@@ -261,10 +261,10 @@ router.get("/calls/active", async (req, res) => {
   const denied = session && await liveReadDenial(d.makeGateway(auth.client), session, auth.user.id, await store.getParticipants(session.id));
   if (denied === "degraded_unavailable") return sendDeny(res, denied); if (!session || denied) return res.json({ session: null }); // "no call" only when that is known
   // A restored ring must look like the live call.incoming event: include the
-  // caller's privacy-safe identity when the viewer is not the caller.
-  const caller = session.startedBy !== auth.user.id
-    ? await callerIdentity(auth.client, session.startedBy)
-    : null;
+  // caller's privacy-safe identity when the viewer is not the caller. A room of a trip or an event stays open across a block; its starter is then not named.
+  const caller = session.startedBy === auth.user.id ? null : (await identityWithheldAcrossBlocks(auth.client, auth.user.id, [session.startedBy])).withhold(session.startedBy)
+    ? { id: session.startedBy, name: null, avatarUrl: null, handle: null }
+    : await callerIdentity(auth.client, session.startedBy);
   return res.json({ session: sessionDto(session), ...(caller ? { caller } : {}) });
 });
 
@@ -857,15 +857,15 @@ router.get("/calls/:callId", async (req, res) => {
   const denial = await liveReadDenial(d.makeGateway(auth.client), loaded.session, auth.user.id, loaded.participants);
   if (denial) return sendDeny(res, denial);
 
-  // Privacy-safe identities for the in-room participant list (name rule).
-  const ids = loaded.participants.map((p) => p.userId);
+  // Privacy-safe identities for the in-room participant list (name rule). Nobody is named across a block, nor while blocks cannot be read.
+  const ids = loaded.participants.map((p) => p.userId); const across = await identityWithheldAcrossBlocks(auth.client, auth.user.id, ids);
   let profileMap = new Map<string, { name: string | null; handle: string | null; avatarUrl: string | null }>();
   try {
     const [{ data: profiles }, allowedNames] = await Promise.all([
       auth.client.from("profiles").select("id, username, display_name, name, avatar_url").in("id", ids),
       nameVisibilitySet(auth.client, ids),
     ]);
-    for (const row of ((profiles as any[]) ?? [])) {
+    for (const row of ((profiles as any[]) ?? [])) { if (across.withhold(row.id)) continue;
       profileMap.set(row.id, {
         name: presentedName(row, allowedNames.has(row.id)),
         handle: row.username ?? null,

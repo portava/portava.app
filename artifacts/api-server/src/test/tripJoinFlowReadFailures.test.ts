@@ -35,6 +35,9 @@ import { _setTestServiceClient } from "../lib/supabase.js";
 import { globalErrorHandler } from "../lib/errorEnvelope.js";
 import tripsRouter from "../routes/trips.js";
 import tripsExpansionRouter from "../routes/trips-expansion.js";
+import routePlanRouter from "../routes/routePlan.js";
+import tripReadinessRouter from "../routes/tripReadiness.js";
+import geofenceRouter from "../routes/geofence.js";
 
 const ALICE = "aaaaaaaa-0000-4000-8000-000000000001"; // owner
 const BOB = "bbbbbbbb-0000-4000-8000-000000000002";   // invited / co-host
@@ -140,6 +143,7 @@ async function withServer(state: State, fail: Set<FailKey>, fn: (port: number) =
   app.use((req: any, _res, next) => { req.log = { error() {}, info() {}, warn() {} }; next(); });
   app.use("/api", tripsExpansionRouter);
   app.use("/api", tripsRouter);
+  for (const router of [routePlanRouter, tripReadinessRouter, geofenceRouter]) app.use("/api", router);
   app.use(globalErrorHandler as any);
   const srv = createServer(app);
   await new Promise<void>((r) => srv.listen(0, "127.0.0.1", () => r()));
@@ -371,4 +375,134 @@ describe("trip picker membership and invitation lifecycle", () => {
       assert.equal(JSON.stringify(s.trip_members), before);
     });
   }
+});
+
+/**
+ * Carl and Bob stay on Alice's trip after one of them blocked the other. The row and the id stay, so that a member
+ * can still be counted, removed and reported; the handle, the name and the photo go. Alice (or Carl) is the control.
+ */
+describe("a person's identity across a block, in what a trip answers", () => {
+  const PLAN = "33333333-0000-4000-8000-000000000001", LINK = "44444444-0000-4000-8000-000000000001";
+  type Seen = Record<string, unknown>;
+  const DOORS: ReadonlyArray<readonly [name: string, viewer: "alice" | "carl", other: string, control: string, path: string, row: (body: any, id: string) => Seen, named: (id: string) => Seen, bare: (id: string) => Seen]> = [
+    ["the members", "carl", BOB, ALICE, `/api/trips/${TRIP}/members`,
+      (b, id) => { const m = [...b.members, ...b.invited].find((u: any) => u.id === id); return { handle: m.handle, name: m.name, photo: m.avatarUrl }; },
+      (id) => ({ handle: `h${id.slice(0, 4)}`, name: id.slice(0, 4), photo: `p/${id}` }), () => ({ handle: "", name: "", photo: null })],
+    ["a pending invitation in the members", "carl", EVE, ALICE, `/api/trips/${TRIP}/members`,
+      (b, id) => { const m = [...b.members, ...b.invited].find((u: any) => u.id === id); return { handle: m.handle, name: m.name, photo: m.avatarUrl }; },
+      (id) => ({ handle: `h${id.slice(0, 4)}`, name: id.slice(0, 4), photo: `p/${id}` }), () => ({ handle: "", name: "", photo: null })],
+    ["the join requests", "alice", EVE, DORA, "/api/trips/join-requests",
+      (b, id) => { const r = b.requests.find((q: any) => q.id === (id === EVE ? "99999999-0000-4000-8000-000000000001" : "99999999-0000-4000-8000-000000000003")); return { status: r.status, handle: r.user?.handle, photo: r.user?.avatarUrl }; },
+      (id) => ({ status: "pending", handle: `h${id.slice(0, 4)}`, photo: `p/${id}` }), () => ({ status: "pending", handle: undefined, photo: undefined })],
+    ["who came by an invite link", "alice", BOB, CARL, `/api/trips/${TRIP}/invite-links`,
+      (b, id) => { const j = b[0].joiners.find((u: any) => u.id === id); return { handle: j.handle, name: j.name, photo: j.avatarUrl, removed: j.removed }; },
+      (id) => ({ handle: `u${id.slice(0, 4)}`, name: `D ${id.slice(0, 4)}`, photo: `p/${id}`, removed: false }), () => ({ handle: null, name: null, photo: null, removed: false })],
+    ["the arrivals", "carl", BOB, ALICE, `/api/trips/${TRIP}/arrival-board`,
+      (b, id) => ({ handle: b.board.find((u: any) => u.userId === id).handle }), (id) => ({ handle: `h${id.slice(0, 4)}` }), () => ({ handle: null })],
+    ["who joined a route", "carl", BOB, ALICE, `/api/route-plans/${PLAN}/members`,
+      (b, id) => { const m = b.members.find((u: any) => u.userId === id); return { name: m.displayName, photo: m.avatarUrl }; },
+      (id) => ({ name: `D ${id.slice(0, 4)}`, photo: `p/${id}` }), () => ({ name: "Traveler", photo: null })],
+    ["the attendance", "alice", BOB, CARL, `/api/trips/${TRIP}/geofence/attendance`,
+      (b, id) => { const a = b.attendees.find((u: any) => u.userId === id); return { handle: a.handle, name: a.name, photo: a.avatarUrl, status: a.statusLabel }; },
+      (id) => ({ handle: `h${id.slice(0, 4)}`, name: id.slice(0, 4), photo: `p/${id}`, status: "Not checked in" }), () => ({ handle: "", name: "", photo: null, status: "Not checked in" })],
+  ];
+  function crew(): State {
+    const s = baseState();
+    s.trip_members.push({ trip_id: TRIP, user_id: BOB, role: "member", status: "accepted" }, { trip_id: TRIP, user_id: EVE, role: "invited", status: "invited" });
+    s.trip_join_requests.push({ ...s.trip_join_requests[0], id: "99999999-0000-4000-8000-000000000003", user_id: DORA });
+    for (const p of s.profiles) Object.assign(p, { avatar_url: `p/${p.id}`, username: `u${p.id.slice(0, 4)}`, display_name: `D ${p.id.slice(0, 4)}` });
+    return Object.assign(s, {
+      profile_privacy_settings: s.profiles.map((p) => ({ user_id: p.id, show_real_name: true })),
+      trip_invite_links: [{ id: LINK, trip_id: TRIP, token: "t", use_count: 2, max_uses: null, expires_at: null, created_at: "2026-10-01T00:00:00Z", revoked_at: null }],
+      trip_activity_log: [BOB, CARL].map((actor_id) => ({ trip_id: TRIP, actor_id, event_type: "joined_via_invite_link", metadata: { linkId: LINK } })),
+      route_plans: [{ id: PLAN, owner_user_id: ALICE, trip_id: TRIP }],
+      route_plan_members: [ALICE, BOB, CARL].map((user_id) => ({ route_plan_id: PLAN, user_id, joined_at: "2026-10-01T00:00:00Z" })),
+      feature_flags: [{ flag: "plan_geofence_enabled", enabled: true }],
+      plan_geofences: [{ id: "g", trip_id: TRIP, check_in_radius_m: 100 }],
+    });
+  }
+  const id = { alice: ALICE, carl: CARL };
+
+  for (const [name, viewer, other, control, path, row, named, bare] of DOORS) {
+    it(`${name}: everybody is named without a block (control)`, async () => {
+      await withServer(crew(), new Set(), async (port) => {
+        const r = await call(port, "GET", path, viewer);
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        assert.deepEqual([row(r.body, other), row(r.body, control)], [named(other), named(control)]);
+      });
+    });
+    for (const [who, by, whom] of [["the viewer blocked them", id[viewer], other], ["they blocked the viewer", other, id[viewer]]] as const) it(`${name}: ${who}`, async () => {
+      await withServer(Object.assign(crew(), { blocks: [{ blocker_id: by, blocked_id: whom }] }), new Set(), async (port) => {
+        const r = await call(port, "GET", path, viewer);
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        assert.deepEqual([row(r.body, other), row(r.body, control)], [bare(other), named(control)]);
+      });
+    });
+    it(`${name}: blocks that cannot be read name nobody else, and keep every row`, async () => {
+      await withServer(crew(), new Set(["blocks:list"]), async (port) => {
+        const r = await call(port, "GET", path, viewer);
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        assert.deepEqual([row(r.body, other), row(r.body, control)], [bare(other), bare(control)]);
+      });
+    });
+  }
+
+  it("a route still names the caller when blocks cannot be read", async () => {
+    await withServer(crew(), new Set(["blocks:list"]), async (port) => {
+      const r = await call(port, "GET", `/api/route-plans/${PLAN}/members`, "carl");
+      assert.equal(r.body.members.find((m: any) => m.userId === CARL).displayName, `D ${CARL.slice(0, 4)}`);
+    });
+  });
+
+  it("the members: who follows whom is not said across a block, nor when it could not be read (null, never false)", async () => {
+    const follows = (): State => Object.assign(crew(), { user_follows: [[CARL, BOB], [BOB, CARL], [ALICE, CARL]].map(([follower_id, following_id]) => ({ follower_id, following_id })) });
+    const block = (blocker_id: string, blocked_id: string) => ({ blocks: [{ blocker_id, blocked_id }] });
+    const KNOWN = { [BOB]: [true, true], [ALICE]: [true, false] }, HIDDEN = { [BOB]: [null, null], [ALICE]: [true, false] };
+    const cases: ReadonlyArray<readonly [string, Row, string[], Record<string, Array<boolean | null>>]> = [
+      ["no block (control)", {}, [], KNOWN],
+      ["the viewer blocked them", block(CARL, BOB), [], HIDDEN],
+      ["they blocked the viewer", block(BOB, CARL), [], HIDDEN],
+      ["blocks that cannot be read", {}, ["blocks:list"], { [BOB]: [null, null], [ALICE]: [null, null] }],
+      ["who follows the viewer cannot be read", {}, ["user_follows:list@following_id"], { [BOB]: [null, true], [ALICE]: [null, false] }],
+      ["whom the viewer follows cannot be read", {}, ["user_follows:list@follower_id"], { [BOB]: [true, null], [ALICE]: [true, null] }],
+    ];
+    for (const [why, over, fail, want] of cases) await withServer(Object.assign(follows(), over), new Set(fail), async (port) => {
+      const r = await call(port, "GET", `/api/trips/${TRIP}/members`, "carl");
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      for (const [who, flags] of Object.entries(want)) {
+        const m = r.body.members.find((u: any) => u.id === who);
+        assert.deepEqual([m.followsYou, m.youFollow], flags, `${why}: ${who}`);
+      }
+    });
+  });
+
+  it("the members: a block with the trip's owner is answered as the trip itself is, also when the owner has no row", async () => {
+    for (const [blocker_id, blocked_id] of [[ALICE, CARL], [CARL, ALICE]]) for (const ownerRow of [true, false]) {
+      const s = Object.assign(crew(), { blocks: [{ blocker_id, blocked_id }] });
+      if (!ownerRow) s.trip_members = s.trip_members.filter((m) => m.user_id === CARL);
+      await withServer(s, new Set(), async (port) => {
+        const [trip, members] = [await call(port, "GET", `/api/trips/${TRIP}`, "carl"), await call(port, "GET", `/api/trips/${TRIP}/members`, "carl")];
+        assert.deepEqual([members.status, members.body.error, members.body.message], [404, "not_found", "Trip not found"]);
+        if (ownerRow && blocker_id === ALICE) assert.deepEqual([trip.status, trip.body.error], [404, "not_found"]);
+      });
+    }
+  });
+
+  it("the members: when it cannot be read whose trip it is, nobody is listed", async () => {
+    await withServer(crew(), new Set(["trips:one"]), async (port) => {
+      const r = await call(port, "GET", `/api/trips/${TRIP}/members`, "carl");
+      assert.deepEqual([r.status, r.body.error, r.body.members], [500, "db_error", undefined]);
+    });
+  });
+
+  it("the invitations of a trip whose owner is across a block are not listed; unread blocks are a 503", async () => {
+    const invited = (over: Row = {}) => { const s = Object.assign(crew(), over); s.trip_members = [{ trip_id: TRIP, user_id: BOB, role: "invited", status: "invited" }]; return s; };
+    for (const [s, fail, status, titles] of [[invited(), [], 200, ["Lisbon"]], [invited({ blocks: [{ blocker_id: ALICE, blocked_id: BOB }] }), [], 200, []],
+      [invited({ blocks: [{ blocker_id: BOB, blocked_id: ALICE }] }), [], 200, []], [invited(), ["blocks:list"], 503, undefined]] as const) {
+      await withServer(s, new Set(fail), async (port) => {
+        const r = await call(port, "GET", "/api/trips/invites", "bob");
+        assert.deepEqual([r.status, r.body.invites?.map((i: any) => i.tripTitle)], [status, titles], JSON.stringify(r.body));
+      });
+    }
+  });
 });

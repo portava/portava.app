@@ -15,7 +15,7 @@ import { fetchOwnedApi } from "../../../services/ownedApiRequest.ts";
 import { RoamMediaMatches } from "../RoamMediaMatches.tsx";
 import { router } from "expo-router";
 import { TripRoamPanel } from "../../trips/TripRoamPanel.tsx";
-import { getTripMembers } from "../../../services/friends.ts";
+import { getTripInvitableUsers } from "../../../services/friends.ts";
 import {
   actOnOuting,
   openOutingDetail,
@@ -73,7 +73,7 @@ jest.mock("../../../services/ownedApiRequest.ts", () => ({
 }));
 jest.mock("../../../services/friends.ts", () => ({
   ...jest.requireActual("../../../services/friends.ts"),
-  getTripMembers: jest.fn(),
+  getTripInvitableUsers: jest.fn(),
 }));
 jest.mock("../../../services/roamOutings.ts", () => ({
   ...jest.requireActual("../../../services/roamOutings.ts"),
@@ -258,8 +258,8 @@ it("keeps the checked-in revision visible when the host moves and offers no reco
     .mocked(tripOutingPanel)
     .mockResolvedValue({ choices: [], links: ["link"] });
   jest
-    .mocked(getTripMembers)
-    .mockResolvedValue({ ok: true, data: { members: [] } });
+    .mocked(getTripInvitableUsers)
+    .mockResolvedValue({ ok: true, data: { otherFollowers: [], groupMembers: [] } });
   jest
     .mocked(tripPartyAction)
     .mockResolvedValue({
@@ -305,10 +305,10 @@ it("submits the selected Trips roster as a proposal and leaves each person's con
     },
   ];
   jest.mocked(tripOutingPanel).mockResolvedValue({ choices, links: [] });
-  jest.mocked(getTripMembers).mockResolvedValue({
+  jest.mocked(getTripInvitableUsers).mockResolvedValue({
     ok: true,
     data: {
-      members: [
+      otherFollowers: [], groupMembers: [
         { id: "friend", name: "Alex", handle: "alex", avatarUrl: null },
       ],
     },
@@ -359,7 +359,7 @@ it("submits the selected Trips roster as a proposal and leaves each person's con
 
 it.each(["withdrawn", "ended", "expired", "closed"])("retains the original receipt without offering new grants on a %s request", async currentState => {
   jest.mocked(tripOutingPanel).mockResolvedValue({ choices: [], links: ["link"] });
-  jest.mocked(getTripMembers).mockResolvedValue({ ok: true, data: { members: [] } });
+  jest.mocked(getTripInvitableUsers).mockResolvedValue({ ok: true, data: { otherFollowers: [], groupMembers: [] } });
   jest.mocked(tripPartyAction).mockResolvedValue({
     id: "link", outing: "o", title: "Museum", meeting: "Arch", checkpoint: 1,
     reviewedCheckpoint: 1, memberCheckpoint: 1, booker: "me", attendees: ["me"],
@@ -444,7 +444,7 @@ describe("exclusive offer deadlines", () => {
       reviewedCheckpoint:3,memberCheckpoint:3,booker:"me",attendees:["me","friend"],consentCount:2,
       myConsent:true,currentState:null,wholePartyApproved:false,meetUntil:card.expires,receipt:null};
     jest.mocked(tripOutingPanel).mockResolvedValue({choices:[],links:[link.id]});
-    jest.mocked(getTripMembers).mockResolvedValue({ok:true,data:{members:[]}});
+    jest.mocked(getTripInvitableUsers).mockResolvedValue({ok:true,data:{otherFollowers: [], groupMembers:[]}});
     jest.mocked(tripPartyAction).mockResolvedValue(link);
     const proposal={scope:"current",principal:"coordinator",handle:null,meeting:"Arch",
       checkpoint:3,attendees:link.attendees,expiresAt:card.expires};
@@ -503,8 +503,8 @@ describe("exclusive offer deadlines", () => {
       .mocked(tripOutingPanel)
       .mockResolvedValue({ choices: [], links: ["link"] });
     jest
-      .mocked(getTripMembers)
-      .mockResolvedValue({ ok: true, data: { members: [] } });
+      .mocked(getTripInvitableUsers)
+      .mockResolvedValue({ ok: true, data: { otherFollowers: [], groupMembers: [] } });
     jest
       .mocked(tripPartyAction)
       .mockResolvedValue({
@@ -556,9 +556,9 @@ it("removes departed travelers from a refreshed outing proposal",async()=>{
     stop:"s",title:"Shared stop",version:3,outing:"o",activity:"Walk",meeting:"Arch",checkpoint:4,
     starts_at:"2040-05-01T01:00:00Z",ends_at:"2040-05-01T03:00:00Z",
   }],links:[]});
-  jest.mocked(getTripMembers)
-    .mockResolvedValueOnce({ok:true,data:{members:[{id:"friend",name:"Alex",handle:"alex",avatarUrl:null}]}})
-    .mockResolvedValue({ok:true,data:{members:[]}});
+  jest.mocked(getTripInvitableUsers)
+    .mockResolvedValueOnce({ok:true,data:{otherFollowers: [], groupMembers:[{id:"friend",name:"Alex",handle:"alex",avatarUrl:null}]}})
+    .mockResolvedValue({ok:true,data:{otherFollowers: [], groupMembers:[]}});
   await render(<TripRoamPanel trip="trip" viewer="me"/>);
   await tap("Review Roam outings for this trip");
   await tap("Include Alex");
@@ -567,6 +567,23 @@ it("removes departed travelers from a refreshed outing proposal",async()=>{
   expect(screen.queryByText("Propose for 2")).toBeNull();
   await tap("Propose for 1");
   expect(tripPartyAction).toHaveBeenCalledWith(expect.any(String),expect.objectContaining({people:["me"]}));
+});
+
+it("offers the people the server lets into an outing, and names nobody it does not",async()=>{
+  const choice={stop:"s",title:"Shared stop",version:3,outing:"o",activity:"Walk",meeting:"Arch",checkpoint:4,
+    starts_at:"2040-05-01T01:00:00Z",ends_at:"2040-05-01T03:00:00Z"};
+  jest.mocked(tripOutingPanel).mockResolvedValue({choices:[choice],links:["link"]});
+  // Cam is on the trip and in an earlier party, but across a block: not in groupMembers. Kim shows no real name.
+  jest.mocked(getTripInvitableUsers).mockResolvedValue({ok:true,data:{otherFollowers:[{id:"outside",name:"Outside",handle:"out",avatarUrl:null}],
+    groupMembers:[{id:"kim",name:null as unknown as string,handle:"kim",avatarUrl:null}]}});
+  jest.mocked(tripPartyAction).mockResolvedValue({id:"link",outing:"other",title:"Museum",meeting:"Arch",checkpoint:1,
+    reviewedCheckpoint:1,memberCheckpoint:null,booker:"me",attendees:["cam","kim","me"],consentCount:0,myConsent:false,
+    currentState:null,wholePartyApproved:false,meetUntil:"2040-05-01T03:00:00Z",receipt:null});
+  await render(<TripRoamPanel trip="trip" viewer="me"/>);
+  await tap("Review Roam outings for this trip");
+  expect(getTripInvitableUsers).toHaveBeenCalledWith("trip");
+  expect(screen.getAllByText(/^(Include|Remove) /).map(node=>node.props.children)).toEqual(["Include @kim"]);
+  expect(screen.getByText(/Traveler, @kim, You · 0 of 3 confirmed/)).toBeTruthy();
 });
 
 it("does not open a superseded post or keep public sharing after a recap correction",async()=>{
@@ -638,7 +655,7 @@ describe("Changing travelers on a Roam draft", () => {
     consentCount:2, myConsent:true, currentState:null, wholePartyApproved:false,
     meetUntil:"2040-05-04T03:00:00Z", receipt:null};
   beforeEach(() => {
-    jest.mocked(getTripMembers).mockResolvedValue({ok:true,data:{members:[
+    jest.mocked(getTripInvitableUsers).mockResolvedValue({ok:true,data:{otherFollowers: [], groupMembers:[
       {id:"earlier",name:"Alex",handle:"alex",avatarUrl:null},
       {id:"incoming",name:"Sam",handle:"sam",avatarUrl:null},
     ]}});
@@ -936,7 +953,7 @@ describe("A party after someone withdrew", () => {
     meetUntil: "2040-06-01T12:00:00Z", receipt: { outcome: "pending" } };
   async function open(changes: Partial<TripPartyReview>) {
     jest.mocked(tripOutingPanel).mockResolvedValue({ choices: [], links: ["link"] });
-    jest.mocked(getTripMembers).mockResolvedValue({ ok: true, data: { members: [] } });
+    jest.mocked(getTripInvitableUsers).mockResolvedValue({ ok: true, data: { otherFollowers: [], groupMembers: [] } });
     jest.mocked(tripPartyAction).mockResolvedValue({ ...review, ...changes });
     await render(<TripRoamPanel trip="trip" viewer="me" />);
     await tap("Review Roam outings for this trip");
@@ -1108,7 +1125,7 @@ describe("a review whose approvals started again (D13-2)", () => {
   const note = /Approvals given before a Roam update no longer count\. Places are requested only when everyone in this group has confirmed\./;
   async function open(changes: object = {}, panel: object = { approveAgain: ["link"] }) {
     jest.mocked(tripOutingPanel).mockResolvedValue({ choices: [], links: ["link"], ...panel });
-    jest.mocked(getTripMembers).mockResolvedValue({ ok: true, data: { members: [] } });
+    jest.mocked(getTripInvitableUsers).mockResolvedValue({ ok: true, data: { otherFollowers: [], groupMembers: [] } });
     jest.mocked(tripPartyAction).mockReset().mockResolvedValue({ ...review, ...changes } as any);
     await render(<TripRoamPanel trip="trip" viewer="me" />);
     await tap("Review Roam outings for this trip");
@@ -1153,7 +1170,7 @@ describe("a trip whose coordinator changed", () => {
   const ended = /Your earlier approval ended because the trip’s coordinator, or their permission, changed/;
   async function open(changes: object = {}) {
     jest.mocked(tripOutingPanel).mockResolvedValue({ choices: [], links: ["link"] });
-    jest.mocked(getTripMembers).mockResolvedValue({ ok: true, data: { members: [{ id: "new", name: "Sam", handle: "sam_new", avatarUrl: null }] } });
+    jest.mocked(getTripInvitableUsers).mockResolvedValue({ ok: true, data: { otherFollowers: [], groupMembers: [{ id: "new", name: "Sam", handle: "sam_new", avatarUrl: null }] } });
     jest.mocked(tripPartyAction).mockReset().mockResolvedValue({ ...review, ...changes });
     await render(<TripRoamPanel trip="trip" viewer="me" />);
     await tap("Review Roam outings for this trip");

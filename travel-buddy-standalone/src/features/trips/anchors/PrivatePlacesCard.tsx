@@ -17,8 +17,8 @@
  *   It will not show a COUNT of anyone else's places.
  *   It will not draw an unreadable layer, or an unreadable grant list, as
  *     "none": both are named.
- *   It will not offer to grant while sharing is off — but it always offers to
- *     take a grant back.
+ *   It will not offer to grant while sharing is off, or to a member who came
+ *     without a name — but it always offers to take a grant back.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Pressable, Switch } from 'react-native';
@@ -39,7 +39,7 @@ export const OWN_PLACE_DETAIL = 'On the trip\'s plan, map and route, your crew s
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import { mayBeStored, writeFailureText, type ApiRead } from '../shared/tripApi.ts';
 import { fetchTripMapProjection, type ProjectionRead } from '../map/tripMapProjection.ts';
-import { getTripMembers, type FriendUser } from '../../../services/friends.ts';
+import { getTripMembers, type FriendUser } from '../../../services/friends.ts'; import { identityHandle, identityRealName, primaryIdentityText } from '../../../lib/displayIdentity.ts';
 import {
   privatePlacesOf, fetchAnchorShares, grantAnchorShare, revokeAnchorShare, sharesAfter, toggleAllowed,
   placeLabel, type PrivatePlace, type AnchorShares,
@@ -181,10 +181,10 @@ function AnchorSharePicker({
       </Text>
     );
   }
-  const current = shares.data;
-
+  const current = shares.data; const nameless = members.filter((m) => !identityRealName(m) && !identityHandle(m)).map((m) => m.id);
+  const allowedFor = (id: string) => { const may = toggleAllowed(current, id); return may === 'grant' && nameless.includes(id) ? 'unavailable' : may; }; // nobody is picked for a new share without a name
   const toggle = async (memberId: string) => {
-    const allowed = toggleAllowed(current, memberId);
+    const allowed = allowedFor(memberId);
     if (allowed === 'unavailable') return;
     setBusy(memberId);
     setFailure(null);
@@ -209,18 +209,18 @@ function AnchorSharePicker({
           </Text>
         )
       ) : null}
-      {members.length === 0 ? <Text style={s.detail}>Nobody else is on this trip yet.</Text> : null}
+      {members.length === 0 ? <Text style={s.detail}>Nobody else is on this trip yet.</Text> : nameless.length > 0 ? <Text style={s.detail} testID="anchor-share-nameless">{nameless.length === members.length ? "The names could not be loaded, so you can't share this place with anyone new right now. You can still stop sharing it." : "Someone here is shown without a name. You can't start sharing with them, but you can stop."}</Text> : null}
       {members.map((m) => {
         const on = current.memberIds.includes(m.id);
-        const allowed = toggleAllowed(current, m.id);
+        const allowed = allowedFor(m.id);
         return (
           <View key={m.id} style={s.memberRow}>
-            <Text style={[s.title, { flex: 1 }]}>{m.name || `@${m.handle}`}</Text>
+            <Text style={[s.title, { flex: 1 }]}>{primaryIdentityText(m)}</Text>
             <Switch
               value={on}
               disabled={busy !== null || allowed === 'unavailable'}
               onValueChange={() => { void toggle(m.id); }}
-              accessibilityLabel={on ? `Stop showing this place to ${m.name || m.handle}` : `Show this place to ${m.name || m.handle}`}
+              accessibilityLabel={on ? `Stop showing this place to ${m.name || m.handle || 'Traveler'}` : `Show this place to ${m.name || m.handle || 'Traveler'}`}
               testID={`anchor-share-toggle-${m.id}`}
             />
           </View>

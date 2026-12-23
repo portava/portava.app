@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react'; import { showAlert } from '../../../lib/showAlert.ts';
+import React, { useState, useEffect, useCallback } from 'react'; import { showAlert } from '../../../lib/showAlert.ts'; import { identityHandle, identityRealName, primaryIdentityText, secondaryIdentityText } from '../../../lib/displayIdentity.ts';
 import {
   View, Text, Pressable, Modal, StyleSheet, ActivityIndicator,
   ScrollView,
@@ -8,14 +8,10 @@ import {
   fetchTripPlanPermission, updateTripPlanPermission,
   type PlanEditPermission, type TripPlanPermissionResult,
 } from './tripPlan.ts';
-import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts';
+import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts'; import { getTripMembers, type FriendUser } from '../../../services/friends.ts';
 
-interface MemberRow {
-  id: string;
-  name: string;
-  handle: string;
-  avatarUrl: string | null;
-}
+type MemberRow = FriendUser;
+const hasName = (m: MemberRow) => Boolean(identityRealName(m) || identityHandle(m));
 
 const PERMISSION_OPTIONS: {
   value: PlanEditPermission;
@@ -59,7 +55,7 @@ export function TripPlanSettingsSheet({
   const [permission, setPermission] = useState<PlanEditPermission>('all_members');
   const [selectedEditors, setSelectedEditors] = useState<string[]>([]);
   const [members, setMembers] = useState<MemberRow[]>([]);
-  const [membersLoading, setMembersLoading] = useState(false);
+  const [membersLoading, setMembersLoading] = useState(false); const [membersFailed, setMembersFailed] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -77,22 +73,14 @@ export function TripPlanSettingsSheet({
   const loadMembers = useCallback(async () => {
     if (members.length > 0) return;
     setMembersLoading(true);
+    setMembersFailed(false);
     try {
-      const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
-      const { supabase } = await import('../../../lib/supabase');
-      const { data: refreshed } = await supabase.auth.refreshSession();
-      const session = refreshed?.session ?? (await supabase.auth.getSession()).data.session;
-      const token = session?.access_token;
-      if (!token) return;
-
-      const res = await fetch(`${apiBase}/api/trips/${tripId}/members`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) return;
-      const json = await res.json();
-      setMembers(json.members ?? []);
+      const res = await getTripMembers(tripId);
+      // A list that could not be read is not an empty trip.
+      if (res.ok && Array.isArray(res.data?.members)) setMembers(res.data.members);
+      else setMembersFailed(true);
     } catch {
-      // ignore
+      setMembersFailed(true);
     } finally {
       setMembersLoading(false);
     }
@@ -101,6 +89,8 @@ export function TripPlanSettingsSheet({
   useEffect(() => {
     if (visible) {
       load();
+    } else {
+      setMembers((prev) => (prev.some(hasName) ? prev : [])); // a list without any name is read again next time
     }
   }, [visible, load]);
 
@@ -109,6 +99,9 @@ export function TripPlanSettingsSheet({
       loadMembers();
     }
   }, [visible, permission, loadMembers]);
+
+  // Nobody is chosen without a name; taking an editor off always works.
+  const nameless = members.filter((m) => !hasName(m)).map((m) => m.id);
 
   const toggleEditor = (userId: string) => {
     setSelectedEditors((prev) =>
@@ -172,27 +165,40 @@ export function TripPlanSettingsSheet({
             {permission === 'specific_members' && (
               <View style={s.memberSection}>
                 <Text style={s.memberLabel}>Choose who can edit</Text>
+                {!membersLoading && !membersFailed && nameless.length > 0 ? (
+                  <Text style={s.optionDesc} testID="plan-editors-nameless">
+                    {nameless.length === members.length
+                      ? "The names could not be loaded, so you can't choose anyone new right now. You can still take someone off."
+                      : "Someone here is shown without a name. You can't choose them, but you can take them off."}
+                  </Text>
+                ) : null}
                 {membersLoading ? (
                   <ActivityIndicator color={color.signal} style={{ marginVertical: space.md }} />
+                ) : membersFailed ? (
+                  <Pressable accessibilityRole="button" onPress={() => { void loadMembers(); }} testID="plan-editors-unread">
+                    <Text style={s.noMembers}>The trip members could not be loaded. Tap to try again.</Text>
+                  </Pressable>
                 ) : members.length === 0 ? (
                   <Text style={s.noMembers}>No other members in this trip yet.</Text>
                 ) : (
                   members.map((m) => {
                     const selected = selectedEditors.includes(m.id);
+                    const closed = !selected && nameless.includes(m.id);
                     return (
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityState={{ selected: Boolean(selected) }}
+                        accessibilityState={{ selected: Boolean(selected), disabled: closed }}
+                        disabled={closed}
                         key={m.id}
-                        style={[s.memberRow, selected && s.memberRowActive]}
+                        style={[s.memberRow, selected && s.memberRowActive, closed && s.memberRowClosed]}
                         onPress={() => toggleEditor(m.id)}
                       >
                         <View style={s.memberAvatar}>
-                          <Text style={s.memberAvatarText}>{m.name.charAt(0).toUpperCase()}</Text>
+                          <Text style={s.memberAvatarText}>{primaryIdentityText(m).replace(/^@/, '').charAt(0).toUpperCase()}</Text>
                         </View>
                         <View style={s.memberInfo}>
-                          <Text style={s.memberName}>{m.name}</Text>
-                          <Text style={s.memberHandle}>@{m.handle}</Text>
+                          <Text style={s.memberName}>{primaryIdentityText(m)}</Text>
+                          {secondaryIdentityText(m) ? <Text style={s.memberHandle}>{secondaryIdentityText(m)}</Text> : null}
                         </View>
                         {selected && <CheckCircle2 size={16} color={color.deep} />}
                       </Pressable>
@@ -260,6 +266,7 @@ const s = StyleSheet.create({
     backgroundColor: color.paperRaised,
   },
   memberRowActive: { borderColor: color.deep, backgroundColor: '#EEF4FF' },
+  memberRowClosed: { opacity: 0.6 },
   memberAvatar: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center' },
   memberAvatarText: { ...t.small, color: '#fff', fontWeight: '700' },
   memberInfo: { flex: 1 },

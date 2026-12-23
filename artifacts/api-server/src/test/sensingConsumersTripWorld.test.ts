@@ -97,7 +97,7 @@ describe("S83 — the projection carries all five named parts", () => {
       switch (table) {
         case "trip_members":
           // Serves both resolveUserTrips (trip_id/role) and the crew read.
-          return { data: [{ trip_id: TRIP, role: "owner", status: "accepted", profiles: { handle: "ana" } }], error: null };
+          return { data: [{ trip_id: TRIP, user_id: USER, role: "owner", status: "accepted", profiles: { handle: "ana" } }], error: null };
         case "trips":
           return { data: [TRIP_ROW], error: null };
         case "trip_plan_items":
@@ -145,7 +145,7 @@ describe("S83 — the projection carries all five named parts", () => {
     const closed = closeExperienceSession(opened.envelope, USER, { outcome: "better" }, NOW_MS - 60 * 1000);
     assert.ok(closed.ok);
     const sc = stubClient((table) => {
-      if (table === "trip_members") return { data: [{ trip_id: TRIP, role: "owner", status: "accepted", profiles: { handle: "ana" } }], error: null };
+      if (table === "trip_members") return { data: [{ trip_id: TRIP, user_id: USER, role: "owner", status: "accepted", profiles: { handle: "ana" } }], error: null };
       if (table === "trips") return { data: [TRIP_ROW], error: null };
       if (table === "trip_plan_items") return { data: [], error: null };
       if (table === "canonical_events") {

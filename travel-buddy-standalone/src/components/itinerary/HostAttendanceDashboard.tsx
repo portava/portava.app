@@ -9,7 +9,7 @@ import {
   ActivityIndicator, Alert,
 } from 'react-native';
 import { X, Users, CheckCircle2, Clock, XCircle, ChevronDown } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { primaryIdentityText, secondaryIdentityText } from '../../lib/displayIdentity.ts';
 import {
   getAttendance, overrideAttendance,
   type AttendanceData, type AttendeeStatus, type AttendanceStatus,
@@ -53,7 +53,7 @@ function AttendeeRow({
   const handleOverride = (newStatus: AttendanceStatus) => {
     Alert.alert(
       'Override attendance',
-      `Set ${attendee.name || attendee.handle} to "${STATUS_CONFIG[newStatus].label}"?`,
+      `Set ${primaryIdentityText(attendee)} to "${STATUS_CONFIG[newStatus].label}"?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -78,8 +78,8 @@ function AttendeeRow({
   return (
     <View style={ar.wrap}>
       <View style={ar.left}>
-        <Text style={ar.name}>{attendee.name || attendee.handle}</Text>
-        <Text style={ar.handle}>@{attendee.handle}</Text>
+        <Text style={ar.name}>{primaryIdentityText(attendee)}</Text>
+        {secondaryIdentityText(attendee) ? <Text style={ar.handle}>{secondaryIdentityText(attendee)}</Text> : null}
         {attendee.checkedInAt && (
           <Text style={ar.time}>
             {new Date(attendee.checkedInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}

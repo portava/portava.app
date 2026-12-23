@@ -18,8 +18,8 @@ export interface FriendUser {
   handle: string;
   name: string;
   avatarUrl: string | null;
-  followsYou?: boolean;
-  youFollow?: boolean;
+  followsYou?: boolean | null; // null: not known, or a member across a block
+  youFollow?: boolean | null;
   /** True when the user holds verified traveler status. */
   verified?: boolean;
 }

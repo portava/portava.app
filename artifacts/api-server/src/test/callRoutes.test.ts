@@ -987,6 +987,35 @@ describe("group crew rooms", () => {
     assert.equal(denied.status, 403);
     assert.equal(denied.body.reason, "not_crew_member");
   });
+
+  it("a crew room stays open across a block, and then names nobody across it; unread blocks name only the viewer", async () => {
+    const THIRD = "aabbccdd-1001-2002-3003-aabbccdd1003", ids = [CALLER_ID, CALLEE_ID, THIRD];
+    const rows = (blocks: Array<{ blocker_id: string; blocked_id: string }>, down = false) => {
+      const w = world({ fail: (op) => down && op.table === "blocks" });
+      w.tables.profiles = ids.map((id) => ({ id, username: `u${id.slice(-1)}`, display_name: `D${id.slice(-1)}`, avatar_url: `p${id.slice(-1)}`, account_status: "active" }));
+      w.tables.profile_privacy_settings = ids.map((user_id) => ({ user_id, show_real_name: true }));
+      w.tables.blocks = blocks;
+      _setTestClient({ ...makeFakeAuthClient(), from: (t: string) => w.sc.from(t) } as any, true);
+    };
+    const named = (id: string) => [`D${id.slice(-1)}`, `u${id.slice(-1)}`, `p${id.slice(-1)}`], bare = [null, null, null];
+    rows([]);
+    const { body: { session: { id } } } = await req("POST", "/api/calls", groupStartBody); // CALLER_ID starts it
+    await req("POST", `/api/calls/${id}/join`, {}, CALLEE_TOKEN);
+    (await store.getParticipants(id)).push({ callId: id, userId: THIRD, role: "participant", status: "joined", invitedAt: "", joinedAt: null, leftAt: null } as CallParticipant);
+    const seen = async () => {
+      const [room, active] = [await req("GET", `/api/calls/${id}`, undefined, CALLEE_TOKEN), await req("GET", "/api/calls/active", undefined, CALLEE_TOKEN)];
+      assert.deepEqual([room.status, active.status, active.body.caller?.id], [200, 200, CALLER_ID], JSON.stringify([room.body, active.body]));
+      const who = (p: any) => [p.name, p.handle, p.avatarUrl];
+      return { room: ids.map((x) => who(room.body.participants.find((p: any) => p.userId === x))), starter: who(active.body.caller) };
+    };
+    assert.deepEqual(await seen(), { room: ids.map(named), starter: named(CALLER_ID) }, "control: no block");
+    for (const [blocker_id, blocked_id] of [[CALLER_ID, CALLEE_ID], [CALLEE_ID, CALLER_ID]] as const) {
+      rows([{ blocker_id, blocked_id }]);
+      assert.deepEqual(await seen(), { room: [bare, named(CALLEE_ID), named(THIRD)], starter: bare });
+    }
+    rows([], true);
+    assert.deepEqual(await seen(), { room: [bare, named(CALLEE_ID), bare], starter: bare });
+  });
 });
 
 // ── Crew-call start announcement (system message + single notification) ─────

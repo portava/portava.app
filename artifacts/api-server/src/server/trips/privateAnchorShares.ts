@@ -14,7 +14,7 @@
  *   - sharing is ON (`trip_private_anchor_sharing_enabled`, read three-valued —
  *     an unreadable flag is `unread`, never a silent "off");
  *   - the grant's owner is still the item's creator (checked per row by the
- *     pure rule) and still an accepted member of the trip;
+ *     pure rule), still an accepted member, and in no block with the viewer, either way (kept: it counts again after the block);
  *   - the grantee — the viewer — is still an accepted member of the trip;
  *   - the item is live and private (checked per row by the pure rule).
  * The rows that stop meeting this are also DELETED where the change happens
@@ -23,7 +23,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { isAbsentTableError } from "../../lib/absentTableError.js";
+import { isAbsentTableError } from "../../lib/absentTableError.js"; import { isExcluded, readBlockExclusions } from "../../lib/exclusionSet.js";
 import {
   anchorsVisibleTo, ownerOnlyAccess, canSeePlanItemLocation, planScopeAdmitsCrew, type AnchorGrantRead, type PlanItemAccess, type PlanRowLike,
 } from "../../domain/trips/policies/privateAnchorAccess.js";
@@ -126,8 +126,8 @@ async function anchorAccessFor(sc: SupabaseClient, tripId: string, viewerId: str
   const accepted = await readAcceptedTripMembers(sc, tripId);
   if (!accepted) return ownerOnlyAccess(viewerId, "unread", "trip membership could not be read");
   if (!accepted.has(viewerId)) return ownerOnlyAccess(viewerId);
-  const grants = new Map<string, string>();
-  for (const row of rows) if (accepted.has(row.owner_id)) grants.set(row.plan_item_id, row.owner_id);
+  const blocks = await readBlockExclusions(sc, viewerId, { among: [...new Set(rows.map((row) => row.owner_id).filter((id) => accepted.has(id)))] }); if (!blocks.ok) return ownerOnlyAccess(viewerId, "unread", "private-place shares could not be checked"); const grants = new Map<string, string>();
+  for (const row of rows) if (accepted.has(row.owner_id) && !isExcluded(blocks, row.owner_id)) grants.set(row.plan_item_id, row.owner_id);
   return { viewerId, status: "ok", grants };
 }
 

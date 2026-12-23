@@ -333,7 +333,7 @@ export interface TripWorldContext {
   opportunities: SurfaceProjection[] | undefined;
   disruptions: TripDisruption[];
   sessions: TripSessionState[];
-  crew: string[];
+  crew: string[]; /** Members whose handle is withheld from this viewer (a block). Only set when there is one. */ crewUnnamed?: number;
   /** Parts whose source could not answer. Said out loud, never dropped. */
   unavailable: TripWorldPart[];
 }
@@ -467,14 +467,14 @@ export async function buildTripWorldContext(
     // ── 5. crew context ──────────────────────────────────────────────────────
     // Handles only. No location, no status, no last-seen: who is on the trip,
     // which is what "crew context" means here and all it may mean.
-    let crew: string[] = [];
+    let crew: string[] = [], crewUnnamed = 0;
     const handles = await buildTripCompassCrewHandlesProjection(sc, trip.id, userId, { now });
     if (!handles.ok || !acceptTripProjection(handles.projection, {
       acceptedSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, metric: "TripCompassCrewHandlesProjection",
     }).accepted) {
       unavailable.push("crew");
     } else {
-      crew = handles.projection.handles.map((handle) => `@${handle}`);
+      crew = handles.projection.handles.map((handle) => `@${handle}`); crewUnnamed = handles.projection.withheldCount ?? 0;
     }
 
     return {
@@ -485,7 +485,7 @@ export async function buildTripWorldContext(
       opportunities,
       disruptions,
       sessions,
-      crew,
+      crew, ...(crewUnnamed > 0 ? { crewUnnamed } : {}),
       unavailable,
     };
   } catch {
@@ -550,8 +550,8 @@ export function formatTripWorldContextLines(ctx: TripWorldContext): string[] {
   }
 
   if (unavailable.has("crew")) lines.push("Crew: could not be read");
-  else if (ctx.crew.length === 0) lines.push("Crew: travelling solo, or no accepted members");
-  else lines.push(`Crew: ${ctx.crew.join(", ")}`);
+  else if (ctx.crew.length === 0 && !ctx.crewUnnamed) lines.push("Crew: travelling solo, or no accepted members");
+  else lines.push(`Crew: ${[...ctx.crew, ...(ctx.crewUnnamed ? [`${ctx.crewUnnamed}${ctx.crew.length > 0 ? " more" : ""} without a name to show`] : [])].join(", ")}`);
 
   return lines;
 }

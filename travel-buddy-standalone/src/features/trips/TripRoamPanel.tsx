@@ -4,7 +4,7 @@ import { HoldNotice, lapsedHold, partyState } from "../roam/HoldNotice.tsx";
 import React, { useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { uuid } from "expo-modules-core";
-import { getTripMembers, type FriendUser } from "../../services/friends.ts";
+import { getTripInvitableUsers, type FriendUser } from "../../services/friends.ts"; import { primaryIdentityText } from "../../lib/displayIdentity.ts";
 import {
   delegateTripOuting,
   dispatchTripRoam,
@@ -88,7 +88,7 @@ export function TripRoamPanel({
       if (!isCurrent()) return;
       const [panel, crew] = await Promise.all([
         tripOutingPanel(trip),
-        getTripMembers(trip),
+        getTripInvitableUsers(trip), // its groupMembers leave out everybody across a block, whom roam_trip_scope refuses
       ]);
       if (!isCurrent()) return;
       if (!crew.ok || !crew.data)
@@ -97,7 +97,7 @@ export function TripRoamPanel({
         panel.links.map((link) => tripPartyAction(link, { action: "read" })),
       );
       if (!isCurrent()) return;
-      const roster = new Set([viewer, ...crew.data.members.map(member => member.id)]);
+      const roster = new Set([viewer, ...crew.data.groupMembers.map(member => member.id)]);
       setSelected(previous => previous.filter(member => roster.has(member)));
       // Retry an uncertain proposal under its original ID. Only a complete
       // owner refresh can retire an already acknowledged review.
@@ -109,7 +109,7 @@ export function TripRoamPanel({
         intent.current = { key: "", id: "", observed: false };
       }
       setChoices(panel.choices);
-      setMembers(crew.data.members);
+      setMembers(crew.data.groupMembers);
       setLinks(reviews);
       setAgain(Array.isArray(panel.approveAgain) ? panel.approveAgain : []);
       if (terms && reviewLink) {
@@ -150,7 +150,7 @@ export function TripRoamPanel({
     }
   }
   function travelerName(id: string) {
-    return id === viewer ? "You" : members.find((m) => m.id === id)?.name ?? "Traveler";
+    return id === viewer ? "You" : primaryIdentityText(members.find((m) => m.id === id));
   }
   function coordinatorName(c: { id: string; handle: string | null }) {
     if (c.id === viewer) return "You";
@@ -196,7 +196,7 @@ export function TripRoamPanel({
             .map((m) => (
               <Button
                 key={m.id}
-                label={`${selected.includes(m.id) ? "Remove" : "Include"} ${m.name}`}
+                label={`${selected.includes(m.id) ? "Remove" : "Include"} ${travelerName(m.id)}`}
                 disabled={busy}
                 run={() => {
                   reviewChange(null);
@@ -288,11 +288,7 @@ export function TripRoamPanel({
           </Text>
           <Text>
             {l.attendees
-              .map(
-                (id) =>
-                  members.find((m) => m.id === id)?.name ??
-                  (id === viewer ? "You" : "Traveler"),
-              )
+              .map(travelerName)
               .join(", ")}{" "}
             · {l.consentCount} of {l.attendees.length} confirmed.
           </Text>

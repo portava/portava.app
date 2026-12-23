@@ -1523,7 +1523,7 @@ router.get("/passport/:userId/projection", async (req, res) => {
     const targetId = await resolveProjectionUserId(sc, req.params.userId);
     if (!targetId) { sendError(res, "not_found", "User not found"); return; }
     const viewerId = await currentViewerId(sc, req); // D32-1: it says where somebody is now
-    const projection = await buildPassportProjection(sc, targetId, viewerId);
+    const projection = withoutUnavailableIdentity(await buildPassportProjection(sc, targetId, viewerId, viewerId ? {} : { resolveViewerContext: signedOutContext }));
     if (!projection) { sendError(res, "not_found", "User not found"); return; }
 
     const cache = buildProjectionCachePolicy(projection);
@@ -2087,3 +2087,24 @@ async function currentViewerId(sc: any, req: any): Promise<string | null> {
   return answer.data.user?.id ?? null;
 }
 import { AccountStatusUnavailableError, authServiceDidNotAnswer, getGatedUser } from "../lib/accountStateGate.js";
+
+/**
+ * GET /users/:userId says of a deactivated, deleted or banned account only that
+ * it is unavailable, and the passport names nobody either. Only this route: the
+ * same card is the header of a chat that exists already, which keeps its name.
+ */
+function withoutUnavailableIdentity<P extends Awaited<ReturnType<typeof buildPassportProjection>>>(projection: P): P {
+  if (projection?.restricted?.reason !== "account_unavailable") return projection;
+  return { ...projection, identity: { ...projection.identity, name: null, handle: null, avatarUrl: null, coverUrl: null } };
+}
+
+/** The relationship engine is not asked for somebody who is not signed in, so the state of the account is read here, with the engine's rule. Unread is an error, not "available". */
+async function signedOutContext(sc: SupabaseClient, ownerId: string, viewerId: string | null): ReturnType<typeof resolvePassportViewerContext> {
+  const resolution = await resolvePassportViewerContext(sc, ownerId, viewerId);
+  const { data, error } = await sc.from("user_account_states").select("state, expires_at").eq("user_id", ownerId).in("state", ["deleted", "deactivated", "banned"]);
+  if (error || !Array.isArray(data)) throw new Error(`Account state read failed: ${error?.message ?? "no rows"}`);
+  if (!data.some((r) => r.state !== "banned" || isRestrictionRowInForce(r.expires_at, Date.now()))) return resolution;
+  return { ...resolution, permissions: { ...resolution.permissions, relationshipLabel: "unavailable", isUnavailable: true, canViewProfile: false, canFollow: false } };
+}
+import { isRestrictionRowInForce } from "../lib/accountStateGate.js";
+import type { SupabaseClient } from "@supabase/supabase-js";

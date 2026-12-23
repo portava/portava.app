@@ -576,6 +576,26 @@
       "fingerprint": "16ab14210572f416",
       "closedBy": "refuses",
       "why": "Answers { ok: false, reason: 'error' }. The one route that calls it sends db_error on the first read and on the recheck before the response, so no card body from a possibly blocked sender is returned."
+    },
+    {
+      "key": "routes/memories.ts::notifyTagged::catch#1",
+      "kind": "catch",
+      "reads": [
+        "identityWithheldAcrossBlocks"
+      ],
+      "fingerprint": "c221bddc605a47b5",
+      "closedBy": "denies",
+      "why": "The read comes before the push is worded, so a throw sends no push and names nobody (it is logged). The helper itself never throws: blocks it cannot read come back as 'withhold everybody', and the push then says 'Someone'."
+    },
+    {
+      "key": "routes/trips.ts::post /trips/:tripId/decline-invite::catch#1",
+      "kind": "catch",
+      "reads": [
+        "identityWithheldAcrossBlocks"
+      ],
+      "fingerprint": "88234e4338bb9bde",
+      "closedBy": "denies",
+      "why": "The read comes before the push to the trip owner is worded, so a throw sends no push and names nobody; the decline itself was already answered from committed state. The helper itself never throws: unread blocks come back as 'withhold everybody', and the push then says 'Someone'."
     }
   ]
 }

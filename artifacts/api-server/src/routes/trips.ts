@@ -41,7 +41,7 @@ import { placelessAward, TRIP_CREATION_STAMP_LOCATION_TEXT } from "../services/p
 import { buildConsumerProjection } from "../services/passport/PassportConsumerProjections.js";
 import { nameVisibilitySet, sanitizeIdentity, nameVisibleFor } from "../lib/publicIdentity";
 import { truncateDisplayName } from "../lib/displayName.js";
-import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
+import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { storedMediaRef } from "../lib/storedMediaRef.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import {tripContinuity} from './tripContinuity.js'; import {tripLeave} from './tripLeave.js';
 import { tripGroupReviews } from "../lib/masterRanking/groupReview.js";
 import { publishSession, readSessionEditor } from "../lib/masterRanking/publish.js";
@@ -484,7 +484,7 @@ router.post("/trips", async (req, res) => {
  * GET /trips/:tripId/members  — list accepted trip members (for invite picker)
  * ===========================================================================
  * Returns profiles of all accepted members (role = owner|member), excluding
- * the caller. Caller must be an accepted trip member themselves.
+ * the caller. Caller must be an accepted trip member themselves. Across a block the row stays, without handle, name and photo.
  */
 router.get("/trips/:tripId/members", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -505,8 +505,7 @@ router.get("/trips/:tripId/members", async (req, res) => {
     .select("user_id, role, status")
     .eq("trip_id", tripId)
     .in("role", ["owner", "co_host", "member", "viewer", "invited"]);
-
-  if (rowsErr) { sendError(res, "db_error", rowsErr.message); return; }
+  const { data: trip, error: tripErr } = await sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(); if (rowsErr ?? tripErr) { sendError(res, "db_error", (rowsErr ?? tripErr)!.message); return; }
 
   const memberIds = (rows ?? [])
     .filter(r => r.role !== "invited" && isAcceptedStatus(r))
@@ -518,33 +517,34 @@ router.get("/trips/:tripId/members", async (req, res) => {
     .map((r: any) => r.user_id as string)
     .filter((id) => id !== user.id);
 
-  const allIds = [...memberIds, ...invitedIds];
+  const allIds = [...memberIds, ...invitedIds]; const ownerId = (trip?.owner_id as string | null | undefined) ?? null; const across = await identityWithheldAcrossBlocks(sc, user.id, [...allIds, ownerId]);
+  if (!across.unreadable && across.withhold(ownerId)) { sendError(res, "not_found", "Trip not found"); return; } if (across.unreadable) req.log.warn({ tripId }, "trips/members: blocks unreadable — nobody else is named"); // a block with the owner: what canViewTrip answers for the trip itself
   if (allIds.length === 0) { res.status(200).json({ members: [], invited: [] }); return; }
 
-  const [{ data: profiles, error: profErr }, { data: theyFollowMe }, { data: iFollowThem }] = await Promise.all([
+  const [{ data: profiles, error: profErr }, { data: theyFollowMe, error: theyFollowErr }, { data: iFollowThem, error: iFollowErr }] = await Promise.all([
     sc.from("profiles").select("id, handle, name, avatar_url").in("id", allIds),
     sc.from("user_follows").select("follower_id").eq("following_id", user.id).in("follower_id", allIds),
     sc.from("user_follows").select("following_id").eq("follower_id", user.id).in("following_id", allIds),
   ]);
 
   if (profErr) { sendError(res, "db_error", profErr.message); return; }
-
+  if (theyFollowErr ?? iFollowErr) req.log.warn({ err: theyFollowErr ?? iFollowErr, tripId }, "trips/members: a follow read failed — that flag is null (not known), never false");
   const allowedNames = await nameVisibilitySet(sc, allIds);
   const profileMap: Record<string, any> = {};
   for (const p of profiles ?? []) profileMap[(p as any).id] = sanitizeIdentity(p as any, allowedNames, user.id);
-
-  const followsYouSet = new Set<string>((theyFollowMe ?? []).map((r: any) => r.follower_id as string));
-  const youFollowSet = new Set<string>((iFollowThem ?? []).map((r: any) => r.following_id as string));
+  // null = not known, as GET /me/followers answers it; also for a member across a block.
+  const followsYouSet = theyFollowErr ? null : new Set<string>((theyFollowMe ?? []).map((r: any) => r.follower_id as string));
+  const youFollowSet = iFollowErr ? null : new Set<string>((iFollowThem ?? []).map((r: any) => r.following_id as string));
 
   const toUser = (id: string) => {
-    const p = profileMap[id];
+    const p = across.withhold(id) ? null : profileMap[id];
     return {
       id,
       handle: (p?.handle as string) ?? "",
       name: (p?.name as string) ?? "",
       avatarUrl: (p?.avatar_url as string | null) ?? null,
-      followsYou: followsYouSet.has(id),
-      youFollow: youFollowSet.has(id),
+      followsYou: across.withhold(id) ? null : followsYouSet?.has(id) ?? null,
+      youFollow: across.withhold(id) ? null : youFollowSet?.has(id) ?? null,
     };
   };
 
@@ -606,7 +606,7 @@ router.get("/trips/:tripId/members/:userId/passport", async (req, res) => {
   try {
     const projection = await buildConsumerProjection(sc, "trips", userId, user.id);
     if (!projection) { sendError(res, "not_found", "User not found"); return; }
-    res.status(200).json({ passport: projection });
+    res.status(200).json({ passport: projection.restricted ? { ...projection, identity: { ...projection.identity, name: null, handle: null, avatarUrl: null } } : projection }); // the crew list names nobody across a block
   } catch (e: any) {
     req.log.error({ err: e }, "trip member passport projection failed");
     sendError(res, "db_error", e?.message ?? "Projection failed");
@@ -1489,8 +1489,8 @@ router.post("/trips/:tripId/decline-invite", async (req, res) => {
       const ownerId = (tripRow as any)?.owner_id as string | undefined;
       if (ownerId !== host || ownerId === user.id) return;
       const { data: ownerRow } = await sc2.from("profiles").select("expo_push_token").eq("id", ownerId).maybeSingle();
-      const declinerNameAllowed = await nameVisibleFor(sc2, user.id);
-      const declinerName = truncateDisplayName(declinerNameAllowed
+      const declinerNameAllowed = await nameVisibleFor(sc2, user.id); const across = await identityWithheldAcrossBlocks(sc2, ownerId, [user.id]); // across a block the owner hears that someone declined, not who
+      const declinerName = across.withhold(user.id) ? "Someone" : truncateDisplayName(declinerNameAllowed
         ? ((declinerRow as any)?.display_name ?? ((declinerRow as any)?.handle ? `@${(declinerRow as any).handle}` : "Someone"))
         : ((declinerRow as any)?.handle ? `@${(declinerRow as any).handle}` : "Someone"));
       await sendTripPush(sc2, { userId: ownerId, tokens: [(ownerRow as any)?.expo_push_token] }, {

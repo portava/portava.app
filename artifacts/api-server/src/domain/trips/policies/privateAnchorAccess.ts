@@ -144,7 +144,7 @@ export const WITHHELD_LOCATION_FIELDS = [
 /**
  * What one viewer may see on one trip, as read. `grants` maps a granted item id
  * to the owner the grant was made by; it holds only grants that are VALID now
- * (sharing on, the owner and the viewer both accepted members). `unread`: some
+ * (sharing on, the owner and the viewer both accepted members and in no block). `unread`: some
  * input could not be read, so `grants` is empty and every private item of
  * another member is withheld — the safe answer, and named.
  */

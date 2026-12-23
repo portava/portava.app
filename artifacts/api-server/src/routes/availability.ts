@@ -386,8 +386,8 @@ export async function sendAvailabilityNudges(
     .in("role", ["owner", "member"]).eq("status", "accepted")
     .neq("user_id", senderId); if (memberErr) { log.warn({ err: memberErr, tripId }, "availability nudges: recipients unreadable — none sent"); return; }
 
-  const recipientIds = (memberRows ?? []).map((r: any) => r.user_id as string);
-  if (recipientIds.length === 0) return;
+  const crewIds = (memberRows ?? []).map((r: any) => r.user_id as string); const across = await identityWithheldAcrossBlocks(sc, senderId, crewIds); if (across.unreadable) log.warn({ tripId }, "availability nudges: blocks unreadable — none sent");
+  const recipientIds = crewIds.filter((id) => !across.withhold(id)); if (recipientIds.length === 0) return; // a nudge names the sender and says when they are free; the availability list withholds both across a block
 
   // Fetch existing trip availability for all recipients so we can skip those
   // who already have any of the free dates in their own open_days.
@@ -573,8 +573,8 @@ router.get("/me/availability-nudges", async (req, res) => {
     nameVisibilitySet(sc, senderIds),
   ]); if (pErr || tErr) { req.log.error({ err: pErr ?? tErr }, "availability nudges: enrichment unreadable"); sendError(res, "degraded_unavailable", "Nudges could not be read. Please try again."); return; }
 
-  const profileMap: Record<string, any> = {};
-  for (const p of profiles ?? []) profileMap[(p as any).id] = p;
+  const profileMap: Record<string, any> = {}; const across = await identityWithheldAcrossBlocks(sc, user.id, senderIds);
+  for (const p of profiles ?? []) if (!across.withhold((p as any).id)) profileMap[(p as any).id] = p;
 
   const tripMap: Record<string, any> = {};
   for (const t of trips ?? []) tripMap[(t as any).id] = t;

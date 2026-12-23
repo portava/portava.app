@@ -48,7 +48,7 @@ import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import mapProjectionRouter from "../server/trips/readRoutes/tripMapProjection.js";
-import anchorSharesRouter from "../routes/tripAnchorShares.js";
+import anchorSharesRouter from "../routes/tripAnchorShares.js"; import { planItemAccessFor } from "../server/trips/privateAnchorShares.js";
 import {
   anchorsVisibleTo,
   ownsShareableAnchor,
@@ -256,6 +256,35 @@ describe("B. GET /trips/:tripId/map-projection serves a private anchor to its ow
     assert.deepEqual(anchorIds(cleo.body), []);
   });
 
+  for (const [who, row] of [
+    ["Ana blocked Ben", { blocker_id: ANA, blocked_id: BEN }],
+    ["Ben blocked Ana", { blocker_id: BEN, blocked_id: ANA }],
+  ] as const) {
+    it(`B7. ${who} after the grant: Ben does not see the place, Cleo and Ana still do, the grant is kept and counts again after the block`, async () => {
+      const both = { ...SHARING_ON, trip_private_anchor_shares: [grant(BEN), grant(CLEO)] };
+      const c = use(store({ ...both, blocks: [row] }));
+      const ben = await projection(BEN);
+      assert.equal(ben.status, 200, JSON.stringify(ben.body));
+      assert.deepEqual(anchorIds(ben.body), []);
+      assert.ok(!JSON.stringify(ben.body).includes(HOTEL), "the place appears nowhere in the answer");
+      const [seen] = withholdPrivatePlanItems([planItem(HOTEL, ANA, true)], await planItemAccessFor(c as never, TRIP, BEN));
+      assert.deepEqual([seen?.lat ?? null, seen?.lng ?? null], [null, null], "nor in the plan");
+      assert.deepEqual(anchorIds((await projection(CLEO)).body), [HOTEL]);
+      assert.deepEqual(anchorIds((await projection(ANA)).body), [HOTEL]);
+      assert.equal(shares(c).length, 2, "nothing is deleted");
+      use(store(both));
+      assert.deepEqual(anchorIds((await projection(BEN)).body), [HOTEL], "CONTROL: without the block the same grant shows it");
+    });
+  }
+
+  it("B8. while the blocks cannot be read a granted place is `unread`, never shown and never 'nothing here'; somebody without a grant is not affected", async () => {
+    use(store({ ...SHARING_ON, trip_private_anchor_shares: [grant(BEN)] }), { errors: { blocks: { message: "connection reset", code: "08006" } } });
+    const ben = await projection(BEN);
+    assert.equal(ben.body.privateAnchors.status, "unread", JSON.stringify(ben.body.privateAnchors));
+    assert.ok(!JSON.stringify(ben.body).includes(HOTEL));
+    assert.deepEqual(anchorIds((await projection(CLEO)).body), []);
+  });
+
   it("B4. THE POINT: with sharing OFF a stored grant is ignored — owner-only", async () => {
     use(store({ trip_private_anchor_shares: [grant(BEN)] }));
     const r = await projection(BEN);
@@ -337,6 +366,38 @@ describe("C. the grant endpoints answer to the anchor's owner only", () => {
     const outsider = await call(harness.base, "POST", path, STRANGER, { memberId: BEN });
     assert.equal(outsider.status, 403, JSON.stringify(outsider.body));
     assert.equal(shares(c).length, 0);
+  });
+
+  for (const [who, row] of [
+    ["Ana blocked Ben", { blocker_id: ANA, blocked_id: BEN }],
+    ["Ben blocked Ana", { blocker_id: BEN, blocked_id: ANA }],
+  ] as const) {
+    it(`C10. ${who}: no new grant to Ben, a third person still gets one, and an earlier grant can be taken back`, async () => {
+      const c = use(store({ ...SHARING_ON, blocks: [row] }));
+      const refused = await call(harness.base, "POST", path, ANA, { memberId: BEN });
+      assert.equal(refused.status, 403, JSON.stringify(refused.body));
+      assert.doesNotMatch(JSON.stringify(refused.body), /block/i, "the answer does not say why");
+      assert.deepEqual(shares(c), []);
+      const third = await call(harness.base, "POST", path, ANA, { memberId: CLEO });
+      assert.equal(third.status, 201, JSON.stringify(third.body));
+
+      const held = use(store({ ...SHARING_ON, blocks: [row], trip_private_anchor_shares: [grant(BEN)] }));
+      const back = await call(harness.base, "DELETE", `${path}/${BEN}`, ANA);
+      assert.equal(back.status, 200, JSON.stringify(back.body));
+      assert.deepEqual(shares(held), []);
+    });
+  }
+
+  it("C11. while the blocks cannot be read nobody is granted anything (503), and taking back still works", async () => {
+    const errors = { blocks: { message: "connection reset", code: "08006" } };
+    const c = use(store(SHARING_ON), { errors });
+    const r = await call(harness.base, "POST", path, ANA, { memberId: BEN });
+    assert.equal(r.status, 503, JSON.stringify(r.body));
+    assert.deepEqual(shares(c), []);
+    const held = use(store({ ...SHARING_ON, trip_private_anchor_shares: [grant(BEN)] }), { errors });
+    const back = await call(harness.base, "DELETE", `${path}/${BEN}`, ANA);
+    assert.equal(back.status, 200, JSON.stringify(back.body));
+    assert.deepEqual(shares(held), []);
   });
 
   it("C8. an unreadable grant list is 503 on the owner's list, never 'shared with nobody'", async () => {

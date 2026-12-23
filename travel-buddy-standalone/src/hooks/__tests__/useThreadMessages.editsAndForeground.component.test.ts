@@ -128,6 +128,25 @@ describe('useThreadMessages — edits reach the recipient (TEL-F07)', () => {
   });
 });
 
+it('a poll after a block takes the name off the screen and out of the saved copy, with nothing edited', async () => {
+  Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
+  const named = { ...M('m-1', 'hi'), senderHandle: 'ben_r', senderName: 'Ben', senderAvatarUrl: 'https://x/ben.jpg' };
+  const quoting = { ...M('m-2', 'yes'), senderId: 'u-3', senderHandle: 'cleo', senderName: 'Cleo', senderAvatarUrl: null, replyToId: 'm-1', replyToBody: 'hi', replyToSenderName: 'Ben' };
+  mockGetThreadMessages.mockResolvedValueOnce({ ok: true, data: { messages: [named, quoting] } });
+  const { result } = await renderHook(() => useThreadMessages('t-1'));
+  await waitFor(() => expect(result.current.messages).toHaveLength(2));
+  const shown = (id: string) => result.current.messages.find((m) => m.id === id);
+  mockSnapshotCache.save.mockClear();
+  mockGetThreadMessages.mockResolvedValueOnce({ ok: true, data: { messages: [
+    { ...named, senderHandle: null, senderName: null, senderAvatarUrl: null }, { ...quoting, replyToSenderName: null },
+  ] } });
+  await act(async () => { for (const l of realtimeListeners) l({ type: 'message.updated', threadId: 't-1', ts: 'x' }); });
+  await waitFor(() => expect(shown('m-1')).toMatchObject({ body: 'hi', senderHandle: null, senderName: null, senderAvatarUrl: null }));
+  expect(shown('m-2')).toMatchObject({ senderName: 'Cleo', replyToSenderName: null });
+  expect(mockSnapshotCache.save).toHaveBeenCalled();
+  expect(JSON.stringify(mockSnapshotCache.save.mock.calls)).not.toMatch(/Ben|ben_r|ben\.jpg/);
+});
+
 it('a late older poll cannot undo a newer edited message', async () => {
   Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
   mockGetThreadMessages.mockResolvedValueOnce({ok:true,data:{messages:[M('m-1','before')]}});

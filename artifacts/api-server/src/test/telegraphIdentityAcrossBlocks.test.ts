@@ -20,7 +20,7 @@ import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
 import { _setTestClient } from "../lib/http.js";
-import messagingRouter from "../routes/messaging.js";
+import messagingRouter from "../routes/messaging.js"; import groupChatRouter from "../routes/groupChat.js";
 import { identityWithheldAcrossBlocks, IDENTITY_BLOCK_CHUNK } from "../services/telegraph/identityAcrossBlocks.js";
 import { makeFakeClient, startRouter, call, resetFakeIds, type InjectedError, type RouterHarness } from "./telegraphCertificationHarness.js";
 
@@ -199,6 +199,119 @@ describe("§45d.3 — GET /threads/:threadId/messages: no sender identity across
     assert.equal(byId(M_ALICE_REPLY).replyToSenderName, null);
     assert.equal(byId(M_ALICE_REPLY).senderHandle, "alice");
     assert.ok(!wire.includes(BOB_AVATAR));
+  });
+});
+
+// the trip chat and the circle chat have a second reader of the same rows (routes/groupChat.ts).
+describe("routes/groupChat.ts: no sender identity across a block in the trip chat and the circle chat", () => {
+  const TRIP = "00000000-0000-4000-8000-00000000000c";
+  let chats: RouterHarness;
+  before(async () => { chats = await startRouter(groupChatRouter); });
+  after(async () => { await chats.close(); });
+
+  /** ALICE, BOB and CARL share the trip and `owner`'s circle; each chat holds one message from every one of them. */
+  function groupSeed(owner: string, blocks: Block[] = []): Record<string, any[]> {
+    const state = seed(blocks);
+    const rows = (threadId: string, n: number) => [ALICE, BOB, CARL].map((sender, i) =>
+      msg(`22222222-0000-4000-8000-0000000000${n}${i}`, threadId, sender, `2026-03-11T00:0${i}:00.000Z`, `from ${PROFILES[sender].handle}`));
+    const base = { status: "active", is_e2ee: false, title: "Chat", created_at: "2026-01-01T00:00:00.000Z", updated_at: "2026-01-01T00:00:00.000Z", last_message_at: null };
+    return {
+      ...state,
+      trips: [{ id: TRIP, title: "Trip", destination_city: "Lisbon", owner_id: ALICE }],
+      trip_members: [ALICE, BOB, CARL].map((user_id) => ({ trip_id: TRIP, user_id, role: user_id === ALICE ? "owner" : "member", status: "accepted" })),
+      circle_memberships: [ALICE, BOB, CARL].filter((id) => id !== owner).map((other_id) => ({ user_id: owner, other_id })),
+      circle_invites: [],
+      message_threads: [
+        { ...base, id: DM, thread_type: "trip", trip_id: TRIP, circle_owner_id: null },
+        { ...base, id: GROUP, thread_type: "circle", trip_id: null, circle_owner_id: owner },
+      ],
+      message_thread_members: [DM, GROUP].flatMap((thread_id) => [ALICE, BOB, CARL].map((user_id) => ({
+        thread_id, user_id, role: "member", joined_at: "2026-01-01T00:00:00.000Z", left_at: null, last_read_at: null, muted_at: null, archived_at: null, visible_from_at: null,
+      }))),
+      messages: [...rows(DM, 1), ...rows(GROUP, 2)],
+    };
+  }
+
+  async function senders(path: string): Promise<{ of: (id: string) => any; wire: string }> {
+    const r = await call(chats.base, "GET", path, ALICE);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return { of: (id) => (r.body.messages as any[]).find((m) => m.senderId === id), wire: JSON.stringify(r.body) };
+  }
+
+  const CHATS: Array<[string, string, string]> = [
+    ["trip chat", CARL, `/trips/${TRIP}/chat`],
+    ["circle chat of a third person", CARL, `/circles/${CARL}/chat`],
+    ["the viewer's own circle chat", ALICE, `/circles/${ALICE}/chat`],
+  ];
+  for (const [name, owner, path] of CHATS) {
+    it(`${name}: CONTROL, no block: every sender is named`, async () => {
+      use(groupSeed(owner));
+      const { of } = await senders(path);
+      assert.deepEqual([of(BOB).senderHandle, of(BOB).senderName, of(BOB).senderAvatarUrl], ["bob", "Bob", BOB_AVATAR]);
+      assert.equal(of(CARL).senderHandle, "carl");
+    });
+    for (const [why, blocks] of BLOCKED_EITHER_WAY) {
+      it(`${name}: ${why}: BOB's message stays, with his id and without his handle, name or photo`, async () => {
+        use(groupSeed(owner, blocks));
+        const { of, wire } = await senders(path);
+        assert.equal(of(BOB).body, "from bob", "the message itself is not block-scoped");
+        assert.deepEqual([of(BOB).senderHandle, of(BOB).senderName, of(BOB).senderAvatarUrl], [null, null, null]);
+        assert.ok(!wire.includes(BOB_AVATAR), "BOB's photo is on the wire");
+        assert.deepEqual([of(CARL).senderHandle, of(CARL).senderName], ["carl", "Carl"], "a third person keeps their name");
+        assert.equal(of(ALICE).senderHandle, "alice");
+      });
+    }
+  }
+  for (const [name, owner, path] of CHATS.filter(([, owner, path]) => path.startsWith("/trips") || owner === ALICE)) {
+    it(`${name}: blocks that cannot be read: nobody but the viewer is named`, async () => {
+      use(groupSeed(owner), { blocks: BLOCKS_DOWN });
+      const { of, wire } = await senders(path);
+      for (const id of [BOB, CARL]) assert.deepEqual([of(id).senderHandle, of(id).senderName, of(id).senderAvatarUrl], [null, null, null], id);
+      assert.equal(of(ALICE).senderHandle, "alice");
+      assert.ok(!wire.includes(BOB_AVATAR));
+    });
+  }
+  // The line that a crew call started carries its starter's name in its TEXT (lib/calls/callSignaling.ts).
+  it("the line that BOB started a crew call does not name him across a block, on the page, in the inbox or in the trip chat", async () => {
+    const line = (id: string, sender: string, at: string) => ({ ...msg(id, DM, sender, at, `@${PROFILES[sender].handle} started a Crew Call.`), msg_type: "system", subtype: "call_started" });
+    const NAMELESS = "A crew member started a Crew Call.";
+    const read = async (blocks: Block[], down = false) => {
+      const state = groupSeed(CARL, blocks);
+      state.messages = [line(M_CARL, CARL, "2026-03-11T00:04:00.000Z"), line(M_BOB, BOB, "2026-03-11T00:05:00.000Z")];
+      use(state, down ? { blocks: BLOCKS_DOWN } : undefined);
+      const page = await thread(DM), trip = await senders(`/trips/${TRIP}/chat`), all = await call(harness.base, "GET", "/me/threads", ALICE);
+      assert.deepEqual([page.byId(M_BOB).subtype, page.byId(M_CARL).subtype], ["call_started", "call_started"], "it stays the line of a call");
+      return {
+        bob: [page.byId(M_BOB).body, trip.of(BOB).body, all.body.threads.find((t: any) => t.id === DM).lastMessagePreview.displayBody],
+        carl: [page.byId(M_CARL).body, trip.of(CARL).body],
+      };
+    };
+    const carl = Array(2).fill("@carl started a Crew Call.");
+    assert.deepEqual(await read([]), { bob: Array(3).fill("@bob started a Crew Call."), carl }, "control: no block");
+    for (const [why, blocks] of BLOCKED_EITHER_WAY) assert.deepEqual(await read(blocks), { bob: Array(3).fill(NAMELESS), carl }, why);
+    assert.deepEqual(await read([], true), { bob: Array(3).fill(NAMELESS), carl: Array(2).fill(NAMELESS) }, "unread blocks");
+  });
+  it("the edits of that line: the same words, not the text of a withheld place", async () => {
+    const NAMELESS = "A crew member started a Crew Call.", NAMED = "@bob started a Crew Call.";
+    const read = async (blocks: Block[], down = false) => {
+      const state = seed(blocks);
+      state.messages = [{ ...msg(M_BOB, DM, BOB, "2026-03-11T00:05:00.000Z", NAMED), msg_type: "system", subtype: "call_started" }];
+      state.message_edits = [{ id: "e1", message_id: M_BOB, editor_id: BOB, previous_body: "@bob started a call.", edited_at: "2026-03-11T00:06:00.000Z" }];
+      use(state, down ? { blocks: BLOCKS_DOWN } : undefined);
+      const r = await call(harness.base, "GET", `/threads/${DM}/messages/${M_BOB}/edits`, ALICE);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.doesNotMatch(JSON.stringify(r.body), blocks.length || down ? /@bob|LOCATION/ : /LOCATION/);
+      return [r.body.currentBody, r.body.versions.length, r.body.versions.map((v: any) => Object.values(v).includes(NAMELESS))];
+    };
+    assert.deepEqual(await read([]), [NAMED, 1, [false]], "control: no block");
+    for (const [why, blocks] of BLOCKED_EITHER_WAY) assert.deepEqual(await read(blocks), [NAMELESS, 1, [true]], why);
+    assert.deepEqual(await read([], true), [NAMELESS, 1, [true]], "unread blocks");
+  });
+  it("circle chat of a third person: blocks that cannot be read: the door does not open, so nobody is named", async () => {
+    use(groupSeed(CARL), { blocks: BLOCKS_DOWN });
+    const r = await call(chats.base, "GET", `/circles/${CARL}/chat`, ALICE);
+    assert.equal(r.status, 503, JSON.stringify(r.body));
+    assert.ok(!JSON.stringify(r.body).includes("bob"));
   });
 });
 

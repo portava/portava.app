@@ -75,8 +75,8 @@ async function ask(store = worldFixture(), override?: Override) {
   const { client, requests } = clientFor(store, (url) => {
     const response = override?.(url);
     if (response) return response;
-    if (url.pathname.endsWith("/trip_members") && url.searchParams.get("select") === "profiles(handle),role,status") {
-      return json([{ profiles: { handle: "ana" }, role: "member", status: "accepted" }]);
+    if (url.pathname.endsWith("/trip_members") && url.searchParams.get("select") === "user_id,profiles(handle),role,status") {
+      return json([{ user_id: OTHER, profiles: { handle: "ana" }, role: "member", status: "accepted" }]);
     }
     return undefined;
   });
@@ -134,7 +134,7 @@ describe("CT02 disruption plan on the mounted main-model prompt path", () => {
       assert.equal(reads[0]!.url.searchParams.get(key), value);
     }
     assert.equal(reads[0]!.url.searchParams.get("order"), null);
-    const crew = requests.find(({ url }) => url.searchParams.get("select") === "profiles(handle),role,status")!;
+    const crew = requests.find(({ url }) => url.searchParams.get("select") === "user_id,profiles(handle),role,status")!;
     assert.equal(crew.url.searchParams.get("status"), "eq.accepted");
     assert.equal(crew.url.searchParams.get("limit"), "8");
     assert.equal(crew.url.searchParams.get("order"), null);
@@ -170,7 +170,7 @@ describe("CT02 disruption plan on the mounted main-model prompt path", () => {
 
   it("does not change crew/session failures or drop readable disruption data beside them", async () => {
     const { prompt, lines } = await ask(worldFixture(), (url) => url.pathname.endsWith("/canonical_events")
-      || url.searchParams.get("select") === "profiles(handle),role,status" ? json({ code: "XX000", message: "part unavailable" }, 400) : undefined);
+      || url.searchParams.get("select") === "user_id,profiles(handle),role,status" ? json({ code: "XX000", message: "part unavailable" }, 400) : undefined);
     assert.ok(lines[0]!.includes(wrapUgc("Stop 0")));
     assert.match(prompt, /Crew: could not be read/);
     assert.match(prompt, /Experience sessions: could not be read/);

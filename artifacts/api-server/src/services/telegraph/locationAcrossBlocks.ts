@@ -21,7 +21,7 @@
  * message push.
  *
  * The sender always sees their own message in full; so does every member not
- * in a block with the sender.
+ * in a block with the sender. The line that a crew call started has its starter's name in its text and is held to the same rule.
  */
 import { readBlockExclusions } from "../../lib/exclusionSet.js";
 
@@ -29,7 +29,7 @@ export const LOCATION_MSG_TYPE = "location";
 
 /** The placeholder envelope: a valid LOCATION envelope with nothing that says where. */
 export const LOCATION_WITHHELD_PAYLOAD = Object.freeze({ label: "Location shared", precision: "area" as const });
-export const LOCATION_WITHHELD_BODY = JSON.stringify({ kind: "LOCATION", envelopeVersion: "1", payload: LOCATION_WITHHELD_PAYLOAD });
+export const LOCATION_WITHHELD_BODY = JSON.stringify({ kind: "LOCATION", envelopeVersion: "1", payload: LOCATION_WITHHELD_PAYLOAD }); export const CALL_START_UNNAMED_BODY = "A crew member started a Crew Call."; // lib/calls/callSignaling.ts writes this sentence with the starter's name
 
 /** Marker on a row whose payload was withheld, for callers that must also skip derived reads (translations, spans). */
 export const LOCATION_WITHHELD = Symbol.for("telegraph.locationWithheld");
@@ -42,16 +42,16 @@ export function isLocationWithheld(row: unknown): boolean {
   return Boolean(row && typeof row === "object" && (row as Record<symbol, unknown>)[LOCATION_WITHHELD]);
 }
 
-/**
- * Which of these rows the viewer may NOT see the location of. One block read
+const namesItsSender = (row: { msg_type?: unknown; subtype?: unknown }): boolean => row.msg_type === "system" && row.subtype === "call_started"; /**
+ * Which of these rows the viewer may NOT see the location of (or, for a call's start, who began it). One block read
  * for every other sender of a LOCATION row; unreadable ⇒ all of them.
  */
 export async function withheldLocationIds(
   sc: any,
   viewerId: string,
-  rows: ReadonlyArray<{ id?: unknown; sender_id?: unknown; msg_type?: unknown }>,
+  rows: ReadonlyArray<{ id?: unknown; sender_id?: unknown; msg_type?: unknown; subtype?: unknown }>,
 ): Promise<Set<string>> {
-  const loc = rows.filter((r) => isLocationRow(r) && typeof r.sender_id === "string" && r.sender_id !== viewerId);
+  const loc = rows.filter((r) => (isLocationRow(r) || namesItsSender(r)) && typeof r.sender_id === "string" && r.sender_id !== viewerId);
   if (loc.length === 0) return new Set();
   const senders = [...new Set(loc.map((r) => String(r.sender_id)))];
   let blocked: ReadonlySet<string> | null = null;
@@ -69,7 +69,7 @@ export async function withheldLocationIds(
  * the inputs are not mutated). `bodyKeys` names every field on the row that
  * carries the envelope (e.g. `body`, an edit's `previous_body`).
  */
-export async function withholdLocationAcrossBlocks<T extends { id?: unknown; sender_id?: unknown; msg_type?: unknown }>(
+export async function withholdLocationAcrossBlocks<T extends { id?: unknown; sender_id?: unknown; msg_type?: unknown; subtype?: unknown }>(
   sc: any,
   viewerId: string,
   rows: T[],
@@ -80,8 +80,8 @@ export async function withholdLocationAcrossBlocks<T extends { id?: unknown; sen
   const out = rows.map((r) => {
     if (!withheld.has(String(r.id))) return r;
     const copy: Record<string | symbol, unknown> = { ...(r as Record<string, unknown>) };
-    for (const k of bodyKeys) if (k in copy) copy[k] = LOCATION_WITHHELD_BODY;
-    if ("subtype" in copy) copy.subtype = LOCATION_WITHHELD_PAYLOAD.precision;
+    for (const k of bodyKeys) if (k in copy) copy[k] = isLocationRow(r) ? LOCATION_WITHHELD_BODY : CALL_START_UNNAMED_BODY;
+    if ("subtype" in copy && isLocationRow(r)) copy.subtype = LOCATION_WITHHELD_PAYLOAD.precision;
     copy[LOCATION_WITHHELD] = true;
     return copy as T;
   });

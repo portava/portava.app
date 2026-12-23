@@ -23,7 +23,7 @@ import { logger } from "../lib/logger.js";
 import { syncTripChatMembers } from "../lib/chatSync.js";
 import { publishToThread } from "../lib/telegraphEvents.js";
 import { endTripCallSeat } from "../lib/calls/tripCallDeparture.js";
-import { nameVisibleFor } from "../lib/publicIdentity.js";
+import { nameVisibleFor } from "../lib/publicIdentity.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { truncateDisplayName } from "../lib/displayName.js";
 import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEngine.js";
 import { clearAnchorGrantsForMember } from "../server/trips/privateAnchorShares.js";
@@ -116,9 +116,9 @@ async function storeOrganizerNotice(sc: SupabaseClient, tripId: string, userId: 
     sc.from("profiles").select("expo_push_token").eq("id", organizer).maybeSingle(),
     nameVisibleFor(sc, userId),
   ]);
-  if (person.error || owner.error) return person.error ?? owner.error;
-  const p = person.data as { display_name?: string; handle?: string } | null, handle = p?.handle ? `@${p.handle}` : "Someone";
-  const name = truncateDisplayName(named ? p?.display_name ?? handle : handle);
+  if (person.error || owner.error) return person.error ?? owner.error; const across = await identityWithheldAcrossBlocks(sc, organizer, [userId]); // across a block the organizer hears that someone left, not who
+  const p = person.data as { display_name?: string; handle?: string } | null, handle = p?.handle && !across.withhold(userId) ? `@${p.handle}` : "Someone";
+  const name = truncateDisplayName(named && !across.withhold(userId) ? p?.display_name ?? handle : handle);
   const eventType = "trip.member_left", sourceId = `${tripId}:${userId}:${Date.parse(joined)}`;
   // In durable mode the inbox insert and its dispatch request commit together.
   const made = await new NotificationService(sc).createDetailed({
