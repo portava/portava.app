@@ -45,6 +45,7 @@ import { _setTestServiceClient } from "../lib/supabase.js";
 import postcardsRouter from "../routes/postcards.js";
 import {
   sweepAbandonedPendingUploads,
+  _resetPendingUploadSweepPosition,
   PENDING_UPLOAD_ORPHAN_CUTOFF_MS,
 } from "../services/media/PendingUploadSweep.js";
 import {
@@ -270,6 +271,7 @@ after(() => {
 
 beforeEach(() => {
   _resetRateLimit("media_upload");
+  _resetPendingUploadSweepPosition();
   tables = baseTables();
   objects = new Map();
   failures = {};
@@ -462,6 +464,58 @@ describe("§56 DV-77 — partial failure, retry, and the rows a blind sweep woul
     const next = await sweepAbandonedPendingUploads(sc, { nowMs: late, limit: 1 });
     assert.ok(next.ok && next.swept === 1 && next.more === true);
     assert.ok(rowOf(uploads[2]!.mediaId), "more than the batch was removed");
+  });
+
+  /** Three abandoned uploads, a minute apart; the ones named are never removed. */
+  async function threeUploads(...kept: number[]): Promise<{ ids: string[]; late: number }> {
+    const ids: string[] = [];
+    for (let n = 0; n < 3; n++) { ids.push((await abandonedUpload()).mediaId); fakeNowMs += 60_000; }
+    removeFailsFor = new Set(kept.map((n) => `post-media/${rowOf(ids[n]!)!.storage_path}`));
+    return { ids, late: fakeNowMs + 10 * PENDING_UPLOAD_ORPHAN_CUTOFF_MS };
+  }
+
+  it("slow rows that are kept do not hold up newer uploads: the next pass goes on where this one ran out of time", async () => {
+    const { ids, late } = await threeUploads(0);
+    const pass = () => sweepAbandonedPendingUploads(sc, { nowMs: late, limit: 1, budgetMs: 0 });
+    for (let n = 0; n < 3; n++) assert.ok((await pass()).ok);
+    assert.deepEqual(ids.map((id) => rowOf(id) !== undefined), [true, false, false], "the newer uploads were never reached");
+    removeFailsFor = new Set();
+    assert.ok((await pass()).ok);
+    assert.equal(rowOf(ids[0]!), undefined, "after the end the oldest has its turn again");
+  });
+
+  it("a pass that began in the middle returns to the oldest, looks at each row once, and leaves nothing to remember", async () => {
+    const { ids, late } = await threeUploads(0, 1, 2);
+    const first = await sweepAbandonedPendingUploads(sc, { nowMs: late, limit: 1, budgetMs: 0 });
+    assert.ok(first.ok && first.examined === 1 && first.more);
+    for (const limit of [1, 2, 200]) {
+      const whole = await sweepAbandonedPendingUploads(sc, { nowMs: late, limit });
+      assert.ok(whole.ok && whole.examined === 3 && whole.errors === 3 && !whole.more, `limit ${limit}: ${JSON.stringify(whole)}`);
+    }
+    assert.equal(ids.filter((id) => rowOf(id)).length, 3);
+    removeFailsFor = new Set();
+    assert.ok((await sweepAbandonedPendingUploads(sc, { nowMs: late, limit: 1, budgetMs: 0 })).ok);
+    assert.deepEqual(ids.map((id) => rowOf(id) !== undefined), [false, true, true], "after a complete pass the next one begins with the oldest");
+  });
+
+  it("a position past every row does not cost a pass: it starts with the oldest at once", async () => {
+    const { ids, late } = await threeUploads(0, 1, 2);
+    for (let n = 0; n < 3; n++) await sweepAbandonedPendingUploads(sc, { nowMs: late, limit: 1, budgetMs: 0 });
+    removeFailsFor = new Set();
+    const next = await sweepAbandonedPendingUploads(sc, { nowMs: late, limit: 1, budgetMs: 0 });
+    assert.ok(next.ok && next.swept === 1, JSON.stringify(next));
+    assert.equal(rowOf(ids[0]!), undefined);
+  });
+
+  it("the remembered position is only where to start: a row another server finished meanwhile is left alone", async () => {
+    const { ids, late } = await threeUploads(0);
+    assert.ok((await sweepAbandonedPendingUploads(sc, { nowMs: late, limit: 1, budgetMs: 0 })).ok);
+    tables.post_media = tables.post_media!.filter((r) => r.id !== ids[0]);  // the row it stopped at is gone
+    rowOf(ids[1]!)!.processing_status = "ready";
+    const next = await sweepAbandonedPendingUploads(sc, { nowMs: late, limit: 1 });
+    assert.ok(next.ok && next.swept === 1 && next.errors === 0, JSON.stringify(next));
+    assert.equal(rowOf(ids[1]!)?.processing_status, "ready");
+    assert.equal(rowOf(ids[2]!), undefined);
   });
 
   it("a later page that cannot be read is an error of the pass, and what was removed stays reported", async () => {

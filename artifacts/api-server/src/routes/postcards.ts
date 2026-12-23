@@ -1665,9 +1665,9 @@ router.post('/postcards/sweep-orphans', async (req, res) => {
   //
   // ─────────────────────────────────────────────────────────────────────────────
   //
-  // Retry semantics, for the operator: calling this twice in a row is safe. The
-  // second call finds the rows the first could not finish (their counts are in
-  // `errors`) and tries them again; rows the first call finished are gone.
+  // Retry semantics, for the operator: calling this twice in a row is safe. If
+  // the first call stopped early, the second continues after it and returns to
+  // rows it could not finish (counted in `errors`) after the end of the queue.
   //
   // Concurrency, for the operator: this and the scheduler may run at once, on
   // one instance or several. Both use the same idempotent steps, so the worst

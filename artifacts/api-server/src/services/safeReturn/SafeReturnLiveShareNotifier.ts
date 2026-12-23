@@ -30,7 +30,7 @@ export const LIVE_SHARE_NOTICE_SOURCE_TYPE = "safe_return_live_share";
 export type LiveShareNoticeReason =
   | "recipient_not_on_portava"
   | "blocked"
-  | "suppressed" | "notice_failed";
+  | "suppressed" | "notice_failed" | /** An earlier attempt stored the notice, and nothing shows what became of its push. The start route answers "not known". */ "previous_delivery_unknown";
 
 export interface LiveShareNoticeInput {
   shareId: string;
@@ -71,8 +71,11 @@ export async function notifyLiveShareRecipient(
     ...(expiresAt ? { expiresAt } : {}),
   });
   if (typeof row === "string") return { notified: false, reason: row };
-  // A retry found the notice of an earlier attempt. The contact has been told, and that attempt owns the push.
-  if (row.metadata.attempt !== attempt) return { notified: true };
+  // A retry found the notice of an earlier attempt. That attempt owns the push, and may have stopped before it: this
+  // one never sends a second push, and says that the contact was told only if the push was decided.
+  if (row.metadata.attempt !== attempt) {
+    return await pushDecided(db, row.id) ? { notified: true } : { notified: false, reason: "previous_delivery_unknown" };
+  }
 
   // The in-app row exists from here on; push is best-effort and never unsays it.
   try {
@@ -86,6 +89,22 @@ export async function notifyLiveShareRecipient(
 import { fetchBlockedSet } from "../../lib/blocks.js";
 import { randomUUID } from "node:crypto";
 import { digestId } from "../notifications/buddySafetyAlertNotifier.js";
+
+/**
+ * Whether the router recorded what it did with the push of this notice. It writes one record for each outcome: sent,
+ * waiting for a retry, failed, or not sent by the contact's own settings. No record, or none that can be read, is no proof.
+ */
+async function pushDecided(db: SupabaseClient, noticeId: string): Promise<boolean> {
+  try {
+    const { data, error } = await db.from("notification_delivery_attempts").select("id")
+      .eq("notification_id", noticeId).eq("channel", "push").limit(1);
+    if (error) logger.warn({ err: error, noticeId }, "live-share notice: the push record of an earlier attempt is unreadable");
+    return !error && Array.isArray(data) && data.length > 0;
+  } catch (err) {
+    logger.warn({ err, noticeId }, "live-share notice: the push record of an earlier attempt is unreadable");
+    return false;
+  }
+}
 
 /**
  * Stores the notice, and tries again when nothing was stored or the answer was lost: a share that replaced another one

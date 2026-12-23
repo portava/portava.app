@@ -24,6 +24,7 @@ import {
 } from "./helpers/safeReturnShareHarness.js";
 import { getRecipientView } from "../services/safeReturn/SafeReturnLiveShareService.js";
 import { processExpiredLiveShares, processExpiredSessions } from "../lib/safeReturnScheduler.js";
+import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 
 let store: ShareStore;
 let app: ShareApp;
@@ -506,7 +507,40 @@ describe("starting a share", () => {
     await gate.reached;
     const retry = await keyed({ recoverOnly: true }).finally(gate.release);
     assert.equal((await first).body.recipientNotified, true);
-    assert.deepEqual([retry.status, retry.body.recipientNotified], [200, true], retry.text);
+    assert.deepEqual([retry.status, retry.body.recipientNotified, retry.body.recipientNoticeReason], [200, null, "previous_delivery_unknown"],
+      `the first attempt had not decided its push yet: ${retry.text}`);
+    assert.deepEqual([told().length, pushes().length], [1, 1]);
+    assert.equal((await keyed({ recoverOnly: true })).body.recipientNotified, true, "now the push is recorded");
+    assert.deepEqual([told().length, pushes().length], [1, 1]);
+  });
+
+  it("the notice was stored but its push was never decided: a retry does not say that the contact was told, and sends no push", async () => {
+    installReceipts();
+    const route = NotificationRouter.prototype.route;
+    NotificationRouter.prototype.route = async () => { throw new Error("the server stopped here"); };
+    try { assert.equal((await keyed()).status, 201); } finally { NotificationRouter.prototype.route = route; }
+    assert.deepEqual([told().length, pushes().length], [1, 0]);
+    // Neither another channel's record of this notice nor a push of another notice says anything about this push.
+    const [notice] = store.rows("notifications");
+    store.rows("notification_delivery_attempts").push(
+      { id: "attempt-email", notification_id: notice!.id, user_id: RECIPIENT, channel: "email", status: "suppressed" },
+      { id: "attempt-other", notification_id: "another-notice", user_id: RECIPIENT, channel: "push", status: "sent" });
+    for (let i = 0; i < 2; i++) {
+      const retry = await keyed({ recoverOnly: true });
+      assert.deepEqual([retry.status, retry.body.replayed, retry.body.recipientNotified, retry.body.recipientNoticeReason],
+        [200, true, null, "previous_delivery_unknown"], retry.text);
+      assert.deepEqual([told().length, pushes().map((a) => a.id)], [1, ["attempt-other"]]);
+    }
+  });
+
+  it("a push record that cannot be read is not taken for one", async () => {
+    installReceipts();
+    assert.equal((await keyed()).status, 201);
+    store.fail((s) => s.table === "notification_delivery_attempts" && s.kind === "select");
+    const retry = await keyed({ recoverOnly: true });
+    assert.deepEqual([retry.status, retry.body.recipientNotified, retry.body.recipientNoticeReason], [200, null, "previous_delivery_unknown"], retry.text);
+    store.heal();
+    assert.equal((await keyed({ recoverOnly: true })).body.recipientNotified, true);
     assert.deepEqual([told().length, pushes().length], [1, 1]);
   });
 

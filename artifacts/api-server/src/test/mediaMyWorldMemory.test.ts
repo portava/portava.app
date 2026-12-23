@@ -333,6 +333,32 @@ describe("§31 media + trip-crew + outcome groups", () => {
     const matched = groupEntries(m, "experience_matched_expectation");
     assert.equal(matched.length, 1, "only the 'went' follow-through counts, not 'viewed'");
   });
+
+  const outcome = (id: string, receipt: string, item_type: string, item_id: string, stage: string, daysAgo: number) =>
+    ({ id, user_id: ALICE, recommendation_id: receipt, item_id, item_type, stage, occurred_at: iso(daysAgo) });
+
+  it("one experience is one entry, however often it was recommended; two experiences are two", async () => {
+    const one = [outcome("o2", "rec-2", "event", "e-1", "made_memory", 1), outcome("o1", "rec-1", "event", "e-1", "went", 3)];
+    const matched = groupEntries(await buildMyWorldMemory(makeSc({ compass_outcome_events: one }), ALICE), "experience_matched_expectation");
+    assert.deepEqual(matched.map((e) => [e.id, e.occurredAt]), [["myworld:matched::event::e-1", one[0]!.occurred_at]], "the latest outcome stands for the event");
+
+    const others = [...one, outcome("o3", "rec-3", "event", "e-2", "went", 4), outcome("o4", "rec-4", "place", "e-1", "went", 5)];
+    const all = groupEntries(await buildMyWorldMemory(makeSc({ compass_outcome_events: others }), ALICE), "experience_matched_expectation");
+    assert.equal(all.length, 3, "another event, and another type with the same id, are experiences of their own");
+    assert.equal(new Set(all.map((e) => e.id)).size, 3);
+  });
+
+  it("a forgotten experience stays hidden after it is recommended again, also when it was forgotten by its recommendation", async () => {
+    const compass_outcome_events = [outcome("o2", "rec-2", "event", "e-1", "made_memory", 1), outcome("o1", "rec-1", "event", "e-1", "went", 3)];
+    const [entry] = groupEntries(await buildMyWorldMemory(makeSc({ compass_outcome_events }), ALICE), "experience_matched_expectation");
+    for (const subject_id of [entry!.subjectId, "rec-1", "rec-2"]) {
+      const feedback = [{ user_id: ALICE, kind: "forget", subject_type: entry!.subjectType, subject_id }];
+      const m = await buildMyWorldMemory(makeSc({ compass_outcome_events, feedback }), ALICE);
+      assert.equal(groupEntries(m, "experience_matched_expectation").length, 0, `forgotten as ${subject_id}`);
+      assert.equal(m.totals.suppressed, 1);
+    }
+    assert.doesNotMatch(JSON.stringify(entry), /rec-[12]/, "the receipts stay on the server");
+  });
 });
 
 // ── 6. Empty ⇒ graceful ──────────────────────────────────────────────────────

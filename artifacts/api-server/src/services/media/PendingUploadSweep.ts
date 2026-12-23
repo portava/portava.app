@@ -134,12 +134,25 @@ export function pendingSlotPath(row: PendingRow): string | null {
 }
 
 /**
+ * Where the last pass of this process stopped before the end, so that slow rows it has to keep cannot use up the time
+ * of every pass. It only says where to start reading: each row is read again and claimed in the database before anything
+ * is removed. So another server, with a position of its own, or a restart, which begins with the oldest, changes nothing.
+ */
+let resumeAfter: PagePosition | null = null;
+type PagePosition = Pick<PendingRow, "id" | "created_at">;
+
+/** @internal Only call from tests. */
+export function _resetPendingUploadSweepPosition(): void { resumeAfter = null; }
+
+/**
  * One pass. Never throws: every failure is either counted (and the row kept)
  * or, for the one read the pass cannot proceed without, returned.
  *
  * `limit` bounds what a pass removes. A row it has to keep stays the oldest, so
  * it must not use up a place: the pass reads on after it, by (created_at, id),
- * until the batch is removed, no row is left or `budgetMs` is over.
+ * until the batch is removed, no row is left or `budgetMs` is over. A pass that
+ * stops before the end is continued by the next one, which returns to the oldest
+ * after the end and looks at no row twice.
  */
 export async function sweepAbandonedPendingUploads(
   sc: SupabaseClient,
@@ -149,7 +162,7 @@ export async function sweepAbandonedPendingUploads(
   const limit = opts.limit ?? PENDING_UPLOAD_SWEEP_BATCH;
   const cutoff = new Date((opts.nowMs ?? Date.now()) - (opts.cutoffMs ?? PENDING_UPLOAD_ORPHAN_CUTOFF_MS)).toISOString(); const cutoffAt = Date.parse(cutoff);
 
-  const readPage = async (after?: PendingRow): Promise<PendingRow[] | { message: string }> => {
+  const readPage = async (after: PagePosition | null): Promise<PendingRow[] | { message: string }> => {
     try {
       let query = sc
         .from("post_media")
@@ -171,7 +184,8 @@ export async function sweepAbandonedPendingUploads(
     }
   };
   const until = performance.now() + (opts.budgetMs ?? PENDING_UPLOAD_SWEEP_BUDGET_MS);
-  const firstPage = await readPage();
+  const startAfter = resumeAfter;
+  const firstPage = await readPage(startAfter);
   if (!Array.isArray(firstPage)) return { ok: false, reason: "post_media_unreadable", message: firstPage.message };
 
   let examined = 0; let more = false;
@@ -179,12 +193,21 @@ export async function sweepAbandonedPendingUploads(
   let errors = 0;
   let completedMeanwhile = 0; let stillSending = 0;
 
+  const seen = new Set<string>();
+  let last: PagePosition | null = startAfter; // the next page, or the next pass, starts after it; null: with the oldest
   async function* expired() {
+    let fromOldest = startAfter === null;
     for (let page: PendingRow[] = firstPage as PendingRow[]; ;) {
-      yield* page;
-      if (page.length < limit) return;
-      if (swept >= limit || performance.now() >= until) { more = true; return; }
-      const next = await readPage(page.at(-1));
+      for (const row of page) {
+        if (seen.has(row.id)) return; // back where this pass began
+        yield row;
+      }
+      if (page.length < limit) {
+        if (fromOldest) return;
+        fromOldest = true; last = null;
+      }
+      if (seen.size > 0 && (swept >= limit || performance.now() >= until)) { more = true; return; }
+      const next = await readPage(last);
       if (!Array.isArray(next)) { errors++; more = true; return; }
       page = next;
     }
@@ -192,7 +215,7 @@ export async function sweepAbandonedPendingUploads(
 
   for await (const row of expired()) {
     if (swept >= limit) { more = true; break; }
-    examined++;
+    examined++; seen.add(row.id); last = { id: row.id, created_at: row.created_at };
     try {
       const path = pendingSlotPath(row);
       if (!path) {
@@ -279,6 +302,8 @@ export async function sweepAbandonedPendingUploads(
       errors++;
     }
   }
+
+  resumeAfter = more ? last : null;
 
   const drafts = await cleanupCancelledComposerUploads(sc, cutoff, limit);
   errors += drafts.errors;

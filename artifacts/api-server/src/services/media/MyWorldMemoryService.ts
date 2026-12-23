@@ -366,7 +366,7 @@ async function buildSavedInspiration(sc: SupabaseClient, ownerId: string): Promi
 // the experience matched the expectation. 'viewed'/'saved' are not follow-through.
 const MATCHED_STAGES = new Set(["went", "stayed", "made_memory", "returned"]);
 
-async function buildExperienceMatched(sc: SupabaseClient, ownerId: string): Promise<MyWorldMemoryEntry[]> {
+async function buildExperienceMatched(sc: SupabaseClient, ownerId: string): Promise<MatchedExperiences> {
   return safe(async () => {
     const { data } = await (sc as any)
       .from("compass_outcome_events")
@@ -375,27 +375,27 @@ async function buildExperienceMatched(sc: SupabaseClient, ownerId: string): Prom
       .order("occurred_at", { ascending: false })
       .limit(LIST_LIMIT);
     const out: MyWorldMemoryEntry[] = [];
-    const seen = new Set<string>();
+    const receipts = new Map<string, string[]>();
     for (const r of safeArr(data)) {
       const stage = String(r.stage ?? "");
-      if (!MATCHED_STAGES.has(stage)) continue;
-      const rec = String(r.recommendation_id ?? r.id ?? "");
-      if (rec === "" || seen.has(rec)) continue; // one entry per recommendation
-      seen.add(rec);
+      if (!MATCHED_STAGES.has(stage) || r.item_id == null) continue;
+      const item = `${r.item_type ?? ""}::${r.item_id}`, id = `myworld:matched::${item}`, receipt = String(r.recommendation_id);
+      if (receipts.get(id)?.push(receipt)) continue; // one entry per experience, from its latest outcome: an item gets a new receipt each time it is served
+      receipts.set(id, [receipt]);
       out.push({
-        id: `myworld:matched::${rec}`,
+        id,
         group: "experience_matched_expectation",
         title: GROUP_LABELS.experience_matched_expectation,
         detail: r.item_type ? String(r.item_type) : undefined,
         subjectType: "myworld:matched",
-        subjectId: rec,
+        subjectId: item,
         occurredAt: isoOrUndefined(r.occurred_at),
         source: { kind: "outcome", derivation: `compass_outcome_events:${stage}`, originTable: "compass_outcome_events" },
         visibility: "owner_only",
       });
     }
-    return out;
-  }, []);
+    return { entries: out, receipts };
+  }, { entries: [], receipts: new Map() });
 }
 
 // ── Gem signals (Visited / Discovered gem + §31.1 lines) ─────────────────────
@@ -676,7 +676,7 @@ export async function buildMyWorldMemory(
       ...derivedEntries, // returned_to_place + favorite_atmosphere
       ...nightOut,
       ...inspiration,
-      ...matched,
+      ...matched.entries,
     ];
 
     // ── The uniform §12 suppression gate over EVERY entry ──────────────────────
@@ -694,7 +694,7 @@ export async function buildMyWorldMemory(
       experience_matched_expectation: [],
     };
     for (const entry of all) {
-      if (isSuppressedEntry(entry, sup)) {
+      if (isSuppressedEntry(entry, sup) || matched.receipts.get(entry.id)?.some((r) => isSuppressedKey(entry.subjectType, r, sup))) {
         suppressed += 1;
         continue;
       }
@@ -742,4 +742,10 @@ function isSuppressedKey(subjectType: string, subjectId: string, sup: Suppressio
     { subjectType, subjectId, group: "saved_content", id: `${subjectType}:${subjectId}` } as unknown as RememberItem,
     sup,
   );
+}
+
+interface MatchedExperiences {
+  entries: MyWorldMemoryEntry[];
+  /** By entry id: every recommendation of that experience. An earlier Forget may name one of them. */
+  receipts: Map<string, string[]>;
 }
