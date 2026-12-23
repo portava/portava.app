@@ -32,7 +32,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { requireUser, sendError, safeSecretEquals } from "../lib/http.js";
 import { getGatedUser, isAccountGateRefusal, watchAccountRestriction } from "../lib/accountStateGate.js";
-import { bearerToken } from "../lib/deviceRevocation.js";
+import { bearerToken } from "../lib/deviceRevocation.js"; import { pushRemovalKey, removeRegistrationByKey } from "../lib/pushDeviceRemoval.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
@@ -328,7 +328,7 @@ router.post('/me/devices', async (req, res) => {
     return;
   }
 
-  const sc = getServiceClient() ?? client;
+  const sc = getServiceClient() ?? client; const registeredAt = new Date().toISOString();
 
   // Upsert device token
   const { data, error } = await sc
@@ -338,7 +338,7 @@ router.post('/me/devices', async (req, res) => {
       push_token:   parsed.data.pushToken,
       platform:     parsed.data.platform,
       label:        parsed.data.label ?? null,
-      last_used_at: new Date().toISOString(),
+      last_used_at: registeredAt,
     }, { onConflict: 'user_id,push_token' })
     .select('id')
     .single();
@@ -398,7 +398,7 @@ router.post('/me/devices', async (req, res) => {
     }
   }
 
-  await linkPushTokenToDevice(sc, user.id, (data as any).id, presentedDeviceId(req.headers as unknown as Record<string, unknown>), (req as any).log); await recordPushDeviceCapabilities(sc, user.id, (data as any).id, parsed.data.capabilities); res.status(201).json({ ok: true, deviceId: (data as any).id }); // §30A.7 T401: revoking that device drops this token
+  await linkPushTokenToDevice(sc, user.id, (data as any).id, presentedDeviceId(req.headers as unknown as Record<string, unknown>), (req as any).log); await recordPushDeviceCapabilities(sc, user.id, (data as any).id, parsed.data.capabilities); res.status(201).json({ ok: true, deviceId: (data as any).id, removalKey: pushRemovalKey({ id: (data as any).id, user_id: user.id, last_used_at: registeredAt }) ?? undefined }); // §30A.7 T401: revoking that device drops this token
 });
 
 /** DELETE /me/devices/:id */
@@ -901,6 +901,25 @@ router.put('/admin/notification-defaults', async (req, res) => {
   }
 
   res.json({ ok: true, updated });
+});
+
+/**
+ * POST /devices/:id/unregister  { removalKey }
+ *
+ * D38-1: a phone finishes removing its own push registration after sign-out. No session: the key that the
+ * registration answered with is the authority, and it can only remove that one registration (lib/pushDeviceRemoval.ts).
+ */
+router.post('/devices/:id/unregister', async (req, res) => {
+  const sc = getServiceClient();
+  if (!sc) { sendError(res, 'server_not_configured', 'SUPABASE_SERVICE_ROLE_KEY is missing'); return; }
+  const id = String(req.params.id ?? ''); const presented = (req.body as { removalKey?: unknown } | undefined)?.removalKey;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) || typeof presented !== 'string' || !presented) {
+    sendError(res, 'invalid_payload', 'A device id and its removal key are required'); return;
+  }
+  const outcome = await removeRegistrationByKey(sc, id, presented);
+  if (outcome === 'unavailable') { sendError(res, 'degraded_unavailable', "We couldn't confirm device removal. Please try again."); return; }
+  if (outcome === 'refused') { sendError(res, 'forbidden', 'This key does not remove this device'); return; }
+  res.json({ ok: true });
 });
 
 export default router;

@@ -13,9 +13,9 @@
  */
 import { useEffect } from 'react';
 import Constants from 'expo-constants';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { useSession } from '../context/SessionContext.tsx';
-import { savePushToken, saveDeviceTimezone } from '../services/pushTokenService.ts';
+import { savePushToken, saveDeviceTimezone, finishPendingPushRemoval } from '../services/pushTokenService.ts';
 import {
   getPermissionsAsync,
   requestPermissionsAsync,
@@ -24,7 +24,18 @@ import {
 } from '../lib/safeNotifications.ts';
 
 export function usePushToken(): void {
-  const { isAuthed } = useSession();
+  const { isAuthed, loading } = useSession();
+
+  // D38-1: a removal that failed at sign-out is finished while nobody is signed in: once the session has been read at
+  // start, right after a sign-out, and whenever the app comes back to the front. It needs no session (the kept removal
+  // key is the authority), and a sign-in that registers this phone again drops it.
+  useEffect(() => {
+    if (loading || isAuthed || Platform.OS === 'web') return;
+    const finish = () => { void finishPendingPushRemoval().catch(() => {}); };
+    finish();
+    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') finish(); });
+    return () => sub.remove();
+  }, [isAuthed, loading]);
 
   useEffect(() => {
     if (!isAuthed || Platform.OS === 'web') return;
