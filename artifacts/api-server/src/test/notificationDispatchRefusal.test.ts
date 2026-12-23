@@ -25,7 +25,7 @@ function fake(opts: { fail?: string[]; record?: "fails" | "stored-reply-lost"; s
   const claim: Row & { gone?: boolean } = { id: CLAIM.id, claim_nonce: CLAIM.nonce, status: "processing", user_id: USER, notification_id: NOTICE, payload: { early: "true" } };
   const attempts: Row[] = [...(opts.attempts ?? [])];
   const from = (table: string) => {
-    let verb = "select"; let row: Row | null = null; let after = ""; const eqs: Array<[string, unknown]> = [];
+    let verb = "select"; let row: Row | null = null; let after = ""; let cols = ""; const eqs: Array<[string, unknown]> = [];
     const answer = () => {
       log.push(`${verb} ${table}`);
       if (opts.fail?.includes(table)) return { data: null, error: { message: "unreadable", code: "XX000" } };
@@ -36,11 +36,14 @@ function fake(opts: { fail?: string[]; record?: "fails" | "stored-reply-lost"; s
         return { data: attempts.filter((a) => String(a.id) > after && eqs.every(([c, v]) => a[c] === v)), error: null };
       }
       if (table === "push_retry_queue" && verb === "delete") { claim.gone = true; return { data: [], error: null }; }
-      return { data: opts.rowsOf?.[table] ?? [], error: null, count: 0 };
+      // Review N58: only the columns that were asked for come back, as from the database. A select that forgets a column the rule needs turns the tests red.
+      const only = (r: Row) => (cols && cols !== "*" ? Object.fromEntries(cols.split(",").map((c) => c.trim()).filter((c) => c in r).map((c) => [c, r[c]])) : r);
+      return { data: (opts.rowsOf?.[table] ?? []).map(only), error: null, count: 0 };
     };
     const chain: Record<string, unknown> = new Proxy({}, { get: (_t, key: string) => {
       if (key === "then") return (ok: (v: unknown) => unknown, no?: (e: unknown) => unknown) => Promise.resolve(answer()).then(ok, no);
       if (key === "maybeSingle" || key === "single") return () => { const a = answer(); return Promise.resolve({ ...a, data: Array.isArray(a.data) ? a.data[0] ?? null : a.data }); };
+      if (key === "select") return (c?: string) => { if (verb === "select" && typeof c === "string") cols = c; return chain; };
       if (key === "eq") return (c: string, v: unknown) => { eqs.push([c, v]); return chain; };
       if (key === "gt") return (_c: string, v: string) => { after = v; return chain; };
       if (key === "update" || key === "insert" || key === "upsert" || key === "delete") return (p?: Row) => { verb = key; row = p ?? null; return chain; };
@@ -133,7 +136,7 @@ describe("a worker's refusal while it carries out a started handoff (N23), throu
   // N34 (owner, 2026-12-22): a sender is hidden by the invisible-mode rule, here "location off". It applies to location
   // notices; a Safe Return notice is held only by an unreadable read (the last test of this block).
   const hidden = { rowsOf: { location_preferences: [{ location_mode: "off" }] } };
-  const located = { category: "location", eventType: "telegraph.location", priority: "important", sourceType: null } as Partial<NotificationRow>;
+  const located = { category: "location", eventType: "location.nearby_traveler", priority: "important", sourceType: null } as Partial<NotificationRow>;
 
   it("the refusal cannot be stored: thrown, and the claim stays for the next look", async () => {
     const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
@@ -152,7 +155,7 @@ describe("a worker's refusal while it carries out a started handoff (N23), throu
   it("N34: a Safe Return notice about a hidden sender is not refused, and the unstorable value 'ghost' hides nobody", async () => {
     const { NotificationPrivacyGuard } = await import("../services/notifications/NotificationPrivacyGuard.js");
     const ask = (rows: Row[], category: string) => new NotificationPrivacyGuard(fake({ rowsOf: { location_preferences: rows } }).db)
-      .sanitise("t", "b", { recipientId: USER, senderId: SENDER, category, eventType: category === "location" ? "telegraph.location" : "safe_return.missed" });
+      .sanitise("t", "b", { recipientId: USER, senderId: SENDER, category, eventType: category === "location" ? "location.nearby_traveler" : "safe_return.missed" });
     assert.equal((await ask([{ location_mode: "off" }], "safe_return")).blocked, false);
     assert.equal((await ask([{ location_mode: "ghost" }], "location")).blocked, false);
     for (const row of [{ location_mode: "off" }, { location_mode: "city", sharing_paused: true }, { location_mode: "city", discovery_visibility: "nobody" }]) {
@@ -167,7 +170,7 @@ describe("follow-ups to the review of ec99d466e", () => {
   it("N32: a refusal that was stored with its reply lost counts as stored: the worker's claim ends, and it is written once", async () => {
     const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
     const f = fake({ rowsOf: { location_preferences: [{ location_mode: "off" }] }, record: "stored-reply-lost" });
-    await new NotificationRouter(f.db).resumePush(notice({ category: "location", eventType: "telegraph.location", priority: "important", sourceType: null }), CLAIM, { senderId: SENDER });
+    await new NotificationRouter(f.db).resumePush(notice({ category: "location", eventType: "location.nearby_traveler", priority: "important", sourceType: null }), CLAIM, { senderId: SENDER });
     assert.deepEqual([f.claim.gone, f.attempts.length], [true, 1], f.log.join(" | "));
   });
 
@@ -398,15 +401,15 @@ describe("D38-1 through route(): a phone whose sign-in has ended is not sent to 
   const PHONE = "ExponentPushToken[signed-out-phone]"; const TABLET = "ExponentPushToken[tablet]";
   const S_PHONE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"; const S_TABLET = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   const at = "2026-12-22T10:00:00.000Z";
-  const send = async (ended: string[], fn: "there" | "missing" = "there") => {
+  const send = async (ended: string[], fn: "there" | "missing" = "there", what: Partial<NotificationRow> = {}, registered = true) => {
     const { _resetPushSessionGate } = await import("../lib/pushSessionGate.js");
     _resetPushSessionGate();
-    const devices = (where: string): Row[] => where.includes("auth_session_id")
+    const devices = (where: string): Row[] => !registered ? [] : where.includes("auth_session_id")
       ? [{ id: "d1", user_id: USER, push_token: PHONE, last_used_at: at, auth_session_id: S_PHONE, auth_session_at: at },
          { id: "d2", user_id: USER, push_token: TABLET, last_used_at: at, auth_session_id: S_TABLET, auth_session_at: at }]
       : [{ push_token: PHONE }, { push_token: TABLET }];
     // The profile's copy is the signed-out phone's address, as it is when that phone registered last.
-    const w = world({ claim: "gone", rows: { notification_devices: devices, profiles: { expo_push_token: PHONE }, feature_flags: flags(false), notifications: stored() } });
+    const w = world({ claim: "gone", rows: { notification_devices: devices, profiles: { expo_push_token: registered ? PHONE : null }, feature_flags: flags(false), notifications: stored() } });
     (w.db as unknown as { rpc: unknown }).rpc = async (name: string, args: { p_session_ids: string[] }) => name !== "auth_sessions_ended" ? { data: null, error: null }
       : fn === "missing" ? { data: null, error: { code: "PGRST202", message: "Could not find the function public.auth_sessions_ended" } }
       : { data: args.p_session_ids.filter((sid) => ended.includes(sid)), error: null };
@@ -417,9 +420,9 @@ describe("D38-1 through route(): a phone whose sign-in has ended is not sent to 
       return { ok: true, status: 200, json: async () => ({ data: messages.map(() => ({ status: "ok", id: "t-1" })) }) };
     }) as unknown as typeof fetch);
     _setTestRetryAudience(async () => true);
-    const error = await routed(w, notice({}));
+    const error = await routed(w, notice(what));
     _resetPushSessionGate();
-    return { error, sentTo: sentTo.sort(), log: w.log };
+    return { error, sentTo: sentTo.sort(), log: w.log, attempts: w.attempts, queued: w.newClaims };
   };
 
   it("only the tablet receives the push, also not through the profile's copy, and no registration is removed", async () => {
@@ -437,6 +440,20 @@ describe("D38-1 through route(): a phone whose sign-in has ended is not sent to 
   it("both sessions ended: nothing is sent", async () => {
     const out = await send([S_PHONE, S_TABLET]);
     assert.deepEqual(out.sentTo, [], out.log.join(" | "));
+  });
+
+  it("N47, the reproduction: a help alert whose only phones have ended sessions is queued with its own reason, not recorded as lost", async () => {
+    const out = await send([S_PHONE, S_TABLET]);
+    assert.deepEqual([out.error, out.sentTo], ["", []], out.log.join(" | "));
+    assert.deepEqual(out.attempts.map((a) => [a.status, a.error_message]), [["failed", "push_address_session_ended"]]);
+    assert.deepEqual(out.queued.map((q) => q.last_error), ["push_address_session_ended"]);
+  });
+
+  it("N47, the controls: an ordinary notice in the same state ends as 'no push tokens', and a person with no phone at all is still a lost alert", async () => {
+    const ordinary = await send([S_PHONE, S_TABLET], "there", { category: "trips", eventType: "trip.updated", priority: "normal", sourceType: null });
+    assert.deepEqual([ordinary.attempts.map((a) => [a.status, a.error_message]), ordinary.queued.length], [[["suppressed", "no push tokens"]], 0]);
+    const nobody = await send([], "there", {}, false);
+    assert.deepEqual([nobody.attempts.map((a) => [a.status, a.error_message]), nobody.queued.length], [[["suppressed", "no push tokens"]], 0]);
   });
 });
 
@@ -471,6 +488,32 @@ describe("N34: a sender is hidden by a block in either direction and by the priv
     const { readFileSync } = await import("node:fs");
     const source = readFileSync(new URL("../services/notifications/NotificationPrivacyGuard.ts", import.meta.url), "utf8");
     assert.equal(/===\s*['"]ghost['"]|['"]ghost['"]\s*[:?)]/.test(source), false, "no condition compares with, or answers, a ghost value");
+  });
+});
+
+describe("N50: only a presence notice about a hidden sender is held; a share the sender started is not", () => {
+  const hiddenBy: Row[] = [{ location_mode: "off" }, { location_mode: "precise", sharing_paused: true }, { location_mode: "precise", discovery_visibility: "nobody" }];
+  const ask = async (prefs: Row, eventType: string, fail = false) => {
+    const { NotificationPrivacyGuard } = await import("../services/notifications/NotificationPrivacyGuard.js");
+    const f = fake({ rowsOf: { location_preferences: [prefs] }, ...(fail ? { fail: ["location_preferences"] } : {}) });
+    return (await new NotificationPrivacyGuard(f.db).sanitise("t", "b", { recipientId: USER, senderId: SENDER, category: "location", eventType })).blocked;
+  };
+
+  it("the reproduction: a Safe Return live share to a chosen contact goes out with each of the three settings", async () => {
+    for (const prefs of hiddenBy) assert.equal(await ask(prefs, "location.live_share_started"), false, JSON.stringify(prefs));
+  });
+
+  it("a nearby-traveller notice is held with each of the three settings, and goes out for a visible sender", async () => {
+    for (const prefs of hiddenBy) assert.equal(await ask(prefs, "location.nearby_traveler"), true, JSON.stringify(prefs));
+    assert.equal(await ask({ location_mode: "precise", sharing_paused: false, discovery_visibility: "everyone" }, "location.nearby_traveler"), false);
+  });
+
+  it("a location sent in a chat is not held (as before N34; the owner's question N51 is open)", async () => {
+    assert.equal(await ask(hiddenBy[0]!, "telegraph.location"), false);
+  });
+
+  it("an unreadable setting holds every location notice that names a sender, as it did before", async () => {
+    for (const eventType of ["location.nearby_traveler", "location.live_share_started"]) assert.equal(await ask({}, eventType, true), true, eventType);
   });
 });
 

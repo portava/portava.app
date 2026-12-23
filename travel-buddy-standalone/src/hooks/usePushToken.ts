@@ -24,13 +24,14 @@ import {
 } from '../lib/safeNotifications.ts';
 
 export function usePushToken(): void {
-  const { isAuthed, loading } = useSession();
+  const { isAuthed, loading, sessionRevision } = useSession();
 
-  // D38-1: a removal that failed at sign-out is finished while nobody is signed in: once the session has been read at
-  // start, right after a sign-out, and whenever the app comes back to the front. It needs no session (the kept removal
-  // key is the authority), and a sign-in that registers this phone again drops it.
+  // D38-1: a removal that failed at sign-out is finished once the session has been read at start, right after a
+  // sign-out or a sign-in, and whenever the app comes back to the front. It needs no session (the kept removal key is
+  // the authority), so it also runs while another account is signed in (review N52); the row a sign-in registers
+  // again is never pending.
   useEffect(() => {
-    if (loading || isAuthed || Platform.OS === 'web') return;
+    if (loading || Platform.OS === 'web') return;
     const finish = () => { void finishPendingPushRemoval().catch(() => {}); };
     finish();
     const sub = AppState.addEventListener('change', (state) => { if (state === 'active') finish(); });
@@ -96,5 +97,6 @@ export function usePushToken(): void {
     });
 
     return () => { cancelled = true; if (timer) clearTimeout(timer); sub.remove(); };
-  }, [isAuthed]);
+    // sessionRevision: a session replaced while isAuthed stays true (another account, a new sign-in) registers again (review N46).
+  }, [isAuthed, sessionRevision]);
 }

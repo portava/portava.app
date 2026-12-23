@@ -22,6 +22,7 @@ import {
   _setTestTokenProvider,
   _setTestRegistrationStore,
   finishPendingPushRemoval,
+  REGISTRATION_KEY,
 } from '../pushTokenService.ts';
 
 function fakeFetch(status: number, body: unknown): typeof fetch {
@@ -270,3 +271,117 @@ describe('D38-1: a removal that fails at sign-out is finished later, and a resta
     assert.equal(await finishPendingPushRemoval({ baseUrl: 'http://api', fetchImpl: removals(200).fetchImpl }), 'none');
   });
 });
+
+// ── Review of r8 (N44, N52, N53) ──────────────────────────────────────────────
+describe('D38-1 review: two accounts on one phone, a late answer, and the name the phone keeps it under', () => {
+  let kept: string | null;
+  const store = { get: async () => kept, set: async (v: string) => { kept = v; }, clear: async () => { kept = null; } };
+  const A = 'aaaaaaaa-0000-4000-8000-000000000001', B = 'bbbbbbbb-0000-4000-8000-000000000002';
+  const jwt = (sub: string) => `h.${Buffer.from(JSON.stringify({ sub })).toString('base64url')}.s`;
+  const as = (who: string) => _setTestTokenProvider(async () => jwt(who));
+  const register = (deviceId: string, removalKey: string, status = 201) =>
+    savePushToken('ExponentPushToken[x]', { baseUrl: 'http://api', fetchImpl: fakeFetch(status, status === 201 ? { ok: true, deviceId, removalKey } : { error: 'db_error' }) });
+  function removals() {
+    const calls: Array<{ url: string; auth: string | null; body: unknown }> = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      calls.push({ url, auth: new Headers(init?.headers as HeadersInit).get('authorization'), body: JSON.parse(String(init?.body)) });
+      return { ok: true, status: 200, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+    return { calls, fetchImpl };
+  }
+  beforeEach(() => { kept = null; _setTestRegistrationStore(store); _resetRegisteredDevice(); });
+
+  it('N44: the name it is kept under is one the secure store accepts', () => {
+    assert.match(REGISTRATION_KEY, /^[A-Za-z0-9._-]+$/);
+  });
+
+  it("N52, the reproduction: A's removal is pending, B's registration fails, B signs out: A's row is not asked for under B, and A's key survives", async () => {
+    as(A); await register('row-A', 'key-A');
+    assert.equal(await unregisterPushDeviceOnSignOut({ userId: A, unregister: async () => false }), 'failed');
+    as(B); await register('row-B', 'key-B', 500);
+    const askedUnderB: string[] = [];
+    assert.equal(await unregisterPushDeviceOnSignOut({ userId: B, unregister: async (id) => { askedUnderB.push(id); return true; } }), 'none');
+    assert.deepEqual(askedUnderB, []);
+    const r = removals();
+    assert.equal(await finishPendingPushRemoval({ baseUrl: 'http://api', fetchImpl: r.fetchImpl }), 'removed');
+    assert.deepEqual(r.calls, [{ url: 'http://api/api/devices/row-A/unregister', auth: null, body: { removalKey: 'key-A' } }]);
+  });
+
+  it("N52: after a restart, a kept registration of another account is not removed under this one's session; it waits for its own key", async () => {
+    as(A); await register('row-A', 'key-A');
+    _resetRegisteredDevice(); // the restart; A's session was lost without a sign-out
+    const asked: string[] = [];
+    assert.equal(await unregisterPushDeviceOnSignOut({ userId: B, unregister: async (id) => { asked.push(id); return true; } }), 'none');
+    assert.deepEqual(asked, []);
+    const r = removals();
+    assert.equal(await finishPendingPushRemoval({ baseUrl: 'http://api', fetchImpl: r.fetchImpl }), 'removed');
+    assert.deepEqual(r.calls.map((c) => c.url), ['http://api/api/devices/row-A/unregister']);
+  });
+
+  it("N52: A's pending removal is finished while B is signed in, and B's own registration is never touched", async () => {
+    as(A); await register('row-A', 'key-A');
+    await unregisterPushDeviceOnSignOut({ userId: A, unregister: async () => false });
+    as(B); await register('row-B', 'key-B');
+    const r = removals();
+    assert.equal(await finishPendingPushRemoval({ baseUrl: 'http://api', fetchImpl: r.fetchImpl }), 'removed');
+    assert.deepEqual(r.calls.map((c) => c.url), ['http://api/api/devices/row-A/unregister']);
+    assert.equal(getRegisteredDeviceId(), 'row-B');
+    assert.equal(await unregisterPushDeviceOnSignOut({ userId: B, unregister: async (id) => id === 'row-B' }), 'removed');
+  });
+
+  it("N52: B registering over A's kept registration leaves A's to be removed with A's key", async () => {
+    as(A); await register('row-A', 'key-A');
+    _resetRegisteredDevice();
+    as(B); await register('row-B', 'key-B');
+    const r = removals();
+    assert.equal(await finishPendingPushRemoval({ baseUrl: 'http://api', fetchImpl: r.fetchImpl }), 'removed');
+    assert.deepEqual(r.calls.map((c) => [c.url, c.body]), [['http://api/api/devices/row-A/unregister', { removalKey: 'key-A' }]]);
+  });
+
+  it('N53, the reproduction: a registration answer that arrives after the sign-out is removed, not kept as the current one', async () => {
+    as(A);
+    let answer!: (v: unknown) => void;
+    const slow = (async () => new Promise((resolve) => { answer = resolve; })) as unknown as typeof fetch;
+    const registering = savePushToken('ExponentPushToken[x]', { baseUrl: 'http://api', fetchImpl: slow });
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(await unregisterPushDeviceOnSignOut({ userId: A, unregister: async () => true }), 'none', 'nothing was known yet at sign-out');
+    answer({ ok: true, status: 201, json: async () => ({ ok: true, deviceId: 'row-late', removalKey: 'key-late' }) });
+    assert.equal(await registering, false, 'the caller is not told "registered"');
+    assert.equal(getRegisteredDeviceId(), null);
+    const r = removals();
+    assert.equal(await finishPendingPushRemoval({ baseUrl: 'http://api', fetchImpl: r.fetchImpl }), 'removed');
+    assert.deepEqual(r.calls.map((c) => [c.url, c.auth]), [['http://api/api/devices/row-late/unregister', null]]);
+  });
+
+  it('N53: a late answer for the row a later sign-in already registered is not marked for removal', async () => {
+    as(A);
+    let answer!: (v: unknown) => void;
+    const slow = (async () => new Promise((resolve) => { answer = resolve; })) as unknown as typeof fetch;
+    const registering = savePushToken('ExponentPushToken[x]', { baseUrl: 'http://api', fetchImpl: slow });
+    await new Promise((r) => setTimeout(r, 5));
+    await unregisterPushDeviceOnSignOut({ userId: A, unregister: async () => true });
+    await register('row-A', 'key-new'); // A signs in again and registers
+    answer({ ok: true, status: 201, json: async () => ({ ok: true, deviceId: 'row-A', removalKey: 'key-old' }) });
+    await registering;
+    const r = removals();
+    assert.equal(await finishPendingPushRemoval({ baseUrl: 'http://api', fetchImpl: r.fetchImpl }), 'none');
+    assert.equal(r.calls.length, 0);
+  });
+
+  it('after a failed removal the same account can ask again at its next sign-out, and "too many requests" keeps the keyed removal pending', async () => {
+    as(A); await register('row-A', 'key-A');
+    await unregisterPushDeviceOnSignOut({ userId: A, unregister: async () => false });
+    const again: string[] = [];
+    assert.equal(await unregisterPushDeviceOnSignOut({ userId: A, unregister: async (id) => { again.push(id); return false; } }), 'failed');
+    assert.deepEqual(again, ['row-A', 'row-A']);
+    const busy = (async () => ({ ok: false, status: 429, json: async () => ({}) })) as unknown as typeof fetch;
+    assert.equal(await finishPendingPushRemoval({ baseUrl: 'http://api', fetchImpl: busy }), 'failed');
+    assert.equal(await finishPendingPushRemoval({ baseUrl: 'http://api', fetchImpl: removals().fetchImpl }), 'removed');
+  });
+
+  it('what is kept holds a row id, a removal key and an account id, and no session', async () => {
+    as(A); await register('row-A', 'key-A');
+    assert.deepEqual(JSON.parse(kept!), { current: { deviceId: 'row-A', removalKey: 'key-A', owner: A }, pending: [] });
+  });
+});
+

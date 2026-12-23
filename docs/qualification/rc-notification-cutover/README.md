@@ -942,6 +942,55 @@ Nothing is sent with the outgoing account's credentials after sign-out.
   `pushTokenService.signOutUnregister.test.ts` (9 new). The hook's own effect
   is not tested; no phone has run it.
 
+### Review of the owner-decision branch (N44 to N60, 2026-12-23)
+
+The independent review of the first four commits found ten points to close.
+What was done, by point:
+
+| Point | State | What changed |
+|---|---|---|
+| N44 | closed | The app kept its registration under a name with a colon, which the phone's secure store refuses, so nothing was kept. The name is now `portava.push_registration_v1`; a failed write is logged once, without the value |
+| N45 | OWNER | Ordinary sign-out ends every session of the account (`services/auth.ts`). With the server check, signing out on one phone silences the person's other phones. Not changed here: it changes behaviour and is with the owner |
+| N46 | closed | The app registers again when the session is replaced while the person stays signed in. The server no longer deletes anything. A mounted-hook test covers the failed registration and the retry |
+| N47 | closed | A safety push whose only addresses belong to ended sessions is queued with the reason `push_address_session_ended` and waits for an address, instead of being recorded as lost |
+| N48 | closed | The server check no longer clears or deletes anything, so there is no partial removal |
+| N49 | closed | The check is in the shared send function and before the stamp push |
+| N50 | closed | The N34 rule applies to presence notices only (`location.nearby_traveler`). A Safe Return live share reaches the chosen contact whatever the sharer's settings. An unreadable setting still holds every location notice that names a sender, as before |
+| N51 | OWNER | A location sent in a chat by a hidden sender: sent, as before N34, until the owner decides |
+| N52 | closed | The app keeps who a registration belongs to, and a list of removals still to finish. One account's session never asks for another account's registration; a pending removal is finished with its own key, also while somebody else is signed in |
+| N53 | closed | A registration answer that arrives during or after sign-out is removed with its key and is not kept as the current one |
+| N54 | closed, untested on the screens | The two other sign-outs (account access, password recovery) make the same removal step. Tested at the service; the two screens have no test of their own for it |
+| N55 | closed | A registration renewed while a keyed removal runs keeps its row and gets its copies back; the answer is "refused" |
+| N56 | no longer applies | The server check removes nothing, so two notices at once judge the same rows |
+| N57 | closed by the draft | The draft function counts a revoked device session as ended, so an unlinked phone revoked from another device is left out once the migration is installed |
+| N58 | closed | The test stand-in returns only the selected columns; a select without `sharing_paused` turns two tests red. The older stand-in in `notifications.test.ts` was left as it is (shared) |
+| N59 | closed | The keyed removal route has its own limit of 20 a minute per caller address, counted in each server process. The app keeps the removal pending on "too many requests" |
+| N60 | open | Whether sessions ended by an inactivity limit, a maximum length or "one session per user" are visible to the draft function is not known. Record the project's three Auth settings before the draft is numbered |
+
+Two more things changed with these:
+
+- The removal key is now derived from the server's session secret
+  (`SESSION_SECRET`, required at start), not from the database service key,
+  so the file names no database credential. Changing that secret makes
+  outstanding keys useless; the app gives such a removal up and the server
+  check still applies.
+- Because the check now sits in the shared send function, the three missing
+  database names are also reported by the flag prerequisite check
+  (`check:flag-schema-prerequisites`), under `push_notifications_enabled`.
+  That makes three checks red on this branch until the draft has a number:
+  the schema reference check, the production column scan and the flag
+  prerequisite check. All three name only `auth_sessions_ended`,
+  `notification_devices.auth_session_id` and `auth_session_at`.
+
+Rollout order asked for by the review: the app build with N44 to N46 as the
+minimum version, then the server, then the migration.
+
+Found on the way, outside this assignment: every name in `SECURE_KEYS`
+(`travel-buddy-standalone/src/lib/secureStore.ts`) still has a colon, the
+form the secure store refuses. `nativeSessionStore.ts` already treats such
+names as the old form. Whether anything still writes under them was not
+checked here.
+
 ### Where the alarm is logged
 
 One log line containing `ALARM`, for a push in the categories `safety` or

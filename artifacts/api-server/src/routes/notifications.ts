@@ -32,7 +32,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { requireUser, sendError, safeSecretEquals } from "../lib/http.js";
 import { getGatedUser, isAccountGateRefusal, watchAccountRestriction } from "../lib/accountStateGate.js";
-import { bearerToken } from "../lib/deviceRevocation.js"; import { registeringSessionColumns, sessionColumnsAbsent } from "../lib/pushSessionGate.js"; import { pushRemovalKey, removeRegistrationByKey } from "../lib/pushDeviceRemoval.js";
+import { bearerToken } from "../lib/deviceRevocation.js"; import { registeringSessionColumns, sessionColumnsAbsent } from "../lib/pushSessionGate.js"; import { pushRemovalKey, removeRegistrationByKey, removalAttemptAllowed } from "../lib/pushDeviceRemoval.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
@@ -908,10 +908,12 @@ router.put('/admin/notification-defaults', async (req, res) => {
  *
  * D38-1: a phone finishes removing its own push registration after sign-out. No session: the key that the
  * registration answered with is the authority, and it can only remove that one registration (lib/pushDeviceRemoval.ts).
+ * It has its own small limit per caller address (review N59): the app-wide limit for public routes only observes by default.
  */
 router.post('/devices/:id/unregister', async (req, res) => {
+  const may = removalAttemptAllowed(req.ip ?? 'unknown'); if (may !== true) { res.setHeader('Retry-After', String(may)); sendError(res, 'rate_limited', 'Too many requests. Please try again later.'); return; }
   const sc = getServiceClient();
-  if (!sc) { sendError(res, 'server_not_configured', 'SUPABASE_SERVICE_ROLE_KEY is missing'); return; }
+  if (!sc) { sendError(res, 'server_not_configured', 'The server is not configured'); return; }
   const id = String(req.params.id ?? ''); const presented = (req.body as { removalKey?: unknown } | undefined)?.removalKey;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) || typeof presented !== 'string' || !presented) {
     sendError(res, 'invalid_payload', 'A device id and its removal key are required'); return;

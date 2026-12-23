@@ -137,13 +137,14 @@ export async function savePushToken(
   }
 
   if (!token) return false;
+  const signIn = _signOuts, owner = accountOf(token); // N53: the answer belongs to the sign-in that asked
 
   const doFetch = opts?.fetchImpl ?? fetch;
   const registration = await doFetch(`${base}/api/me/devices`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(await cryptoDeviceHeader(opts)) },
     body: JSON.stringify({ pushToken, platform: 'expo', ...(typeof opts?.iosTimeSensitive === 'boolean' ? { capabilities: { iosTimeSensitive: opts.iosTimeSensitive } } : {}) }),
-  }).catch(() => null); await rememberRegisteredDevice(registration); return (registration as { ok?: boolean } | null)?.ok === true; // TM-social PLAT-F20: sign-out needs this device's row id
+  }).catch(() => null); await rememberRegisteredDevice(registration, owner, signIn); return (registration as { ok?: boolean } | null)?.ok === true && signIn === _signOuts; // TM-social PLAT-F20: sign-out needs this device's row id
 }
 
 // ── Device unregistration on sign-out — TM-social PLAT-F20 ───────────────────
@@ -167,12 +168,21 @@ export async function savePushToken(
 // the key instead of a session (finishPendingPushRemoval). Nothing is ever
 // sent with an outgoing account's credentials after sign-out.
 
-interface StoredRegistration { deviceId: string; removalKey: string | null; pendingRemoval: boolean }
+/** One registration this phone made: the server's row, the key that removes it without a session, and whose it is. */
+interface KeptRegistration { deviceId: string; removalKey: string | null; owner: string | null }
+/** `current` is the signed-in account's registration; `pending` are registrations still to be removed. No session and no password is ever kept. */
+interface StoredRegistration { current: KeptRegistration | null; pending: KeptRegistration[] }
 
 /** Where the registration is kept on the phone. Injected in tests; the app uses the secure store. */
 export interface RegistrationStore { get(): Promise<string | null>; set(value: string): Promise<void>; clear(): Promise<void> }
 
-const REGISTRATION_KEY = 'portava:push_registration_v1';
+/**
+ * The secure store accepts only letters, digits, '.', '-' and '_' in a name and refuses anything else before it
+ * touches the keychain (review N44: the first name here had a colon, so on a phone nothing was ever kept).
+ */
+export const REGISTRATION_KEY = 'portava.push_registration_v1';
+/** More pending removals than this and the oldest is forgotten: the server's own check is the first line. */
+const PENDING_MAX = 8;
 let _testStore: RegistrationStore | null = null;
 
 /** Test seam: where the registration is kept. Pass null to restore the secure store. */
@@ -184,31 +194,79 @@ async function registrationStore(): Promise<RegistrationStore> {
   return { get: () => getSecure(REGISTRATION_KEY), set: (v) => setSecure(REGISTRATION_KEY, v), clear: () => deleteSecure(REGISTRATION_KEY) };
 }
 
-async function readStored(): Promise<StoredRegistration | null> {
+function keptOf(v: unknown): KeptRegistration | null {
+  const r = v as Partial<KeptRegistration> | null;
+  if (!r || typeof r.deviceId !== 'string' || !r.deviceId) return null;
+  return { deviceId: r.deviceId, removalKey: typeof r.removalKey === 'string' && r.removalKey ? r.removalKey : null, owner: typeof r.owner === 'string' && r.owner ? r.owner : null };
+}
+
+async function readStored(): Promise<StoredRegistration> {
   try {
     const raw = await (await registrationStore()).get();
-    const v = raw ? (JSON.parse(raw) as Partial<StoredRegistration>) : null;
-    if (!v || typeof v.deviceId !== 'string' || !v.deviceId) return null;
-    return { deviceId: v.deviceId, removalKey: typeof v.removalKey === 'string' && v.removalKey ? v.removalKey : null, pendingRemoval: v.pendingRemoval === true };
+    const v = raw ? (JSON.parse(raw) as { current?: unknown; pending?: unknown }) : null;
+    if (!v) return { current: null, pending: [] };
+    return { current: keptOf(v.current), pending: (Array.isArray(v.pending) ? v.pending : []).map(keptOf).filter((k): k is KeptRegistration => k !== null) };
+  } catch { return { current: null, pending: [] }; }
+}
+
+let _storeFaultSaid = false;
+async function writeStored(v: StoredRegistration): Promise<void> {
+  try { const store = await registrationStore(); if (v.current || v.pending.length) await store.set(JSON.stringify(v)); else await store.clear(); }
+  catch {
+    // Storage is best effort (the server's own check is the first line), but a phone that never keeps anything must
+    // be visible: said once, and never with the value.
+    if (!_storeFaultSaid) { _storeFaultSaid = true; console.warn('[push] the push registration could not be kept on this device'); }
+  }
+}
+
+// Every change reads, changes and writes in turn: a registration answer and a sign-out can arrive together.
+let _changes: Promise<void> = Promise.resolve();
+function change(edit: (s: StoredRegistration) => void): Promise<void> {
+  _changes = _changes.then(async () => { const s = await readStored(); edit(s); await writeStored(s); }).catch(() => {});
+  return _changes;
+}
+function addPending(s: StoredRegistration, k: KeptRegistration): void {
+  s.pending = [...s.pending.filter((p) => p.deviceId !== k.deviceId), k].slice(-PENDING_MAX);
+}
+
+/** The account an access token speaks for (its `sub`), read without verifying: it only labels what this phone keeps. */
+function accountOf(token: string): string | null {
+  try {
+    const part = token.split('.')[1];
+    const decode = (globalThis as { atob?: (v: string) => string }).atob;
+    if (!part || !decode) return null;
+    const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const sub = (JSON.parse(decode(b64 + '='.repeat((4 - (b64.length % 4)) % 4))) as { sub?: unknown }).sub;
+    return typeof sub === 'string' && sub ? sub : null;
   } catch { return null; }
 }
 
-async function writeStored(v: StoredRegistration | null): Promise<void> {
-  try { const store = await registrationStore(); if (v) await store.set(JSON.stringify(v)); else await store.clear(); }
-  catch { /* storage is best effort: the server's own check is the first line */ }
-}
-
 let _registeredDeviceId: string | null = null;
+/** Whose registration the id in memory is, when the access token said. */
+let _registeredOwner: string | null = null;
+/** Counts sign-outs. A registration answer from before the latest one belongs to an account that has left. */
+let _signOuts = 0;
 
-async function rememberRegisteredDevice(res: unknown): Promise<void> {
+async function rememberRegisteredDevice(res: unknown, owner: string | null, signIn: number): Promise<void> {
   const r = res as { ok?: boolean; json?: () => Promise<unknown> } | null;
   if (!r || r.ok !== true || typeof r.json !== 'function') return;
   const body = (await r.json().catch(() => null)) as { deviceId?: unknown; removalKey?: unknown } | null;
   if (!body || typeof body.deviceId !== 'string' || !body.deviceId) return;
-  _registeredDeviceId = body.deviceId;
-  // A new registration replaces whatever was kept, a pending removal included: the server gave this phone's address to
-  // the account that just registered, and an older key no longer matches the renewed row.
-  await writeStored({ deviceId: body.deviceId, removalKey: typeof body.removalKey === 'string' && body.removalKey ? body.removalKey : null, pendingRemoval: false });
+  const entry: KeptRegistration = { deviceId: body.deviceId, removalKey: typeof body.removalKey === 'string' && body.removalKey ? body.removalKey : null, owner };
+  if (signIn !== _signOuts) {
+    // N53: the answer arrived during or after the sign-out of the account that asked. The server holds a registration
+    // nobody here is signed in for: it is removed like a removal that failed, unless a later sign-in already owns that row.
+    await change((s) => { if (s.current?.deviceId !== entry.deviceId) addPending(s, entry); });
+    return;
+  }
+  _registeredDeviceId = entry.deviceId; _registeredOwner = owner;
+  await change((s) => {
+    // A registration this phone still holds for another row (another account, or an address that changed) is not
+    // forgotten: it is removed with its own key. The row registered now is never left pending.
+    if (s.current && s.current.deviceId !== entry.deviceId) addPending(s, s.current);
+    s.pending = s.pending.filter((p) => p.deviceId !== entry.deviceId);
+    s.current = entry;
+  });
 }
 
 /** The notification_devices row this app registered in this session, if any. */
@@ -218,7 +276,7 @@ export function getRegisteredDeviceId(): string | null {
 
 /** Test seam — reset the remembered device id (memory only; the kept copy is the test store's). */
 export function _resetRegisteredDevice(): void {
-  _registeredDeviceId = null;
+  _registeredDeviceId = null; _registeredOwner = null;
 }
 
 /**
@@ -228,23 +286,37 @@ export function _resetRegisteredDevice(): void {
  * Best-effort by design: sign-out must never be blocked by the network, so the
  * call is bounded by `timeoutMs` and every failure is swallowed. The outcome is
  * returned so it can be observed (and tested) rather than assumed:
- *   'none'     — no registration is known, in memory or kept on the phone
+ *   'none'     — no registration of the outgoing account is known, in memory or kept on the phone
  *   'removed'  — the server confirmed the delete
  *   'failed'   — the server refused or the network failed
  *   'timeout'  — no answer within the bound; sign-out proceeds anyway
  * After 'failed' and 'timeout' the removal is kept as pending and finished by
- * finishPendingPushRemoval.
+ * finishPendingPushRemoval. Every sign-out path calls this (review N54).
  */
 export async function unregisterPushDeviceOnSignOut(opts?: {
   /** Defaults to notifications.unregisterDevice (DELETE /api/me/devices/:id). */
   unregister?: (deviceId: string) => Promise<boolean>;
   timeoutMs?: number;
+  /** The outgoing account. A kept registration of another account is never removed under this one's session (review N52). */
+  userId?: string | null;
 }): Promise<'none' | 'removed' | 'failed' | 'timeout'> {
+  _signOuts += 1;
   const budget = opts?.timeoutMs ?? 4000;
   const deadline = Date.now() + budget;
+  if (_registeredDeviceId && _registeredOwner && opts?.userId && _registeredOwner !== opts.userId) {
+    // The id in memory is from an earlier account whose removal failed (it is pending with its own key). This
+    // account's session cannot remove it: the server would answer "ok" and remove nothing (review N52).
+    _registeredDeviceId = null; _registeredOwner = null;
+  }
   const fromMemory = _registeredDeviceId;
   // D38-1: after a restart whose registration failed, the id is only on the phone. The read shares the bound.
-  const kept = fromMemory ? null : await Promise.race([readStored(), new Promise<null>((resolve) => setTimeout(() => resolve(null), Math.min(budget, 500)))]);
+  const kept = fromMemory ? null : (await Promise.race([readStored(), new Promise<null>((resolve) => setTimeout(() => resolve(null), Math.min(budget, 500)))]))?.current ?? null;
+  if (kept && kept.owner && opts?.userId && kept.owner !== opts.userId) {
+    // Somebody else's registration, left by a sign-out that never removed it. This session cannot remove it (the
+    // server would answer "ok" and remove nothing): it waits for its own key.
+    await change((s) => { if (s.current?.deviceId === kept.deviceId) { addPending(s, s.current); s.current = null; } });
+    return 'none';
+  }
   const deviceId = fromMemory ?? kept?.deviceId ?? null;
   if (!deviceId) return 'none';
   const unregister =
@@ -276,49 +348,48 @@ export async function unregisterPushDeviceOnSignOut(opts?: {
   if (timer) clearTimeout(timer);
   // A registration made while this ran belongs to whoever registered; it is neither forgotten nor marked.
   if (_registeredDeviceId !== fromMemory) return outcome;
-  if (outcome === 'removed') { _registeredDeviceId = null; await settleStored(deviceId, 'removed'); }
-  else await settleStored(deviceId, 'pending');
+  // After a failure the id stays in memory, so a repeated sign-out of the same account asks again; another account's sign-out does not (above).
+  if (outcome === 'removed') { _registeredDeviceId = null; _registeredOwner = null; }
+  await change((s) => {
+    if (outcome === 'removed') s.pending = s.pending.filter((p) => p.deviceId !== deviceId);
+    if (s.current?.deviceId !== deviceId) return;
+    if (outcome !== 'removed') addPending(s, s.current);
+    s.current = null;
+  });
   return outcome;
 }
 
-/** Bring the kept copy in line with a sign-out's outcome, unless a newer registration has replaced it. */
-async function settleStored(deviceId: string, to: 'removed' | 'pending'): Promise<void> {
-  const kept = await readStored();
-  if (!kept || kept.deviceId !== deviceId) return;
-  await writeStored(to === 'removed' ? null : { ...kept, pendingRemoval: true });
-}
-
 /**
- * Finish a removal that did not succeed at sign-out. POST /api/devices/:id/unregister { removalKey }: no session,
- * the key the registration answered with is the authority. Call it when the app starts and when it reconnects.
+ * Finish the removals that did not succeed at sign-out. POST /api/devices/:id/unregister { removalKey }: no session,
+ * the key the registration answered with is the authority, so it also runs while another account is signed in.
+ * Call it when the app starts, after a sign-out and when the app comes back to the front.
  *   'none'     — nothing is pending
  *   'removed'  — the server confirmed, or says there is no such registration left
- *   'gave_up'  — the server refuses the key (the row was registered again since), or this registration never
- *                got a key (an older server): nothing more this phone can do, and the pending mark is dropped
- *   'failed'   — no answer or a server fault: still pending, try again later
+ *   'gave_up'  — the server refuses the key (the row was registered again since), or the registration never
+ *                got a key (an older server): nothing more this phone can do, and it is dropped
+ *   'failed'   — no answer, a server fault or "too many requests" for at least one: still pending, try again later
  */
 export async function finishPendingPushRemoval(opts?: { baseUrl?: string; fetchImpl?: typeof fetch }): Promise<'none' | 'removed' | 'gave_up' | 'failed'> {
-  const kept = await readStored();
-  if (!kept || !kept.pendingRemoval) return 'none';
-  if (!kept.removalKey) { await dropPending(kept); return 'gave_up'; }
+  const { pending } = await readStored();
+  if (!pending.length) return 'none';
   const base = opts?.baseUrl ?? apiBase();
-  if (!base) return 'failed';
   const doFetch = opts?.fetchImpl ?? fetch;
-  const res = await doFetch(`${base}/api/devices/${encodeURIComponent(kept.deviceId)}/unregister`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ removalKey: kept.removalKey }),
-  }).catch(() => null);
-  const status = (res as { status?: number } | null)?.status;
-  if (res && (res as { ok?: boolean }).ok === true) { await dropPending(kept); return 'removed'; }
-  if (status === 403 || status === 400 || status === 404) { await dropPending(kept); return 'gave_up'; }
-  return 'failed';
-}
-
-/** Drop the kept copy if it is still the one that was read. */
-async function dropPending(was: StoredRegistration): Promise<void> {
-  const now = await readStored();
-  if (now && now.deviceId === was.deviceId && now.pendingRemoval) await writeStored(null);
+  const drop = (k: KeptRegistration) => change((s) => { s.pending = s.pending.filter((p) => !(p.deviceId === k.deviceId && p.removalKey === k.removalKey)); });
+  let removed = false, failed = false;
+  for (const k of pending) {
+    if (!k.removalKey) { await drop(k); continue; }
+    if (!base) { failed = true; continue; }
+    const res = await doFetch(`${base}/api/devices/${encodeURIComponent(k.deviceId)}/unregister`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ removalKey: k.removalKey }),
+    }).catch(() => null);
+    const status = (res as { status?: number } | null)?.status;
+    if (res && (res as { ok?: boolean }).ok === true) { await drop(k); removed = true; }
+    else if (status === 403 || status === 400 || status === 404) await drop(k);
+    else failed = true;
+  }
+  return failed ? 'failed' : removed ? 'removed' : 'gave_up';
 }
 
 // ── Telegraph §30A.7 (census-telegraph T401) ─────────────────────────────────

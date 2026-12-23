@@ -5,6 +5,7 @@ import { SettingsScreen, SettingsSection, SettingsRow } from '../../src/componen
 import { accountAppealContact } from '../../src/lib/accountAppealContact';
 import { supabase } from '../../src/lib/supabase';
 import { useSession } from '../../src/context/SessionContext';
+import { unregisterPushDeviceOnSignOut } from '../../src/services/pushTokenService';
 
 /** Public route: a GoTrue-locked account must not need a working login to find help. */
 export default function AccountAccessScreen() {
@@ -23,6 +24,7 @@ export default function AccountAccessScreen() {
     if (busy) return;
     setBusy(true); setError(null);
     try {
+      await unregisterPushDeviceOnSignOut({ timeoutMs: 2500 }).catch(() => 'failed'); // D38-1, review N54: this sign-out removes the push registration too (bounded; a failure is finished later)
       const result = await supabase.auth.signOut({ scope: 'local' });
       if (result.error) throw result.error;
       router.replace('/(auth)/sign-in');

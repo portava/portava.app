@@ -400,7 +400,7 @@ export class NotificationRouter {
         );
       }
 
-      if (!deferred && !tokens.some(isExpoPushAddress)) { // none at all, or none the provider client would send to: that reached nobody, and is not "sent"
+      if (!deferred && safetyPush && endedSessions.size > 0 && !tokens.some(isExpoPushAddress)) deferred = ADDRESS_SESSION_ENDED; /* review N47 */ if (!deferred && !tokens.some(isExpoPushAddress)) { // none at all, or none the provider client would send to: that reached nobody, and is not "sent"
         // The alarm comes before the record here and below: a recorded loss ends every other claim of the notice, so it must prove that the alarm was raised.
         if (safetyPush) routerAlarm({ notificationId: notification.id, userId }, 'NotificationRouter: ALARM — a safety push has no address to go to; only the in-app notice exists');
         await this.logAttempt(notification.id, userId, 'push', 'suppressed', 'no push tokens', safetyPush ? LOST_ALERT_RECORD : {});
@@ -886,6 +886,13 @@ const SWITCH_UNREADABLE = "push switch unreadable";
 const PREFERENCES_UNREADABLE = "preferences_unreadable";
 /** A safety notice whose category kill switch (COMPASS_<CATEGORY>_SAFETY_BLOCK) could not be read at its first dispatch: queued, not dropped. */
 export const CATEGORY_FLAG_UNREADABLE = "category safety switch unreadable";
+/**
+ * Review N47. A safety push whose only addresses belong to phones whose sign-in has ended (D38-1) is not recorded as
+ * lost at once: a phone that signs in again registers within seconds. It is queued with this reason, and the retry
+ * worker waits for an address while the alert is still useful, then ends it as "no current destination", as it does
+ * for a safety retry that finds no address.
+ */
+const ADDRESS_SESSION_ENDED = "push_address_session_ended";
 /** Stands in for the two address reads of a push that is already deferred: the retry worker reads the addresses itself. */
 const NOT_READ: { data: any; error: any } = { data: null, error: null };
 

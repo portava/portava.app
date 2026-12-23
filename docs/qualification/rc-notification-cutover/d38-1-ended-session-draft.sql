@@ -86,6 +86,8 @@ COMMIT;
 --     gets the table (id, user_id, not_after). That is Codex's file;
 --   * the revoked ids in raw_app_meta_data are stored in lower case, as
 --     asked.id::text is;
+--   * review N60: record the project's three Auth settings first (inactivity
+--     timeout, maximum session length, single session per user);
 --   * a session that Supabase Auth ends by an inactivity timeout or by "single
 --     session per user" is removed or carries not_after, as assumed above;
 --   * the schema-capability and write-path column checks know the two columns.
