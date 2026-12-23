@@ -57,8 +57,10 @@ BEGIN
   PERFORM 1 FROM public.feature_flags WHERE flag='safe_return_live_share_enabled' AND enabled FOR SHARE;
   IF NOT FOUND THEN RETURN QUERY SELECT 'not_enabled'::text,NULL::public.safe_return_live_shares; RETURN; END IF;
 
-  terms := jsonb_build_object('requestId',p_request_id,'recipientUserId',p_recipient,'contactId',p_contact_id,
-                              'durationMinutes',p_minutes);
+  -- This event belongs to the traveler and outlives the contact's account, where no foreign key reaches into JSON.
+  -- So the reviewed terms are kept as a digest. The share row names the recipient, and loses them with the account.
+  terms := jsonb_build_object('requestId',p_request_id,'durationMinutes',p_minutes,'terms',
+    encode(sha256(convert_to(jsonb_build_array(p_request_id,p_contact_id,p_recipient,p_minutes)::text,'UTF8')),'hex'));
   SELECT metadata INTO receipt FROM public.safe_return_events
     WHERE session_id=p_session_id AND user_id=p_user_id AND event_type='live_share_started'
       AND metadata ? 'requestId' AND metadata->>'requestId'=p_request_id::text;

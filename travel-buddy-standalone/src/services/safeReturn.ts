@@ -3,7 +3,7 @@
  * All network calls go through EXPO_PUBLIC_API_BASE_URL (the API server proxy).
  * Auth token comes from the shared refresh-first helper — same pattern as trips.ts.
  */
-import { submitReviewedShare } from './safeReturnShareReceipt.ts';
+import { submitReviewedShare, forgetShareStarts } from './safeReturnShareReceipt.ts';
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { supabase } from '../lib/supabase.ts';
@@ -204,7 +204,7 @@ async function changeTimer(sessionId: string, action: 'extend' | 'confirm', minu
         : saved.status === 'active' && Number.isFinite(Date.parse(saved.timerEndAt)) &&
           (reviewedTimer ? Date.parse(saved.timerEndAt) === Date.parse(reviewedTimer.endsAt) + minutes! * 60000
             : Date.parse(saved.timerEndAt) > Date.now());
-      return confirmed ? { ok: true, session: saved } : failed;
+      if (confirmed && action === 'confirm') void forgetShareStarts(owner.ownerId, sessionId); return confirmed ? { ok: true, session: saved } : failed;
     }
   } catch { /* The write may have succeeded. Do not send it again. */ }
   return failed;
@@ -226,7 +226,7 @@ export async function cancelSession(sessionId: string, context?: OwnedApiContext
   try {
     const response = await fetchOwnedApi(`/api/me/safe-return/sessions/${encodeURIComponent(sessionId)}/cancel`, { ...context, method: 'POST', body: reviewedStatus ? { reviewedStatus } : undefined });
     const data = await response.json();
-    if (response.ok && data?.ok === true && data.session?.id === sessionId && data.session.status === 'cancelled') {
+    if (response.ok && data?.ok === true && data.session?.id === sessionId && data.session.status === 'cancelled') { if (context.owner) void forgetShareStarts(context.owner.ownerId, sessionId);
       return { ok: true, session: data.session };
     }
     return { ok: false, error: response.status === 404 ? 'not_open' : 'unconfirmed' };

@@ -406,32 +406,136 @@ describe("starting a share", () => {
     assert.equal(store.rows("notifications").length, 0);
   });
 
-  it("a keyed retry returns the same receipt without trying to notify twice", async () => {
-    let calls = 0;
-    const row = share();
-    Object.assign(store, { rpc: async (name: string, args: unknown) => {
-      assert.equal(name, "safe_return_start_live_share");
-      assert.deepEqual(args, { p_session_id: SESSION, p_user_id: SHARER, p_contact_id: CONTACT,
-        p_recipient: RECIPIENT, p_minutes: 35, p_request_id: OTHER_SHARE, p_recover_only: calls > 0 });
-      if (!calls++) shares().push(row);
-      return { data: [{ outcome: calls === 1 ? "ok" : "replayed", share: row }], error: null };
+  it("the older keyed form, and both forms together, are refused before anything is stored", async () => {
+    installReceipts();
+    const old = { recipientContactId: CONTACT, reviewedRecipientUserId: RECIPIENT, durationMinutes: 35, requestId: OTHER_SHARE };
+    const both = { recipientContactId: CONTACT, reviewedShare: { ...old, recoverOnly: false } };
+    for (const body of [old, { ...old, recoverOnly: true }, both]) {
+      const r = await app.request("POST", `/me/safe-return/sessions/${SESSION}/live-share/start`, SHARER, body);
+      assert.equal(r.status, 400, r.text);
+    }
+    assert.deepEqual([shares().length, store.rows("notifications").length], [0, 0]);
+  });
+
+  /** The receipt command over this store. Any other function stays "not installed", as in the harness. */
+  function installReceipts(): { calls: Array<Record<string, any>>; lose: number; outcome?: string } {
+    const command: { calls: Array<Record<string, any>>; lose: number; outcome?: string } = { calls: [], lose: 0 };
+    const other = store.rpc.bind(store);
+    const issued = new Map<string, Record<string, any>>();
+    Object.assign(store, { rpc: async (name: string, args: Record<string, any>) => {
+      if (name !== "safe_return_start_live_share") return other();
+      command.calls.push(args);
+      const known = issued.get(args.p_request_id);
+      const outcome = command.outcome ?? (known ? known.status === "active" ? "replayed" : "ended" : args.p_recover_only ? "receipt_missing" : "ok");
+      if (outcome === "ok") {
+        for (const s of shares()) if (s.status === "active") s.status = "stopped"; // the replacement rule
+        const row = store.insertRow("safe_return_live_shares", { ...share({ id: undefined }), started_at: iso(T0), expires_at: iso(T0 + args.p_minutes * MINUTE) });
+        issued.set(args.p_request_id, row);
+      }
+      if (command.lose > 0) { command.lose -= 1; return { data: null, error: { ...OUTAGE, details: `row of ${RECIPIENT}` } }; }
+      const row = issued.get(args.p_request_id);
+      return { data: [{ outcome, share: outcome === "ok" || outcome === "replayed" ? structuredClone(row) : null }], error: null };
     } });
+    return command;
+  }
+  const pushes = () => store.rows("notification_delivery_attempts").filter((a) => a.channel === "push");
+  const told = () => store.rows("notifications").map((n) => [n.user_id, n.action_url]);
+  const toldOf = (id: string) => [[RECIPIENT, `/safe-return/${id}`]];
+
+  it("a keyed retry returns the same receipt without trying to notify twice", async () => {
+    const command = installReceipts();
     const first = await keyed();
     assert.equal(first.status, 201, first.text);
     assert.equal(first.body.recipientNotified, true);
     assert.equal(first.body.replayed, false);
-    assert.equal(store.rows("notifications").length, 1);
+    assert.deepEqual([told(), pushes().length], [toldOf(first.body.share.id), 1]);
+    for (const recoverOnly of [true, true]) {
+      const retry = await keyed({ recoverOnly });
+      assert.equal(retry.status, 200, retry.text);
+      assert.deepEqual(retry.body.share, first.body.share);
+      assert.equal(retry.body.requestId, OTHER_SHARE);
+      assert.equal(retry.body.replayed, true);
+      assert.equal(retry.body.recipientNotified, true, "the stored notice is the proof");
+      assertNothingPrivate(retry.text);
+    }
+    const args = { p_session_id: SESSION, p_user_id: SHARER, p_contact_id: CONTACT, p_recipient: RECIPIENT, p_minutes: 35, p_request_id: OTHER_SHARE };
+    assert.deepEqual(command.calls, [false, true, true].map((p_recover_only) => ({ ...args, p_recover_only })));
+    assert.deepEqual([told().length, pushes().length, shares().length], [1, 1, 1], "one notice and one push, however often it is asked");
+  });
+
+  it("the start was stored but the server stopped before the notice: the retry tells the contact, once", async () => {
+    store.rows("safe_return_live_shares").push(share());
+    installReceipts();
+    store.fail((s) => s.table === "safe_return_live_shares" && s.kind === "select");
+    const first = await keyed();
+    assert.equal(first.status, 503, first.text);
+    assert.deepEqual([told(), pushes().length], [[], 0]);
+    store.heal();
+    const open = shares().filter((s) => s.status === "active");
+    assert.equal(open.length, 1, "the earlier share is over, so this one is all the contact has");
+    for (let i = 0; i < 2; i++) {
+      const retry = await keyed({ recoverOnly: true });
+      assert.deepEqual([retry.status, retry.body.replayed, retry.body.recipientNotified, retry.body.share.id], [200, true, true, open[0]!.id], retry.text);
+      assert.deepEqual([told(), pushes().length], [toldOf(open[0]!.id), 1]);
+    }
+  });
+
+  it("the database's answer to a keyed start is lost: its receipt is read, and the contact is told in the same request", async () => {
+    const command = installReceipts();
+    command.lose = 1;
+    const r = await keyed();
+    assert.deepEqual([r.status, r.body.replayed, r.body.recipientNotified], [200, true, true], r.text);
+    assert.deepEqual(command.calls.map((c) => c.p_recover_only), [false, true], "the second question can only read");
+    assert.deepEqual([told(), pushes().length, shares().length], [toldOf(r.body.share.id), 1, 1]);
+  });
+
+  it("a keyed start that never arrived is unconfirmed, not refused, and is not sent again", async () => {
+    const command = installReceipts();
+    command.outcome = "receipt_missing";
+    command.lose = 1;
+    const r = await keyed();
+    assert.equal(r.status, 503, r.text);
+    assert.deepEqual([shares().length, told().length], [0, 0]);
+    assert.ok(command.calls.slice(1).every((c) => c.p_recover_only === true));
+  });
+
+  it("a retry that meets the first attempt's notice while it is being stored adds neither a notice nor a push", async () => {
+    installReceipts();
+    const gate = store.pause(writing("notifications", "insert"), "after");
+    const first = keyed();
+    await gate.reached;
+    const retry = await keyed({ recoverOnly: true }).finally(gate.release);
+    assert.equal((await first).body.recipientNotified, true);
+    assert.deepEqual([retry.status, retry.body.recipientNotified], [200, true], retry.text);
+    assert.deepEqual([told().length, pushes().length], [1, 1]);
+  });
+
+  it("a retry whose notice cannot be stored or looked up does not say that the contact was not told", async () => {
+    installReceipts();
+    assert.equal((await keyed()).status, 201);
+    store.fail(touching("notifications"));
     const retry = await keyed({ recoverOnly: true });
-    assert.equal(retry.status, 200, retry.text);
-    assert.deepEqual(retry.body.share, first.body.share);
-    assert.equal(retry.body.requestId, OTHER_SHARE);
-    assert.equal(retry.body.replayed, true);
-    assert.equal(retry.body.recipientNotified, null);
-    assert.equal(retry.body.recipientNoticeReason, "previous_delivery_unknown");
-    assert.equal(calls, 2);
-    assert.equal(store.rows("notifications").length, 1);
-    assert.equal(shares().length, 1);
-    assertNothingPrivate(retry.text);
+    assert.deepEqual([retry.status, retry.body.recipientNotified, retry.body.recipientNoticeReason], [200, null, "previous_delivery_unknown"], retry.text);
+  });
+
+  it("a refused keyed start names which refusal it was", async () => {
+    const command = installReceipts();
+    for (const [outcome, reason] of [["ended", "ended"], ["receipt_missing", "receipt_missing"], ["request_changed", "request_changed"],
+      ["contact_not_found", "contact_changed"], ["not_permitted", "contact_changed"], ["session_closed", "not_started"], ["not_enabled", "not_started"]] as const) {
+      command.outcome = outcome;
+      const r = await keyed({ recoverOnly: true });
+      assert.deepEqual([r.status, r.body.error, r.body.reason], [409, "conflict", reason], `${outcome}: ${r.text}`);
+    }
+    theContact().contact_user_id = OTHER_CONTACT_USER;
+    const reassigned = await keyed();
+    assert.deepEqual([reassigned.status, reassigned.body.reason], [409, "contact_changed"], reassigned.text);
+    assert.deepEqual([shares().length, told().length], [0, 0]);
+  });
+
+  it("the start event names the share and not the contact's account", async () => {
+    const r = await app.startShare();
+    assert.equal(r.status, 201, r.text);
+    assert.deepEqual(events("live_share_started").map((e) => e.metadata), [{ shareId: r.body.share.id, durationMinutes: 30 }]);
   });
 
   for (const [expected, actual] of [[RECIPIENT, OTHER_CONTACT_USER], [RECIPIENT, null], [null, OTHER_CONTACT_USER]] as const) {

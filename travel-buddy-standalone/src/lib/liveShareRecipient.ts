@@ -80,11 +80,16 @@ export function areaAgeCopy(share: RecipientShareData, now: number): string | nu
   return minutes < 60 ? `Seen here ${ago} ago` : `Last seen here ${ago} ago · not a live location`;
 }
 
+/** This choice started nothing, for certain. An earlier share is another question, and the list answers it. */
+export const LIVE_SHARE_NOT_STARTED = ['Sharing did not start', 'Check who can see your area and try again. If you need someone now, contact them another way.'] as const;
+
 export function liveShareNoticeCopy(
-  res: { recipientNotified?: boolean | null; recipientNoticeReason?: string },
+  res: { recipientNotified?: boolean | null; recipientNoticeReason?: string; replayed?: boolean },
   contactName: string,
 ): string | null {
   if (res.recipientNotified === null) return `Your existing share is active. We couldn't confirm whether ${contactName} was notified. Check with them directly.`;
+  // A replay is the share from before, with its own end: never announce a new hour.
+  if (res.replayed && res.recipientNotified) return `Your existing share is active and ${contactName} was notified. See below when it stops.`;
   if (res.recipientNotified !== false) return null;
   if (res.recipientNoticeReason === 'recipient_not_on_portava') {
     return `${contactName} isn't on Portava, so they weren't notified in the app. Let them know another way that you're sharing your location.`;

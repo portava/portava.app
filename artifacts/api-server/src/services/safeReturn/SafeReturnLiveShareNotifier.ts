@@ -57,7 +57,7 @@ export async function notifyLiveShareRecipient(
   if (!recipientUserId) return { notified: false, reason: "recipient_not_on_portava" };
   if (await isBlockedBetween(db, sharerId, recipientUserId) && (await fetchBlockedSet(db, sharerId))?.has(recipientUserId) !== false) return { notified: false, reason: "blocked" }; // an unreadable list also says "blocked", so ask once more
 
-  const actor = await sharerLabel(db, sharerId);
+  const actor = await sharerLabel(db, sharerId), attempt = randomUUID();
   const row = await storeNotice(db, { idempotentId: digestId(JSON.stringify([LIVE_SHARE_NOTICE_EVENT_TYPE, shareId, recipientUserId])),
     userId: recipientUserId,
     eventType: LIVE_SHARE_NOTICE_EVENT_TYPE,
@@ -67,10 +67,12 @@ export async function notifyLiveShareRecipient(
     actorId: sharerId,
     senderId: sharerId,
     isLiveShare: true,
-    metadata: { shareId },
+    metadata: { shareId, attempt },
     ...(expiresAt ? { expiresAt } : {}),
   });
   if (typeof row === "string") return { notified: false, reason: row };
+  // A retry found the notice of an earlier attempt. The contact has been told, and that attempt owns the push.
+  if (row.metadata.attempt !== attempt) return { notified: true };
 
   // The in-app row exists from here on; push is best-effort and never unsays it.
   try {
@@ -82,6 +84,7 @@ export async function notifyLiveShareRecipient(
 }
 
 import { fetchBlockedSet } from "../../lib/blocks.js";
+import { randomUUID } from "node:crypto";
 import { digestId } from "../notifications/buddySafetyAlertNotifier.js";
 
 /**

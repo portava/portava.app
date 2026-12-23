@@ -133,7 +133,7 @@ export async function startShare(
         session_id: sessionId,
         user_id: userId,
         event_type: "live_share_started",
-        metadata: { shareId: (data as any).id, recipientUserId, durationMinutes },
+        metadata: { shareId: (data as any).id, durationMinutes }, // no recipient: this row outlives their account, and the share names them
       });
       if (evtError) logger.warn({ err: evtError, sessionId }, "live_share_started event write failed (non-fatal)");
     }
@@ -576,34 +576,60 @@ async function storedShare(db: SupabaseClient, id: string, sessionId: string, us
   return null;
 }
 
+/** Why a keyed start or retry was refused. The phone decides by it what it may say and whether it keeps the request. */
+export type KeyedRefusal = "ended" | "receipt_missing" | "request_changed" | "contact_changed" | "not_started";
+const KEYED_REFUSALS = new Map<unknown, KeyedRefusal>([
+  ["ended", "ended"], ["receipt_missing", "receipt_missing"], ["request_changed", "request_changed"],
+  ["contact_not_found", "contact_changed"], ["not_permitted", "contact_changed"],
+  ["session_closed", "not_started"], ["not_enabled", "not_started"],
+]);
+
 /** A keyed start must never retry through the unkeyed insert, even if the
- * command is absent. A lost response may already have replaced a prior share. */
+ * command is absent. A lost response may already have replaced a prior share.
+ * After one, the receipt is asked for: that question cannot start a share. */
 export async function startShareWithReceipt(db: SupabaseClient, input: {
   sessionId: string; userId: string; recipientContactId: string;
   reviewedRecipientUserId: string | null; durationMinutes: number; requestId: string; recoverOnly: boolean;
-}): Promise<{ outcome: "ok" | "replayed"; share: LiveShare } | { outcome: "ended" | "refused" | "unknown" }> {
+}): Promise<{ outcome: "ok" | "replayed"; share: LiveShare } | { outcome: "refused"; reason: KeyedRefusal } | { outcome: "unknown" }> {
+  for (const wait of [0, 100, 300]) {
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    const recoverOnly = input.recoverOnly || wait > 0;
+    const answer = await askForReceipt(db, input, recoverOnly);
+    // The first question may still be on its way, so "no receipt" does not prove that nothing starts.
+    if (wait && answer.outcome === "refused" && answer.reason === "receipt_missing" && !input.recoverOnly) return { outcome: "unknown" };
+    if (answer.outcome !== "lost") return answer;
+  }
+  return { outcome: "unknown" };
+}
+
+async function askForReceipt(db: SupabaseClient, input: Parameters<typeof startShareWithReceipt>[1], recoverOnly: boolean):
+  Promise<Awaited<ReturnType<typeof startShareWithReceipt>> | { outcome: "lost" }> {
   try {
     const { data, error } = await db.rpc("safe_return_start_live_share", {
       p_session_id: input.sessionId, p_user_id: input.userId, p_contact_id: input.recipientContactId,
-      p_recipient: input.reviewedRecipientUserId, p_minutes: input.durationMinutes, p_request_id: input.requestId, p_recover_only: input.recoverOnly,
+      p_recipient: input.reviewedRecipientUserId, p_minutes: input.durationMinutes, p_request_id: input.requestId, p_recover_only: recoverOnly,
     });
-    if (error || !Array.isArray(data) || data.length !== 1) return { outcome: "unknown" };
-    const { outcome, share } = data[0];
-    if (input.recoverOnly && outcome === "ok") return { outcome: "unknown" };
-    if (outcome === "ended") return { outcome };
-    if (["receipt_missing", "request_changed", "session_closed", "contact_not_found", "not_permitted", "not_enabled"].includes(outcome)) {
-      return { outcome: "refused" };
+    if (error) {
+      // The code only: a database error can quote the row, and the row names the contact.
+      logger.error({ code: error.code, sessionId: input.sessionId, recoverOnly }, "startShareWithReceipt: the command did not answer; the share is unconfirmed");
+      return { outcome: error.code === "PGRST202" ? "unknown" : "lost" }; // the command is not installed: asking again cannot help
     }
+    const { outcome, share } = (Array.isArray(data) && data.length === 1 ? data[0] : null) ?? {};
+    const reason = KEYED_REFUSALS.get(outcome);
+    if (reason) return { outcome: "refused", reason };
+    if (recoverOnly && outcome === "ok") { logger.error({ sessionId: input.sessionId }, "startShareWithReceipt: a recovery answered with a new share"); return { outcome: "unknown" }; }
     if ((outcome !== "ok" && outcome !== "replayed") || !share ||
         typeof share.id !== "string" || !share.id.trim() || share.status !== "active" ||
         share.session_id !== input.sessionId || share.user_id !== input.userId ||
         share.recipient_contact_id !== input.recipientContactId || share.recipient_user_id !== input.reviewedRecipientUserId ||
         typeof share.started_at !== "string" || typeof share.expires_at !== "string" ||
         Date.parse(share.expires_at) - Date.parse(share.started_at) !== input.durationMinutes * 60_000) {
+      logger.error({ sessionId: input.sessionId }, "startShareWithReceipt: the receipt is not the requested share; it is unconfirmed");
       return { outcome: "unknown" };
     }
     return { outcome, share: mapShare(share) };
   } catch {
-    return { outcome: "unknown" };
+    logger.error({ sessionId: input.sessionId, recoverOnly }, "startShareWithReceipt: threw; the share is unconfirmed");
+    return { outcome: "lost" };
   }
 }

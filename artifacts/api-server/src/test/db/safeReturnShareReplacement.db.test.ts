@@ -51,7 +51,7 @@ it("a lost, ambiguous or mismatched receipt never triggers a legacy write", asyn
   assert.equal((await call(async () => ({ data: [ok] }))).outcome, "ok");
   assert.equal((await call(async () => ({ data: [{ ...ok, outcome: "replayed" }] }))).outcome, "replayed");
   assert.deepEqual(await call(async () => ({ data: [ok] }), true), { outcome: "unknown" });
-  assert.deepEqual(await call(async () => ({ data: [{ outcome: "receipt_missing", share: null }] }), true), { outcome: "refused" });
+  assert.deepEqual(await call(async () => ({ data: [{ outcome: "receipt_missing", share: null }] }), true), { outcome: "refused", reason: "receipt_missing" });
   assert.equal(writes, 0);
 });
 
@@ -269,7 +269,19 @@ describe("PROPOSED: one live share per contact", { skip: !HAVE_DB }, () => {
     const first = await startShareWithReceipt(db, input);
     assert.ok(first.outcome === "ok");
     assert.deepEqual(await startShareWithReceipt(db, { ...input, recoverOnly: true }), { outcome: "replayed", share: first.share });
-    assert.deepEqual(await startShareWithReceipt(db, { ...input, durationMinutes: 60 }), { outcome: "refused" });
+    assert.deepEqual(await startShareWithReceipt(db, { ...input, durationMinutes: 60 }), { outcome: "refused", reason: "request_changed" });
+    assert.equal(rows(s), "1/1");
+  });
+
+  it("the receipt does not keep the contact's account, and a retry after that account is gone is refused", async () => {
+    const s = open(), db = await w.session(), sql = issue(s, randomUUID());
+    assert.equal(await db.one(sql), "ok");
+    const kept = scalar(`SELECT string_agg(metadata::text,' ') FROM public.safe_return_events WHERE session_id='${s.session}'`)!;
+    assert.ok(!kept.includes(s.friend) && !kept.includes(s.contact), kept);
+    // What the foreign keys of 0167 do when the contact deletes the account.
+    exec(`UPDATE public.safe_return_contacts SET contact_user_id=NULL WHERE id='${s.contact}';
+          UPDATE public.safe_return_live_shares SET recipient_user_id=NULL WHERE session_id='${s.session}'`);
+    assert.equal(await db.one(sql), "not_permitted");
     assert.equal(rows(s), "1/1");
   });
 

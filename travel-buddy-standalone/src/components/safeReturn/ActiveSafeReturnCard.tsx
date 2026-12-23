@@ -34,7 +34,7 @@ import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../hooks/usePriv
 import { useOneAtATime } from '../../hooks/useOneAtATime.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { SessionShares } from './LiveShareStatusCard.tsx';
-import { EmergencyHelpSheet } from './EmergencyHelpSheet.tsx'; import { liveShareNoticeCopy } from '../../lib/liveShareRecipient.ts';
+import { EmergencyHelpSheet } from './EmergencyHelpSheet.tsx'; import { liveShareNoticeCopy, LIVE_SHARE_NOT_STARTED } from '../../lib/liveShareRecipient.ts';
 import { SafeReturnPendingReview } from './SafeReturnPendingReview.tsx';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -252,7 +252,7 @@ function ActiveCard({ session, onSessionEnded, onSessionUpdated, compact = false
         Alert.alert('Contact changed', 'Choose Share Location again to review your current contacts.');
         return;
       }
-      if (!result.ok) {
+      if (result.error === 'not_started') return Alert.alert(...LIVE_SHARE_NOT_STARTED); if (!result.ok) {
         Alert.alert('Sharing unconfirmed', 'Check your location shares before trying again. Sharing may already be active, and an earlier share to this contact may have ended. They may not have been told.');
         return;
       }

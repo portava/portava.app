@@ -343,6 +343,41 @@ test('an unresolved recovery asks for review and cannot silently start another s
   }
 });
 
+test('with receipts on, each answer of the server has its own text and none claims an active share', async () => {
+  const before = process.env.EXPO_PUBLIC_SAFE_RETURN_SHARE_RECEIPTS;
+  process.env.EXPO_PUBLIC_SAFE_RETURN_SHARE_RECEIPTS = '1';
+  const id = (n:number) => '00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+  const store = new Map<string,string>();
+  const native = require('expo-secure-store') as typeof import('expo-secure-store');
+  jest.spyOn(native,'getItemAsync').mockImplementation(async key=>store.get(key)??null);
+  jest.spyOn(native,'setItemAsync').mockImplementation(async(key,value)=>{store.set(key,value);});
+  jest.spyOn(native,'deleteItemAsync').mockImplementation(async key=>{store.delete(key);});
+  try {
+    signIn(id(1));
+    rows=[];
+    read=()=>page(rows,id(5));
+    contacts=()=>response({contacts:[{id:id(3),contactUserId:id(4),contactName:'Trusted friend',canReceiveLiveLocation:true}]});
+    const sent=()=>jest.mocked(global.fetch).mock.calls.filter(([url])=>String(url).endsWith('/live-share/start'))
+      .map(([,init])=>JSON.parse(String(init?.body)).reviewedShare);
+    const active=()=>response({ok:true,requestId:sent().at(-1).requestId,replayed:false,recipientNotified:true,
+      share:{id:id(6),status:'active',sessionId:id(5),recipientContactId:id(3),recipientUserId:id(4),expiresAt:'2099-01-01T00:00:00Z'}},201);
+    const alerts=()=>jest.mocked(Alert.alert).mock.calls;
+    await render(card(id(5)));
+    const share=async(reply:()=>unknown)=>{start=reply;const n=alerts().length;await fireEvent.press(screen.getByText('Share Location'));await waitFor(()=>expect(alerts().length).toBe(n+1));return alerts().at(-1)!;};
+    expect((await share(()=>response({error:'conflict',reason:'contact_changed'},409)))[0]).toBe('Contact changed');
+    expect((await share(()=>response({error:'invalid_payload'},400)))[0]).toBe('Sharing did not start');
+    expect(alerts().map(c=>c[1]).join(' ')).not.toMatch(/may already be active/);
+    // The reply is lost, the share is stopped, and the person chooses the same contact again.
+    expect((await share(()=>{throw new Error('lost');}))[0]).toBe('Sharing unconfirmed');
+    expect((await share(()=>sent().at(-1).recoverOnly?response({error:'conflict',reason:'ended'},409):active()))[0]).toBe('Sharing started');
+    expect(sent().map(s=>s.recoverOnly)).toEqual([false,false,false,true,false]);
+    expect(store.size).toBe(0);
+  } finally {
+    if (before===undefined) delete process.env.EXPO_PUBLIC_SAFE_RETURN_SHARE_RECEIPTS;
+    else process.env.EXPO_PUBLIC_SAFE_RETURN_SHARE_RECEIPTS=before;
+  }
+});
+
 test('a reassigned contact requires fresh selection without automatic resubmission',async()=>{
   rows=[];
   start=()=>response({error:'conflict'},409);

@@ -18,7 +18,7 @@ import {
   startLiveShare,
   getSessionContacts,
   type SessionContact,
-} from '../../src/services/safeReturn'; import { liveShareNoticeCopy } from '../../src/lib/liveShareRecipient.ts';
+} from '../../src/services/safeReturn'; import { liveShareNoticeCopy, LIVE_SHARE_NOT_STARTED } from '../../src/lib/liveShareRecipient.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStickyBarInset } from '../../src/hooks/useBottomInset';
 import { SessionShares } from '../../src/components/safeReturn/LiveShareStatusCard.tsx';
@@ -296,6 +296,8 @@ export default function RentABuddyActive() {
       return;
     } else if (res.error === 'recipient_changed') {
       Alert.alert('Contact changed', 'Review your trusted contacts before choosing again.');
+    } else if (res.error === 'not_started') {
+      Alert.alert(...LIVE_SHARE_NOT_STARTED);
     } else {
       Alert.alert('Sharing not confirmed', 'Location sharing may be active. Check the shares below or in Safe Return before trying again.');
     }

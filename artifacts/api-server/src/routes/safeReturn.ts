@@ -934,7 +934,7 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
   // explicitly identifies a contact without an app user. Older callers omit it.
   const reviewed = parsed.data.reviewedRecipientUserId;
   if (reviewed !== undefined && reviewed !== contact.contact_user_id) {
-    sendError(res, "conflict", "The contact changed. Choose a contact again."); return;
+    sendError(res, "conflict", "The contact changed. Choose a contact again.", { reason: "contact_changed" }); return;
   }
   const requestId = parsed.data.requestId;
   if (requestId && reviewed === undefined) {
@@ -948,8 +948,8 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
     if (receipt.outcome === "unknown") {
       sendError(res, "degraded_unavailable", "Sharing and notification are unconfirmed. Check your live shares before trying again.");
     } else {
-      sendError(res, "conflict", receipt.outcome === "ended"
-        ? "This share has ended. Check your current shares." : "Review the session and contact before sharing again.");
+      sendError(res, "conflict", receipt.reason === "ended"
+        ? "This share has ended. Check your current shares." : "Review the session and contact before sharing again.", { reason: receipt.reason });
     }
     return;
   }
@@ -969,9 +969,9 @@ router.post("/me/safe-return/sessions/:id/live-share/start", async (req, res) =>
       share.recipientContactId !== parsed.data.recipientContactId || share.recipientUserId !== reviewed)) {
     sendError(res, "degraded_unavailable", UNCONFIRMED_START); return;
   }
-  if (!await confirmStartedShare(db, req, res, share, Boolean(receipt))) return;
+  if (!await confirmStartedShare(db, req, res, share, receipt?.outcome === "replayed")) return;
   const replayed = receipt?.outcome === "replayed";
-  const recipientNotice = replayed ? { notified: null, reason: "previous_delivery_unknown" } : await noticeLiveShareRecipient(db, req, { shareId: share.id, sharerId: user.id, recipientUserId: share.recipientUserId, expiresAt: share.expiresAt ?? null });
+  const recipientNotice = replayedNotice(replayed, await noticeLiveShareRecipient(db, req, { shareId: share.id, sharerId: user.id, recipientUserId: share.recipientUserId, expiresAt: share.expiresAt ?? null }));
   res.status(replayed ? 200 : 201).json({ ...(receipt && { requestId, replayed }), recipientNotified: recipientNotice.notified, ...(recipientNotice.reason ? { recipientNoticeReason: recipientNotice.reason } : {}),
     ok: true,
     share: {
@@ -1379,7 +1379,7 @@ import { prepareLayoverSafeReturn, bindLayoverSafeReturn, guardLayoverSafeReturn
  * the traveller hears that it is not confirmed and that the contact was not told.
  * It shows nobody more than it may, because each look at it reads the grant again.
  */
-async function confirmStartedShare(db: any, req: any, res: any, share: { id: string; userId: string; sessionId: string }, keyed = false): Promise<boolean> {
+async function confirmStartedShare(db: any, req: any, res: any, share: { id: string; userId: string; sessionId: string }, replayed = false): Promise<boolean> {
   const read = () => readCurrentGrant(db, share.id, share.userId).catch(() => ({ error: "unavailable" as const }));
   let grant = await read();
   for (const wait of [100, 300]) {
@@ -1390,7 +1390,7 @@ async function confirmStartedShare(db: any, req: any, res: any, share: { id: str
   if (!("error" in grant)) return true;
   if (grant.error === "unavailable") {
     req.log.warn({ shareId: share.id }, "safe-return live-share start: the share could not be read back; it stays open");
-    sendError(res, "degraded_unavailable", keyed ? "Sharing and notification are unconfirmed. Check your live shares before trying again." : UNCONFIRMED_START);
+    sendError(res, "degraded_unavailable", replayed ? "Sharing and notification are unconfirmed. Check your live shares before trying again." : UNCONFIRMED_START);
     return false;
   }
   const stopped = await stopShareSettled(db, share.id, share.userId, share.sessionId);
@@ -1398,7 +1398,7 @@ async function confirmStartedShare(db: any, req: any, res: any, share: { id: str
   if (stopped.outcome !== "ok") {
     sendError(res, "degraded_unavailable", "We could not confirm that sharing started. Your earlier share may have ended too. Check your live shares.");
   } else {
-    sendError(res, "conflict", "This session or contact changed, so sharing did not start.");
+    sendError(res, "conflict", "This session or contact changed, so sharing did not start.", { reason: "not_started" });
   }
   return false;
 }
@@ -1414,3 +1414,13 @@ const keyedShareStart = z.object({
     durationMinutes: z.number().int().min(5).max(240), requestId: z.string().uuid(), recoverOnly: z.boolean(),
   }).strict(),
 }).strict().transform(value => value.reviewedShare);
+
+/**
+ * A retry asks for the notice as the first attempt did: that one may have stopped
+ * after the share was stored and before the contact was told. The notice has one id
+ * per share and person, so they are told once. If it is not there now, an earlier
+ * attempt may still have told them, and the traveller hears that it is not known.
+ */
+function replayedNotice(replayed: boolean, notice: { notified: boolean; reason?: string }): { notified: boolean | null; reason?: string } {
+  return !replayed || notice.notified || notice.reason === "recipient_not_on_portava" ? notice : { notified: null, reason: "previous_delivery_unknown" };
+}

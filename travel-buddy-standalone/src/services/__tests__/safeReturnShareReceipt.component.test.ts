@@ -1,11 +1,13 @@
-import { submitReviewedShare } from '../safeReturnShareReceipt.ts';
-import { fetchOwnedApi } from '../ownedApiRequest.ts';
+import { forgetShareStarts, submitReviewedShare } from '../safeReturnShareReceipt.ts';
+import { cancelSession, confirmSafe, startLiveShare } from '../safeReturn.ts';
+import { fetchOwnedApi, RequestNotSentError } from '../ownedApiRequest.ts';
 import { getSecure, setSecure, deleteSecure } from '../../lib/secureStore.ts';
 
 // NOTE: intentionally exhaustive — no native storage or network in this suite.
 jest.mock('../../lib/secureStore.ts', () => ({ getSecure: jest.fn(), setSecure: jest.fn(), deleteSecure: jest.fn() }));
-// NOTE: intentionally exhaustive — we exercise the caller's response handling.
-jest.mock('../ownedApiRequest.ts', () => ({ fetchOwnedApi: jest.fn() }));
+// Only the request is replaced: we exercise the caller's response handling.
+jest.mock('../ownedApiRequest.ts', () => ({ ...jest.requireActual('../ownedApiRequest.ts'), fetchOwnedApi: jest.fn() }));
+jest.mock('../../lib/supabase.ts', () => require('./observedAuthStub.ts'));
 const stored = new Map<string, string>();
 const send = jest.mocked(fetchOwnedApi);
 const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
@@ -13,9 +15,11 @@ const owner = { ownerId: id(1), sessionId: id(2), isCurrent: jest.fn(() => true)
 const review = { recipientContactId: id(3), reviewedRecipientUserId: id(4) };
 const run = () => submitReviewedShare(id(5), review, { owner });
 const payload = (index: number) => (send.mock.calls[index]![1]!.body as {reviewedShare: {requestId: string}}).reviewedShare;
-function answer(requestId: string, replayed: boolean) {
+const slot = `safeReturn.start.${owner.ownerId}`;
+const conflict = (reason?: string) => ({ ok: false, status: 409, json: async () => ({ error: 'conflict', reason }) });
+function answer(requestId: string, replayed: boolean, recipientNotified: boolean | null = replayed ? null : true) {
   return { status: replayed ? 200 : 201, ok: true, json: async () => ({ ok: true, requestId, replayed,
-    recipientNotified: replayed ? null : true,
+    recipientNotified,
     share: { id: id(6), sessionId: id(5), recipientContactId: id(3), recipientUserId: id(4),
       status: 'active', expiresAt: '2026-12-23T12:00:00Z' } }) };
 }
@@ -44,10 +48,17 @@ it('persists before dispatch, retries only on selection and rotates after a conf
   expect(payload(2).requestId).not.toBe(first);
 });
 it('recovers from stored state alone after a restart', async () => {
-  stored.set(`safeReturn.start.${owner.ownerId}.${id(5)}.${id(3)}`, JSON.stringify({ requestId: id(7), terms: JSON.stringify([id(4), 60]) }));
-  send.mockResolvedValueOnce(answer(id(7), true));
-  expect(await run()).toMatchObject({ ok: true, replayed: true });
-  expect(payload(0)).toMatchObject({ requestId: id(7), recoverOnly: true });
+  send.mockRejectedValueOnce(new Error('lost'));
+  await run();
+  const { requestId } = payload(0);
+  jest.mocked(setSecure).mockClear();
+  send.mockResolvedValueOnce(answer(requestId, true));
+  await jest.isolateModulesAsync(async () => {
+    const restarted = require('../safeReturnShareReceipt.ts') as typeof import('../safeReturnShareReceipt.ts');
+    expect(restarted.submitReviewedShare).not.toBe(submitReviewedShare);
+    expect(await restarted.submitReviewedShare(id(5), review, { owner })).toMatchObject({ ok: true, replayed: true });
+  });
+  expect(payload(1)).toMatchObject({ requestId, recoverOnly: true });
   expect(setSecure).not.toHaveBeenCalled();
 });
 it('cannot send if storage fails, silently discards the ID or ownership changes', async () => {
@@ -55,6 +66,7 @@ it('cannot send if storage fails, silently discards the ID or ownership changes'
   expect((await run()).ok).toBe(false);
   jest.mocked(setSecure).mockResolvedValueOnce(undefined);
   expect((await run()).ok).toBe(false);
+  expect(stored.size).toBe(0);
   owner.isCurrent.mockReturnValueOnce(true).mockReturnValue(false);
   expect((await run()).ok).toBe(false);
   expect(send).not.toHaveBeenCalled();
@@ -87,4 +99,165 @@ it('never accepts a fresh grant on recovery or retries a missing receipt as a ne
   expect(send).toHaveBeenCalledTimes(3);
   for (const i of [1, 2]) expect(payload(i)).toMatchObject({ requestId, recoverOnly: true });
   expect(stored.size).toBe(0);
+});
+
+it.each([true, false, null])('a replay carries what the server says about the notice (%s)', async notified => {
+  send.mockRejectedValueOnce(new Error('lost'));
+  await run();
+  send.mockResolvedValueOnce(answer(payload(0).requestId, true, notified));
+  expect(await run()).toMatchObject({ ok: true, replayed: true, recipientNotified: notified });
+});
+
+it('an earlier share that is over for certain does not cost a second choice: a new request starts at once', async () => {
+  send.mockRejectedValueOnce(new Error('lost'));
+  await run();
+  send.mockResolvedValueOnce(conflict('ended'));
+  send.mockImplementationOnce(async () => answer(payload(2).requestId, false));
+  expect(await run()).toMatchObject({ ok: true, replayed: false });
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(payload(1)).toMatchObject({ requestId: payload(0).requestId, recoverOnly: true });
+  expect(payload(2)).toMatchObject({ recoverOnly: false });
+  expect(payload(2).requestId).not.toBe(payload(0).requestId);
+  expect(stored.size).toBe(0);
+});
+
+it.each([
+  ['contact_changed', 'recipient_changed'], ['not_started', 'not_started'], ['receipt_missing', 'share_changed'], [undefined, 'share_changed'],
+])('a first request refused as %s is told as %s, and never sent again', async (reason, error) => {
+  send.mockResolvedValueOnce(conflict(reason));
+  expect(await run()).toEqual({ ok: false, error });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(stored.size).toBe(0);
+});
+
+it.each(['{', '[]', 'null', JSON.stringify({ sessionId: id(5), starts: { [id(3)]: { requestId: 'x', terms: 't', at: Date.now() } } })])(
+  'a damaged record %s asks for a check once, and the next choice starts', async damaged => {
+    stored.set(slot, damaged);
+    expect(await run()).toEqual({ ok: false, error: 'share_changed' });
+    expect(send).not.toHaveBeenCalled();
+    send.mockImplementationOnce(async () => answer(payload(0).requestId, false));
+    expect(await run()).toMatchObject({ ok: true });
+  });
+
+it('what certainly was not sent, or was refused before a share, is not told as possibly active', async () => {
+  const notStarted = { ok: false, error: 'not_started' };
+  jest.mocked(setSecure).mockRejectedValueOnce(new Error('locked'));
+  expect(await run()).toEqual(notStarted);
+  expect(send).not.toHaveBeenCalled();
+  send.mockRejectedValueOnce(new RequestNotSentError('no sign-in'));
+  expect(await run()).toEqual(notStarted);
+  for (const status of [400, 401, 403, 404]) {
+    send.mockResolvedValueOnce({ ok: false, status, json: async () => { throw new Error('not JSON'); } });
+    expect(await run()).toEqual(notStarted);
+  }
+  expect(stored.size).toBe(0);
+  send.mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ error: 'degraded_unavailable' }) });
+  expect(await run()).toEqual({ ok: false, error: 'start_unconfirmed' });
+  expect(stored.size).toBe(1);
+});
+
+it('while an earlier request is unresolved, a retry that was not sent says so, and keeps it', async () => {
+  send.mockRejectedValueOnce(new Error('lost'));
+  await run();
+  for (const lost of [() => jest.mocked(getSecure).mockRejectedValueOnce(new Error('locked')),
+    () => send.mockRejectedValueOnce(new RequestNotSentError('offline')),
+    () => send.mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({}) })]) {
+    lost();
+    expect((await run()).ok).toBe(false);
+  }
+  send.mockImplementationOnce(async () => answer(payload(0).requestId, true, true));
+  expect(await run()).toMatchObject({ ok: true, replayed: true });
+});
+
+it('a delete that fails does not take back a confirmed start', async () => {
+  jest.mocked(deleteSecure).mockRejectedValue(new Error('locked'));
+  send.mockImplementationOnce(async () => answer(payload(0).requestId, false));
+  expect(await run()).toMatchObject({ ok: true });
+});
+
+it('one slot for the account, without the contact\'s account, and a new session replaces it', async () => {
+  send.mockRejectedValue(new Error('lost'));
+  await run();
+  await submitReviewedShare(id(5), { recipientContactId: id(9), reviewedRecipientUserId: id(10) }, { owner });
+  expect([...stored.keys()]).toEqual([slot]);
+  expect(Object.keys(JSON.parse(stored.get(slot)!).starts)).toEqual([id(3), id(9)]);
+  expect(stored.get(slot)).not.toMatch(new RegExp(`${id(4)}|${id(10)}`));
+  await submitReviewedShare(id(11), review, { owner });
+  expect(JSON.parse(stored.get(slot)!)).toMatchObject({ sessionId: id(11) });
+  expect(Object.keys(JSON.parse(stored.get(slot)!).starts)).toEqual([id(3)]);
+});
+
+it('two contacts chosen together both keep their request', async () => {
+  send.mockRejectedValue(new Error('lost'));
+  await Promise.all([run(), submitReviewedShare(id(5), { ...review, recipientContactId: id(9) }, { owner })]);
+  expect(Object.keys(JSON.parse(stored.get(slot)!).starts)).toEqual([id(3), id(9)]);
+});
+
+it('a request older than any share can last is not kept', async () => {
+  send.mockRejectedValueOnce(new Error('lost'));
+  await run();
+  const now = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 5 * 60 * 60 * 1000);
+  try {
+    send.mockImplementationOnce(async () => answer(payload(1).requestId, false));
+    expect(await run()).toMatchObject({ ok: true, replayed: false });
+    expect(payload(1)).toMatchObject({ recoverOnly: false });
+    expect(stored.size).toBe(0);
+  } finally { now.mockRestore(); }
+});
+
+it('a session that ends after the time limit still clears its slot', async () => {
+  send.mockRejectedValueOnce(new Error('lost'));
+  await run();
+  const now = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 60 * 60 * 1000);
+  try {
+    await forgetShareStarts(owner.ownerId, id(5));
+    expect(stored.size).toBe(0);
+  } finally { now.mockRestore(); }
+});
+
+it('sign-out and the end of the session clear the slot; another session and another account do not', async () => {
+  const leave = async () => { send.mockRejectedValueOnce(new Error('lost')); await run(); expect(stored.size).toBe(1); };
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+  await leave();
+  await forgetShareStarts(id(12));
+  await forgetShareStarts(owner.ownerId, id(13));
+  expect(stored.size).toBe(1);
+  await forgetShareStarts(owner.ownerId);
+  expect(stored.size).toBe(0);
+  const closed = (status: string) => ({ ok: true, status: 200, json: async () => ({ ok: true, session: { id: id(5), status, closedAt: '2026-12-23T12:00:00Z' } }) });
+  await leave();
+  send.mockResolvedValueOnce(closed('safe'));
+  expect(await confirmSafe(id(5), { owner })).toMatchObject({ ok: true });
+  await settle();
+  expect(stored.size).toBe(0);
+  await leave();
+  send.mockResolvedValueOnce(closed('cancelled'));
+  expect(await cancelSession(id(5), { owner })).toMatchObject({ ok: true });
+  await settle();
+  expect(stored.size).toBe(0);
+});
+
+describe('the switch on the phone', () => {
+  const before = process.env.EXPO_PUBLIC_SAFE_RETURN_SHARE_RECEIPTS;
+  afterEach(() => {
+    if (before === undefined) delete process.env.EXPO_PUBLIC_SAFE_RETURN_SHARE_RECEIPTS;
+    else process.env.EXPO_PUBLIC_SAFE_RETURN_SHARE_RECEIPTS = before;
+  });
+  const start = () => startLiveShare(id(5), { ...review, durationMinutes: 45 }, { owner });
+
+  it('on: the request holds only the nested form, which an older server refuses', async () => {
+    process.env.EXPO_PUBLIC_SAFE_RETURN_SHARE_RECEIPTS = '1';
+    send.mockImplementationOnce(async () => answer(payload(0).requestId, false));
+    expect(await start()).toMatchObject({ ok: true, replayed: false });
+    expect(send.mock.calls[0]![1]!.body).toEqual({ reviewedShare: { ...review, durationMinutes: 45, requestId: expect.any(String), recoverOnly: false } });
+  });
+
+  it.each([undefined, '0', 'true'])('%s: the plain form goes out and nothing is stored', async value => {
+    if (value === undefined) delete process.env.EXPO_PUBLIC_SAFE_RETURN_SHARE_RECEIPTS;
+    else process.env.EXPO_PUBLIC_SAFE_RETURN_SHARE_RECEIPTS = value;
+    send.mockResolvedValueOnce(answer(id(7), false));
+    expect(await start()).toMatchObject({ ok: true });
+    expect(send.mock.calls[0]![1]!.body).toEqual({ ...review, durationMinutes: 45 });
+    expect(setSecure).not.toHaveBeenCalled();
+  });
 });

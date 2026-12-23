@@ -187,6 +187,15 @@ describe('Buddy live location', () => {
     expect(Alert.alert).toHaveBeenCalledWith('Check your shares', expect.stringContaining('before starting a new share'));
   });
 
+  it('a choice that started nothing is not told as possibly active', async () => {
+    mockStart.mockResolvedValueOnce({ok:false, error:'not_started'});
+    await fireEvent.press(await openPicker());
+    await waitFor(() => expect(mockShares).toHaveBeenCalledTimes(2));
+    const [title, text] = jest.mocked(Alert.alert).mock.calls.at(-1)!;
+    expect(title).toBe('Sharing did not start');
+    expect(text).not.toMatch(/may (already )?be active/);
+  });
+
   it('drops a selection when the account changed while the picker was open', async () => {
     const contact = await openPicker();
     mockOwner.isCurrent.mockReturnValue(false);
