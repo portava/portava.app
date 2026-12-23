@@ -2,7 +2,10 @@ import { act, renderHook } from '@testing-library/react-native';
 import { useTripSafeReturn } from '../../features/trips/planning/useTripSafeReturn.ts';
 
 const mockRead = jest.fn();
-jest.mock('../../services/safeReturn.ts', () => ({getActiveSession: () => mockRead()}));
+jest.mock('../../services/safeReturn.ts', () => ({
+  ...jest.requireActual('../../services/safeReturn.ts'),
+  getActiveSession: () => mockRead(),
+}));
 const active = {id: 'first', status: 'active', tripId: 't'};
 const missed = {...active, status: 'missed'};
 
