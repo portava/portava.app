@@ -661,7 +661,7 @@ export default function LayoverDashboardScreen() {
       <View style={styles.centerFill}>
         <Stack.Screen options={{ headerShown: false }} />
         <ActivityIndicator size="large" color={color.signal} />
-        <Text style={styles.centerText}>Loading your layover…</Text>
+        <Text style={styles.centerText}>Loading your layover…</Text>{id ? <LayoverCrewLocationCard sessionId={id} timezone={null} only="known" /> : null}{/* a share of mine that may run keeps its Stop: while the page loads, */}
       </View>
     );
   }
@@ -744,7 +744,7 @@ export default function LayoverDashboardScreen() {
           {gone
             ? 'It may have been removed, or it belongs to another account.'
             : (loadFailure?.message ?? UNREACHABLE_COPY)}
-        </Text>
+        </Text>{id ? <LayoverCrewLocationCard sessionId={id} timezone={plan?.airport.timezone ?? null} only={gone ? 'known' : 'mine'} /> : null}{/* when it cannot be loaded, */}
         {cached && cachedTruth && (
           <View style={styles.cachedDeadline} testID="layover-cached-deadline">
             <Text style={styles.cachedDeadlineLabel}>
@@ -942,7 +942,7 @@ export default function LayoverDashboardScreen() {
             one; nothing about the panel itself changed. */}
         <LayoverCompassCard sessionId={session.id} timezone={airport.timezone} onReplanned={() => { void load(true); }} />
 
-        {explorationCollapsed ? (
+        {explorationCollapsed ? (<><LayoverCrewLocationCard sessionId={session.id} timezone={airport.timezone} refreshKey={dataEpoch} only="mine" />{/* and while the crew is collapsed */}
           <View style={styles.collapsedNotice} testID="layover-exploration-collapsed">
             <Text style={styles.collapsedTitle} testID="layover-exploration-collapsed-title">
               {overview.safeReturn?.returnState === 'CONNECTION_AT_RISK'
@@ -960,7 +960,7 @@ export default function LayoverDashboardScreen() {
             >
               <Text style={styles.collapsedBtnText}>Show them anyway</Text>
             </Pressable>
-          </View>
+          </View></>
         ) : (
           <View style={styles.exploration} testID="layover-exploration"><LayoverObjectiveIntentCard sessionId={session.id} places={recs} editable={session.status === 'active'} onChanged={() => { void load(true); }} />
             <LayoverCurrentPositionCard sessionId={session.id} recs={recs} timezone={airport?.timezone ?? null} enabled={!!canEdit} /><LayoverRecsSection

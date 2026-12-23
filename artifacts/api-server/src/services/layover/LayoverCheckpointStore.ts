@@ -202,11 +202,11 @@ export async function readTravellerCheckpoints(
     .gt("expires_at", new Date(nowMs).toISOString())
     .order("observed_at", { ascending: false })
     .limit(50);
-  if (error) {
+  if (error || !data) { // supabase-js makes an empty 404 "no error" without data: that is not "no report"
     logger.warn({ err: error, sessionId }, "layover checkpoints unreadable — refusing rather than reporting none");
     return { ok: false, reason: "read_failed" };
   }
-  return { ok: true, checkpoints: ((data ?? []) as Record<string, unknown>[]).map(toCheckpoint) };
+  return { ok: true, checkpoints: (data as Record<string, unknown>[]).map(toCheckpoint) };
 }
 
 // ── census L43 — RETURNING → AIRPORT_REENTERED: landside discovery stops ─────

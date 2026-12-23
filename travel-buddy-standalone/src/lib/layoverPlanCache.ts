@@ -587,3 +587,38 @@ export function normaliseFlightStatus(raw: unknown): OfflineCapability<LayoverOf
     },
   };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The traveller's OWN share with the crew: that one may run, and until when
+// (appended so no cited line above moves)
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// For one thing: an app that was closed while a share ran must be able to offer its Stop although no read is answered.
+// No place, label or precision is stored, and nothing about a crewmate. `layoverOfflineStorage` erases it at sign-out and
+// when another account signs in, but not when one layover is refused: the share goes on then, and its Stop is still needed.
+export const MAY_SHARE_PREFIX = 'layover.mayShare.v1:';
+/** No share runs longer than four hours, and none arrives later than some minutes after it was sent. */
+export const LONGEST_MAY_SHARE_MS = 5 * 3_600_000;
+let mayShareWrites: Promise<unknown> = Promise.resolve();
+
+/** `untilMs`: by this phone's clock; 0 erases. One after the other, and only while `isCurrent` says it is still this account. */
+export function cacheMayShare(account: string, sessionId: string, untilMs: number, isCurrent: () => boolean): Promise<void> {
+  const key = MAY_SHARE_PREFIX + sessionId;
+  const written = mayShareWrites.then(async () => {
+    if (!isCurrent()) return;
+    if (untilMs === 0) await AsyncStorage.removeItem(key);
+    else await AsyncStorage.setItem(key, JSON.stringify({ account, until: new Date(untilMs).toISOString() }));
+    if (!isCurrent()) await AsyncStorage.removeItem(key); // signed out while it was written
+  }).catch(() => {});
+  mayShareWrites = written;
+  return written;
+}
+
+/** For how long a share of this account may still run by what is stored; 0 when none may, or when it cannot be read. */
+export async function readMayShareMs(account: string, sessionId: string, nowMs: number = Date.now()): Promise<number> {
+  try {
+    const record = JSON.parse(await AsyncStorage.getItem(MAY_SHARE_PREFIX + sessionId) ?? 'null') as { account?: unknown; until?: unknown } | null;
+    if (record?.account !== account || typeof record.until !== 'string') return 0;
+    return Math.min(LONGEST_MAY_SHARE_MS, Math.max(0, Date.parse(record.until) - nowMs)) || 0;
+  } catch { return 0; }
+}

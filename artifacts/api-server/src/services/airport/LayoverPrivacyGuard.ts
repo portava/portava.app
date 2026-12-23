@@ -389,7 +389,7 @@ export async function publishableUserIds(
     .from("location_preferences")
     .select("user_id, location_mode, sharing_paused")
     .in("user_id", userIds);
-  if (error) {
+  if (error || !data) { // supabase-js makes an empty 404 "no error" without data: that is not "no choice made"
     privacyLogger.error(
       { candidates: userIds.length },
       "location_preferences unreadable — no traveller is published; a failed read is not consent",
@@ -398,7 +398,7 @@ export async function publishableUserIds(
   }
 
   const byUser = new Map<string, { location_mode?: string; sharing_paused?: boolean }>();
-  for (const row of (data ?? []) as any[]) byUser.set(row.user_id, row);
+  for (const row of data as any[]) byUser.set(row.user_id, row);
 
   const allowed: string[] = [];
   const denied: string[] = [];

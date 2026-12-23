@@ -505,6 +505,7 @@ export function buildCanonicalVocabulary(
     absorbEnums(sql, model);
     absorbCreateTables(sql, model);
     absorbAlters(sql, model);
+    absorbComputedWidenings(sql, model);
   }
 
   const values = new Map<string, Set<string>>();
@@ -551,4 +552,26 @@ export function permits(
   const set = v.values.get(`${table}.${column}`);
   if (!set) return true; // decline to judge
   return set.has(literal);
+}
+
+const COMPUTED_CHECK_RE =
+  /'ALTER\s+TABLE\s+(?:public\.)?([A-Za-z0-9_]+)\s+ADD\s+CONSTRAINT\s+([A-Za-z0-9_]+)\s+CHECK\s*\(([A-Za-z0-9_]+)\s+IN\s*\(%s\)\)'/gi;
+
+/**
+ * The widening whose list is computed (2983, 2985, 3996): the old labels are read out of the live constraint with
+ * `regexp_matches(def, …)`, new ones join them as `UNION SELECT 'label'`, and `EXECUTE format('… IN (%s))', vals)`
+ * writes the constraint again. Read as text it has no list, so its labels were called dead although the column holds
+ * them. Only labels written out in the same `$tag$` block are added, only where the old ones are kept, and only to the
+ * constraint of that name that is already modelled.
+ */
+function absorbComputedWidenings(sql: string, model: Model): void {
+  for (const block of sql.matchAll(/(\$[A-Za-z_]*\$)([\s\S]*?)\1/g)) {
+    const body = block[2]!;
+    if (!/\bregexp_matches\s*\(\s*def\b/i.test(body)) continue;
+    for (const [, table, constraint, column] of body.matchAll(COMPUTED_CHECK_RE)) {
+      const labels = model.checks.get(`${table!}.${column!}`)?.get(constraint!);
+      if (!labels) continue;
+      for (const added of body.matchAll(/\bUNION\s+SELECT\s+'([^']+)'/gi)) labels.add(added[1]!);
+    }
+  }
 }

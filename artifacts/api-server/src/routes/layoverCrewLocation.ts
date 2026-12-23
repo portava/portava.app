@@ -66,7 +66,7 @@ import {
   deleteOwnGrants,
   readCrewGrants,
   readPreciseControl,
-  readSharerSessions,
+  readSharerSessions, readStopNotes, writeStopNote, type LocationRead, type StopNote,
   upsertCrewGrant,
   writePreciseControl,
 } from "../services/layover/LayoverCrewLocationStore.js";
@@ -104,14 +104,14 @@ function shareEndsBy(session: LayoverSession, crew: CrewRow, nowMs: number): str
   return new Date(Math.min(...bounds)).toISOString();
 }
 
-/** A re-entry the sharer reported, as an instant; `nowMs` when it could not be checked (fail closed). */
-async function reentryAtMs(sc: SupabaseClient, sessionId: string, nowMs: number): Promise<number | null> {
+/** A re-entry the sharer reported, as an instant; null: none. "unknown": it could not be checked, which ends no share. */
+async function reentryAtMs(sc: SupabaseClient, sessionId: string, nowMs: number): Promise<number | null | "unknown"> {
+  if ((await readFlagState(sc, "layover_decision_persistence_enabled")) === "unknown") return "unknown"; // the next line would take it for off, so for no report
   const s = await landsideSuppressionFor(sc, sessionId, nowMs);
-  if (s.state === "suppressed") {
-    const at = Date.parse(s.reportedAt);
-    return Number.isFinite(at) ? at : nowMs;
-  }
-  return s.state === "unknown" ? nowMs : null;
+  if (s.state === "unknown") return "unknown";
+  if (s.state === "open") return null;
+  const at = Date.parse(s.reportedAt);
+  return Number.isFinite(at) ? at : "unknown";
 }
 
 type ViewBody = {
@@ -131,16 +131,16 @@ type ViewBody = {
  */
 async function crewLocationBody(sc: SupabaseClient, viewerId: string, session: LayoverSession, crew: CrewRow, nowMs: number): Promise<{ ok: true; body: ViewBody } | { ok: false }> {
   const members = await crewMembers(sc, crew.id);
-  if (!members.ok) return { ok: false };
+  if (!members.ok || !members.value.some((m) => m.userId === viewerId)) return { ok: false }; // the viewer was just read as a member: a list without them is not whole, and whoever is missing from it would lose their share
   const grants = await readCrewGrants(sc, crew.id);
   if (!grants.ok) return { ok: false };
   const sessions = await readSharerSessions(sc, grants.value.map((g) => g.sessionId));
   if (!sessions.ok) return { ok: false };
 
   const liveMemberIds = new Set(members.value.map((m) => m.userId));
-  const reentry = new Map<string, number | null>();
+  const reentry = new Map<string, number | null>(), unchecked = new Set<string>();
   for (const g of grants.value) {
-    if (liveMemberIds.has(g.userId)) reentry.set(g.userId, await reentryAtMs(sc, g.sessionId, nowMs));
+    if (liveMemberIds.has(g.userId)) { const at = await reentryAtMs(sc, g.sessionId, nowMs); if (at === "unknown") unchecked.add(g.userId); else reentry.set(g.userId, at); }
   }
   const others = grants.value.map((g) => g.userId).filter((id) => id !== viewerId);
   const blocks = await readBlockExclusions(sc, viewerId, { among: others });
@@ -160,24 +160,24 @@ async function crewLocationBody(sc: SupabaseClient, viewerId: string, session: L
       membershipLive: liveMemberIds.has(g.userId),
       reentryAtMs: reentry.get(g.userId) ?? null,
       nowMs,
-    }),
+    }), unchecked: (g) => unchecked.has(g.userId),
     nowMs,
   });
 
   // Appendix C.8: a share past its scope is not kept. A failed purge is logged
   // by the store; the row is already invisible to every read.
-  if (projected.ended.length > 0) await deleteCrewGrants(sc, crew.id, projected.ended.map((g) => g.userId));
+  await Promise.all(projected.ended.map((g) => deleteCrewGrants(sc, crew.id, [g.userId], { grantedAt: g.grantedAt }))); // only the row that was read: the member may have shared again since
 
   let crewmatesWithheld: string | null = projected.crewmatesWithheld;
   let crewmates: ViewBody["crewmates"] = [];
   if (projected.crewmates.length > 0) {
     const ids = projected.crewmates.map((c) => c.userId);
     const { data: profiles, error } = await sc.from("profiles").select("id, handle, name").in("id", ids);
-    if (error) {
+    if (error || !profiles) {
       crewmatesWithheld = "profiles_unreadable";
     } else {
       const names = await nameVisibilitySet(sc, ids);
-      const byId = new Map(((profiles ?? []) as Array<{ id: string; handle: string | null; name: string | null }>).map((p) => [p.id, p]));
+      const byId = new Map((profiles as Array<{ id: string; handle: string | null; name: string | null }>).map((p) => [p.id, p]));
       crewmates = projected.crewmates.map((c) => ({
         ...c,
         handle: byId.get(c.userId)?.handle ?? null,
@@ -220,7 +220,7 @@ router.get("/airport/sessions/:id/crew/location", asyncHandler(async (req, res) 
 router.post("/airport/sessions/:id/crew/location", asyncHandler(async (req, res) => { // see lateWriteSeconds and stoppedSince
   const gate = await ownedSession(req, res, { surfaceGated: true, came: arrival() });
   if (!gate) return;
-  const { sc, userId, session, came } = gate;
+  const { sc, userId, session, came } = gate, before = await readStopNotes(sc, session.id);
   if (!(await isFlagEnabled(sc, "layover_crew_location_enabled"))) { sayNotOn(res, await readFlagState(sc, "layover_crew_location_enabled"), () => sendError(res, "feature_disabled", "Crew location sharing is not switched on.")); return; }
   if (!sessionLive(session)) {
     sendError(res, "conflict", "This layover has ended, so there is nothing to share.", { reason: "layover_ended" }); return;
@@ -257,10 +257,10 @@ router.post("/airport/sessions/:id/crew/location", asyncHandler(async (req, res)
     sendError(res, plan.status === 400 ? "invalid_payload" : "conflict", plan.message, { exposeDetail: true, reason: plan.reason });
     return;
   }
-  if (stoppedSince(userId, session.id, came.order)) { sendError(res, "conflict", STOPPED, { reason: "stopped" }); return; }
+  const stopped = await stoppedSince(sc, userId, session.id, came, before); if (stopped) { sendError(res, "conflict", STOPPED, { reason: "stopped" }); return; } if (stopped === null) { sendError(res, "degraded_unavailable", STOP_UNREAD); return; }
   const written = await upsertCrewGrant(sc, { crewId: crew.value.crew.id, userId, sessionId: session.id }, plan.grant, came.inTime);
-  if (!written.ok) { sendWriteFailure(res, written.reason, "Your location was not shared. Please try again."); return; }
-  if (stoppedSince(userId, session.id, came.order)) { const ended = await deleteCrewGrants(sc, crew.value.crew.id, [userId], { grantedAt: written.value.grantedAt }); if (ended.ok) sendError(res, "conflict", STOPPED_AFTER_WRITE, { reason: "stopped" }); else sendWriteFailure(res, "write_unconfirmed", ""); return; }
+  const since = written.ok || written.reason === "write_unconfirmed" ? await stoppedSince(sc, userId, session.id, came, before) : false; if (!written.ok && since === false) { sendWriteFailure(res, written.reason, "Your location was not shared. Please try again."); return; }
+  if (!written.ok || since !== false) { const ended = await deleteCrewGrants(sc, crew.value.crew.id, [userId], { grantedAt: plan.grant.grantedAt }); if (!written.ok || !ended.ok) sendWriteFailure(res, "write_unconfirmed", ""); else if (since) sendError(res, "conflict", STOPPED_AFTER_WRITE, { reason: "stopped" }); else sendError(res, "degraded_unavailable", STOP_UNREAD_AFTER_WRITE); return; }
   // Precision and times only. A label or a coordinate in the audit log would
   // be a second, longer-lived copy of the thing this share is scoped to end.
   await emitLayoverEvent(sc, session.id, userId, "crew_location_shared", {
@@ -276,7 +276,7 @@ router.delete("/airport/sessions/:id/crew/location", asyncHandler(async (req, re
   const gate = await ownedSession(req, res, { surfaceGated: false, came: arrival() });
   if (!gate) return;
   const { sc, userId, session, came } = gate;
-  noteStop(userId, session.id, came.order); const stopped = await deleteOwnGrants(sc, userId, session.id); // in this order: see stoppedSince
+  noteStop(userId, session.id, came.order); await writeStopNote(sc, userId, session.id, AbortSignal.timeout(NOTE_LIMIT_MS)); const stopped = await deleteOwnGrants(sc, userId, session.id); // in this order: see stoppedSince
   if (!stopped.ok) { sendWriteFailure(res, stopped.reason, "Your location could not be un-shared. Please try again.", "Portava could not confirm that sharing stopped, so you may still be sharing. Please press Stop again."); return; }
   if (stopped.value > 0) await emitLayoverEvent(sc, session.id, userId, "crew_location_stopped", { count: stopped.value });
   res.json({ ok: true, stopped: stopped.value });
@@ -329,15 +329,25 @@ function sendWriteFailure(res: any, reason: string, refused: string, unconfirmed
 }
 
 /**
- * A Stop also ends a share request that arrived before it and is still being worked on. The Stop is noted before it
- * deletes, and a share looks for one before and after it writes, so one of the two always removes the row. Only within
- * this process: a share that another instance works on, or that is still on its way, can be saved after the Stop.
+ * A Stop also ends a share request that is still being worked on, here or on another instance. The Stop is noted, in
+ * this process and in the database, before it deletes; a share looks for a new note before and after it writes. So a
+ * share that is saved before the delete is removed by it, and one that is saved after it finds the note and removes
+ * itself. An instance whose clock is behind the database's can also refuse a new share made shortly after a Stop.
+ *
+ * What this does not reach: a request that arrives after the Stop, or whose first look came after the note on an
+ * instance whose clock is ahead of the database's; a share that the database saves after its answer was lost, for then the
+ * look and the removal can come before it; and a share on another instance when the note could not be written or that
+ * instance stopped before its last look. The app therefore says after a Stop that an unanswered request may still arrive.
  */
-let arrivals = 0; interface Arrival { order: number; inTime: AbortSignal }
-const stops = new Map<string, { arrived: number; at: number }>(); const arrival = (): Arrival => ({ order: ++arrivals, inTime: AbortSignal.timeout(WRITE_LIMIT_MS) });
+let arrivals = 0; interface Arrival { order: number; at: number; inTime: AbortSignal }
+const stops = new Map<string, { arrived: number; at: number }>(); const arrival = (): Arrival => ({ order: ++arrivals, at: Date.now(), inTime: AbortSignal.timeout(WRITE_LIMIT_MS) });
 /** Only about this one request: an earlier share may still run when the Stop could not delete it. */
 const STOPPED = "You pressed Stop after this, so this request to share was not carried out.";
 const STOPPED_AFTER_WRITE = "You pressed Stop after this, so the share from this request was ended.";
+const STOP_UNREAD = "Portava could not check whether you pressed Stop, so your location was not shared. Please try again.";
+const STOP_UNREAD_AFTER_WRITE = "Portava could not check whether you pressed Stop, so this share was ended. Please try again.";
+/** The note must not keep the delete waiting: after this the Stop goes on without it. */
+const NOTE_LIMIT_MS = 3_000;
 
 function noteStop(userId: string, sessionId: string, arrived: number): void {
   const now = performance.now();
@@ -345,8 +355,14 @@ function noteStop(userId: string, sessionId: string, arrived: number): void {
   const key = `${userId} ${sessionId}`;
   stops.set(key, { arrived: Math.max(arrived, stops.get(key)?.arrived ?? 0), at: now });
 }
-function stoppedSince(userId: string, sessionId: string, arrived: number): boolean {
-  return (stops.get(`${userId} ${sessionId}`)?.arrived ?? 0) > arrived;
+/** Null: it could not be checked. `before`: the notes that were there when the share request was first looked at. */
+async function stoppedSince(
+  sc: SupabaseClient, userId: string, sessionId: string, came: { order: number; at: number }, before: LocationRead<StopNote[]>,
+): Promise<boolean | null> {
+  if ((stops.get(`${userId} ${sessionId}`)?.arrived ?? 0) > came.order) return true;
+  if (!before.ok) return null;
+  const now = await readStopNotes(sc, sessionId);
+  return now.ok ? now.value.some((n) => Date.parse(n.at) > came.at || !before.value.some((b) => b.id === n.id)) : null;
 }
 
 /**

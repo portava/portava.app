@@ -12233,7 +12233,7 @@ Measured on branch `claude/wave4-build-20261017` against the working tree, 2026-
   - the read, `artifacts/api-server/src/routes/layoverCrewLocation.ts:204#router.get("/airport/sessions/:id/crew/location"`;
   - the share, `artifacts/api-server/src/routes/layoverCrewLocation.ts:220#router.post("/airport/sessions/:id/crew/location"`;
   - the stop, never flag-gated, `artifacts/api-server/src/routes/layoverCrewLocation.ts:274#router.delete("/airport/sessions/:id/crew/location"`;
-  - the precise control, `artifacts/api-server/src/routes/layoverCrewLocation.ts:285#router.put("/airport/sessions/:id/crew/location/precise-control"`. A share past its scope is purged when it is read (`artifacts/api-server/src/routes/layoverCrewLocation.ts:169#if (projected.ended.length > 0) await deleteCrewGrants(`).
+  - the precise control, `artifacts/api-server/src/routes/layoverCrewLocation.ts:285#router.put("/airport/sessions/:id/crew/location/precise-control"`. A share past its scope is purged when it is read (`artifacts/api-server/src/routes/layoverCrewLocation.ts:169#await Promise.all(projected.ended.map((g) => deleteCrewGrants(`).
 - **Client.** `LayoverCrewLocationCard` offers Exact only while the separate switch is on (`travel-buddy-standalone/src/components/layover/LayoverCrewLocationCard.tsx:148#const offered: CrewSharePrecision[] = precise ? ['area', 'venue', 'exact'] : ['area', 'venue'];`). It lists crewmates with a proximity bucket and offers a one-tap stop. `LayoverMapCard` gains `crewLocations`: exact draws at its point, venue at its cell centre, area draws no pin, and a crew pin never opens the add-to-plan sheet (`travel-buddy-standalone/src/components/layover/LayoverMapCard.tsx:262#for (const c of crewLocations ?? []) {`).
 
 ### The six rows

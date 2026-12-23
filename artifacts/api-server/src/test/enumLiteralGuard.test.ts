@@ -182,6 +182,35 @@ describe("canonical vocabulary — the model the check judges against", () => {
     }
   });
 
+  it("absorbs a widening whose list is computed from the old constraint, and only what it writes out", () => {
+    const real = vocab().values.get("layover_events.event_type");
+    for (const label of ["session_created", "airport_observation_reported", "crew_created", "crew_location_stopped"]) // 0127, 2983, 2985, 3996
+      assert.ok(real?.has(label), `layover_events.event_type must hold "${label}" — got ${[...(real ?? [])].sort().join(" | ")}`);
+    assert.ok(!real!.has("crew_location_stoped"), "a misspelled label is still dead");
+
+    const dir = mkdtempSync(join(tmpdir(), "vocab-computed-"));
+    try {
+      const baseline = join(dir, "baseline.sql");
+      const table = (name: string) => `CREATE TABLE public.${name} (\n    state text NOT NULL,\n    CONSTRAINT ${name}_state_check CHECK ((state = ANY (ARRAY['old'::text])))\n);\n`;
+      writeFileSync(baseline, table("widgets") + table("gadgets") + table("others"));
+      const migrations = join(dir, "migrations");
+      mkdirSync(migrations);
+      const widen = (name: string, from: string) =>
+        `DO $vocab$\nBEGIN\n  IF def LIKE '%unrelated%' THEN RETURN; END IF;\n  SELECT string_agg(quote_literal(v), ', ') INTO vals FROM (${from} UNION SELECT 'new') s;\n` +
+        `  EXECUTE format('ALTER TABLE public.${name} ADD CONSTRAINT ${name}_state_check CHECK (state IN (%s))', vals);\nEND\n$vocab$;\n`;
+      writeFileSync(
+        join(migrations, "9001_widen.sql"),
+        widen("widgets", "SELECT (regexp_matches(def, '''([a-z_]+)''', 'g'))[1] AS v") + widen("gadgets", "SELECT x AS v FROM elsewhere"),
+      );
+      const { values } = buildCanonicalVocabulary(baseline, [migrations]);
+      assert.deepEqual([...(values.get("widgets.state") ?? [])].sort(), ["new", "old"]);
+      assert.deepEqual([...(values.get("gadgets.state") ?? [])], ["old"], "a list that does not keep the old labels is not guessed at");
+      assert.deepEqual([...(values.get("others.state") ?? [])], ["old"], "another table is not widened by it");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("does not invent a vocabulary for a plain unconstrained TEXT column", () => {
     // Declining to judge is the whole reason a false failure is unlikely here.
     assert.equal(vocab().values.get("user_account_states.state"), undefined);

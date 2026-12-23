@@ -26,7 +26,7 @@ jest.mock('../../features/telegraph/outbox/runtime.ts', () => ({ clearTelegraphO
 import { clearTelegraphOutboxForOwner } from '../../features/telegraph/outbox/runtime.ts';
 
 const mockRole = jest.fn(async () => ({ data: { role: null as string | null } }));
-let mockAuthCallback: ((uid: string | null, sessionId?: string) => void) | null = null;
+let mockFirstAnswer: string | null = 'user-x'; let mockAuthCallback: ((uid: string | null, sessionId?: string) => void) | null = null;
 
 // NOTE: intentionally exhaustive — services/profile.ts pulls in the API client
 // chain at module level, so spreading requireActual would execute it.
@@ -39,7 +39,7 @@ jest.mock('../../services/profile.ts', () => ({
 // NOTE: intentionally exhaustive — the real module reaches the Supabase auth
 // client at import time.
 jest.mock('../../services/auth.ts', () => ({
-  getSessionUserId: () => Promise.resolve('user-x'),
+  getSessionUserId: () => Promise.resolve(mockFirstAnswer),
   onAuthChange: (cb: (uid: string | null, sessionId?: string) => void) => {
     mockAuthCallback = cb;
     return () => { mockAuthCallback = null; };
@@ -105,7 +105,7 @@ function Probe() {
 
 beforeEach(() => {
   jest.mocked(clearTelegraphOutboxForOwner).mockReset().mockResolvedValue(undefined);
-  mockAuthCallback = null;
+  mockAuthCallback = null; mockFirstAnswer = 'user-x';
   signOutFromUi = null;
   _resetDiscoveryViewerScopeForTests();
 });
@@ -341,6 +341,22 @@ it('reconciles personal alerts at startup, switch, return and logout through the
   } finally {
     _setTestNotifier(null);
     disposeObservedOwnerSession();
+  }
+});
+
+it('keeps the record that a share may run when the first answer was "nobody" and the same person follows, until sign-out', async () => {
+  mockFirstAnswer = null; // the refresh failed
+  const key = 'layover.mayShare.v1:s', record = JSON.stringify({ account: 'u:user-x', until: new Date(Date.now() + 3600000).toISOString() });
+  for (const [next, kept] of [['user-x', record], ['user-y', null]] as const) {
+    await AsyncStorage.setItem(key, record);
+    const ui = await render(<SessionProvider><Probe /></SessionProvider>);
+    await act(async () => { mockAuthCallback!(null); }); // INITIAL_SESSION without a session
+    await act(async () => { mockAuthCallback!(next); });
+    await waitFor(() => expect(ui.getByText(next)).toBeTruthy());
+    expect(await AsyncStorage.getItem(key)).toBe(kept);
+    await act(async () => { await signOutFromUi!(); });
+    expect(await AsyncStorage.getItem(key)).toBeNull();
+    await act(async () => { ui.unmount(); });
   }
 });
 

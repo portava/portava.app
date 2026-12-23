@@ -7104,6 +7104,60 @@
       "name": "precise_sharing_enabled"
     },
     {
+      "file": "src/services/layover/LayoverCrewLocationStore.ts",
+      "line": 228,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "layover_events",
+      "name": "layover_events"
+    },
+    {
+      "file": "src/services/layover/LayoverCrewLocationStore.ts",
+      "line": 228,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_events",
+      "name": "id"
+    },
+    {
+      "file": "src/services/layover/LayoverCrewLocationStore.ts",
+      "line": 237,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "layover_events",
+      "name": "layover_events"
+    },
+    {
+      "file": "src/services/layover/LayoverCrewLocationStore.ts",
+      "line": 237,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_events",
+      "name": "id"
+    },
+    {
+      "file": "src/services/layover/LayoverCrewLocationStore.ts",
+      "line": 237,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_events",
+      "name": "metadata"
+    },
+    {
+      "file": "src/services/layover/LayoverCrewLocationStore.ts",
+      "line": 237,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_events",
+      "name": "created_at"
+    },
+    {
       "file": "src/services/layover/LayoverCrewPlanStore.ts",
       "line": 98,
       "via": null,
@@ -16923,6 +16977,69 @@
       "name": "user_id"
     },
     {
+      "file": "src/services/layover/LayoverCrewLocationStore.ts",
+      "line": 228,
+      "via": null,
+      "kind": "write",
+      "method": "insert",
+      "table": "layover_events",
+      "name": "session_id"
+    },
+    {
+      "file": "src/services/layover/LayoverCrewLocationStore.ts",
+      "line": 228,
+      "via": null,
+      "kind": "write",
+      "method": "insert",
+      "table": "layover_events",
+      "name": "user_id"
+    },
+    {
+      "file": "src/services/layover/LayoverCrewLocationStore.ts",
+      "line": 228,
+      "via": null,
+      "kind": "write",
+      "method": "insert",
+      "table": "layover_events",
+      "name": "event_type"
+    },
+    {
+      "file": "src/services/layover/LayoverCrewLocationStore.ts",
+      "line": 228,
+      "via": null,
+      "kind": "write",
+      "method": "insert",
+      "table": "layover_events",
+      "name": "metadata"
+    },
+    {
+      "file": "src/services/layover/LayoverCrewLocationStore.ts",
+      "line": 237,
+      "via": null,
+      "kind": "filter",
+      "method": "order",
+      "table": "layover_events",
+      "name": "created_at"
+    },
+    {
+      "file": "src/services/layover/LayoverCrewLocationStore.ts",
+      "line": 237,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_events",
+      "name": "event_type"
+    },
+    {
+      "file": "src/services/layover/LayoverCrewLocationStore.ts",
+      "line": 237,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "layover_events",
+      "name": "session_id"
+    },
+    {
       "file": "src/services/layover/LayoverCrewPlanStore.ts",
       "line": 98,
       "via": null,
@@ -21218,6 +21335,24 @@
       ]
     },
     {
+      "file": "src/services/layover/LayoverCrewLocationStore.ts",
+      "line": 228,
+      "via": null,
+      "table": "layover_events",
+      "variants": [
+        "id"
+      ]
+    },
+    {
+      "file": "src/services/layover/LayoverCrewLocationStore.ts",
+      "line": 237,
+      "via": null,
+      "table": "layover_events",
+      "variants": [
+        "id,metadata,created_at"
+      ]
+    },
+    {
       "file": "src/services/layover/LayoverCrewPlanStore.ts",
       "line": 98,
       "via": null,
@@ -22054,6 +22189,14 @@
       "op": "eq"
     },
     {
+      "file": "src/services/layover/LayoverCrewLocationStore.ts",
+      "line": 237,
+      "table": "layover_events",
+      "column": "event_type",
+      "literal": "crew_location_stopped",
+      "op": "eq"
+    },
+    {
       "file": "src/services/layover/LayoverCrewPlanStore.ts",
       "line": 98,
       "table": "layover_crew_plans",
@@ -22323,6 +22466,14 @@
       "table": "layover_checkpoints",
       "column": "confidence",
       "literal": "MEDIUM",
+      "op": "insert"
+    },
+    {
+      "file": "src/services/layover/LayoverCrewLocationStore.ts",
+      "line": 228,
+      "table": "layover_events",
+      "column": "event_type",
+      "literal": "crew_location_stopped",
       "op": "insert"
     },
     {

@@ -405,7 +405,7 @@ function grantOf(g: CrewGrantRow): CrewLocationGrant {
  * from the viewer.
  *
  * `ended` lists every row that is no longer live (or never belonged here), so
- * the caller can delete it — a share past its scope is not kept (Appendix C.8).
+ * the caller can delete it — a share past its scope is not kept (Appendix C.8). A share that `unchecked` names, or that began after `nowMs`, is not known to have ended: its owner still sees it, crewmates are told that something was withheld, and it is not listed.
  */
 export function projectCrewLocations(input: {
   viewerId: string;
@@ -414,24 +414,24 @@ export function projectCrewLocations(input: {
   liveMemberIds: ReadonlySet<string>;
   blocked: ReadonlySet<string> | null;
   publishable: ReadonlySet<string> | null;
-  signalsFor: (grant: CrewGrantRow) => CrewShareSignals;
+  signalsFor: (grant: CrewGrantRow) => CrewShareSignals; unchecked?: (grant: CrewGrantRow) => boolean; // one of its ends could not be read
   nowMs: number;
 }): {
   mine: CrewLocationView | null;
   crewmates: CrewLocationView[];
   ended: CrewGrantRow[];
-  crewmatesWithheld: null | "blocks_unreadable" | "sharing_preferences_unreadable";
+  crewmatesWithheld: null | "blocks_unreadable" | "sharing_preferences_unreadable" | "share_unchecked";
 } {
   const ended: CrewGrantRow[] = [];
-  const live: CrewGrantRow[] = [];
+  const live: CrewGrantRow[] = [], unsure = new Set<CrewGrantRow>();
   for (const g of input.grants) {
     if (g.crewId !== input.crewId || !input.liveMemberIds.has(g.userId)) { ended.push(g); continue; }
     const state = evaluateCrewLocationShare(grantOf(g), input.signalsFor(g), input.nowMs);
-    if (!state.active) { ended.push(g); continue; }
-    live.push(g);
+    const early = state.endedBy === "never_granted"; if (!state.active && !early) { ended.push(g); continue; } // early: saved while this read ran, or by a server whose clock is ahead
+    live.push(g); if (early || input.unchecked?.(g)) unsure.add(g);
   }
   const mineRow = live.find((g) => g.userId === input.viewerId) ?? null;
-  const crewmatesWithheld = input.blocked === null
+  let crewmatesWithheld: "blocks_unreadable" | "sharing_preferences_unreadable" | "share_unchecked" | null = input.blocked === null
     ? "blocks_unreadable" as const
     : input.publishable === null
       ? "sharing_preferences_unreadable" as const
@@ -439,7 +439,7 @@ export function projectCrewLocations(input: {
   const crewmates: CrewLocationView[] = [];
   if (crewmatesWithheld === null) {
     for (const g of live) {
-      if (g.userId === input.viewerId) continue;
+      if (g.userId === input.viewerId) continue; if (unsure.has(g)) { if (!input.blocked!.has(g.userId) && input.publishable!.has(g.userId)) crewmatesWithheld = "share_unchecked"; continue; } // nothing is said of a share that this viewer may not see anyway
       const gate = locationPrecisionFor({
         viewerUserId: input.viewerId,
         targetUserId: g.userId,
@@ -451,7 +451,7 @@ export function projectCrewLocations(input: {
       });
       if (gate.precision !== "precise") continue;
       if (!input.publishable!.has(g.userId)) continue;
-      crewmates.push(crewLocationViewOf(g, crewProximity(mineRow, g)));
+      crewmates.push(crewLocationViewOf(g, crewProximity(mineRow && !unsure.has(mineRow) ? mineRow : null, g)));
     }
   }
   return { mine: mineRow ? crewLocationViewOf(mineRow, null) : null, crewmates, ended, crewmatesWithheld };

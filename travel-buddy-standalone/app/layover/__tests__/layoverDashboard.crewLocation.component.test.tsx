@@ -22,7 +22,8 @@
  *      and the traveller is in a crew. Feature off, no crew, or a failed read
  *      all hand the map `null`, including after an earlier read that had
  *      crewmates: a failed refresh must not keep stale positions on the map;
- *   4. at RETURN_NOW it collapses with the rest of exploration.
+ *   4. at RETURN_NOW it collapses with the rest of exploration. Only the
+ *      traveller's own share stays (`only="mine"`), and the map gets nothing.
  *
  * ── WHAT WOULD TURN THIS RED ─────────────────────────────────────────────────
  * Removing the mount fails cases 1, 2 and 4b. Mounting it as a child of the
@@ -70,6 +71,7 @@ jest.mock('../../../src/components/layover/LayoverCrewLocationCard', () => {
   const { View } = require('react-native');
   return {
     LayoverCrewLocationCard: (props: any) => {
+      if (props.only) { (global as any).__ownShareProps = props; return <View testID="layover-own-share-stub" />; } // without the crew
       (global as any).__crewLocationProps = props;
       return <View testID="layover-crew-location-stub" />;
     },
@@ -314,6 +316,9 @@ describe('the certified posture collapses it with the rest of exploration', () =
     await mount('RETURN_NOW');
     await waitFor(() => expect(screen.getByTestId('layover-exploration-collapsed')).toBeTruthy());
     expect(screen.queryByTestId('layover-crew-location-stub')).toBeNull();
+    expect(screen.getByTestId('layover-own-share-stub')).toBeTruthy();
+    expect((global as any).__ownShareProps).toMatchObject({ sessionId: 'sess-1', timezone: 'Asia/Bangkok', only: 'mine' });
+    expect((global as any).__ownShareProps.onRead).toBeUndefined();
   });
 
   it('4b. "Show them anyway" brings it back beside the crew section', async () => {
@@ -321,5 +326,6 @@ describe('the certified posture collapses it with the rest of exploration', () =
     await waitFor(() => expect(screen.getByTestId('layover-exploration-show-anyway')).toBeTruthy());
     await fireEvent.press(screen.getByTestId('layover-exploration-show-anyway'));
     await waitFor(() => expect(screen.getByTestId('layover-crew-location-stub')).toBeTruthy());
+    expect(screen.queryByTestId('layover-own-share-stub')).toBeNull();
   });
 });

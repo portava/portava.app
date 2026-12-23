@@ -169,11 +169,11 @@ export async function activeCrewForUser(
     .eq("user_id", userId)
     .is("left_at", null)
     .limit(CREW_READ_LIMIT);
-  if (memErr) {
+  if (memErr || !mem) { // supabase-js makes an empty 404 "no error" without data: that is not "in no crew"
     logger.warn("crew membership read failed — refusing rather than reporting no crew");
     return FAILED;
   }
-  const memberships = (mem ?? []).map((r) => toMember(r as Record<string, any>));
+  const memberships = mem.map((r) => toMember(r as Record<string, any>));
   if (memberships.length === 0) return { ok: true, value: null };
 
   const { data: crews, error: crewErr } = await db
@@ -183,11 +183,11 @@ export async function activeCrewForUser(
     .gt("expires_at", nowIso)
     .neq("status", "disbanded")
     .limit(CREW_READ_LIMIT);
-  if (crewErr) {
+  if (crewErr || !crews) {
     logger.warn("crew read failed — refusing rather than reporting no crew");
     return FAILED;
   }
-  const live = (crews ?? []).map((r) => toCrew(r as Record<string, any>));
+  const live = crews.map((r) => toCrew(r as Record<string, any>));
   if (live.length === 0) return { ok: true, value: null };
 
   // Newest first. A traveller should be in one crew at a time — `joinCrew`

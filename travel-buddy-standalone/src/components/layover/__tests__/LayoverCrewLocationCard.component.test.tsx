@@ -21,6 +21,9 @@ import { CREW_LOCATION_LATE_READ_MS, CREW_LOCATION_REREAD_MS, LayoverCrewLocatio
 import { CREW_LOCATION_ANSWER_MS, shareCrewLocation, stopCrewLocation } from '../../../services/layoverCrewLocation.ts';
 import { freshToken } from '../../../services/apiToken.ts';
 import { _resetDiscoveryViewerScopeForTests, setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { clearLayoverOfflineStorage } from '../../../lib/layoverOfflineStorage.ts';
+import { _forgetShareMemoryForTests } from '../crewShareMemory.ts';
 
 // NOTE: intentionally exhaustive — requireActual on lib/supabase.ts constructs a
 // real Supabase client through SecureStoreAdapter, which needs native modules.
@@ -164,6 +167,14 @@ describe('LayoverCrewLocationCard', () => {
     await render(<LayoverCrewLocationCard sessionId="sess-1" timezone="UTC" />);
     await waitFor(() => expect(screen.getByTestId('layover-crew-location-withheld')).toBeTruthy());
     expect(screen.queryByText(/Nobody else in your crew is sharing/)).toBeNull();
+  });
+
+  it('8b. one share that could not be checked is told beside the ones that are shown', async () => {
+    route({ read: () => crewBody({ crewmatesWithheld: 'share_unchecked' }) });
+    await render(<LayoverCrewLocationCard sessionId="withheld-1" timezone="UTC" />);
+    expect(await screen.findByTestId('layover-crew-location-mate-u-a')).toBeTruthy();
+    expect(screen.getByTestId('layover-crew-location-withheld').props.children).toBe('Some crewmates’ locations could not be checked just now, so they are not shown.');
+    expect(screen.queryByText(/Nobody else/)).toBeNull();
   });
 
   it('9a. an unreadable FIRST read draws nothing: the server never said the feature is on or that this traveller is in a crew', async () => {
@@ -726,7 +737,7 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
     expect(notice()).toBeUndefined();
   });
 
-  it('15aa. Stop is answered while a share still waits: neither a late refusal nor silence hides that it was stopped', async () => {
+  it('15aa. Stop is answered while a share still waits: a late refusal settles it; after silence it may still arrive, and does', async () => {
     for (const silent of [false, true]) {
       const state = { mine: null as unknown };
       let refuse = () => {};
@@ -739,9 +750,17 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
       await later(0);
       state.mine = null;
       await press('layover-crew-location-stop');
+      expect(notice()).toMatch(STOPPED); // the share that was seen came from the other device, not from this request
       if (silent) await later(CREW_LOCATION_ANSWER_MS); else { refuse(); await later(0); }
       expect(screen.queryByTestId('layover-crew-location-may-share')).toBeNull();
-      expect(notice()).toBeUndefined();
+      if (silent) {
+        expect(notice()).toMatch(STOPPED);
+        await later(3_000);
+        state.mine = running();
+        await later(CREW_LOCATION_LATE_READ_MS);
+        expect(notice()).toBe(ARRIVED);
+        expect(screen.getByTestId('layover-crew-location-stop')).toBeTruthy();
+      } else expect(notice()).toBeUndefined();
       await act(async () => { view.unmount(); });
       jest.mocked(globalThis.fetch).mockRestore();
     }
@@ -907,7 +926,8 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
       const view = await show();
       state.says = 'no crew';
       await later(CREW_LOCATION_REREAD_MS + 1);
-      expect(view.toJSON()).toBeNull();
+      expect(notice()).toBe('The location share that was shown here has ended.');
+      expect(view.toJSON()).toMatchObject({ children: [{ props: { testID: 'layover-crew-location-notice' } }] }); // and nothing else
     });
   });
 
@@ -1153,6 +1173,453 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
       await view.rerender(<LayoverCrewLocationCard sessionId="back-7" timezone="UTC" />);
       await later(0);
       nothingOfMine();
+    });
+  });
+
+  it('15fa. while a request waits, a share seen after leaving and coming back is not taken for it either', async () => {
+    setDiscoveryViewerFromSession('me');
+    try {
+      const state: State = { mine: null };
+      says(state, silentShares(state, null));
+      const view = await show('left-waiting');
+      await write();
+      await act(async () => { view.unmount(); });
+      state.mine = running(); // made on another phone
+      await show('left-waiting');
+      await press('layover-crew-location-stop');
+      expect(notice()).toMatch(STOPPED);
+    } finally { _resetDiscoveryViewerScopeForTests(); }
+  });
+
+  it('15fb. an exact switch that could not be read is not drawn as off', async () => {
+    await mount(() => crewBody({ preciseControl: null }));
+    expect(screen.getByText('Could not check whether exact location is allowed.')).toBeTruthy();
+    expect(screen.queryByTestId('layover-crew-location-precise-switch')).toBeNull();
+    expect(screen.queryByText(/Off by default/)).toBeNull();
+    await press('layover-crew-location-share-open');
+    expect(screen.queryByTestId('layover-crew-location-precision-exact')).toBeNull();
+  });
+
+  describe('my own share, after the app was closed and where the crew is not drawn', () => {
+    beforeEach(async () => { await AsyncStorage.clear(); setDiscoveryViewerFromSession('me'); });
+    afterEach(() => { _resetDiscoveryViewerScopeForTests(); });
+    const stored = async (id: string) => JSON.parse(await AsyncStorage.getItem(`layover.mayShare.v1:${id}`) ?? 'null');
+    /** The system closes the app: nothing in memory is left, and no request goes on. */
+    const closeApp = async (view: { unmount: () => void }) => { await later(0); await act(async () => { view.unmount(); }); _forgetShareMemoryForTests(); };
+    const BEFORE = /^If you asked to share just before Portava was closed, that request may still arrive/;
+    const STOPPED_BEFORE = /^Sharing was stopped\. If you asked to share just before Portava was closed, that request may still arrive/;
+    const failing = (state: State) => says(state, async () => jsonResponse(200, { ok: true }));
+
+    it.each(['nothing', 'off', '404'] as const)('15ga. a running share has its Stop after a start when reads say "%s"; answered, it is over for good', async (kind) => {
+      const state: State = { mine: running() }, id = `start-1-${kind}`;
+      const sent = failing(state);
+      const first = await show(id);
+      expect(await stored(id)).toEqual({ account: 'u:me', until: expect.any(String) }); // and no place, name or precision
+      await closeApp(first);
+      state.says = kind;
+      const again = await show(id);
+      expect(may()).toBeTruthy();
+      await press('layover-crew-location-stop');
+      expect(sent.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(1);
+      expect(stopShown()).toBe(false);
+      expect(notice()).toMatch(STOPPED_BEFORE); // the storage does not say whether a request was still on its way
+      expect(await stored(id)).not.toBeNull();
+      Object.assign(state, { mine: null, says: undefined });
+      await later(LATE_MS + CREW_LOCATION_LATE_READ_MS);
+      expect(notice()).toBeUndefined();
+      expect(await stored(id)).toBeNull();
+      await closeApp(again);
+      await show(id);
+      expect(may()).toBeNull();
+      expect(stopShown()).toBe(false);
+    });
+
+    it('15gb. a read that never ends does not keep the Stop away, and one that is answered decides', async () => {
+      const state: State = { mine: running() };
+      failing(state);
+      const first = await show('start-2');
+      await closeApp(first);
+      const answered = jest.mocked(globalThis.fetch).getMockImplementation()!;
+      jest.mocked(globalThis.fetch).mockImplementation(never);
+      const again = await show('start-2');
+      expect(may()).toBeTruthy();
+      await closeApp(again);
+      jest.mocked(globalThis.fetch).mockImplementation(answered);
+      state.mine = null;
+      await show('start-2');
+      await later(LATE_MS + CREW_LOCATION_LATE_READ_MS);
+      expect(stopShown()).toBe(false);
+      expect(await stored('start-2')).toBeNull();
+    });
+
+    it('15gk. a request from before the start arrives after the first answered reads: text and Stop stay until then, and it is found within one read', async () => {
+      for (const stopAgain of [false, true]) {
+        const state: State = { mine: null }, id = `start-9-${stopAgain}`;
+        says(state, silentShares(state, null));
+        const first = await show(id);
+        await write();
+        await later(CREW_LOCATION_ANSWER_MS + 100);
+        await press('layover-crew-location-stop');
+        await closeApp(first);
+        const again = await show(id);
+        expect(stopShown()).toBe(true);
+        expect(notice()).toMatch(BEFORE);
+        if (stopAgain) { await press('layover-crew-location-stop'); expect(notice()).toMatch(STOPPED_BEFORE); }
+        await later(25_000);
+        expect(await stored(id)).not.toBeNull();
+        expect(stopShown()).toBe(!stopAgain);
+        expect(notice()).toMatch(stopAgain ? STOPPED_BEFORE : BEFORE);
+        state.mine = running();
+        await later(CREW_LOCATION_LATE_READ_MS);
+        expect(screen.getByText(/You are sharing: Gate B12/)).toBeTruthy();
+        expect(stopShown()).toBe(true);
+        expect(notice()).toBe(stopAgain ? ARRIVED : undefined);
+        await act(async () => { again.unmount(); });
+        jest.mocked(globalThis.fetch).mockRestore();
+      }
+    });
+
+    it('15gl. a read that is answered before the storage is does not erase the record either', async () => {
+      const state: State = { mine: running() };
+      failing(state);
+      await closeApp(await show('start-10'));
+      state.mine = null;
+      const record = await AsyncStorage.getItem('layover.mayShare.v1:start-10');
+      jest.mocked(AsyncStorage.getItem).mockImplementationOnce(async () => { await new Promise((r) => setTimeout(r, 500)); return record; });
+      await show('start-10');
+      await later(500);
+      expect(stopShown()).toBe(true);
+      expect(await stored('start-10')).not.toBeNull();
+    });
+
+    it('15gm. the time counts from the start of the app: opened later than that, the first answered read decides', async () => {
+      const state: State = { mine: running() };
+      failing(state);
+      await closeApp(await show('start-11'));
+      state.mine = null;
+      await later(LATE_MS);
+      await show('start-11');
+      expect(stopShown()).toBe(false);
+      expect(notice()).toBeUndefined();
+      expect(await stored('start-11')).toBeNull();
+    });
+
+    it('15gn. without any answer the Stop stays after the limit, also after a Stop that was answered, and "known" asks by itself', async () => {
+      const state: State = { mine: running() };
+      const sent = failing(state);
+      await closeApp(await show('start-12'));
+      state.says = 'nothing';
+      const before = sent.mock.calls.length;
+      await render(<LayoverCrewLocationCard sessionId="start-12" timezone="UTC" only="known" />);
+      await later(CREW_LOCATION_LATE_READ_MS * 2);
+      expect(sent.mock.calls.length).toBeGreaterThan(before);
+      await press('layover-crew-location-stop');
+      expect(notice()).toMatch(STOPPED_BEFORE);
+      await later(6 * 60_000);
+      expect(notice()).toMatch(/^Sharing was stopped\. If you asked .* may have arrived after that/);
+      expect(stopShown()).toBe(true);
+      Object.assign(state, { mine: null, says: undefined });
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(stopShown()).toBe(false);
+      expect(notice()).toBeUndefined();
+    });
+
+    it('15go. a new start of a running share shows it with its end and says nothing else', async () => {
+      const state: State = { mine: running() };
+      failing(state);
+      await closeApp(await show('start-13'));
+      await show('start-13');
+      expect(screen.getByText(/You are sharing: Gate B12/)).toBeTruthy();
+      expect(may()).toBeNull();
+      expect(notice()).toBeUndefined();
+      await later(LATE_MS + CREW_LOCATION_LATE_READ_MS);
+      expect(screen.getByText(/You are sharing: Gate B12/)).toBeTruthy();
+      state.mine = null;
+      await press('layover-crew-location-stop');
+      expect(notice()).toBeUndefined();
+      expect(await stored('start-13')).toBeNull();
+    });
+
+    /** The record is read by the storage after `ms`, or never; everything else in the storage works. */
+    async function slowStorage(ms: number | null, during: () => Promise<void>) {
+      const read = jest.mocked(AsyncStorage.getItem), works = read.getMockImplementation()!;
+      read.mockImplementation(async (key) => {
+        if (!key.startsWith('layover.mayShare.v1:')) return works(key);
+        const record = await works(key);
+        if (ms === null) return never();
+        await new Promise((r) => setTimeout(r, ms));
+        return record;
+      });
+      try { await during(); } finally { read.mockImplementation(works); }
+    }
+
+    it('15gp. a storage that never answers does not hold back my running share: it is drawn with its Stop at once', async () => {
+      const state: State = { mine: running() };
+      const sent = failing(state);
+      await slowStorage(null, async () => {
+        await show('slow-1');
+        expect(screen.getByText(/You are sharing: Gate B12/)).toBeTruthy();
+        expect(screen.getByTestId('layover-crew-location-mate-u-a')).toBeTruthy();
+        expect(notice()).toBeUndefined();
+        state.mine = null;
+        await press('layover-crew-location-stop');
+        expect(sent.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(1);
+        expect(notice()).toMatch(STOPPED_BEFORE); // nobody knows whether something was stored
+        await later(LATE_MS + CREW_LOCATION_LATE_READ_MS);
+        expect(notice()).toBeUndefined();
+        expect(stopShown()).toBe(false);
+      });
+    });
+
+    it('15gq. an answer without a share of mine waits two seconds for it; then something may be stored: text and Stop until a read can tell', async () => {
+      failing({ mine: null });
+      await slowStorage(null, async () => {
+        await show('slow-2');
+        expect(screen.queryByTestId('layover-crew-location')).toBeNull();
+        await later(2_000);
+        expect(screen.getByTestId('layover-crew-location-mate-u-a')).toBeTruthy();
+        expect(may()).toBeTruthy();
+        expect(stopShown()).toBe(true);
+        expect(notice()).toMatch(BEFORE);
+        await later(LATE_MS + CREW_LOCATION_LATE_READ_MS);
+        expect(may()).toBeNull();
+        expect(stopShown()).toBe(false);
+        expect(notice()).toBeUndefined();
+      });
+    });
+
+    it.each([[true, true], [true, false], [false, true], [false, false]])('15gr. a storage that answers after four seconds decides (something stored: %s, my share shown: %s)', async (was, shown) => {
+      const state: State = { mine: running() }, id = `slow-3-${was}-${shown}`;
+      failing(state);
+      if (was) await closeApp(await show(id));
+      if (!shown) state.mine = null;
+      await slowStorage(4_000, async () => {
+        await show(id);
+        await later(3_000);
+        expect(stopShown()).toBe(true);
+        await later(1_500);
+        if (shown) { state.mine = null; await press('layover-crew-location-stop'); }
+        expect(notice() ?? '').toMatch(was ? (shown ? STOPPED_BEFORE : BEFORE) : /^$/);
+        expect(stopShown()).toBe(was && !shown);
+      });
+      expect((await stored(id)) !== null).toBe(was);
+    });
+
+    it('15gc. a request that was still waiting when the app was closed counts, and so does one that Stop could not reach', async () => {
+      for (const stop of [false, true]) {
+        const state: State = { mine: null }, id = `start-3-${stop}`;
+        says(state, silentShares(state, null));
+        const first = await show(id);
+        await write();
+        if (stop) { await later(CREW_LOCATION_ANSWER_MS + 100); await press('layover-crew-location-stop'); expect(notice()).toMatch(STOPPED); }
+        await closeApp(first);
+        state.says = 'nothing';
+        const again = await show(id);
+        expect(may()).toBeTruthy();
+        expect(stopShown()).toBe(true);
+        await act(async () => { again.unmount(); });
+        jest.mocked(globalThis.fetch).mockRestore();
+      }
+    });
+
+    it('15gj. "not available" that is answered before the storage is does not erase it', async () => {
+      const state: State = { mine: running() };
+      failing(state);
+      await closeApp(await show('start-8'));
+      state.says = 'off';
+      const record = await AsyncStorage.getItem('layover.mayShare.v1:start-8');
+      jest.mocked(AsyncStorage.getItem).mockImplementationOnce(async () => { await new Promise((r) => setTimeout(r, 500)); return record; });
+      await show('start-8');
+      await later(500);
+      expect(may()).toBeTruthy();
+      expect(stopShown()).toBe(true);
+      expect(await stored('start-8')).not.toBeNull();
+    });
+
+    it('15gd. it is told only until that share must have ended, to the same account, and on the same layover', async () => {
+      const state: State = { mine: running() };
+      failing(state);
+      await closeApp(await show('start-4'));
+      state.says = 'nothing';
+      const quiet = async (id: string) => { const view = await show(id); expect(may()).toBeNull(); expect(stopShown()).toBe(false); await closeApp(view); };
+      await quiet('start-5');
+      await act(async () => { setDiscoveryViewerFromSession('other'); });
+      await quiet('start-4');
+      await act(async () => { setDiscoveryViewerFromSession('me'); });
+      jest.setSystemTime(Date.now() + 3_600_000 - 60_000);
+      const view = await show('start-4');
+      expect(stopShown()).toBe(true);
+      await closeApp(view);
+      jest.setSystemTime(Date.now() + 3 * 60_000);
+      await quiet('start-4');
+    });
+
+    it('15ge. signing out erases it, and an answer that comes after that does not write it again', async () => {
+      const state: State = { mine: null };
+      let answer = () => {};
+      says(state, () => new Promise((resolve) => { answer = () => resolve(jsonResponse(200, { ok: true })); }));
+      await show('start-6');
+      await write();
+      expect(await stored('start-6')).not.toBeNull();
+      await act(async () => { setDiscoveryViewerFromSession(null); });
+      await clearLayoverOfflineStorage();
+      expect(await stored('start-6')).toBeNull();
+      answer();
+      await later(0);
+      expect(await stored('start-6')).toBeNull();
+    });
+
+    it('15gf. one layover that is refused keeps it: the share goes on, and the Stop is still needed', async () => {
+      failing({ mine: running() });
+      await show('start-7');
+      await clearLayoverOfflineStorage('start-7');
+      expect(await stored('start-7')).not.toBeNull();
+    });
+
+    it('15gg. without the crew, only my own share is drawn, with its Stop; without a share, nothing', async () => {
+      const state: State = { mine: running() };
+      const sent = failing(state);
+      const view = await render(<LayoverCrewLocationCard sessionId="own-1" timezone="UTC" only="mine" />);
+      await later(0);
+      expect(screen.getByText(/You are sharing: Gate B12/)).toBeTruthy();
+      for (const id of ['layover-crew-location-mate-u-a', 'layover-crew-location-share-open', 'layover-crew-location-precise-switch', 'layover-crew-location-unavailable'])
+        expect(screen.queryByTestId(id)).toBeNull();
+      await press('layover-crew-location-stop');
+      expect(sent.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(1);
+      state.mine = null;
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(view.toJSON()).toBeNull();
+    });
+
+    it('15gh. "known" asks nobody while this phone knows of no share', async () => {
+      const sent = failing({ mine: running() });
+      const view = await render(<LayoverCrewLocationCard sessionId="own-2" timezone="UTC" only="known" />);
+      await later(CREW_LOCATION_REREAD_MS * 2);
+      expect(view.toJSON()).toBeNull();
+      expect(sent).not.toHaveBeenCalled();
+    });
+
+    it('15gi. a Stop that is answered after its card was left is seen by the card that took its place', async () => {
+      let answer = () => {};
+      says({ mine: running() }, () => new Promise((resolve) => { answer = () => resolve(jsonResponse(200, { ok: true })); }));
+      const view = await show('own-3');
+      await press('layover-crew-location-stop');
+      await act(async () => { view.unmount(); });
+      jest.mocked(globalThis.fetch).mockImplementation(never);
+      await render(<LayoverCrewLocationCard sessionId="own-3" timezone="UTC" only="mine" />);
+      await later(0);
+      expect(stopShown()).toBe(true);
+      answer();
+      await later(0);
+      expect(stopShown()).toBe(false);
+    });
+  });
+
+  describe('a share that is over before its end', () => {
+    const ENDED = 'The location share that was shown here has ended.';
+    const twice = (state: State) => says(state, async () => jsonResponse(200, { ok: true }));
+
+    it('18a. before sharing, every end is named: the length, boarding, and the word that I am back at the airport', async () => {
+      twice({ mine: null });
+      await show();
+      await press('layover-crew-location-share-open');
+      expect(screen.getByText('Ends by itself after 1 hour, when you board, or when you tell us that you are back at the airport — whichever is first.')).toBeTruthy();
+    });
+
+    it('18b. gone before its end without my Stop: said once by the read that is answered, not by one that fails, and not when I share again', async () => {
+      const state: State = { mine: running() };
+      twice(state);
+      await show();
+      state.says = 'nothing';
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(notice()).toBeUndefined();
+      expect(stopShown()).toBe(true);
+      Object.assign(state, { mine: null, says: undefined });
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(notice()).toBe(ENDED);
+      expect(stopShown()).toBe(false);
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(notice()).toBe(ENDED); // still to be read
+      state.mine = running();
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(notice()).toBeUndefined();
+      state.mine = null;
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(notice()).toBe(ENDED);
+      await press('layover-crew-location-share-open');
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(notice()).toBeUndefined();
+    });
+
+    it('18c. where the crew is not drawn it is said as well', async () => {
+      const state: State = { mine: running() };
+      twice(state);
+      await render(<LayoverCrewLocationCard sessionId="sess-1" timezone="UTC" only="mine" />);
+      await later(0);
+      state.mine = null;
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(notice()).toBe(ENDED);
+    });
+
+    it('18d. not said at its own end', async () => {
+      const state: State = { mine: running({ secondsRemaining: 30 }) };
+      twice(state);
+      await show();
+      state.mine = null;
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(stopShown()).toBe(false);
+      expect(notice()).toBeUndefined();
+    });
+
+    it('18e. not said after my Stop, also when a read shows its effect before Stop is answered, or the answer is lost', async () => {
+      for (const lost of [false, true]) {
+        const state: State = { mine: running() };
+        let answer = () => {};
+        says(state, () => new Promise((resolve) => { state.mine = null; answer = () => resolve(jsonResponse(200, { ok: true })); }));
+        const view = await show(`stop-${lost}`);
+        await later(CREW_LOCATION_REREAD_MS - 1_000);
+        await press('layover-crew-location-stop');
+        await later(1_000);
+        expect(notice()).toBeUndefined();
+        if (!lost) answer();
+        await later(CREW_LOCATION_ANSWER_MS + CREW_LOCATION_REREAD_MS);
+        expect(notice()).toBeUndefined();
+        expect(stopShown()).toBe(false);
+        await act(async () => { view.unmount(); });
+        jest.mocked(globalThis.fetch).mockRestore();
+      }
+    });
+
+    it.each([['no share', { mine: null }], ['no crew', { mine: null, says: 'no crew' }]] as const)('18f. an answer "%s" that was asked for before my share was saved, by a card opened meanwhile, does not end it', async (what, before) => {
+      setDiscoveryViewerFromSession('me');
+      const state: State = { mine: null };
+      let saved = () => {}, oldRead = () => {};
+      says(state, () => new Promise((resolve) => { saved = () => resolve(jsonResponse(200, { ok: true })); }));
+      const view = await show(`older-${what}`);
+      await write();
+      await act(async () => { view.unmount(); });
+      const answers = jest.mocked(globalThis.fetch).getMockImplementation()!;
+      jest.mocked(globalThis.fetch).mockImplementationOnce(() => new Promise((resolve) => {
+        oldRead = () => resolve(before.mine === null && 'says' in before ? jsonResponse(200, { ok: true, available: true, inCrew: false }) : jsonResponse(200, crewBody({ mine: null, lateWriteSeconds: 30 })));
+      }));
+      await show(`older-${what}`);
+      expect(jest.mocked(globalThis.fetch).mock.calls.at(-1)![1]?.method ?? 'GET').toBe('GET');
+      await later(500);
+      state.mine = running();
+      await act(async () => { saved(); });
+      expect(stopShown()).toBe(true);
+      await later(500);
+      await act(async () => { oldRead(); });
+      await later(0);
+      expect(notice()).toBeUndefined();
+      expect(stopShown()).toBe(true);
+      expect(jest.mocked(globalThis.fetch).getMockImplementation()).toBe(answers);
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(stopShown()).toBe(true);
+      Object.assign(state, { mine: null });
+      await later(CREW_LOCATION_REREAD_MS);
+      expect(notice()).toBe(ENDED); // a later question does end it
+      _resetDiscoveryViewerScopeForTests();
     });
   });
 
