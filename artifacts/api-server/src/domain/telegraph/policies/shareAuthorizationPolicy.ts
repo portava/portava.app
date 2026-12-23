@@ -313,7 +313,7 @@ export const TELEGRAPH_DYNAMIC_SHARE_PRODUCERS: readonly DynamicShareProducer[] 
     note: "Renders the account-scoped encrypted outbox's existing display subtype; no server write or new source family." },
   { file: "travel-buddy-standalone/src/hooks/useGroupChat.ts", produces: [],
     expression: "subtype: failed.subtype ?? undefined", family: "OPERATIONAL", sourceDomain: null, writesMessages: false,
-    note: "Retries the original prepared request and restores its existing subtype. Server authorization runs again; this creates no new family." },
+    note: "Retries the original prepared request and restores its existing subtype. Server authorization runs again; this creates no new family." }, { file: "travel-buddy-standalone/src/features/telegraph/coordination/coordinationApi.ts", produces: [], expression: "subtype: state.toLowerCase()", family: "OPERATIONAL", sourceDomain: null, writesMessages: false, note: "Names the subtype the server must answer to a quick state, so that the receipt of another message is not taken for it. telegraphCoordination.ts writes the message." }, { file: "travel-buddy-standalone/src/features/telegraph/kinds/kindsApi.ts", produces: [], expression: "subtype:(payload as {kind?: unknown} | null)?.kind", family: "OPERATIONAL", sourceDomain: null, writesMessages: false, note: "The same check for a safety status: its receipt must name the kind that was asked for. telegraphKinds.ts writes the message." },
   {
     file: "artifacts/api-server/src/lib/threadMessage.ts",
     expression: "subtype: params.subtype ?? null",
