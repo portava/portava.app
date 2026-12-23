@@ -116,4 +116,45 @@ describe("PROPOSED: the 4333 rollback keeps the digest of a waiting paired reque
     await pause(w);
     await assert.rejects(undone(() => w.script(bare(PROPOSED))), /Roll back 4334 before 4333/);
   });
+
+  // Run last, with the installed 4333/4334 owners. A submitted request
+  // remains outstanding in this disposable clone after the rollback control.
+  for (const finish of ["ROLLBACK", "COMMIT"] as const) {
+    it(`paired execute rechecks the worker lease after a lock wait (expiry transaction: ${finish})`, async () => {
+      const { pairs: [p] } = await x.trail();
+      assert.ok(p);
+      assert.equal((await x.enqueue(p)).registered, true);
+      const c = await x.reserve(p);
+      assert.equal(await x.permit(p, c), true);
+      const worker = await w.session("service_role");
+      const args = { operation: c.operation, review: c.review, claim: c.key };
+      await w.root.all("BEGIN");
+      try {
+        const rows = await w.root.all(`UPDATE public.trail_mixed_recoveries SET due=clock_timestamp()-interval '1 second'
+          WHERE id=$1 AND lease=$2 RETURNING id`, [c.job.id, c.key]);
+        assert.equal(rows.length, 1);
+        const pending = worker.rpc("roam_coordinate", { actor: p.principal, link_key: p.link, op: "execute", args });
+        pending.catch(() => {});
+        await w.waitingOnLock(worker.pid);
+        assert.equal(await x.party(p), undefined);
+        await w.root.all(finish);
+        const result = await pending;
+        if (finish === "ROLLBACK") {
+          assert.equal(result.state, "submitted");
+          assert.equal(await x.party(p), "pending");
+        } else {
+          assert.deepEqual(result, { error: "review_selection_again" });
+          assert.equal(await x.party(p), undefined);
+          const next = await x.claim(p);
+          assert.notEqual(next.key, c.key);
+          assert.equal(await x.permit(p, c), false);
+          assert.equal(await x.permit(p, next), true);
+          assert.deepEqual(await x.act(p, "execute", args), { error: "review_selection_again" });
+          assert.equal(await x.party(p), undefined);
+          assert.equal((await x.act(p, "execute", { ...args, claim: next.key })).state, "submitted");
+          assert.equal(await x.party(p), "pending");
+        }
+      } catch (error) { await w.root.all("ROLLBACK"); throw error; }
+    });
+  }
 });
