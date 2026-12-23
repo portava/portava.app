@@ -358,3 +358,60 @@ it('a private Compass bookmark survives refused credit, and only the exact visib
     await db.close();
   }
 });
+
+import {bookingOwnerWorld, type Session} from './bookingOwnerWorld.ts';
+
+it('Compass outcome proposal serializes withdrawal and save in both orders, including rollback', {skip:!HAVE_DB},async()=>{
+  const world=await bookingOwnerWorld('compass_credit');
+  try {
+    await world.script(readFileSync(new URL('./fixtures/compassOutcomeProposal.sql',import.meta.url),'utf8'));
+    const signature='public.compass_outcome_transition(uuid,text,text,text,text,text)';
+    for(const role of ['anon','authenticated','service_role']) {
+      assert.equal(await world.root.one("SELECT has_function_privilege($1::name,$2::text,'EXECUTE')",[role,signature]),role==='service_role');
+    }
+    const first=await world.session(),second=await world.session();
+    await second.all("SET statement_timeout='15s'");
+    for(const order of ['withdraw','save','rollback withdrawal','rollback save','duplicate']) {
+      const actor=seedUser('compass_credit'),item=randomUUID(),rec=randomUUID();
+      await world.root.all(`INSERT INTO public.compass_served_recommendations
+        (user_id,item_id,recommendation_id,explanation_key,item_type,ranking_factors)
+        VALUES($1,$2,$3,'fixture','place','{"compassMatch":90}')`,[actor,item,rec]);
+      await world.root.all(`INSERT INTO public.compass_user_preferences(user_id,category_weights)
+        VALUES($1,'{"place":-9.5,"music":4}') ON CONFLICT(user_id) DO UPDATE SET category_weights=excluded.category_weights`,[actor]);
+      const run=(session:Session,withdraw:boolean,id=item,user=actor)=>session.rpc('compass_outcome_transition',{
+        p_user:user,p_rec:rec,p_item:id,p_stage:withdraw?null:'saved',
+        p_reason:withdraw?'user_withdrawn':null,p_source:withdraw?null:'client',
+      });
+      assert.equal((await run(first,false)).state,'no_recommendation');
+      assert.equal(await first.one('SELECT public.compass_note_visible($1,$2,$3)',[actor,item,rec]),true);
+      assert.equal((await run(first,false,randomUUID())).state,'no_recommendation');
+      assert.equal((await run(first,true,item,randomUUID())).state,'no_recommendation');
+      const withdrawFirst=order==='withdraw'||order==='rollback withdrawal';
+      await first.all('BEGIN');
+      const started=await run(first,withdrawFirst);
+      if(withdrawFirst) assert.equal(started.state,'withdrawn');
+      else assert.deepEqual(started,{state:'recorded',step:-0.5,realized:35,delta:-55});
+      const pending=run(second,!withdrawFirst&&order!=='duplicate');
+      try {
+        await Promise.race([world.waitingOnLock(second.pid),pending.then(()=>assert.fail('second operation ran ahead'))]);
+        assert.equal(await world.root.one('SELECT $1::integer=ANY(pg_blocking_pids($2))',[first.pid,second.pid]),true);
+      } finally {await first.all(order.startsWith('rollback')?'ROLLBACK':'COMMIT');}
+      const result=await pending;
+      if(order==='save') assert.deepEqual(result,{state:'withdrawn',removed:1,reversal:{place:0.5}});
+      if(order==='rollback save') assert.deepEqual(result,{state:'withdrawn',removed:0,reversal:{}});
+      if(order==='withdraw') assert.equal(result.state,'revoked');
+      if(order==='duplicate') assert.equal(result.state,'duplicate');
+      if(order==='rollback withdrawal') assert.equal(result.state,'recorded');
+      const kept=order==='rollback withdrawal'||order==='duplicate';
+      const weights=()=>world.root.one('SELECT category_weights FROM public.compass_user_preferences WHERE user_id=$1',[actor]);
+      const count=()=>world.root.one('SELECT count(*)::integer FROM public.compass_outcome_events WHERE user_id=$1',[actor]);
+      assert.equal(await count(),kept?1:0);
+      assert.deepEqual(await weights(),{place:kept?-10:-9.5,music:4});
+      if(kept) assert.equal((await run(first,true)).removed,1);
+      assert.equal((await run(first,true)).state,'revoked');
+      assert.equal((await run(first,false)).state,'revoked');
+      assert.equal(await count(),0);
+      assert.deepEqual(await weights(),{place:-9.5,music:4});
+    }
+  } finally {await world.close();}
+});
