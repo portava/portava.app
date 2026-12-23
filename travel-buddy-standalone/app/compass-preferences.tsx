@@ -345,7 +345,7 @@ function ViewerPreferences() {
   const mutedHashtags        = prefs?.muted_hashtags ?? [];
   const excludeBudgetStyles  = prefs?.exclude_budget_styles ?? [];
   const notifPrefs           = prefs?.notification_preferences ?? {};
-  const boostEnabled         = prefs?.boost_visibility_enabled ?? false;
+  const boostEnabled         = prefs?.boost_visibility_enabled ?? true; // on until somebody switches it off, as the ranking takes it
   const locationMode         = prefs?.location_privacy_mode ?? 'city_only';
   const delayedDefault       = prefs?.delayed_post_default ?? false;
   const visibilitySubs       = (prefs as any)?.visibility_sub_controls ?? {};

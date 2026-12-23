@@ -51,10 +51,10 @@ export function useCompassPreferences(): UseCompassPreferencesResult {
     setPrefs((prev) => ({ ...prev, ...patch }));
     // One save after the other, because each sends whole lists: the last tap has to arrive last.
     const save = queue.current.then(async () => {
-      // The ranking reads the visibility switch from its own table.
-      const boost = patch.boost_visibility_enabled;
+      // The visibility switch is stored once, where the ranking reads it, and has its own request.
+      const { boost_visibility_enabled: boost, ...rest } = patch;
       if (boost === undefined || (await putCompassBoostVisibility(boost, owner)).ok) {
-        const r = await patchCompassPreferences(patch, owner);
+        const r = Object.keys(rest).length > 0 ? await patchCompassPreferences(rest, owner) : { ok: true, data: undefined };
         if (r.ok) {
           // Without a read-back the server answers with only what was sent.
           stored.current = { ...stored.current, ...patch, ...r.data };

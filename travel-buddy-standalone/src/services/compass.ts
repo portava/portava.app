@@ -1174,7 +1174,7 @@ export interface CompassSettings {
   show_people_recommendations?: boolean;
   allow_smart_notifications?: boolean;
   onboarding_completed?: boolean;
-  onboarding_completed_at?: string;
+  onboarding_completed_at?: string; current_city?: string | null; /** The city could not be read: it is not known that there is none. */ current_city_unavailable?: boolean;
   updated_at?: string;
 }
 

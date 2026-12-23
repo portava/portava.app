@@ -45,7 +45,7 @@ import {
 } from "../services/passport/PassportConsumerProjections.js";
 import { allowDiscoveryPersonCard } from "../services/passport/PassportConsumerAccess.js";
 import { readCompassTrailReview } from '../lib/masterRanking/wholeTrail.js';
-import { isCompassEnabled, isEnabled, fetchCompassFlags } from "../compass/flags.js";
+import { isCompassEnabled, isEnabled, fetchCompassFlags } from "../compass/flags.js"; import { readBoostPreference, saveBoostPreference } from "../compass/CompassActiveUserRewardEngine.js";
 import { isFlagEnabled as isPlatformFlagEnabled } from "../lib/featureFlags.js";
 import { buildCompassHomeProjection } from "./compassHome.js";
 import {
@@ -2710,19 +2710,19 @@ router.get("/compass/me/preferences", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
 
-  const { data, error } = await sc
+  const [{ data, error }, boost] = await Promise.all([sc
     .from("compass_user_preferences")
     .select("*")
     .eq("user_id", user.id)
-    .maybeSingle();
+    .maybeSingle(), readBoostPreference(sc, user.id)]); // the switch is told as the ranking uses it, never from its copy in this table
 
-  if (error) {
+  if (error || boost === null) {
     req.log.warn({ err: error, userId: user.id }, "compass/me/preferences: read failed");
     sendError(res, "db_error", "Could not load preferences", { exposeDetail: true });
     return;
   }
 
-  res.json({ preferences: data ?? { user_id: user.id } });
+  res.json({ preferences: { ...(data ?? { user_id: user.id }), boost_visibility_enabled: boost } });
 });
 
 // ── PATCH /api/compass/me/preferences ────────────────────────────────────────
@@ -2759,9 +2759,9 @@ router.patch("/compass/me/preferences", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not available"); return; }
 
-  const { error } = await sc
-    .from("compass_user_preferences")
-    .upsert({ ...parsed.data, user_id: user.id }, { onConflict: "user_id" });
+  const { boost_visibility_enabled: chosen, ...preferences } = parsed.data, switched = chosen === undefined ? null : await saveBoostPreference(sc, user.id, chosen);
+  const { error } = switched?.error ? switched : await sc.from("compass_user_preferences")
+    .upsert({ ...preferences, user_id: user.id }, { onConflict: "user_id" });
 
   if (error) {
     req.log.warn({ err: error, userId: user.id }, "compass/me/preferences: upsert failed");
@@ -2781,8 +2781,8 @@ router.patch("/compass/me/preferences", async (req, res) => {
   if (readBackErr) {
     req.log.warn({ err: readBackErr, userId: user.id }, "compass/me/preferences: saved, but read-back failed; echoing request body");
   }
-
-  res.json({ preferences: updated ?? { user_id: user.id, ...parsed.data } });
+  const { boost_visibility_enabled: _copy, ...echo }: Record<string, unknown> = updated ?? { user_id: user.id, ...preferences }, boost = (await readBoostPreference(sc, user.id)) ?? chosen;
+  res.json({ preferences: boost === undefined ? echo : { ...echo, boost_visibility_enabled: boost } });
 });
 
 // ── Phase 6: Compass Remembers — layered memory CRUD ──────────────────────────
@@ -3584,7 +3584,7 @@ router.get("/compass/settings", async (req, res) => {
   const settingsBase = (data ?? { user_id: user.id, ...DEFAULT_COMPASS_SETTINGS }) as Record<string, unknown>;
   const settingsPayload = {
     ...settingsBase,
-    current_city: locResult.data?.city ?? null,
+    current_city: locResult.data?.city ?? null, ...(locResult.error ? { current_city_unavailable: true } : {}), // unread is not "no city"
   };
   res.json({ settings: settingsPayload, stored: data != null });
 });

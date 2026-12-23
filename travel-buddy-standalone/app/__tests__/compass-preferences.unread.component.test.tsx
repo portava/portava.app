@@ -9,7 +9,7 @@
  *   P2  an answer that holds only the change does not empty the other lists
  *   P3  a save that failed is told, and the page shows what is stored
  *   P4  quick taps arrive in order, and an older answer does not undo a newer tap
- *   P5  the visibility switch moves only when the ranking took it
+ *   P5  the visibility switch shows what the ranking uses, and moves only when the ranking took it
  *   P6  after a change of account nothing of the person before is sent or shown
  *
  * Run with: pnpm test:component
@@ -56,6 +56,8 @@ jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, 
 type Row = Record<string, unknown>;
 type Call = { method: string; path: string; body: Row | null; who: string };
 const rows: Record<string, Row> = {};
+/** The visibility switch as the ranking has it. Nobody without an entry has switched it off. */
+let ranking: Record<string, boolean>;
 let calls: Call[];
 /** What the pretend server does with the next request of a kind; without an entry it works. */
 let next: Record<string, Array<(work: () => unknown) => Promise<{ status: number; body: unknown }>>>;
@@ -75,8 +77,9 @@ function signIn(id: string) {
 
 beforeEach(() => {
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
-  rows.mira = { user_id: 'mira', interests: ['beach', 'culture'], safety_preference: 'very_safe', delayed_post_default: false, boost_visibility_enabled: false };
+  rows.mira = { user_id: 'mira', interests: ['beach', 'culture'], safety_preference: 'very_safe', delayed_post_default: false };
   rows.noor = { user_id: 'noor', interests: ['art'], safety_preference: 'standard' };
+  ranking = { mira: false };
   calls = [];
   next = {};
   signIn('mira');
@@ -90,7 +93,8 @@ beforeEach(() => {
     calls.push({ method, path, body, who });
     const work = () => {
       if (kind === 'save') rows[who] = { ...rows[who], ...body };
-      return kind === 'boost' ? { ok: true } : { preferences: { ...rows[who] } };
+      if (kind === 'boost') { ranking[who] = body!.enabled as boolean; return { ok: true }; }
+      return { preferences: { ...rows[who], boost_visibility_enabled: ranking[who] ?? true } };
     };
     const { status, body: answer } = kind === 'other' ? await busy()
       : await (next[kind]?.shift() ?? (async (w: () => unknown) => ({ status: 200, body: w() })))(work);
@@ -198,9 +202,29 @@ it('P5 the visibility switch moves only when the ranking took it', async () => {
   expect(saves()).toEqual([]);
 
   await fireEvent(boost(), 'valueChange', true);
-  await waitFor(() => expect(saves()).toEqual([{ boost_visibility_enabled: true }]));
   await waitFor(() => expect(boost().props.value).toBe(true));
+  await waitFor(() => expect(ranking.mira).toBe(true));
+  // Stored once: a second copy could say something else than the ranking does.
+  expect(saves()).toEqual([]);
   expect(alert).toHaveBeenCalledTimes(1);
+});
+
+it('P5 a switch that was stored although its answer was lost is shown as the ranking has it', async () => {
+  await open();
+  const boost = () => screen.getByRole('switch', { name: "Boost my visibility when I'm active" });
+  expect(boost().props.value).toBe(false);
+  next.boost = [async (work) => { work(); return busy(); }];
+  await fireEvent(boost(), 'valueChange', true);
+  await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(boost().props.value).toBe(true));
+  expect(ranking.mira).toBe(true);
+});
+
+it.each([['the server says so', undefined], ['an older server says nothing of it', { user_id: 'mira', interests: ['beach'] }]])('P5 somebody who never chose is shown as on, because the ranking counts them so (%s)', async (_how, answer) => {
+  ranking = {};
+  if (answer) next.read = [async () => ({ status: 200, body: { preferences: answer } })];
+  await open();
+  expect(screen.getByRole('switch', { name: "Boost my visibility when I'm active" }).props.value).toBe(true);
 });
 
 it('P6 after a change of account nothing of the person before is sent or shown', async () => {

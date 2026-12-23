@@ -8,8 +8,11 @@
  * Step 2: Travel style (Solo / Groups / Both — skip ok)
  * Step 3: Safety preference (verified users only toggle — skip ok)
  *
- * On finish:  writes selections to preferences, marks onboarding_completed=true.
- * On any skip: advances to next step, collecting partial answers as it goes.
+ * The card starts with the answers that are stored already, and saves only what was changed in it.
+ *
+ * On finish:  writes what was changed to preferences, marks onboarding_completed=true.
+ * On any skip: advances to next step, collecting partial answers as it goes; after the last
+ *   step the answers given before are saved.
  * On "Not now" header button: marks onboarding_completed=true + dismisses
  *   (so the card never reappears after full dismissal).
  */
@@ -27,6 +30,7 @@ import {
   fetchCompassPreferences,
   postCompassAnalyticsEvent,
   COMPASS_ENGINE_VERSION,
+  type CompassPreferences,
 } from '../../services/compass.ts';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -75,6 +79,9 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
   const [step, setStep]                         = useState(0);
   const [saving, setSaving]                     = useState(false);
 
+  // What was stored before the card came: only what differs from it is sent.
+  const [stored, setStored] = useState<CompassPreferences>({});
+
   // Collected answers (persisted on finish; partial skips are omitted)
   const [interests,    setInterests]    = useState<Set<string>>(new Set());
   const [travelStyle,  setTravelStyle]  = useState<TravelStyle | null>(null);
@@ -87,12 +94,17 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
     ]).then(([settings, prefs]) => {
       const alreadyCompleted = settings.data?.onboarding_completed === true;
       const hasInterests  = (prefs.data?.interests?.length ?? 0) > 0;
-      // current_city is included in the settings response from user_location_state
-      const hasChosenCity = Boolean((settings.data as any)?.current_city);
+      // current_city is included in the settings response from user_location_state;
+      // a city that could not be read is not a missing one.
+      const lacksCity = !settings.data?.current_city && !settings.data?.current_city_unavailable;
+      const before = prefs.data ?? {};
+      setStored(before);
+      setInterests(new Set(before.interests ?? []));
+      setTravelStyle(TRAVEL_STYLES.find((style) => before.travel_styles?.includes(style.value))?.value ?? null);
+      setVerifiedOnly(before.safety_preference === 'strict');
       // Show for genuine cold-start: not completed AND (no interests OR no city).
-      // An answer that could not be read says nothing about that, and finishing the
-      // card replaces the interests and the safety setting that are stored.
-      if (settings.ok && prefs.ok && !alreadyCompleted && (!hasInterests || !hasChosenCity)) setShow(true);
+      // An answer that could not be read says nothing about that.
+      if (settings.ok && prefs.ok && !alreadyCompleted && (!hasInterests || lacksCity)) setShow(true);
       setCheckingSettings(false);
     });
   }, []);
@@ -113,28 +125,42 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
     onDismiss?.();
   }
 
-  async function handleFinish() {
+  /** What was changed here. The lists are replaced whole, so choices that this card cannot show stay in them. */
+  function changes(lastAnswered: boolean) {
+    const patch: Partial<CompassPreferences> = {};
+    const before = stored.interests ?? [];
+    if (interests.size > 0 && (interests.size !== before.length || before.some((one) => !interests.has(one)))) patch.interests = Array.from(interests);
+    if (travelStyle && !stored.travel_styles?.includes(travelStyle)) {
+      patch.travel_styles = [...(stored.travel_styles ?? []).filter((one) => !TRAVEL_STYLES.some((style) => style.value === one)), travelStyle];
+    }
+    if (lastAnswered && verifiedOnly !== (stored.safety_preference === 'strict')) patch.safety_preference = verifiedOnly ? 'strict' : 'standard';
+    return patch;
+  }
+
+  /** False when the answers were not saved: the card stays, with them. */
+  async function finish(lastAnswered: boolean): Promise<boolean> {
+    const patch = changes(lastAnswered);
+    const changed = Object.keys(patch).length > 0;
     setSaving(true);
-    // Write whichever answers the user provided (skip = undefined)
-    const patch: Parameters<typeof patchCompassPreferences>[0] = {};
-    if (interests.size > 0)  patch.interests      = Array.from(interests);
-    if (travelStyle)         patch.travel_styles  = [travelStyle];
-    patch.safety_preference = verifiedOnly ? 'strict' : 'standard';
-    if (!(await patchCompassPreferences(patch)).ok) {
+    if (changed && !(await patchCompassPreferences(patch)).ok) {
       setSaving(false);
       Alert.alert('Not saved', 'Your answers could not be saved. Try again.');
-      return;
+      return false;
     }
-    await persist(false);
-    router.push('/compass-preferences' as any);
+    await persist(!lastAnswered && !changed);
+    return true;
+  }
+
+  async function handleFinish() {
+    if (!saving && await finish(true)) router.push('/compass-preferences' as any);
   }
 
   // Skip current question and advance to next step (or finish)
   async function skipStep() {
     if (step < 2) {
       setStep((prev) => prev + 1);
-    } else {
-      await persist(true);
+    } else if (!saving) {
+      await finish(false);
     }
   }
 

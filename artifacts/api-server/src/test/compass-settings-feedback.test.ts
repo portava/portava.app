@@ -25,7 +25,7 @@ import compassRouter from "../routes/compass.js";
 
 type Row = Record<string, unknown>;
 
-function makeFakeClient(store: Record<string, Row[]> = {}, fault?: 'readback' | 'missing' | 'reset' | 'reset-threw' | 'reset-unknown' | 'prefs-read' | 'context-read' | 'context-write') {
+function makeFakeClient(store: Record<string, Row[]> = {}, fault?: 'readback' | 'missing' | 'reset' | 'reset-threw' | 'reset-unknown' | 'prefs-read' | 'context-read' | 'context-write' | 'switch-read' | 'switch-write' | 'city-read') {
   const s = store;
   function tbl(name: string): Row[] {
     if (!s[name]) s[name] = [];
@@ -50,6 +50,8 @@ function makeFakeClient(store: Record<string, Row[]> = {}, fault?: 'readback' | 
         resolve((tableName === 'compass_settings' && (fault === 'readback' || fault === 'missing'))
           || (fault === 'prefs-read' && tableName === 'compass_user_preferences')
           || (fault === 'context-read' && tableName === 'compass_recent_context')
+          || (fault === 'switch-read' && tableName === 'compass_active_user_scores')
+          || (fault === 'city-read' && tableName === 'user_location_state')
           ? { data: null, error: fault === 'missing' ? null : {message:'private read error'} }
           : { data: applyFilters(_rows)[0] ?? null, error: null }),
     });
@@ -72,7 +74,7 @@ function makeFakeClient(store: Record<string, Row[]> = {}, fault?: 'readback' | 
     };
 
     b.upsert = (row: Row, _opts?: unknown) => {
-      if (fault === 'context-write' && tableName === 'compass_recent_context') {
+      if ((fault === 'context-write' && tableName === 'compass_recent_context') || (fault === 'switch-write' && tableName === 'compass_active_user_scores')) {
         return Promise.resolve({ data:null, error:{message:'private write error'} });
       }
       const existing = tbl(tableName);
@@ -391,6 +393,73 @@ describe("POST /api/compass/analytics", () => {
       event_name: "compass_card_viewed",
     }, "bad-token");
     assert.equal(status, 401);
+  });
+});
+
+describe("What Compass cannot read is not told as a choice", () => {
+  const prefs = async (method: string, tables: Record<string, Row[]>, fault?: 'switch-read' | 'switch-write' | 'prefs-read', body?: unknown) => {
+    const { fakeClient, store } = makeFakeClient(tables, fault);
+    _setTestClient(fakeClient, true);
+    return { ...(await r(method, "/api/compass/me/preferences", body)), store };
+  };
+  const shown = (json: unknown) => ((json as Row).preferences as Row).boost_visibility_enabled;
+  const score = (on: boolean) => ({ compass_active_user_scores: [{ user_id: USER_ID, boost_visibility_enabled: on }] });
+  const copy = (on: boolean) => ({ compass_user_preferences: [prefsRow({ boost_visibility_enabled: on, interests: ["art"] })] });
+
+  it("the visibility switch is told as the ranking uses it, whatever its copy says", async () => {
+    for (const [tables, on] of [[{ ...score(false), ...copy(true) }, false], [{ ...score(true), ...copy(false) }, true], [copy(false), true], [{}, true]] as const) {
+      const { status, json } = await prefs("GET", tables as Record<string, Row[]>);
+      assert.deepEqual([status, shown(json)], [200, on]);
+    }
+  });
+
+  it("an unread switch, or unread preferences, are no answer", async () => {
+    for (const fault of ["switch-read", "prefs-read"] as const) {
+      const { status, json } = await prefs("GET", { ...score(false), ...copy(true) }, fault);
+      assert.ok(status >= 500, `${fault}: ${status}`);
+      assert.equal((json as Row).preferences, undefined);
+    }
+  });
+
+  it("saving something else answers with the switch of the ranking, and leaves it out when it is unread", async () => {
+    const saved = await prefs("PATCH", { ...score(false), ...copy(true) }, undefined, { interests: ["food"] });
+    assert.deepEqual([saved.status, shown(saved.json), ((saved.json as Row).preferences as Row).interests], [200, false, ["food"]]);
+    assert.equal(saved.store.compass_active_user_scores![0]!.boost_visibility_enabled, false);
+    const unread = await prefs("PATCH", { ...score(false), ...copy(true) }, "switch-read", { interests: ["food"] });
+    assert.equal(unread.status, 200);
+    assert.equal("boost_visibility_enabled" in ((unread.json as Row).preferences as Row), false);
+  });
+
+  it("an app that saves the switch together with the preferences sets the one that the ranking uses, and leaves no copy", async () => {
+    for (const before of [true, false]) {
+      const saved = await prefs("PATCH", { ...score(before), compass_user_preferences: [prefsRow({ interests: ["art"] })] }, undefined, { boost_visibility_enabled: !before, interests: ["food"] });
+      assert.deepEqual([saved.status, shown(saved.json)], [200, !before]);
+      assert.equal(saved.store.compass_active_user_scores![0]!.boost_visibility_enabled, !before);
+      assert.deepEqual(saved.store.compass_user_preferences, [prefsRow({ interests: ["food"] })]);
+    }
+    const unread = await prefs("PATCH", score(true), "switch-read", { boost_visibility_enabled: false });
+    assert.deepEqual([unread.status, shown(unread.json)], [200, false]); // what was just saved is known without a read
+  });
+
+  it("a switch that was not saved is told as an error, and nothing else is saved", async () => {
+    const saved = await prefs("PATCH", { ...score(true), ...copy(true) }, "switch-write", { boost_visibility_enabled: false, interests: ["food"] });
+    assert.ok(saved.status >= 500, String(saved.status));
+    assert.equal(saved.store.compass_active_user_scores![0]!.boost_visibility_enabled, true);
+    assert.deepEqual(saved.store.compass_user_preferences![0]!.interests, ["art"]);
+  });
+
+  it("a city that could not be read is said to be unavailable, and not to be missing", async () => {
+    const settings = async (tables: Record<string, Row[]>, fault?: 'city-read') => {
+      _setTestClient(makeFakeClient(tables, fault).fakeClient, true);
+      const { status, json } = await r("GET", "/api/compass/settings");
+      assert.equal(status, 200);
+      const s = (json as Row).settings as Row;
+      return [s.current_city, s.current_city_unavailable];
+    };
+    const city = { user_location_state: [{ user_id: USER_ID, city: "Da Nang" }] };
+    assert.deepEqual(await settings(city, "city-read"), [null, true]);
+    assert.deepEqual(await settings(city), ["Da Nang", undefined]);
+    assert.deepEqual(await settings({}), [null, undefined]);
   });
 });
 
