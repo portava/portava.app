@@ -1,7 +1,7 @@
 import React from 'react';
 import { TripPlanReadError } from '../../features/trips/shared/tripApi.ts';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { Alert } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as planApi from '../../features/trips/planning/tripPlan.ts';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
@@ -12,10 +12,11 @@ import { shareCardRead } from '../../features/trips/planning/shareCardRead.ts';
 import * as safeReturnApi from '../../services/safeReturn.ts';
 import * as routeApi from '../../services/routePlan.ts';
 
-const mockSetup = jest.fn((_props: { visible: boolean; planItemId?: string }) => null);
+type SetupProps = { visible: boolean; planItemId?: string; planEndsAt?: string | null };
+const mockSetup = jest.fn((_props: SetupProps) => null);
 // NOTE: intentional stub — records for which stop the setup is opened; the sheet has its own tests.
 jest.mock('../safeReturn/SafeReturnSetupSheet.tsx', () => ({
-  SafeReturnSetupSheet: (props: { visible: boolean; planItemId?: string }) => mockSetup(props),
+  SafeReturnSetupSheet: (props: SetupProps) => mockSetup(props),
 }));
 
 type PickerProps = { visible: boolean; title: string; onSelect: (place: unknown) => void };
@@ -397,6 +398,299 @@ describe('a plan refresh while editing', () => {
       expect(suggest.mock.calls).toEqual([['stop']]);
       expect(mockSetup.mock.calls.some(([props]) => props.visible)).toBe(false);
     } finally { suggest.mockRestore(); onMap.mockRestore(); await AsyncStorage.clear(); }
+  });
+
+  describe('a Safe Return suggestion and the stop it is for', () => {
+    const mine = { ...place, creatorId: 'viewer', locationIsPrivate: false, endsAt: '2030-05-01T14:00:00Z' };
+    const cafe = { ...mine, id: 'other', title: 'Cafe' };
+    const setups = () => mockSetup.mock.calls.map(([props]) => props).filter(props => props.visible);
+    const plans = (...items: unknown[]) => section(jest.fn().mockResolvedValue({ canEdit: true, items }), false, { current: null });
+    const confirmRemoval = (alert: jest.SpyInstance) => alert.mock.calls[0]![2].find((button: { text: string }) => button.text === 'Remove').onPress();
+    beforeEach(() => { mockSetup.mockClear(); });
+    afterEach(async () => { jest.restoreAllMocks(); await AsyncStorage.clear(); });
+
+    it('does not open the setup for a stop that was just removed', async () => {
+      jest.spyOn(safeReturnApi, 'getSuggestion').mockResolvedValue({ suggest: true } as never);
+      jest.spyOn(planApi, 'removePlanItem').mockResolvedValue(undefined);
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      await openDetails(mine);
+      await fireEvent.press(screen.getByText('Remove'));
+      await act(async () => { await confirmRemoval(alert); });
+      expect(screen.queryByText('Museum')).toBeNull();
+      expect(screen.queryByLabelText('Close plan item')).toBeNull();
+      expect(setups()).toEqual([]);
+    });
+
+    it('a removal answered late leaves the stop opened meanwhile alone', async () => {
+      jest.spyOn(safeReturnApi, 'getSuggestion').mockResolvedValue({ suggest: false } as never);
+      let removed!: () => void;
+      jest.spyOn(planApi, 'removePlanItem').mockImplementation(() => new Promise(resolve => { removed = resolve; }));
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      await render(plans(mine, cafe));
+      await fireEvent.press(await screen.findByText('Museum'));
+      await fireEvent.press(await screen.findByText('Remove'));
+      let removal!: Promise<void>;
+      await act(async () => { removal = confirmRemoval(alert); });
+      await fireEvent.press(screen.getByLabelText('Close plan item'));
+      await fireEvent.press(screen.getByText('Cafe'));
+      await act(async () => { removed(); await removal; });
+      expect(screen.queryByText('Museum')).toBeNull();
+      expect(screen.getByLabelText('Close plan item')).toBeTruthy();
+      expect(screen.getAllByText('Cafe')).toHaveLength(2);
+    });
+
+    it('a late answer does not turn a setup opened from the map to another stop', async () => {
+      let suggestMuseum!: (value: never) => void;
+      jest.spyOn(safeReturnApi, 'getSuggestion').mockImplementation(() => new Promise(resolve => { suggestMuseum = resolve as never; }));
+      jest.spyOn(planApi, 'fetchTripPlanMap').mockResolvedValue([cafe] as never);
+      await render(plans(mine, cafe));
+      await fireEvent.press(await screen.findByText('Museum'));
+      await fireEvent.press(await screen.findByLabelText('Close plan item'));
+      await fireEvent.press(screen.getByText('Map'));
+      await fireEvent.press(await screen.findByText('Cafe'));
+      await fireEvent.press(await screen.findByText('Set up Safe Return for this activity'));
+      expect(setups().at(-1)).toMatchObject({ planItemId: 'other' });
+      await act(async () => { suggestMuseum({ suggest: true } as never); });
+      expect([...new Set(setups().map(props => props.planItemId))]).toEqual(['other']);
+    });
+
+    it('opens the setup with the end time the stop has when it is closed', async () => {
+      jest.spyOn(safeReturnApi, 'getSuggestion').mockResolvedValue({ suggest: true } as never);
+      const view = await openDetails(mine);
+      const later = { ...mine, endsAt: '2030-05-01T18:00:00Z', updatedAt: '2030-01-02T00:00:00Z' };
+      await view.rerender(plans(later));
+      await fireEvent.press(await screen.findByLabelText('Close plan item'));
+      expect(setups().at(-1)).toMatchObject({ planItemId: 'stop', planEndsAt: later.endsAt });
+    });
+  });
+
+  describe('a refresh that left before a save', () => {
+    const mine = { ...place, creatorId: 'viewer', status: 'tentative' };
+    const saved = { ...mine, title: 'Gallery', notes: 'Front door', updatedAt: '2030-01-02T00:00:00Z' };
+    const slot = { ...mine, title: 'Private plan', locationName: null, notes: null, locationWithheld: true };
+    const answer = (...items: unknown[]) => ({ canEdit: true, items }) as unknown as planApi.TripPlanResult;
+    let wake!: (state: 'active') => void;
+    let polls: Array<(result: planApi.TripPlanResult) => void>;
+    beforeEach(() => {
+      polls = [];
+      jest.spyOn(AppState, 'addEventListener').mockImplementation(((_type: string, listener: typeof wake) => {
+        wake = listener;
+        return { remove() {} };
+      }) as never);
+      jest.spyOn(planApi, 'fetchTripPlan').mockImplementation(() => new Promise(resolve => { polls.push(resolve); }));
+      jest.spyOn(safeReturnApi, 'getSuggestion').mockResolvedValue({ suggest: false } as never);
+    });
+    afterEach(() => { jest.restoreAllMocks(); });
+    const startPoll = () => act(async () => { wake('active'); });
+    const finishPoll = (index: number, ...items: unknown[]) => act(async () => { polls[index]!(answer(...items)); });
+    async function openStop(loadPlans = jest.fn().mockResolvedValue(answer(mine))) {
+      await render(section(loadPlans, false, { current: null }));
+      await fireEvent.press(await screen.findByText('Museum'));
+      await screen.findByLabelText('Close plan item');
+    }
+    async function save(result: unknown = saved) {
+      jest.spyOn(planApi, 'updatePlanItem').mockResolvedValue(result as never);
+      await fireEvent.press(screen.getByText('Edit'));
+      await fireEvent.press(await screen.findByLabelText('Save changes'));
+    }
+    // The button waits for its own save, so a press through fireEvent would not return here.
+    async function pressHeld(target: ReturnType<typeof screen.getByText>) {
+      let button = target;
+      while (!button.props.onClick) button = button.parent!;
+      await act(async () => { void button.props.onClick({ stopPropagation() {} }); });
+    }
+
+    it('in the background, does not bring back the old text, and reads the plan again', async () => {
+      await openStop();
+      await startPoll();
+      await save();
+      await finishPoll(0, mine);
+      expect(screen.queryByText('Museum')).toBeNull();
+      expect(screen.getAllByText('Gallery')).toHaveLength(2);
+      expect(screen.getByText('Front door')).toBeTruthy();
+      expect(polls).toHaveLength(2);
+      await fireEvent.press(screen.getByText('Edit'));
+      expect(await screen.findByDisplayValue('Front door')).toBeTruthy();
+      await finishPoll(1, saved);
+      expect(screen.getByDisplayValue('Gallery')).toBeTruthy();
+      expect(screen.queryByText(/This stop changed/)).toBeNull();
+      await startPoll();
+      expect(polls).toHaveLength(3);
+    });
+
+    it('does not mark a new edit of the saved stop as changed', async () => {
+      await openStop();
+      await startPoll();
+      await save();
+      await fireEvent.press(screen.getByText('Edit'));
+      await finishPoll(0, mine);
+      expect(screen.getByDisplayValue('Gallery')).toBeTruthy();
+      expect(screen.queryByText(/This stop changed/)).toBeNull();
+    });
+
+    it('from the refresh button, does not bring back the old text, and reads the plan again', async () => {
+      const reads: typeof polls = [];
+      const load = jest.fn().mockResolvedValueOnce(answer(mine))
+        .mockImplementation(() => new Promise(resolve => { reads.push(resolve); }));
+      await openStop(load);
+      await pressHeld(screen.getByLabelText('Refresh trip plan'));
+      await save();
+      await act(async () => { reads[0]!(answer(mine)); });
+      expect(screen.queryByText('Museum')).toBeNull();
+      expect(screen.getByText('Front door')).toBeTruthy();
+      expect(reads).toHaveLength(2);
+      await act(async () => { reads[1]!(answer({ ...saved, title: 'Tower', updatedAt: '2030-01-03T00:00:00Z' })); });
+      expect(screen.getAllByText('Tower')).toHaveLength(2);
+    });
+
+    it.each(['Mark as done', 'Move to unscheduled'])('does not undo "%s" from the timeline', async action => {
+      const day = { ...mine, dayDate: '2030-05-01' };
+      const done = { ...day, updatedAt: saved.updatedAt, ...(action === 'Mark as done' ? { status: 'done' } : { dayDate: null }) };
+      jest.spyOn(planApi, 'updatePlanItem').mockResolvedValue(done as never);
+      await render(section(jest.fn().mockResolvedValue(answer(day)), false, { current: null }));
+      await screen.findByText('Museum');
+      await startPoll();
+      await fireEvent.press(await screen.findByLabelText('Options for Museum'));
+      await fireEvent.press(await screen.findByText(action));
+      const shown = () => (action === 'Mark as done' ? screen.queryByText('done') : screen.queryAllByText('Unscheduled')[0]);
+      expect(shown()).toBeTruthy();
+      await finishPoll(0, day);
+      expect(shown()).toBeTruthy();
+      expect(polls).toHaveLength(2);
+    });
+
+    it.each(['Mark as tentative', 'Remove from plan', 'Move later'])('does not undo "%s" from the timeline either', async action => {
+      const stops = ['Museum', 'Cafe'].map((title, i) => ({
+        ...mine, title, id: String(i), status: 'planned', sortOrder: i, dayDate: '2030-05-01', startsAt: '2030-05-01T12:00:00Z',
+      }));
+      jest.spyOn(planApi, 'updatePlanItem').mockResolvedValue({ ...stops[0], status: 'tentative', updatedAt: saved.updatedAt } as never);
+      jest.spyOn(planApi, 'removePlanItem').mockResolvedValue(undefined);
+      jest.spyOn(planApi, 'reorderTimelineStops').mockResolvedValue([0, 1]);
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      await render(section(jest.fn().mockResolvedValue(answer(...stops)), true, { current: null }));
+      await screen.findByText('Museum');
+      await startPoll();
+      await fireEvent.press(screen.getByLabelText('Options for Museum'));
+      await fireEvent.press(await screen.findByText(action));
+      if (action === 'Remove from plan') {
+        await act(async () => { await alert.mock.calls[0]![2]!.find(button => button.text === 'Remove')!.onPress!(); });
+      }
+      const shown = () => ({
+        titles: screen.queryAllByText(/^(Museum|Cafe)$/).map(node => node.props.children),
+        tentative: screen.queryAllByText('tentative').length,
+      });
+      const expected = {
+        titles: action === 'Remove from plan' ? ['Cafe'] : action === 'Move later' ? ['Cafe', 'Museum'] : ['Museum', 'Cafe'],
+        tentative: action === 'Mark as tentative' ? 1 : 0,
+      };
+      expect(shown()).toEqual(expected);
+      await finishPoll(0, ...stops);
+      expect(shown()).toEqual(expected);
+      expect(polls).toHaveLength(2);
+    });
+
+    it.each(['timeline save', 'removal'])('a %s answered after the plan was opened anew leaves a form in it alone', async write => {
+      let finish!: (row: unknown) => void;
+      const held = () => new Promise(resolve => { finish = resolve; }) as never;
+      jest.spyOn(planApi, 'updatePlanItem').mockImplementation(held);
+      jest.spyOn(planApi, 'removePlanItem').mockImplementation(held);
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      const buffer = { current: null };
+      const view = await render(section(jest.fn().mockResolvedValue(answer(mine)), false, buffer));
+      if (write === 'removal') {
+        await fireEvent.press(await screen.findByText('Museum'));
+        await fireEvent.press(await screen.findByText('Remove'));
+        await act(async () => { void alert.mock.calls[0]![2]!.find(button => button.text === 'Remove')!.onPress!(); });
+      } else {
+        await fireEvent.press(await screen.findByLabelText('Options for Museum'));
+        await pressHeld(screen.getByText('Mark as done'));
+      }
+      alert.mockClear();
+      await view.rerender(<></>);
+      const cafe = { ...mine, id: 'other', title: 'Cafe' };
+      await view.rerender(section(jest.fn().mockResolvedValue(answer(mine, cafe)), false, buffer));
+      await fireEvent.press(await screen.findByLabelText('Options for Cafe'));
+      await fireEvent.press(await screen.findByText('Edit / Reschedule'));
+      await fireEvent.changeText(await screen.findByLabelText('Title'), 'Cafe at noon');
+      await act(async () => { finish({ ...mine, status: 'done', updatedAt: saved.updatedAt }); });
+      expect(alert).not.toHaveBeenCalled();
+      expect(buffer.current).toMatchObject({ id: 'other', title: 'Cafe at noon' });
+    });
+
+    it('a timeline save answered after its stop was opened also reaches the open stop', async () => {
+      let finish!: (row: unknown) => void;
+      jest.spyOn(planApi, 'updatePlanItem').mockImplementation(() => new Promise(resolve => { finish = resolve as never; }));
+      await render(section(jest.fn().mockResolvedValue(answer(mine)), false, { current: null }));
+      await fireEvent.press(await screen.findByLabelText('Options for Museum'));
+      await pressHeld(screen.getByText('Mark as done'));
+      await fireEvent.press(screen.getByText('Museum'));
+      await screen.findByLabelText('Close plan item');
+      await act(async () => { finish({ ...mine, status: 'done', updatedAt: saved.updatedAt }); });
+      expect(screen.queryByText(/^Mark\s+Done$/)).toBeNull();
+      expect(screen.getByText(/^Mark\s+Tentative$/)).toBeTruthy();
+    });
+
+    it('still hides a stop that it brings as withheld', async () => {
+      await openStop();
+      await startPoll();
+      await save();
+      await finishPoll(0, slot);
+      for (const text of ['Gallery', 'Front door', 'Secret garden']) expect(screen.queryByText(text)).toBeNull();
+      expect(screen.getAllByText('Private plan')).toHaveLength(2);
+      expect(polls).toHaveLength(2);
+    });
+
+    it.each(['timeline', 'open stop'])('a save from the %s answered after its stop was withheld does not show it again', async from => {
+      let finish!: (row: unknown) => void;
+      jest.spyOn(planApi, 'updatePlanItem').mockImplementation(() => new Promise(resolve => { finish = resolve as never; }));
+      await render(section(jest.fn().mockResolvedValue(answer(mine)), false, { current: null }));
+      if (from === 'timeline') {
+        await fireEvent.press(await screen.findByLabelText('Options for Museum'));
+        await pressHeld(screen.getByText('Mark as done'));
+      } else {
+        await fireEvent.press(await screen.findByText('Museum'));
+        await screen.findByLabelText('Close plan item');
+        await pressHeld(screen.getByText(/^Mark\s+Done$/));
+      }
+      await startPoll();
+      await finishPoll(0, slot);
+      await act(async () => { finish({ ...mine, status: 'done', updatedAt: saved.updatedAt }); });
+      for (const text of ['Museum', 'Side door', 'Secret garden']) expect(screen.queryByText(text)).toBeNull();
+      expect(screen.getAllByText('Private plan')).toHaveLength(from === 'timeline' ? 1 : 2);
+      // The next complete read decides.
+      await startPoll();
+      await finishPoll(1, saved);
+      expect(screen.getAllByText('Gallery').length).toBeGreaterThan(0);
+    });
+
+    it('a stop whose save answers that it is hidden from the viewer leaves the plan', async () => {
+      const cafe = { ...mine, id: 'other', title: 'Cafe' };
+      await openStop(jest.fn().mockResolvedValue(answer(mine, cafe)));
+      await save({ id: 'stop', tripId: 'trip', privacyScope: 'only_me', hidden: true });
+      expect(screen.queryByLabelText('Close plan item')).toBeNull();
+      expect(screen.queryByText('Museum')).toBeNull();
+      expect(screen.getByText('Cafe')).toBeTruthy();
+    });
+
+    it.each([true, false])('keeps a stop that was just added and opened, once (the read already had it: %s)', async had => {
+      const added = { ...mine, id: 'new', title: 'Pier', notes: 'By the water' };
+      let finish!: (row: unknown) => void;
+      jest.spyOn(planApi, 'createPlanItem').mockImplementation(() => new Promise(resolve => { finish = resolve as never; }));
+      await render(section(jest.fn().mockResolvedValue(answer(mine)), false, { current: null }));
+      await screen.findByText('Museum');
+      await fireEvent.press(screen.getByText('Add'));
+      await fireEvent.changeText(await screen.findByPlaceholderText('e.g. Dinner at Anzani'), 'Pier');
+      await startPoll();
+      await pressHeld(screen.getByText('Add to Trip Plan'));
+      if (had) await finishPoll(0, mine, added);
+      await act(async () => { finish(added); });
+      expect(screen.getAllByText('Pier')).toHaveLength(1);
+      await fireEvent.press(screen.getByText('Pier'));
+      expect(await screen.findByText('By the water')).toBeTruthy();
+      if (!had) await finishPoll(0, mine);
+      expect(screen.getByText('By the water')).toBeTruthy();
+      expect(screen.getAllByText('Pier')).toHaveLength(2);
+    });
   });
 
   it.each(['form', 'status button'])('a save finished by the %s after access was refused does not open the stop again', async by => {

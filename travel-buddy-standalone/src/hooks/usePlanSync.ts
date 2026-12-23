@@ -12,6 +12,10 @@ export interface UsePlanSyncOptions {
   onResult: (result: TripPlanResult) => void;
   /** Optional error handler; polling errors are otherwise swallowed. */
   onError?: (error: unknown) => void;
+  /** Counts the confirmed writes to this plan. A read that one overtook may not contain it. */
+  writes?: { readonly current: number };
+  /** Gets such a read instead of `onResult`. A new read starts right after it. */
+  onOutdated?: (result: TripPlanResult) => void;
 }
 
 export interface UsePlanSyncApi {
@@ -28,10 +32,10 @@ export interface UsePlanSyncApi {
  */
 export function usePlanSync(
   tripId: string,
-  { enabled = true, intervalMs = 10_000, onResult, onError }: UsePlanSyncOptions,
+  { enabled = true, intervalMs = 10_000, onResult, onError, writes, onOutdated }: UsePlanSyncOptions,
 ): UsePlanSyncApi {
-  const callbacks = useRef({ onResult, onError });
-  useLayoutEffect(() => { callbacks.current = { onResult, onError }; }, [onResult, onError]);
+  const callbacks = useRef({ onResult, onError, writes, onOutdated });
+  useLayoutEffect(() => { callbacks.current = { onResult, onError, writes, onOutdated }; }, [onResult, onError, writes, onOutdated]);
   const scope = useMemo(() => ({ tripId, enabled }), [tripId, enabled]);
   const active = useRef<typeof scope | null>(null);
   const pending = useRef<object | null>(null);
@@ -41,8 +45,16 @@ export function usePlanSync(
     const request = {};
     pending.current = request;
     try {
-      const result = await fetchTripPlan(scope.tripId);
-      if (pending.current === request) callbacks.current.onResult(result);
+      for (;;) {
+        const began = callbacks.current.writes?.current;
+        const result = await fetchTripPlan(scope.tripId);
+        if (pending.current !== request) return;
+        if (callbacks.current.writes?.current === began) {
+          callbacks.current.onResult(result);
+          return;
+        }
+        callbacks.current.onOutdated?.(result);
+      }
     } catch (error) {
       if (pending.current === request) callbacks.current.onError?.(error);
     } finally {

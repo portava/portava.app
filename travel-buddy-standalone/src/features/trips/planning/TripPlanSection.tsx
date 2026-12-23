@@ -249,6 +249,8 @@ function mergePlanItems(
 
 /** The server marks a stop whose place, title and notes it keeps from this viewer. */
 const isWithheld = (row?: TripPlanItem & { locationWithheld?: boolean }) => row?.locationWithheld === true;
+/** A save can answer that the stop is no longer shown to this viewer at all. */
+const isHidden = (row: TripPlanItem & { hidden?: boolean }) => row.hidden === true;
 
 // ── Main section ──────────────────────────────────────────────────────────────
 
@@ -299,8 +301,21 @@ export function TripPlanSection({
   const [detailStartInEditMode, setDetailStartInEditMode] = useState(false);
   const [safeReturnSetupItem, setSafeReturnSetupItem] = useState<TripPlanItem | null>(null);
   const [safeReturnSetupOpen, setSafeReturnSetupOpen] = useState(false);
-  // The stop whose suggestion is awaited. A late answer for an earlier one must not replace it.
-  const suggestionFor = useRef<string | null>(null);
+  // The suggestion for the stop pressed last. Kept apart from the setup, which may be open for another stop.
+  const suggestion = useRef<{ id: string; suggested: boolean } | null>(null);
+  // The stop on screen, for an answer that arrives after another one was opened.
+  const shownStop = useRef<string | null>(null);
+  React.useLayoutEffect(() => {
+    shownStop.current = detailItem?.id ?? null;
+    if (!detailItem) suggestion.current = null;
+    return () => { shownStop.current = null; };
+  }, [detailItem]);
+  // An answer for a section that is gone must not touch the edit kept for the one after it.
+  const mounted = useRef(false);
+  React.useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [safeReturnChecking, setSafeReturnChecking] = useState(false);
   const [safeReturnSlowCheck, setSafeReturnSlowCheck] = useState(false);
   // The page already displays a timer for this trip or one without a trip.
@@ -320,6 +335,15 @@ export function TripPlanSection({
   const map = useTripPlanMap(tripId, currentUserId, items,
     viewMode === 'map' && !accessDenied && !readFailed && !loading && !isPendingInvite, fetchTripPlanMap);
 
+  // The latest stops, also before React shows them: reads and saves merge against these.
+  const itemsRef = useRef<TripPlanItem[]>(items);
+  const storeItems = useCallback((next: TripPlanItem[]) => {
+    itemsRef.current = next;
+    setItems(next);
+  }, []);
+  // Confirmed writes. A read that began before the last one may lack it, so it is read again.
+  const writes = useRef(0);
+
   const handleReadFailure = useCallback((error: unknown) => {
     const denied = /\b(401|403|404|forbidden|unauthorized)\b/i.test(String(error));
     // A background refresh must not discard an edit. A denial, first load,
@@ -336,7 +360,7 @@ export function TripPlanSection({
     setResume(null);
     loadedFor.current = null;
     setRefreshFailed(false);
-    setItems([]);
+    storeItems([]);
     setCanEdit(false);
     setDetailItem(null);
     // The route builder keeps its own copy of the stops.
@@ -345,12 +369,7 @@ export function TripPlanSection({
     setSettingsOpen(false);
     setAccessDenied(denied && !isOwner);
     setReadFailed(!denied || isOwner);
-  }, [isOwner, scope, editBuffer]);
-
-  // Keep a ref of the latest items so the poll callback merges against current
-  // state without needing to be re-created (which would restart the interval).
-  const itemsRef = useRef<TripPlanItem[]>(items);
-  useEffect(() => { itemsRef.current = items; }, [items]);
+  }, [isOwner, scope, editBuffer, storeItems]);
 
   const reconcileEdit = useCallback((result: TripPlanResult, reopening: boolean) => {
     const pending = editBuffer?.current ?? (reopening ? null : savingStop.current);
@@ -385,25 +404,41 @@ export function TripPlanSection({
     }
   }, [editBuffer, tripId, currentUserId, isOwner, isPendingInvite]);
 
+  // Hiding does not wait for the next read, so an outdated one still counts for the stops it withholds.
+  const applyOutdated = useCallback((result: TripPlanResult) => {
+    const withheld = new Map(result.items.filter(isWithheld).map(row => [row.id, row]));
+    if (!itemsRef.current.some(row => withheld.has(row.id) && !isWithheld(row))) return;
+    const next = itemsRef.current.map(row => (isWithheld(row) ? row : withheld.get(row.id) ?? row));
+    reconcileEdit({ items: next, canEdit: true }, false);
+    storeItems(next);
+  }, [reconcileEdit, storeItems]);
+
   const load = useCallback(async () => {
     const request = ++loadId.current;
     setReading(loadedFor.current === scope ? 'refresh' : 'initial');
     try {
-      const result = await loadPlans(tripId);
-      if (request !== loadId.current) return;
+      let result: TripPlanResult;
+      let began: number;
+      for (;;) {
+        began = writes.current;
+        result = await loadPlans(tripId);
+        if (request !== loadId.current) return;
+        if (began === writes.current) break;
+        applyOutdated(result);
+      }
       reconcileEdit(result, loadedFor.current !== scope);
       loadedFor.current = scope;
       setRefreshFailed(false);
       setAccessDenied(false);
       setReadFailed(false);
-      setItems(previous => mergePlanItems(previous, result.items).merged);
+      storeItems(mergePlanItems(itemsRef.current, result.items).merged);
       setCanEdit(result.canEdit);
     } catch (error) {
       if (request === loadId.current) handleReadFailure(error);
     } finally {
       if (request === loadId.current) setReading(null);
     }
-  }, [tripId, loadPlans, handleReadFailure, scope, reconcileEdit]);
+  }, [tripId, loadPlans, handleReadFailure, scope, reconcileEdit, applyOutdated, storeItems]);
 
   // A failed move may finish after a background refresh changed the loader.
   const latestLoad = useRef(load);
@@ -435,10 +470,9 @@ export function TripPlanSection({
     setCanEdit(result.canEdit);
     const { merged, changed } = mergePlanItems(itemsRef.current, result.items);
     if (!changed) return;
-    itemsRef.current = merged;
-    setItems(merged);
+    storeItems(merged);
     showUpdatedToast();
-  }, [showUpdatedToast, reconcileEdit]);
+  }, [showUpdatedToast, reconcileEdit, storeItems]);
 
   usePlanSync(tripId, {
     enabled: !accessDenied && !reading && !readFailed,
@@ -447,6 +481,8 @@ export function TripPlanSection({
     },
     intervalMs: 10_000,
     onResult: applyServerResult,
+    writes,
+    onOutdated: applyOutdated,
   });
 
   const handleViewModeChange = useCallback((m: ViewMode) => {
@@ -491,17 +527,27 @@ export function TripPlanSection({
     }, 120);
   }, [items, pageScrollRef]);
 
-  const handleAdded = useCallback((item: TripPlanItem) => {
-    setItems((prev) => [...prev, item]);
-    setAddSheetOpen(false);
+  // The stops after a confirmed write. A refresh may have withheld one meanwhile: that stays until the next read.
+  const afterWrite = useCallback((updater: (prev: TripPlanItem[]) => TripPlanItem[]) => {
+    ++writes.current;
+    const withheld = new Map(itemsRef.current.filter(isWithheld).map(row => [row.id, row]));
+    return updater(itemsRef.current).filter(row => !isHidden(row))
+      .map(row => (isWithheld(row) ? row : withheld.get(row.id) ?? row));
   }, []);
 
-  const handleItemsChanged = useCallback(
-    (updater: (prev: TripPlanItem[]) => TripPlanItem[]) => {
-      setItems(updater);
-    },
-    [],
-  );
+  const handleAdded = useCallback((item: TripPlanItem) => {
+    // A refresh may have brought the new stop before this answer.
+    storeItems(afterWrite(prev => [...prev.filter(row => row.id !== item.id), item]));
+    setAddSheetOpen(false);
+  }, [afterWrite, storeItems]);
+
+  const handleItemsChanged = useCallback((updater: (prev: TripPlanItem[]) => TripPlanItem[]) => {
+    if (!mounted.current) return;
+    // The stop may have been opened, or its form, before the timeline got its answer.
+    const next = afterWrite(updater);
+    reconcileEdit({ items: next, canEdit: true }, false);
+    storeItems(next);
+  }, [afterWrite, reconcileEdit, storeItems]);
 
   const handleSafeReturnCheckingChange = useCallback((checking: boolean) => {
     setSafeReturnChecking(checking);
@@ -520,24 +566,25 @@ export function TripPlanSection({
   }, [safeReturn.refresh]);
 
   const handleItemPress = useCallback((item: TripPlanItem) => {
-    // A refresh can close a stop without its close button: its suggestion must not follow another stop.
-    setSafeReturnSetupItem(null);
-    suggestionFor.current = item.id;
+    const asked = { id: item.id, suggested: false };
+    suggestion.current = asked;
     setDetailStartInEditMode(false);
     setDetailItem(item);
     // Check Safe Return suggestion in the background (best-effort)
     getSuggestion(item.id)
       .then((result) => {
-        if (result?.suggest && suggestionFor.current === item.id) {
-          setSafeReturnSetupItem(item);
-        }
+        if (result?.suggest) asked.suggested = true;
       })
       .catch(() => {});
   }, []);
 
+  const handleMapPress = useCallback((item: TripPlanItem) => {
+    suggestion.current = null;
+    setDetailItem(item);
+  }, []);
+
   const handleEditPress = useCallback((item: TripPlanItem) => {
-    setSafeReturnSetupItem(null);
-    suggestionFor.current = null;
+    suggestion.current = null;
     setDetailStartInEditMode(true);
     setDetailItem(item);
   }, []);
@@ -729,7 +776,7 @@ export function TripPlanSection({
         ) : (
           <ItineraryMapView
             items={visibleMapStops(tripId, map.rows, filteredItems)}
-            onItemPress={setDetailItem}
+            onItemPress={handleMapPress}
             selectedDay="all"
             loading={map.loading}
           />
@@ -772,6 +819,7 @@ export function TripPlanSection({
           setRevision(null);
         } : undefined}
         onDiscard={() => {
+          if (shownStop.current !== detailItem?.id) return;
           if (revision && revision.id === detailItem?.id) setDetailItem(revision);
           setRevision(null);
           if (editBuffer) editBuffer.current = null;
@@ -786,22 +834,30 @@ export function TripPlanSection({
         canEdit={canEdit}
         startInEditMode={detailStartInEditMode}
         onClose={() => {
+          // A removal answered late closes the stop it was for, not one opened after it.
+          if (shownStop.current !== detailItem?.id) return;
+          const asked = suggestion.current;
+          suggestion.current = null;
           setDetailItem(null);
           setDetailStartInEditMode(false);
-          // Show Safe Return setup if the API suggested it for this item, not for one opened before it
-          if (safeReturnSetupItem && safeReturnSetupItem.id === detailItem?.id) {
+          // Show Safe Return setup if the API suggested it for this item
+          if (detailItem && asked?.suggested && asked.id === detailItem.id) {
+            setSafeReturnSetupItem(detailItem);
             setSafeReturnSetupOpen(true);
           }
         }}
         onUpdated={(updated) => {
-          setItems((prev) => prev.map((i) => i.id === updated.id ? updated : i));
+          const next = afterWrite((prev) => prev.map((i) => i.id === updated.id ? updated : i));
+          const row = next.find((i) => i.id === updated.id) ?? null;
+          storeItems(next);
           // A late answer must not open a stop that was closed, or withdrawn, meanwhile.
-          setDetailItem((open) => (open?.id === updated.id ? updated : open));
+          setDetailItem((open) => (open?.id === updated.id ? row : open));
           setDetailStartInEditMode(false);
         }}
         onRemoved={(id) => {
-          setItems((prev) => prev.filter((i) => i.id !== id));
-          setDetailItem(null);
+          storeItems(afterWrite((prev) => prev.filter((i) => i.id !== id)));
+          if (suggestion.current?.id === id) suggestion.current = null;
+          setDetailItem((open) => (open?.id === id ? null : open));
           setDetailStartInEditMode(false);
         }}
         onSetupSafeReturn={(item) => {
