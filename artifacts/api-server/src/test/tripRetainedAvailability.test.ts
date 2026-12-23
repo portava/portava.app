@@ -6,12 +6,12 @@ import { tripRetainedRecordWriteGuard } from "../lib/tripRetainedRecordGuard.js"
 
 afterEach(() => _setTestServiceClient(null));
 
-async function check(error: { status: number; name?: string }) {
+async function check(error: { status: number; name?: string }, action = "notes") {
   const client = { auth: { getUser: async () => ({ data: { user: null }, error }) } };
   _setTestServiceClient(client as never);
   const req = {
     method: "POST",
-    path: "/trips/10000000-0000-4000-8000-000000000000/notes",
+    path: `/trips/10000000-0000-4000-8000-000000000000/${action}`,
     headers: { authorization: "Bearer synthetic" },
   } as Request;
   const result = { status: 0, body: {} as Record<string, unknown>, forwarded: 0 };
@@ -39,4 +39,17 @@ for (const error of [{ status: 408, name: "AuthRetryableFetchError" }, { status:
 
 it("leaves a definitive sign-in refusal to the route's required sign-in check", async () => {
   assert.deepEqual(await check({ status: 401 }), { status: 0, body: {}, forwarded: 1 });
+});
+
+for (const action of ["rescue", "regroup", "meeting-checkpoints/id/arrival", "meeting-checkpoints/id/close",
+  "crew/live-share/stop", "crew/ghost-mode/enable"]) {
+  it(`lets the route authenticate ${action} after a guard timeout`, async () => {
+    assert.deepEqual(await check({ status: 408, name: "AuthRetryableFetchError" }, action),
+      { status: 0, body: {}, forwarded: 1 });
+  });
+}
+
+it("does not retry rate limits or other commands as safety timeouts", async () => {
+  assert.equal((await check({ status: 429 }, "rescue")).status, 503);
+  assert.equal((await check({ status: 408 }, "commands")).status, 503);
 });

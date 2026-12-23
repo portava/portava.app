@@ -55,12 +55,15 @@ const WRITE_METHODS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH", "DEL
 const TRIP_PATH = /^\/trips\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/.*)?$/i;
 
 /** The rest of the path after /trips/:tripId, matched exactly. */
-const EXEMPT: ReadonlyArray<{ methods?: ReadonlySet<string>; path: RegExp }> = [
-  { path: /^\/commands$/ }, // per-command rule in commandRoute.ts
+const SAFETY = [
   // safety
   { path: /^\/rescue$/ }, { path: /^\/regroup$/ },
   { path: /^\/meeting-checkpoints\/[^/]+\/(arrival|close)$/ },
   { path: /^\/crew\/live-share\/stop$/ }, { path: /^\/crew\/ghost-mode\/enable$/ },
+];
+const EXEMPT: ReadonlyArray<{ methods?: ReadonlySet<string>; path: RegExp }> = [
+  { path: /^\/commands$/ }, // per-command rule in commandRoute.ts
+  ...SAFETY,
   // compute-only POSTs (they write nothing)
   { path: /^\/location-check$/ }, { path: /^\/replay\/verify$/ }, { path: /^\/daily-brief\/refresh$/ },
   { path: /^\/simulate$/ }, { path: /^\/proposals\/preview$/ }, { path: /^\/neighborhood-match$/ }, { path: /^\/budget\/sandbox$/ },
@@ -146,6 +149,10 @@ export function tripRetainedRecordWriteGuard() {
       // Preserve the provider error until the shared gate distinguishes an outage
       // from a rejected sign-in. Only a definitive rejection belongs to the route.
       const identity = await getGatedUser(sc, token, { log: (req as { log?: unknown }).log });
+      // These existing safety exceptions need no retained-record lookup.
+      // On timeout their mandatory requireUser still authenticates the request.
+      if (identity.error?.status === 408 && req.method === "POST" &&
+          SAFETY.some(({ path }) => path.test(rest))) return next();
       if (sendSignInUnchecked(res, identity.error)) return;
       const userId = identity.data.user?.id;
       if (!userId) return next();
