@@ -11,6 +11,7 @@ import { pauseOnSessionEnd } from '../services/circle.ts'; import { unregisterPu
 import { clearForUser as clearSavedForUser, primeSaved } from '../services/savedPostsCache.ts';
 import { fetchMySavedPostIds } from '../services/postEngagement.ts';
 import { clearCachedFeed } from '../services/compass.ts';
+import { forgetShareStarts } from '../services/safeReturnShareReceipt.ts';
 import { SECURE_KEYS, deleteSecure } from '../lib/secureStore.ts';
 import { isAccountScopedStorageEnabled } from '../config/accountScopedStorageFlag.ts';
 import { clearScopedRemindersForLogout, reconcileReminderNotifications } from '../services/reminders.ts';
@@ -396,6 +397,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // reference the outgoing user's id inside the clear calls.
     if (userId) {
       await import('../services/rabMeetingCard').then(m=>m.forgetMeetingCard(userId)).catch(()=>{});
+      // Not awaited: no pending share start of this account stays behind, and a slow key store cannot hold up sign-out.
+      void forgetShareStarts(userId);
       await clearTelegraphOutboxForOwner(userId).catch(() => {
         console.warn('Telegraph local cleanup could not finish; pending messages remain account-bound.');
       });

@@ -9,7 +9,7 @@ import {
   View, Text, ScrollView, StyleSheet, Pressable,
   ActivityIndicator, RefreshControl,
 } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Shield, CheckCircle, AlertCircle, Clock, X, ChevronLeft } from 'lucide-react-native';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { color, space, radius, type as t, avatar } from '../src/theme/tokens';
@@ -162,6 +162,8 @@ export default function SafetyHistoryScreen() {
   // Kept above the history, which starts over when the session changes.
   const [setupRequested, setSetupRequested] = useState(params.setup === '1');
   const endSetupRequest = useCallback(() => setSetupRequested(false), []);
+  // Leaving the route ends the request. A new session or a pause in the background does not.
+  useFocusEffect(useCallback(() => endSetupRequest, [endSetupRequest]));
   if (!configured || !isAuthed || !userId) {
     return (
       <View style={styles.root}>

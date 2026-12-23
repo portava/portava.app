@@ -1,5 +1,5 @@
 import React, { useState } from 'react'; import { showAlert } from '../../lib/showAlert.ts';
-import { View, Text, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, Pressable, StyleSheet, Alert, ActivityIndicator, Platform } from 'react-native';
 import { MapPin, Users, LogOut, Shield, AlertTriangle } from 'lucide-react-native';
 import { captureMessagingLogin, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { ANONYMOUS_VIEWER } from '../../services/discoveryViewerScope.ts';
@@ -145,7 +145,7 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
 
   function handleNeedHelp() {
     if (isHost) {
-      Alert.alert(
+      showAlert(
         'I need help',
         'Set up a check-in timer and choose in-app contacts to alert if you miss it. Opening Safe Return sends no immediate alert.',
         [
@@ -159,6 +159,14 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
     const login = captureMessagingLogin();
     if (!login) {
       showNeedHelpFailure(null, { reason: 'sign_in_unchecked' });
+      return;
+    }
+    if (Platform.OS === 'web') {
+      // A browser's question has two answers. Safe Return has its own button there.
+      showAlert('I need help', `Alert the host of this ${contextType} that you need help? Your location is not shared.`, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Alert the host', onPress: hostAction(login) },
+      ]);
       return;
     }
     Alert.alert(
@@ -175,10 +183,17 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
   // Owner decision K: reason-specific wording, "Try Again" only where it can help, Safe Return always.
   function showNeedHelpFailure(login: MessagingOwnerRequest | null, failure: { reason?: string | null; status?: number }) {
     const copy = needHelpFailureCopy(failure, contextType);
+    const safeReturn = { text: 'Open Safe Return', onPress: onNeedHelp };
+    const close = { text: 'Close', style: 'cancel' as const };
+    if (Platform.OS === 'web') {
+      // Two answers only: to try again, the person presses "I need help" again.
+      showAlert(copy.title, copy.body, [close, safeReturn]);
+      return;
+    }
     Alert.alert(copy.title, copy.body, [
       ...(login && copy.retry ? [{ text: 'Try Again', onPress: hostAction(login) }] : []),
-      { text: 'Open Safe Return', onPress: onNeedHelp },
-      { text: 'Close', style: 'cancel' as const },
+      safeReturn,
+      close,
     ]);
   }
 
@@ -220,8 +235,9 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
         {alerting ? <ActivityIndicator size="small" color="#B71C1C" /> : <AlertTriangle size={14} color="#B71C1C" />}
         <Text style={s.helpText}>{alerting ? 'Alerting the host…' : 'I need help'}</Text>
       </Pressable>
-      {alerting ? (
-        // Safe Return stays one press away while the host alert is being sent (up to ten seconds).
+      {alerting || (Platform.OS === 'web' && !isHost) ? (
+        // Safe Return stays one press away while the host alert is being sent (up to ten seconds),
+        // and always on web, where the question cannot offer it.
         <Pressable style={s.helpBtn} onPress={onNeedHelp} accessibilityRole="button" accessibilityLabel="Open Safe Return" testID="circle-need-help-safe-return">
           <Shield size={14} color="#B71C1C" />
           <Text style={s.helpText}>Open Safe Return</Text>

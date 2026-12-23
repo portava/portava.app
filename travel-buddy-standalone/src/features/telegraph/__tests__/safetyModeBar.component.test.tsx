@@ -264,14 +264,22 @@ describe('a status belongs to one conversation', () => {
 
 // NOTE: intentional stub — model the initiating login outliving a screen but not a sign-out.
 let mockSameLogin = true;
+let mockAccount: string | undefined = 'u:me';
 jest.mock('../../../services/observedOwnerSnapshot.ts', () => ({
   captureObservedOwnerSnapshot: () => ({ isCurrent: () => mockSameLogin }),
+  currentAccountKey: () => mockAccount,
 }));
+/** The login that pressed the button is over. Who is there now? */
+const LOGIN_ENDED = { 'signed out': 'anon', 'same person again': 'u:me', 'somebody else signed in': 'u:other' } as const;
+type LoginEnd = keyof typeof LOGIN_ENDED;
+const LOGIN_ENDS = Object.keys(LOGIN_ENDED) as LoginEnd[];
+function endLogin(how: LoginEnd) { mockSameLogin = false; mockAccount = LOGIN_ENDED[how]; }
+const EMERGENCY = 'If you’re in immediate danger, contact local emergency services.';
 
-describe('help results outlive a conversation only for the same login', () => {
-  afterEach(() => { mockSameLogin = true; jest.restoreAllMocks(); });
+describe('help results outlive a conversation, but never reach another account', () => {
+  afterEach(() => { mockSameLogin = true; mockAccount = 'u:me'; jest.restoreAllMocks(); });
 
-  for (const change of ['unmount', 'switch', 'normal', 'logout', 'covered'] as const) {
+  for (const change of ['unmount', 'switch', 'normal', 'covered'] as const) {
     it.each(['not_sent', 'unconfirmed', 'throw', 'success'])('%s after ' + change, async (outcome) => {
       const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
       const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
@@ -292,15 +300,14 @@ describe('help results outlive a conversation only for the same login', () => {
         await waitFor(() => expect(screen.queryByTestId('telegraph-safety-mode-bar')).toBeNull());
       } else if (change === 'switch') {
         await view.rerender(<SafetyModeBar threadId="second" initialResponse={resp()} />);
-      } else if (change === 'logout') mockSameLogin = false;
-      else if (change === 'covered') await act(async () => { mockBlur?.(); });
+      } else if (change === 'covered') await act(async () => { mockBlur?.(); });
       else await view.unmount();
       mockedFetch.mockResolvedValue({ ok: true, data: resp({ mode: 'NORMAL' }) });
       await act(async () => { finish(); });
       expect(mockedSend).toHaveBeenCalledTimes(1);
       expect(announce).not.toHaveBeenCalled();
       if (change !== 'unmount') expect(screen.queryByTestId('telegraph-safety-status-error')).toBeNull();
-      if (outcome === 'success' || change === 'logout') expect(alert).not.toHaveBeenCalled();
+      if (outcome === 'success') expect(alert).not.toHaveBeenCalled();
       else {
         expect(alert).toHaveBeenCalledTimes(1);
         const text = alert.mock.calls[0]!.join(' ');
@@ -310,6 +317,48 @@ describe('help results outlive a conversation only for the same login', () => {
       }
     });
   }
+
+  for (const how of LOGIN_ENDS) for (const bar of ['still there', 'mounted again'] as const) {
+    it.each(['not_sent', 'forbidden', 'unconfirmed', 'throw', 'success'])(`%s after the login ended (${how}), with the bar ${bar}`, async outcome => {
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      let finish!: () => void;
+      mockedSend.mockImplementationOnce(() => new Promise((resolve, reject) => {
+        finish = () => {
+          if (outcome === 'throw') return reject(new Error('lost reply'));
+          if (outcome === 'success') return resolve({ ok: true, data: { id: 's1', msgType: 'safety', subtype: null } });
+          resolve({ ok: false, error: outcome, message: 'Private server detail' });
+        };
+      }));
+      const view = await render(<SafetyModeBar threadId="first" initialResponse={resp()} />);
+      await fireEvent.press(screen.getByTestId('telegraph-safety-affordance-CURRENT_STATUS-help'));
+      endLogin(how);
+      if (bar === 'mounted again') {
+        await view.unmount();
+        await render(<SafetyModeBar threadId="first" initialResponse={resp()} />);
+      }
+      await act(async () => { finish(); });
+      expect(mockedSend).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('telegraph-safety-status-error')).toBeNull();
+      if (how === 'somebody else signed in') { expect(alert).not.toHaveBeenCalled(); return; }
+      expect(alert).toHaveBeenCalledTimes(1);
+      const [title, body, buttons] = alert.mock.calls[0]!;
+      expect(title).toBe('Request for help');
+      // Only a refusal is known not to have gone out. An answer that came after the login cannot be checked by it.
+      expect(body).toMatch(['not_sent', 'forbidden'].includes(outcome) ? /was not sent/ : /could not confirm/);
+      expect(body).toContain(EMERGENCY);
+      expect(body).not.toMatch(/again|Private server detail/);
+      expect(buttons).toBeUndefined();
+    });
+  }
+
+  it.each(LOGIN_ENDS)('a late "I\'m OK" stays quiet after the login ended (%s)', async how => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockedSend.mockImplementationOnce(async () => { endLogin(how); return { ok: false, error: 'not_sent', message: 'Your status was not sent.' }; });
+    await render(<SafetyModeBar threadId="first" initialResponse={resp()} />);
+    await fireEvent.press(screen.getByTestId('telegraph-safety-affordance-CURRENT_STATUS-ok'));
+    expect(alert).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('telegraph-safety-status-error')).toBeNull();
+  });
 
   it.each([['forbidden', 'was not sent'], ['rate_limited', 'was not sent'], ['429', 'was not sent'], ['unconfirmed', 'could not confirm']])(
     'a %s answer after leaving says that the request %s', async (error, words) => {
@@ -329,7 +378,7 @@ describe('help results outlive a conversation only for the same login', () => {
       if (error !== 'unconfirmed') expect(text).not.toMatch(/could not confirm/i);
     });
 
-  it.each(['not_sent', 'unconfirmed', 'success', 'logout'])('on web, where Alert.alert shows nothing, a late %s is told by the browser', async outcome => {
+  it.each(['not_sent', 'unconfirmed', 'success', ...LOGIN_ENDS])('on web, where Alert.alert shows nothing, a late %s is told by the browser', async outcome => {
     const platform = Platform.OS;
     const shown = jest.fn();
     const before = (window as { alert?: unknown }).alert;
@@ -339,14 +388,16 @@ describe('help results outlive a conversation only for the same login', () => {
       let finish!: () => void;
       mockedSend.mockImplementationOnce(() => new Promise(resolve => {
         finish = () => resolve(outcome === 'success' ? { ok: true, data: { id: 's1', msgType: 'safety', subtype: null } }
-          : { ok: false, error: outcome === 'logout' ? 'not_sent' : outcome });
+          : { ok: false, error: outcome === 'unconfirmed' ? outcome : 'not_sent' });
       }));
       const view = await render(<SafetyModeBar threadId="first" initialResponse={resp()} />);
       await fireEvent.press(screen.getByTestId('telegraph-safety-affordance-CURRENT_STATUS-help'));
       await view.unmount();
-      if (outcome === 'logout') mockSameLogin = false;
+      if (outcome in LOGIN_ENDED) endLogin(outcome as LoginEnd);
       await act(async () => { finish(); });
-      expect(shown.mock.calls.flat().join(' ')).toMatch(outcome === 'not_sent' ? /was not sent/ : outcome === 'unconfirmed' ? /could not confirm/ : /^$/);
+      expect(shown.mock.calls.flat().join(' ')).toMatch(outcome === 'unconfirmed' ? /could not confirm/
+        : ['success', 'somebody else signed in'].includes(outcome) ? /^$/ : /was not sent/);
+      expect(shown.mock.calls.flat().join(' ').includes(EMERGENCY)).toBe(outcome === 'signed out' || outcome === 'same person again');
     } finally {
       Platform.OS = platform;
       Object.assign(window, { alert: before });

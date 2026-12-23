@@ -19,7 +19,7 @@ import { fetchOwnedApi, requestNotSent } from '../ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../messagingOwnerRequest.ts';
 import { _setTestSupabase, _resetTestSupabase } from '../apiToken.ts';
 import { seedObservedOwnerSession, disposeObservedOwnerSession, observedOwnerAccessToken, emitObservedAuthEvent, observedOwnerSession } from './observedOwnerSessionFixture.ts';
-import { setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
+import { openDiscoveryLease, setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
 import { createPlanItem, fetchPlanEditableTrips } from '../../features/trips/planning/tripPlan.ts';
 import { createRoutePlan } from '../routePlan.ts';
 import { inviteToSharedMoment } from '../sharedMoments.ts';
@@ -834,6 +834,24 @@ describe('Telegraph safety messages', () => {
       expect(await send()).toMatchObject({ok:false,error:'unconfirmed'});
       expect(fetchMock).toHaveBeenCalledTimes(i);
     }
+  });
+
+  it('is sent while a failed token refresh has made Discovery anonymous for the same login', async () => {
+    openDiscoveryLease(null);
+    expect(captureMessagingOwnerRequest()).toBeNull();
+    fetchMock.mockResolvedValueOnce({ok:true,status:201,json:async()=>receipt});
+    expect(await send()).toEqual({ok:true,data:receipt});
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${token}`);
+    // Only the call for help uses the login alone.
+    expect(await sendTypedMessage('thread','ANNOUNCEMENT',{})).toMatchObject({ok:false,error:'unauthenticated'});
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('is refused before any request once that login has ended', async () => {
+    openDiscoveryLease(null);
+    emitObservedAuthEvent('SIGNED_OUT', null);
+    expect(await send()).toMatchObject({ok:false,error:'not_sent'});
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('does not repeat ordinary typed messages', async () => {

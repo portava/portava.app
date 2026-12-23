@@ -27,7 +27,22 @@ jest.mock('../../src/components/safeReturn/SafeReturnSetupSheet', () => ({
 }));
 let mockClose: () => void;
 let mockParams: { setup?: string } = {};
-jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), useLocalSearchParams: () => mockParams }));
+const mockFocused = new Set<{ blur: () => void; focus: () => void }>();
+const routeFocus = (now: 'blur' | 'focus') => act(async () => { mockFocused.forEach(effect => effect[now]()); });
+// NOTE: intentional stub — the navigator is not mounted; the test decides when the route loses focus.
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  useLocalSearchParams: () => mockParams,
+  useFocusEffect: (effect: () => (() => void) | void) => require('react').useEffect(() => {
+    let stop = effect();
+    const entry = {
+      blur: () => { if (typeof stop === 'function') stop(); stop = undefined; },
+      focus: () => { stop = effect(); },
+    };
+    mockFocused.add(entry);
+    return () => { mockFocused.delete(entry); entry.blur(); };
+  }, [effect]),
+}));
 const mockSheet = require('react-native');
 const first = '11111111-1111-4111-8111-111111111111';
 const second = '22222222-2222-4222-8222-222222222222';
@@ -80,6 +95,31 @@ it.each(['asked for', 'not asked for'])('opens setup at once only when it was %s
   await replace('scope');
   await view.rerender(<SafetyHistory />);
   expect(screen.queryByText('Setup open')).toBeNull();
+});
+
+it('closes the setup that was asked for once the route is left, and it stays closed on return', async () => {
+  mockParams = { setup: '1' };
+  response = () => wire({ sessions: [] });
+  await render(<SafetyHistory />);
+  expect(screen.getByText('Setup open')).toBeTruthy();
+  await routeFocus('blur');
+  expect(screen.queryByText('Setup open')).toBeNull();
+  await routeFocus('focus');
+  await screen.findByText('Start Safe Return');
+  expect(screen.queryByText('Setup open')).toBeNull();
+});
+
+it.each(['session', 'scope', 'background'])('keeps the setup that was asked for across a %s change', async kind => {
+  const handlers = new Set<(value: string) => void>();
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, fn) => {
+    handlers.add(fn as (value: string) => void);
+    return { remove: () => { handlers.delete(fn as (value: string) => void); } };
+  });
+  mockParams = { setup: '1' };
+  const view = await render(<SafetyHistory />);
+  if (kind === 'background') for (const state of ['background', 'active']) await act(async () => { handlers.forEach(fn => fn(state)); });
+  else { await replace(kind); await view.rerender(<SafetyHistory />); }
+  expect(screen.getByText('Setup open')).toBeTruthy();
 });
 
 it('says that Safe Return is not available instead of opening setup when it is off', async () => {

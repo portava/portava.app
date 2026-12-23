@@ -29,7 +29,9 @@ import { router, useFocusEffect } from 'expo-router';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import { showAlert } from '../../../lib/showAlert.ts';
-import { captureObservedOwnerSnapshot } from '../../../services/observedOwnerSnapshot.ts';
+import { captureObservedOwnerSnapshot, currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
+import { ANONYMOUS_VIEWER } from '../../../services/discoveryViewerScope.ts';
+import { NEED_HELP_EMERGENCY } from '../../../components/circle/needHelpCopy.ts';
 import { sendTypedMessage } from '../kinds/kindsApi.ts';
 import { EmergencyHelpSheet } from '../../../components/safeReturn/EmergencyHelpSheet.tsx';
 import { SafeReturnSetupSheet } from '../../../components/safeReturn/SafeReturnSetupSheet.tsx';
@@ -41,6 +43,18 @@ import {
 } from './safetyModeApi.ts';
 
 export const EMERGENCY_CONTACTS_ROUTE = '/profile/edit/emergency-contacts';
+
+/**
+ * The login that sent the call for help has ended. After signing out, or in again, the same
+ * person still needs the outcome. Another account is told nothing. The notice is a dialog,
+ * because a new login mounts this bar again, and it offers no second send.
+ */
+function tellHelpAfterLogin(account: string | undefined, unconfirmed: boolean) {
+  const viewer = currentAccountKey();
+  if (viewer !== account && viewer !== ANONYMOUS_VIEWER && viewer !== undefined) return;
+  const outcome = unconfirmed ? 'we could not confirm your request for help' : 'your request for help was not sent';
+  showAlert('Request for help', `Your sign-in changed and ${outcome}. Contact someone you trust directly.\n\n${NEED_HELP_EMERGENCY}`);
+}
 
 export interface SafetyModeBarProps {
   threadId: string;
@@ -134,6 +148,7 @@ function ConversationSafetyBar({
       setStatusBusy(true);
       setStatusError(null);
       const login = captureObservedOwnerSnapshot({ loginOnly: true });
+      const account = currentAccountKey();
       try {
         let result: Awaited<ReturnType<typeof sendTypedMessage>>;
         try {
@@ -144,7 +159,10 @@ function ConversationSafetyBar({
         } catch {
           result = { ok: false, error: 'unconfirmed', message: 'We could not confirm your status. Check the conversation before sending it again.' };
         }
-        if (login && !login.isCurrent()) return;
+        if (login?.isCurrent() === false || currentAccountKey() !== account) {
+          if (kind === 'need_help') tellHelpAfterLogin(account, result.ok || result.error === 'unconfirmed');
+          return;
+        }
         if (result.ok) {
           if (active.current && initialResponse === null) void load();
           return;

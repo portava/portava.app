@@ -8,7 +8,7 @@
  *   GET  /api/telegraph/message-kinds
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
+import { captureMessagingLogin, captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi, requestNotSent } from '../../../services/ownedApiRequest.ts';
 import { telegraphIndexHeaders } from '../negotiation/clientCapabilities.ts';
 
@@ -169,7 +169,8 @@ async function sendSafety(path: string, threadId: string, payload: unknown): Pro
   const unsent = {ok:false, error:'not_sent', message:'Your status was not sent. Check your sign-in and try again.'} as const;
   const uncertain = {ok:false, error:'unconfirmed', message:'We could not confirm your status. Check the conversation before sending again.'} as const;
   if (!isSupabaseConfigured || !apiBase()) return unsent;
-  const owner = captureMessagingOwnerRequest();
+  // The login alone: a failed token refresh in Discovery, or a block, must not refuse a call for help.
+  const owner = captureMessagingLogin();
   if (!owner) return unsent;
   const end = Date.now() + 10000;
   // Keep the exact status across the one retry allowed before the write.
