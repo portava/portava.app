@@ -262,12 +262,16 @@ describe("the organizer's notice, stored by the real notification service", () =
   let trip: Row, seats: Record<string, Row>;
   let stored: Row[], pushed: Row[], down: (path: string, method: string) => boolean;
   /** A ledger that applies the filters the duplicate rules send. The guarded insert is not installed here. */
-  const ledger = (queue?: (name: string, args: Row) => unknown) => createClient("http://supabase.test", "key", { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (async (input: any, init: any = {}) => {
+  const ledger = (queue?: (name: string, args: Row) => unknown, lostInsert?: (args: Row) => void) => createClient("http://supabase.test", "key", { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: (async (input: any, init: any = {}) => {
     const url = new URL(String(input?.url ?? input)), one = /vnd\.pgrst\.object/.test(new Headers(init.headers).get("accept") ?? "");
     const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
     if (down(url.pathname, init.method ?? "GET")) return json(500, { code: "57P01", message: "terminating connection" });
     if (queue && /\/rpc\/(claim|finish)_trip_departure_notice$/.test(url.pathname)) {
       return json(200, queue(url.pathname.split("/").pop()!, JSON.parse(String(init.body))));
+    }
+    if (lostInsert && url.pathname.endsWith("/rpc/notification_insert_unless_duplicate")) {
+      lostInsert(JSON.parse(String(init.body)));
+      return json(500, { code: "57P01", message: "lost reply" });
     }
     if (url.pathname.includes("/rpc/")) return json(404, { code: "PGRST202", message: "Could not find the function" });
     if (url.pathname.endsWith("/profiles")) {
@@ -295,6 +299,37 @@ describe("the organizer's notice, stored by the real notification service", () =
     _setTestFetch((async (_url: string, init: any) => { pushed.push(...[JSON.parse(init.body)].flat()); return { ok: true, status: 200, json: async () => ({ data: [{ status: "ok", id: "t" }] }) }; }) as never);
   });
   afterEach(() => { _setTestFetch(null as never); });
+
+  it("keeps one queued dispatch across an interrupted insert reply and a second departure claim", async () => {
+    const previous = process.env.TRIP_DEPARTURE_NOTICE_WORKER;
+    process.env.TRIP_DEPARTURE_NOTICE_WORKER = "1";
+    try {
+      const dispatches: string[] = [], finished: string[] = [];
+      let attempts = 0;
+      const sc = ledger((name, args) => {
+        if (name === "claim_trip_departure_notice") {
+          return { trip: TRIP, person: BEN, membership: JOINED, lease: String(++attempts) };
+        }
+        finished.push(args.p_lease);
+        return true;
+      }, args => {
+        const row = { ...args.p_row, id: "n0", created_at: new Date().toISOString() };
+        stored.push(row);
+        if (args.p_dispatch) dispatches.push(row.id);
+      });
+      const deliver = () => originals.tellOrganizer(sc, TRIP, BEN, JOINED);
+      await assert.rejects(deliver());
+      assert.deepEqual(dispatches, ["n0"]);
+      await deliver();
+      assert.deepEqual(finished, ["2"]);
+      assert.equal(stored.length, 1);
+      assert.deepEqual(dispatches, ["n0"]);
+      assert.deepEqual(pushed, [], "the dispatch queue owns delivery");
+    } finally {
+      if (previous === undefined) delete process.env.TRIP_DEPARTURE_NOTICE_WORKER;
+      else process.env.TRIP_DEPARTURE_NOTICE_WORKER = previous;
+    }
+  });
 
   it("durable receipt survives an interrupted acknowledgement and suppresses a later stale membership", async () => {
     const previous = process.env.TRIP_DEPARTURE_NOTICE_WORKER;

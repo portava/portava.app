@@ -34,6 +34,7 @@ import { sendTripPush } from "../domain/trips/policies/tripPush.js";
 import { tellOwnDeparture } from "../domain/trips/policies/trailPaymentNotice.js";
 import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
 import { executeTripCommand, isTripKernelEnabled, readCommandEnvelope, sendKernelRejection, setTripVersionHeader } from "../domain/trips/commands/tripKernel.js";
+import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 import { tripMemberEventId } from "../services/notifications/causalEvents.js";
 
@@ -119,10 +120,12 @@ async function storeOrganizerNotice(sc: SupabaseClient, tripId: string, userId: 
   const p = person.data as { display_name?: string; handle?: string } | null, handle = p?.handle ? `@${p.handle}` : "Someone";
   const name = truncateDisplayName(named ? p?.display_name ?? handle : handle);
   const eventType = "trip.member_left", sourceId = `${tripId}:${userId}:${Date.parse(joined)}`;
-  const { row, refusal } = await new NotificationService(sc).createDetailed({
+  // In durable mode the inbox insert and its dispatch request commit together.
+  const made = await new NotificationService(sc).createDetailed({
     userId: organizer, eventType, sourceType: "trip_departure", sourceId,
     causalEventId: tripMemberEventId(tripId, userId, `left:${Date.parse(joined)}`), params: { actor: name, tripId },
-  });
+  }, durableNotices() ? "send" : "store");
+  const { row, refusal } = made;
   if (refusal === "privacy_blocked") return null;
   if (refusal === "duplicate") {
     // Notices that cannot be read are called a duplicate too. Only a notice that is there counts.
@@ -130,6 +133,10 @@ async function storeOrganizerNotice(sc: SupabaseClient, tripId: string, userId: 
     return kept.error ?? (kept.data?.length ? null : refusal);
   }
   if (!row) return refusal ?? "missing notification receipt";
+  if (made.dispatchQueued) {
+    await dispatchStoredNotice(sc, row, {});
+    return null;
+  }
   await sendTripPush(sc, { userId: organizer, tokens: [(owner.data as { expo_push_token?: string } | null)?.expo_push_token] }, {
     title: trip.title ?? "Your trip", body: `${name} left your trip.`, data: { type: "trip_member_left", tripId, notificationId: row.id, actionUrl: `/trip/${tripId}` },
   }).catch((err: unknown) => logger.warn({ err, tripId }, "leave trip: the organizer's push was not sent"));
