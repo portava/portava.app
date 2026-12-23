@@ -30,6 +30,7 @@
  *   All restored: 12/12.
  */
 import React from 'react';
+import { Alert } from 'react-native';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react-native';
 
 // NOTE: intentional stub — coordinationApi reaches lib/supabase, which builds a
@@ -45,6 +46,18 @@ jest.mock('../coordination/coordinationApi.ts', () => {
   };
 });
 
+// NOTE: intentional stub — expo-router's navigator is not mounted under jest; the panel only asks whether its screen is in front.
+let mockBlur: (() => void) | undefined;
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn() },
+  useFocusEffect: (focus: () => () => void) => require('react').useEffect(() => { mockBlur = focus(); return mockBlur; }, [focus]),
+}));
+
+// NOTE: intentional stub — the sheet reads country data over the network; the stub shows whether the panel opened it.
+jest.mock('../../../components/safeReturn/EmergencyHelpSheet.tsx', () => ({
+  EmergencyHelpSheet: (p: { visible: boolean }) => (p.visible ? require('react').createElement(require('react-native').View, { testID: 'emergency-help-sheet' }) : null),
+}));
+
 // NOTE: intentional stub — kindsApi reaches lib/supabase, which builds a client
 // at import time and fails outside an Expo runtime. The panel's own composer
 // logic is the real one; only the network call is replaced.
@@ -54,6 +67,7 @@ jest.mock('../kinds/kindsApi.ts', () => ({
 
 import { CoordinationPanel } from '../coordination/CoordinationPanel.tsx';
 import { sendTypedMessage } from '../kinds/kindsApi.ts';
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import {
   fetchCoordination,
   postQuickState,
@@ -424,5 +438,144 @@ describe('plans the server could not read are not "no plan"', () => {
     await render(<CoordinationPanel threadId="t1" initialResponse={response({ ...none, ...over })} />);
     expect(says()).toBeNull();
     expect(screen.toJSON()).toBeNull();
+  });
+});
+
+describe('a quick state tells what became of it', () => {
+  type Answer = Awaited<ReturnType<typeof postQuickState>>;
+  const SENT = /Your request for help was sent to the conversation/;
+  const UNCONFIRMED = /We could not confirm your request for help/;
+  const outcome = () => screen.queryByTestId('telegraph-help-request-outcome');
+  let alert: jest.SpyInstance;
+  const show = (over: Partial<React.ComponentProps<typeof CoordinationPanel>> = {}) =>
+    render(<CoordinationPanel threadId="t1" initialResponse={response({ state: 'ACTIVE' })} {...over} />);
+  const chip = (state: string) => screen.getByTestId(`telegraph-quick-state-${state}`);
+  function hold() {
+    let answer!: (value: Answer) => Promise<void>;
+    mockedQuick.mockImplementationOnce(() => new Promise<Answer>((resolve) => { answer = (value) => act(async () => { resolve(value); }); }));
+    return (value: Answer) => answer(value);
+  }
+
+  beforeEach(() => {
+    setDiscoveryViewerFromSession('owner-a');
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  });
+  afterEach(async () => { alert.mockRestore(); await act(async () => { setDiscoveryViewerFromSession(null); }); });
+
+  it('a call for help that was not sent says so, with the reason and emergency help beside it', async () => {
+    mockedQuick.mockResolvedValueOnce({ ok: false, error: 'forbidden', message: 'Your request for help was not sent. Not a member.' });
+    const onUnconfirmed = jest.fn();
+    await show({ onUnconfirmed });
+    await fireEvent.press(chip('NEED_HELP'));
+    expect(await screen.findByText(/Your request for help was not sent\. Not a member\.[^]*contact local emergency services/)).toBeTruthy();
+    expect(alert).not.toHaveBeenCalled();
+    expect(onUnconfirmed).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('telegraph-help-request-emergency'));
+    expect(screen.getByTestId('emergency-help-sheet')).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('telegraph-help-request-dismiss'));
+    expect(outcome()).toBeNull();
+  });
+
+  it('an unclear answer is not called sent or not sent, and the chat is read again', async () => {
+    mockedQuick.mockResolvedValueOnce({ ok: false, error: 'unconfirmed', unconfirmed: true });
+    const onUnconfirmed = jest.fn(), onChanged = jest.fn();
+    await show({ onUnconfirmed, onChanged });
+    await fireEvent.press(chip('NEED_HELP'));
+    expect(await screen.findByText(UNCONFIRMED)).toBeTruthy();
+    expect(screen.queryByText(/was not sent/)).toBeNull();
+    expect(onUnconfirmed).toHaveBeenCalledTimes(1);
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('two presses make one call, the button shows that it is on its way, and "sent" is told', async () => {
+    const answer = hold();
+    const onChanged = jest.fn();
+    await show({ onChanged });
+    await fireEvent.press(chip('NEED_HELP'));
+    await fireEvent.press(chip('NEED_HELP'));
+    expect(mockedQuick).toHaveBeenCalledTimes(1);
+    expect(chip('NEED_HELP').props.accessibilityState).toEqual({ disabled: true, busy: true });
+    expect(screen.getByText('Asking for help…')).toBeTruthy();
+    await answer({ ok: true, data: { id: 'm1' } });
+    expect(screen.getByText(SENT)).toBeTruthy();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(chip('NEED_HELP').props.accessibilityState).toEqual({ disabled: false, busy: false });
+  });
+
+  it('the outcome stays when the plan ends and the panel goes', async () => {
+    mockedQuick.mockResolvedValueOnce({ ok: false, error: 'unconfirmed', unconfirmed: true });
+    mockedFetch.mockResolvedValueOnce({ ok: true, data: response({ state: 'ACTIVE' }) }).mockResolvedValueOnce({ ok: false, error: 'network' });
+    const { rerender } = await render(<CoordinationPanel threadId="t1" refreshKey="m1" />);
+    await fireEvent.press(await screen.findByTestId('telegraph-quick-state-NEED_HELP'));
+    expect(await screen.findByText(UNCONFIRMED)).toBeTruthy();
+    await rerender(<CoordinationPanel threadId="t1" refreshKey="m2" />);
+    expect(await screen.findByTestId('telegraph-coordination-failed')).toBeTruthy();
+    expect(outcome()).toBeTruthy();
+  });
+
+  it.each([
+    ['the conversation is closed', async (view: Awaited<ReturnType<typeof render>>) => { await view.unmount(); }],
+    ['another conversation is open', async (view: Awaited<ReturnType<typeof render>>) => { await view.rerender(<CoordinationPanel threadId="t2" initialResponse={response({ state: 'ACTIVE' })} />); }],
+    ['another screen is in front', async () => { mockBlur?.(); }],
+    ['the person signed out', async () => { await act(async () => { setDiscoveryViewerFromSession(null); }); }],
+  ])('is told by a dialog when %s, without the reason of the earlier conversation', async (_when, leave) => {
+    const answer = hold();
+    const view = await show();
+    await fireEvent.press(chip('NEED_HELP'));
+    await leave(view);
+    await answer({ ok: false, error: 'forbidden', message: 'Your request for help was not sent. Private reason.' });
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert.mock.calls[0].slice(0, 2)).toEqual(['Request for help', expect.stringMatching(/was not sent[^]*emergency services/)]);
+    expect(JSON.stringify(alert.mock.calls)).not.toContain('Private reason');
+  });
+
+  it('another account is told nothing', async () => {
+    const answer = hold();
+    await show();
+    await fireEvent.press(chip('NEED_HELP'));
+    await act(async () => { setDiscoveryViewerFromSession('owner-b'); });
+    await answer({ ok: true, data: { id: 'm1' } });
+    expect(alert).not.toHaveBeenCalled();
+    expect(outcome()).toBeNull();
+  });
+
+  it.each([
+    [{ ok: false, error: 'forbidden', message: '“Arrived” was not sent. Not a member.' }, '“Arrived” was not sent. Not a member.'],
+    [{ ok: false, error: 'unconfirmed', unconfirmed: true }, 'We could not confirm that “Arrived” was sent. Look in the chat before sending it again.'],
+  ] as Array<[Answer, string]>)('another status that fails says so in the panel', async (answer, text) => {
+    mockedQuick.mockResolvedValueOnce(answer);
+    await show();
+    await fireEvent.press(chip('ARRIVED'));
+    expect(await screen.findByText(text)).toBeTruthy();
+    await fireEvent.press(chip('ARRIVED'));
+    await waitFor(() => expect(screen.queryByTestId('telegraph-quick-state-error')).toBeNull());
+  });
+
+  it.each([
+    ['has ended', {}],
+    ['could not be read', { planKnown: false }],
+  ])('another status that fails says so also when the plan %s meanwhile', async (_what, over) => {
+    const answer = hold();
+    const gone = { ok: true as const, data: response({ state: null, coordinating: false, plan: null, ...over } as Parameters<typeof response>[0]) };
+    mockedFetch.mockResolvedValueOnce({ ok: true, data: response({ state: 'ACTIVE' }) }).mockResolvedValueOnce(gone);
+    const { rerender } = await render(<CoordinationPanel threadId="t1" refreshKey="m1" />);
+    await fireEvent.press(await screen.findByTestId('telegraph-quick-state-ARRIVED'));
+    await rerender(<CoordinationPanel threadId="t1" refreshKey="m2" />);
+    await waitFor(() => expect(screen.queryByTestId('telegraph-coordination-panel')).toBeNull());
+    await answer({ ok: false, error: 'forbidden', message: '“Arrived” was not sent. Not a member.' });
+    expect(screen.getByText('“Arrived” was not sent. Not a member.')).toBeTruthy();
+  });
+
+  it('another status is locked while on its way, and never holds up a call for help', async () => {
+    const answer = hold();
+    await show();
+    await fireEvent.press(chip('ARRIVED'));
+    await fireEvent.press(chip('ARRIVED'));
+    expect(mockedQuick).toHaveBeenCalledTimes(1);
+    expect(chip('ARRIVED').props.accessibilityState).toEqual({ disabled: true, busy: true });
+    await fireEvent.press(chip('NEED_HELP'));
+    expect(mockedQuick).toHaveBeenLastCalledWith('t1', 'NEED_HELP');
+    await answer({ ok: true, data: { id: 'm1' } });
+    expect(chip('ARRIVED').props.accessibilityState).toEqual({ disabled: false, busy: false });
   });
 });

@@ -203,9 +203,13 @@ export function parseKindEnvelope(
 /** Both marks: `error` for the safety bar, `unconfirmed` as every other typed message says it. */
 const SAFETY_UNCERTAIN = {ok:false, error:'unconfirmed', unconfirmed:true, message:'We could not confirm your status. Check the conversation before sending again.'} as const;
 
+/** What is sent, and to which door: a SAFETY message, or a quick state of the coordination panel. `said` begins the sentence "… was not sent". */
+export interface CarefulSend { kind: 'SAFETY' | 'COORDINATION'; subtype: unknown; schema?: string; said: string }
+
 /** A repetition carries the same `clientId`, so a second press after a lost answer is not a second call for help. */
-async function sendSafety(path: string, threadId: string, payload: unknown, clientId: string, mayLeave: () => boolean): Promise<KindsResult<SentTyped & { deleted?: boolean }>> {
-  const unsent = {ok:false, error:'not_sent', message:'Your status was not sent. Check your sign-in and try again.'} as const;
+export async function sendSafety(path: string, threadId: string, payload: unknown, clientId: string, mayLeave: () => boolean,
+  {kind, subtype, schema, said}: CarefulSend = {kind:'SAFETY', subtype:(payload as {kind?: unknown} | null)?.kind, said:'Your status'}): Promise<KindsResult<SentTyped & { deleted?: boolean }>> {
+  const unsent = {ok:false, error:'not_sent', message:`${said} was not sent. Check your sign-in and try again.`} as const;
   const uncertain = SAFETY_UNCERTAIN;
   if (!isSupabaseConfigured || !apiBase()) return unsent;
   // The login alone: a failed token refresh in Discovery, or a block, must not refuse a call for help.
@@ -213,25 +217,25 @@ async function sendSafety(path: string, threadId: string, payload: unknown, clie
   if (!owner) return unsent;
   const end = Date.now() + 10000;
   // Keep the exact status across the one retry allowed before the write.
-  const body = {kind:'SAFETY', payload:{...payload as Record<string,unknown>}, clientId};
-  const subtype = body.payload.kind;
+  const body = {kind, payload:{...payload as Record<string,unknown>}, ...(schema ? {schema} : {}), clientId};
   if (typeof subtype !== 'string' || !subtype) return unsent;
   for (let attempt = 0; attempt < 2; attempt++) {
     const timeoutMs = end - Date.now();
     if (!owner.isCurrent() || timeoutMs <= 0) return unsent;
     try {
       const res = await fetchOwnedApi(path, {owner, timeoutMs, method:'POST', body, mayLeave});
-      const receipt = await res.json();
+      // A refusal counts by its status, also when its words cannot be read.
+      const receipt = await res.json().catch((error: unknown) => { if (res.ok) throw error; return null; });
       if (res.status === 503 && receipt?.error === 'degraded_unavailable' &&
           receipt.reason === 'sign_in_unchecked' && receipt.retryable === true) {
         if (attempt || end - Date.now() <= 500) return unsent;
         await new Promise(resolve => setTimeout(resolve, 500));
         continue;
       }
-      if (res.status >= 500 || res.status === 408) return uncertain;
-      if (!res.ok) return {ok:false, error:String(receipt?.error ?? res.status), message:receipt?.message};
-      if (typeof receipt?.id !== 'string' || !receipt.id.trim() || receipt.msgType !== 'safety' ||
-          receipt.kind !== 'SAFETY' || receipt.threadId !== threadId || receipt.senderId !== owner.ownerId ||
+      if (mayHaveRun(res.status, receipt?.error)) return uncertain;
+      if (!res.ok) return {ok:false, error:String(receipt?.error ?? res.status), message:`${said} was not sent.${typeof receipt?.message === 'string' ? ` ${receipt.message}` : ''}`};
+      if (typeof receipt?.id !== 'string' || !receipt.id.trim() || receipt.msgType !== kind.toLowerCase() ||
+          receipt.kind !== kind || receipt.threadId !== threadId || receipt.senderId !== owner.ownerId ||
           receipt.subtype !== subtype || !owner.isCurrent()) return uncertain;
       return {ok:true, data:receipt};
     } catch (error) {

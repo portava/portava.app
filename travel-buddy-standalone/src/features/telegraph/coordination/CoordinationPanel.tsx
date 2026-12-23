@@ -36,7 +36,11 @@ import { sendTypedMessage } from '../kinds/kindsApi.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { openMapsNavigation } from '../../../lib/maps.ts';
 import { SafeReturnSetupSheet } from '../../../components/safeReturn/SafeReturnSetupSheet.tsx';
-import { SAFE_RETURN_CHECKING, useSafeReturnSetup } from '../../../components/safeReturn/useSafeReturnSetup.ts';
+import { EmergencyHelpSheet } from '../../../components/safeReturn/EmergencyHelpSheet.tsx';
+import { endSafeReturnCheck, SAFE_RETURN_CHECKING, useSafeReturnSetup } from '../../../components/safeReturn/useSafeReturnSetup.ts';
+import { router } from 'expo-router';
+import { EMERGENCY_CONTACTS_ROUTE } from '../safety/SafetyModeBar.tsx';
+import { useHelpRequest } from './useHelpRequest.ts';
 import {
   proposeSharedRide,
   newRideProposalKey,
@@ -102,13 +106,33 @@ export interface CoordinationPanelProps {
   onDrawnIdsChange?: (ids: ReadonlySet<string>) => void; /** False in a chat that is encrypted, or not known not to be: an announcement would go to the server as it is written, only to be refused there. */ mayPostNotice?: boolean; /** A notice may be in the chat although no answer said so: read the chat again. */ onUnconfirmed?: () => void;
 }
 
-/** Holds Safe Return apart from the panel: an open form stays until the person closes it, whatever the next read of the plan says. */
 export function CoordinationPanel(props: CoordinationPanelProps) {
-  const { open, checking, sheet } = useSafeReturnSetup();
+  return <PanelWithSheets key={props.threadId} {...props} />;
+}
+
+/** Holds Safe Return and a call for help apart from the panel: an open form and the outcome of the call stay until the person closes them, whatever the next read of the plan says. */
+function PanelWithSheets(props: CoordinationPanelProps) {
+  const { open, checking, isTelling, sheet } = useSafeReturnSetup();
   const [reason, setReason] = useState<string | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const sheetOpen = helpOpen || sheet.visible;
+  const help = useHelpRequest(props.threadId, useCallback(() => sheetOpen || isTelling(), [sheetOpen, isTelling]), props.onUnconfirmed);
   return (
     <>
-      <PlanCoordination {...props} safeReturnChecking={checking} onSafeReturn={(why) => { setReason(why); open(); }} />
+      {help.told ? (
+        <HelpNotice
+          text={help.told.body}
+          onDismiss={help.dismiss}
+          // The answer of a Safe Return check still on its way would open its form over this sheet.
+          onEmergencyHelp={() => { sheet.onClose(); endSafeReturnCheck(); setHelpOpen(true); }}
+        />
+      ) : null}
+      <PlanCoordination {...props} askingForHelp={help.asking} onNeedHelp={help.ask} safeReturnChecking={checking} onSafeReturn={(why) => { setReason(why); open(); }} />
+      <EmergencyHelpSheet
+        visible={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        onMessageTrustedCircle={() => { setHelpOpen(false); router.push(EMERGENCY_CONTACTS_ROUTE); }}
+      />
       <SafeReturnSetupSheet {...sheet} suggestionReason={reason} />
     </>
   );
@@ -123,8 +147,8 @@ function PlanCoordination({
   onShareLocation,
   refreshKey = null,
   onDrawnIdsChange, mayPostNotice = true,
-  safeReturnChecking, onSafeReturn,
-}: CoordinationPanelProps & { safeReturnChecking: boolean; onSafeReturn: (reason: string) => void }) {
+  safeReturnChecking, onSafeReturn, askingForHelp, onNeedHelp,
+}: CoordinationPanelProps & { safeReturnChecking: boolean; onSafeReturn: (reason: string) => void; askingForHelp: boolean; onNeedHelp: () => Promise<boolean> }) {
   const palette = useTelegraphPalette();
   const styles = useMemo(() => makeStyles(palette), [palette]);
   const [data, setData] = useState<CoordinationResponse | null>(initialResponse);
@@ -183,15 +207,33 @@ function PlanCoordination({
     onDrawnRef.current?.(new Set(drawnKey ? drawnKey.split(',') : []));
   }, [drawnKey]);
 
+  // One status at a time, so that the last one pressed is the last one said. A call for help never waits for another status.
+  const stating = useRef(false);
+  const [stateBusy, setStateBusy] = useState(false);
+  const [stateError, setStateError] = useState<string | null>(null);
   const declare = useCallback(
     async (state: QuickState) => {
-      const r = await postQuickState(threadId, state);
-      if (r.ok) {
-        onChanged?.();
-        if (initialResponse === null) void load();
+      if (state === 'NEED_HELP') {
+        if (!(await onNeedHelp())) return;
+      } else {
+        if (stating.current) return;
+        stating.current = true;
+        setStateBusy(true);
+        setStateError(null);
+        const r = await postQuickState(threadId, state);
+        stating.current = false;
+        setStateBusy(false);
+        if (!r.ok) {
+          const label = `“${quickStateLabel(state)}”`;
+          setStateError(r.unconfirmed ? `We could not confirm that ${label} was sent. Look in the chat before sending it again.` : r.message ?? `${label} was not sent.`);
+          if (r.unconfirmed) onUnconfirmed?.();
+          return;
+        }
       }
+      onChanged?.();
+      if (initialResponse === null) void load();
     },
-    [threadId, onChanged, load, initialResponse],
+    [threadId, onChanged, onUnconfirmed, onNeedHelp, load, initialResponse],
   );
 
   const vote = useCallback(
@@ -311,6 +353,11 @@ function PlanCoordination({
       </View>
     );
   }
+  const stateFailure = stateError ? (
+    <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.meta} testID="telegraph-quick-state-error">
+      {stateError}
+    </Text>
+  ) : null;
   // A failed read draws no panel: an empty coordination panel would say "the
   // plan is not happening", which is a different and wrong statement. It SAYS
   // it could not load (R1) — a person who saw a vote here should not see it
@@ -320,6 +367,7 @@ function PlanCoordination({
     return (
       <View style={styles.wrap} testID="telegraph-coordination-failed">
         <Text style={styles.meta}>Couldn't load plans and votes for this conversation.</Text>
+        {stateFailure}
       </View>
     );
   }
@@ -382,7 +430,7 @@ function PlanCoordination({
         </View>
   ) : null;
 
-  const planUnread = c.planKnown === false ? <View style={styles.wrap} testID="telegraph-coordination-plan-unread"><Text style={styles.meta}>Couldn't load plans for this conversation.</Text></View> : null; if (!c.coordinating && !hasDecisionsOrCommitments) return planUnread ? <>{closeoutCard}{planUnread}</> : closeoutCard;
+  const planUnread = c.planKnown === false ? <View style={styles.wrap} testID="telegraph-coordination-plan-unread"><Text style={styles.meta}>Couldn't load plans for this conversation.</Text></View> : null; if (!c.coordinating && !hasDecisionsOrCommitments) return planUnread || stateFailure ? <>{closeoutCard}{planUnread}{stateFailure ? <View style={styles.wrap}>{stateFailure}</View> : null}</> : closeoutCard;
 
   const affordances = c.state ? STATE_AFFORDANCES[c.state] : [];
 
@@ -497,22 +545,28 @@ function PlanCoordination({
 
       {affordances.length > 0 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-          {affordances.map((s) => (
+          {affordances.map((s) => {
+            const busy = s === 'NEED_HELP' ? askingForHelp : stateBusy;
+            return (
             <Pressable
               key={s}
               testID={`telegraph-quick-state-${s}`}
               accessibilityRole="button"
               accessibilityLabel={quickStateLabel(s)}
+              accessibilityState={{ disabled: busy, busy }}
+              disabled={busy}
               onPress={() => void declare(s)}
               style={[styles.chip, s === 'NEED_HELP' ? styles.chipAttention : null]}
             >
               <Text style={[styles.chipText, s === 'NEED_HELP' ? styles.chipTextAttention : null]}>
-                {quickStateLabel(s)}
+                {s === 'NEED_HELP' && busy ? 'Asking for help…' : quickStateLabel(s)}
               </Text>
             </Pressable>
-          ))}
+            );
+          })}
         </ScrollView>
       ) : null}
+      {stateFailure}
 
       {c.quickStates.length > 0 ? (
         <View testID="telegraph-coordination-declared">
@@ -645,6 +699,27 @@ function PlanCoordination({
       ))}
     </View>
     </>
+  );
+}
+
+/** What became of the person's own call for help, with emergency help beside it. */
+function HelpNotice({ text, onEmergencyHelp, onDismiss }: { text: string; onEmergencyHelp: () => void; onDismiss: () => void }) {
+  const palette = useTelegraphPalette();
+  const styles = useMemo(() => makeStyles(palette), [palette]);
+  return (
+    <View style={styles.wrap} testID="telegraph-help-request">
+      <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.declaredRow} testID="telegraph-help-request-outcome">
+        {text}
+      </Text>
+      <View style={styles.chipRow}>
+        <Pressable testID="telegraph-help-request-emergency" accessibilityRole="button" accessibilityLabel="Emergency help" onPress={onEmergencyHelp} style={[styles.chip, styles.chipAttention]}>
+          <Text style={[styles.chipText, styles.chipTextAttention]}>Emergency help</Text>
+        </Pressable>
+        <Pressable testID="telegraph-help-request-dismiss" accessibilityRole="button" accessibilityLabel="Dismiss" onPress={onDismiss} style={styles.chip}>
+          <Text style={styles.chipText}>Dismiss</Text>
+        </Pressable>
+      </View>
+    </View>
   );
 }
 

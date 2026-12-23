@@ -36,7 +36,7 @@ import { emitCoordinationCompleted, publishToThread } from "../lib/telegraphEven
 import { coordinationActOf, notifyCoordinationAct } from "../services/telegraph/coordinationNotifications.js"; import { createCoordinationSession } from "../services/telegraph/coordinationSessions.js"; import { readSessionRowsThroughCheckpoint } from "../services/telegraph/conversationSnapshots.js"; import { isNeedHelpQuickState, notifySafetySignal } from "../services/telegraph/safetyNotifications.js"; // census-telegraph T155 · wave 5 safety lane: NEED_HELP is §19 P0
 import { writeThreadEnvelope } from "../services/telegraph/threadEnvelopeWrites.js"; import { isFlagEnabled } from "../lib/featureFlags.js"; import { schemaToStamp, type SchemaStampResult } from "../services/telegraph/structuredSchemas.js"; // census-telegraph T429 (wave 5): the coordination write stamps its schema
 import { projectCloseout, projectNextStep, projectSharedRides } from "../services/telegraph/coordinationStages.js";
-import { SHARED_RIDE_ACTION, findReplayedProposal, proposalAction, rideJoinRefusal } from "../services/telegraph/sharedRideWrites.js"; // census-telegraph T107
+import { SHARED_RIDE_ACTION, findReplayedProposal, proposalAction, rideJoinRefusal } from "../services/telegraph/sharedRideWrites.js"; /* census-telegraph T107 */ import { findEarlierMessage, type EarlierMessage } from "../services/telegraph/messageIdentity.js"; import { isIdempotencyConflict, parseIdempotencyKey } from "../services/telegraphReliability.js"; // a repeated quick state
 import {
   COORDINATION_ACTIONS,
   COORDINATION_KINDS,
@@ -88,7 +88,7 @@ export const COORDINATION_SCAN_LIMIT = 400;
 
 const PostSchema = z.object({
   kind: z.string().min(1).max(40),
-  payload: z.unknown(), schema: z.unknown().optional(), // T429 (wave 5): the schema id a client asks for; with the flag ON it must be the one this server writes for the kind
+  payload: z.unknown(), schema: z.unknown().optional(), /* T429 (wave 5): the schema id a client asks for; with the flag ON it must be the one this server writes for the kind */ clientId: z.unknown().optional(), // read for a quick state only: one id for one press and its repetitions
 });
 
 type MemberGate =
@@ -656,8 +656,8 @@ router.post(
       }
     }
 
-    // §13.1 — the ONE writer this route and the command bus share
-    // (services/telegraph/threadEnvelopeWrites.ts): insert, thread bump and
+    const isState = validated.kind === "COORDINATION", again = () => findEarlierQuickState(client, { threadId, senderId: user.id, clientId: parsed.data.clientId }, validated), earlier: EarlierMessage = isState ? await again() : { kind: "none", key: null }, needsHelp = isNeedHelpQuickState(validated.kind, (validated.envelope as { payload?: unknown }).payload); if (earlier.kind === "found") { answerEarlierQuickState(res, earlier.row); return; } if (earlier.kind === "refused") { log.warn({ err: earlier.err, threadId, code: earlier.code }, "repeated quick state not answered"); if (!needsHelp || earlier.code !== "degraded_unavailable") { sendError(res, earlier.code, earlier.message); return; } } const stateKey = earlier.kind === "none" ? earlier.key : isState ? parseIdempotencyKey(parsed.data.clientId) : null; // the app repeats a state whose answer was lost under the same clientId and gets the first one, without a second message or alert; a call for help goes on when only the look-up failed, and the unique index still stops a second copy
+    // §13.1 — the ONE writer this route and the command bus share (services/telegraph/threadEnvelopeWrites.ts): insert, thread bump and
     // `message.created`, identically from either door.
     const written = await writeThreadEnvelope(client, {
       threadId,
@@ -666,9 +666,9 @@ router.post(
       msgType: validated.msgType,
       subtype: validated.subtype,
       nowMs: Date.now(),
-      idempotencyKey: proposalKey,
+      idempotencyKey: proposalKey ?? stateKey,
     }, log);
-    if (!written.ok) {
+    if (!written.ok) { if (stateKey !== null && isIdempotencyConflict(written)) { const won = await again(); if (won.kind === "found") { answerEarlierQuickState(res, won.row); return; } if (won.kind === "refused" && won.code === "conflict") { sendError(res, won.code, won.message); return; } } // two at once: the index lets one win, and the other is answered with it; if that one cannot be read, the 500 below says "not known", since it is in the chat
       // T107: lost the race to a simultaneous request with the same identity.
       // Hand back the ride that won — only to a caller who is still a member
       // (re-checked now, after the conflict) and only when it is their own
@@ -1748,4 +1748,26 @@ function missingCircleChats(leftOut: string[] | undefined, userId: string, what:
   if (!leftOut) return {};
   log.warn({ userId, leftOut }, `${what}: blocks unreadable — circle chats of others are left out and named in degraded`);
   return { degraded: ["circle_chats"] };
+}
+
+/** The caller's own quick state that this `clientId` already stored: a repetition says the same words. */
+function findEarlierQuickState(client: SupabaseClient, id: { threadId: string; senderId: string; clientId: unknown }, sent: { msgType: string; subtype: string | null; envelope: unknown }): Promise<EarlierMessage> {
+  return findEarlierMessage(client, id, "status", (row) =>
+    row.msg_type === sent.msgType && (row.subtype ?? null) === sent.subtype
+    && (Boolean(row.deleted_at) || JSON.stringify(parseCoordinationEnvelope(row.msg_type, row.body)?.payload) === JSON.stringify((sent.envelope as { payload?: unknown }).payload)));
+}
+
+/** That message in the shape of the 201 answer. Of one that was deleted since, `deleted` says so. */
+function answerEarlierQuickState(res: any, m: Extract<EarlierMessage, { kind: "found" }>["row"]): void {
+  res.status(200).json({
+    id: m.id,
+    threadId: m.thread_id,
+    senderId: m.sender_id,
+    createdAt: m.created_at,
+    msgType: m.msg_type,
+    subtype: m.subtype,
+    kind: "COORDINATION",
+    idempotentReplay: true,
+    ...(m.deleted_at ? { deleted: true } : {}),
+  });
 }

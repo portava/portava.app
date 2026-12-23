@@ -17,6 +17,7 @@ import { subscribe } from "../lib/telegraphEvents.js";
 import { _clearSendTierCache, SEND_LIMITS } from "../domain/telegraph/policies/sendRateLimit.js";
 import messagingRouter from "../routes/messaging.js";
 import telegraphKindsRouter from "../routes/telegraphKinds.js";
+import telegraphCoordinationRouter from "../routes/telegraphCoordination.js";
 import { call, makeFakeClient, startRouter, type RouterHarness } from "./telegraphCertificationHarness.js";
 
 const ALICE = "aaaaaaaa-0000-4000-8000-000000000001";
@@ -93,7 +94,7 @@ function store(options: Options = {}): Record<string, any[]> {
 }
 
 let server: RouterHarness;
-before(async () => { server = await startRouter(express.Router().use(messagingRouter, telegraphKindsRouter)); });
+before(async () => { server = await startRouter(express.Router().use(messagingRouter, telegraphKindsRouter, telegraphCoordinationRouter)); });
 after(() => server.close());
 
 interface Who { as?: string; thread?: string }
@@ -103,6 +104,8 @@ const inAnHour = (minutes = 60) => new Date(Date.now() + minutes * 60_000).toISO
 const typed = (kind: string, payload: Record<string, unknown>) => (clientId: unknown, who?: Who) => post("typed-messages", { kind, payload, clientId }, who);
 const place = (over: Record<string, unknown> = {}) => typed("LOCATION", { label: "An Thuong", precision: "area", ...over });
 const share = (minutes = 60) => (clientId: unknown, who?: Who) => place({ purpose: "presence_in_context", expiresAt: inAnHour(minutes) })(clientId, who);
+const state = (payload: Record<string, unknown>) => (clientId: unknown, who?: Who) => post("coordination", { kind: "COORDINATION", payload, clientId }, who);
+const PANEL_HELP = "call for help from the coordination panel";
 const photo = (over: Record<string, unknown> = {}) => (clientId: unknown, who: Who = {}) =>
   post("media", { mediaUrl: `post-media/${who.as ?? ALICE}/dm/1.jpg`, mediaType: "image", thumbnailUrl: null, durationSeconds: null, body: "Look", ...over, clientId }, who);
 
@@ -114,6 +117,8 @@ const SENDS: Array<[string, (clientId: unknown, who?: Who) => ReturnType<typeof 
   ["Memory Note", typed("MEMORY_NOTE", { memoryNoteId: "note-1", authorId: "me", text: "Rain, then lanterns", mediaAssetIds: [] })],
   ["GIF", typed("GIF", { provider: "giphy", providerId: "abc123" })],
   ["safety status", typed("SAFETY", { kind: "need_help", label: "I need help" })],
+  ["quick state", state({ state: "RUNNING_LATE", approximateLabel: "An Thuong" })],
+  [PANEL_HELP, state({ state: "NEED_HELP" })],
   ["notice", typed("ANNOUNCEMENT", { title: "Bus at nine", requiresAcknowledgement: true })],
 ];
 
@@ -187,6 +192,13 @@ for (const [what, send] of SENDS) describe(`the same ${what} twice is one messag
   it("a store that cannot be read refuses, and does not write a possible second copy", async () => {
     const db = store({ unreadable: true });
     const r = await send(KEY);
+    if (what === PANEL_HELP) {
+      // A call for help goes on: the index stops a second copy, and the answer to that one is not "not sent".
+      assert.deepEqual([r.status, db.messages!.length, db.messages![0].idempotency_key], [201, 1, KEY]);
+      const again = await send(KEY);
+      assert.deepEqual([again.status, again.body.error, db.messages!.length], [500, "db_error", 1]);
+      return;
+    }
     assert.deepEqual([r.status, r.body.error], [503, "degraded_unavailable"]);
     assert.equal(db.messages!.length, 0);
   });
@@ -224,6 +236,7 @@ describe("a key that was used for something else is refused, and nothing is said
   it("another place, another precision, the same place with an end", async () => { await refused(place(), [place({ label: "My Khe" }), place({ precision: "exact" }), share(), photo()]); });
   it("a timed location that runs for another time", async () => { await refused(share(60), [share(15), share(240), place()]); });
   it("another safety status", async () => { await refused(typed("SAFETY", { kind: "need_help", label: "I need help" }), [typed("SAFETY", { kind: "all_clear", label: "All good" })]); });
+  it("another quick state, or the same one with other words", async () => { await refused(state({ state: "NEED_HELP" }), [state({ state: "ARRIVED" }), state({ state: "NEED_HELP", note: "at the bridge" }), typed("SAFETY", { kind: "need_help", label: "I need help" })]); });
   it("also when the file of a deleted message was another one", async () => {
     const db = await refused(photo(), []);
     Object.assign(db.messages![0], { deleted_at: "2026-12-23T00:00:00Z", body: "" });
@@ -300,7 +313,7 @@ describe("a timed location whose first message does not do what is asked any mor
 });
 
 it("who may not write in the chat any more is refused, also for a repetition", async () => {
-  for (const send of [photo(), place()]) {
+  for (const send of [photo(), place(), state({ state: "NEED_HELP" })]) {
     const db = store();
     await send(KEY);
     Object.assign(db.message_thread_members!.find((m) => m.thread_id === THREAD && m.user_id === ALICE), { left_at: "2026-12-23T00:00:00Z" });

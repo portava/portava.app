@@ -28,6 +28,12 @@ jest.mock('../coordination/coordinationApi.ts', () => {
   };
 });
 
+// NOTE: intentional stub — expo-router's navigator is not mounted under jest; the panel only asks whether its screen is in front.
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn() },
+  useFocusEffect: (focus: () => () => void) => require('react').useEffect(() => focus(), [focus]),
+}));
+
 // NOTE: intentional stub — kindsApi reaches lib/supabase at import time.
 jest.mock('../kinds/kindsApi.ts', () => ({
   sendTypedMessage: jest.fn(async () => ({ ok: true, data: { id: 'a1' } })),

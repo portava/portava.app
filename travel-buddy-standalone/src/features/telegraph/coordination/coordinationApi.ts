@@ -11,7 +11,7 @@
  * reason, and this module keeps them separate in the types.
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { freshToken } from '../../../services/apiToken.ts'; import { withCoordinationSchema } from '../negotiation/clientCapabilities.ts'; // census-telegraph T431: `schema` only for a kind whose id the client knows
+import { freshToken } from '../../../services/apiToken.ts'; import { withCoordinationSchema } from '../negotiation/clientCapabilities.ts'; import { sendSafety } from '../kinds/kindsApi.ts'; import { typedAttempt, type TypedAttempt } from '../kinds/typedAttempts.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts'; // census-telegraph T431: `schema` only for a kind whose id the client knows
 
 export const QUICK_STATES = [
   'ON_MY_WAY',
@@ -129,7 +129,7 @@ export interface CoordinationResponse {
   scanned: number;
 }
 
-export type CoordinationResult<T> = { ok: true; data: T } | { ok: false; error: string; message?: string };
+export type CoordinationResult<T> = { ok: true; data: T } | { ok: false; error: string; message?: string; /** It may be in the chat: its answer was lost, or says nothing about that. */ unconfirmed?: true };
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -162,15 +162,14 @@ export async function fetchCoordination(threadId: string): Promise<CoordinationR
   return call<CoordinationResponse>(`/api/threads/${threadId}/coordination`);
 }
 
+// Goes the careful way of a safety status, because one of the states is a call
+// for help: see `sendState` below.
 export async function postQuickState(
   threadId: string,
   state: QuickState,
   extra?: { approximateLabel?: string | null; note?: string | null; objectId?: string | null },
 ): Promise<CoordinationResult<{ id: string }>> {
-  return call(`/api/threads/${threadId}/coordination`, {
-    method: 'POST',
-    body: JSON.stringify(withCoordinationSchema({ kind: 'COORDINATION', payload: { state, ...(extra ?? {}) } })),
-  });
+  return sendState(threadId, state, { state, ...(extra ?? {}) });
 }
 
 export async function postVote(
@@ -336,4 +335,36 @@ export async function respondToAction(
   response: 'CONFIRMED' | 'DECLINED',
 ): Promise<CoordinationResult<{ id: string }>> {
   return postCoordinationKind(threadId, 'ACTION_RESPONSE', { actionMessageId, response });
+}
+
+/** The answers still waited for: whoever closes the chat, opens it and presses the same again meanwhile gets the first one. */
+const onTheWay = new WeakMap<TypedAttempt, Promise<CoordinationResult<{ id: string }>>>();
+
+/**
+ * One quick state: bound to the login that pressed, ten seconds at most, and either sent, not
+ * sent (`message` says so, with the reason) or `unconfirmed`. The same state again after an
+ * unclear answer carries the same `clientId`, and the server answers it with the first message.
+ * A call for help keeps its own try, so another state sent in between does not make it a second call.
+ */
+function sendState(threadId: string, state: QuickState, payload: { state: QuickState }): Promise<CoordinationResult<{ id: string }>> {
+  const help = state === 'NEED_HELP', said = help ? 'Your request for help' : `“${quickStateLabel(state)}”`;
+  const { attempt, end } = typedAttempt(currentAccountKey(), `${threadId} ${help ? 'help' : 'state'}`, 'SAFETY', payload);
+  const waiting = onTheWay.get(attempt);
+  if (waiting) return waiting;
+  const { schema } = withCoordinationSchema({ kind: 'COORDINATION', payload });
+  const answer = (async (): Promise<CoordinationResult<{ id: string }>> => {
+    const sent = await sendSafety(`/api/threads/${encodeURIComponent(threadId)}/coordination`, threadId, payload, attempt.clientId, () => true,
+      { kind: 'COORDINATION', subtype: state.toLowerCase(), schema, said });
+    if (sent.ok) {
+      end();
+      return sent.data.deleted ? { ok: false, error: 'removed', message: `${said} was sent here before and then removed from the chat, so nothing was sent now. To send it as a new message, press it again.` } : sent;
+    }
+    // A refused repetition says nothing about the try before it, whose answer was lost.
+    if (sent.unconfirmed) attempt.unconfirmed = true;
+    if (attempt.unconfirmed) return { ok: false, error: 'unconfirmed', unconfirmed: true };
+    end();
+    return sent;
+  })().finally(() => { onTheWay.delete(attempt); });
+  onTheWay.set(attempt, answer);
+  return answer;
 }
