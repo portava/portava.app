@@ -16,6 +16,7 @@
  * so the integration tests cover them end-to-end via addMeetupToCalendar.
  */
 import type { MeetupDetail } from './meetups.ts';
+import { meetupWallDate } from '../lib/meetupTime.ts';
 
 export type CalendarResult =
   | { ok: true; eventId: string }
@@ -86,13 +87,11 @@ export async function addMeetupToCalendar(meetup: MeetupDetail): Promise<Calenda
     }
 
     // Date derivation — same rules as calendarUtils.deriveMeetupDates.
-    const startDate = meetup.startsAt ? new Date(meetup.startsAt) : null;
+    const startDate = meetupWallDate(meetup.startsAt);
     if (!startDate) {
       return { ok: false, reason: 'error', message: 'Meetup has no confirmed start time.' };
     }
-    const endDate = meetup.endsAt
-      ? new Date(meetup.endsAt)
-      : new Date(startDate.getTime() + 60 * 60 * 1000);
+    const endDate = meetupWallDate(meetup.endsAt) ?? new Date(startDate.getTime() + 60 * 60 * 1000);
 
     const eventId = await Calendar.createEventAsync(defaultCal.id, {
       title: meetup.title,

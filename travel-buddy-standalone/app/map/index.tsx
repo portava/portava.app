@@ -3340,7 +3340,7 @@ function FullScreenMapScreenInner() {
           the subject, never requested here. An aggregate subject is refused
           with its reason shown rather than silently doing nothing. */}
       <MeetHereSheet
-        target={meetTarget}
+        target={meetTarget} tripId={tripId}
         surface={meetSurface}
         onClose={() => setMeetTarget(null)}
         onRefused={(info) => {

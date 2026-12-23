@@ -1,3 +1,4 @@
+/** @jest-environment ./src/jest.timeZoneEnv.js */
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { ConversationContext, currentSharedObjectLink, GroupSharedContext } from '../sharedContext/ConversationContext.tsx';
@@ -115,4 +116,15 @@ it('opens group context on demand and discards an old thread’s source reply', 
   expect(push).toHaveBeenCalledTimes(1);
   expect(screen.queryByText('Dinner plan')).toBeNull();
   push.mockRestore();
+});
+it("shows a meetup's start as the hour its people chose, and an event's as the moment it is", async () => {
+  const value = answer() as any;
+  value.inputs.sharedObjects.value.projection.upcoming = [
+    { ...object, objectType: 'MEETUP', objectId: 'm1', title: 'Dinner', startsAt: '2031-05-10T19:30:00+00:00' },
+    { ...object, objectType: 'EVENT', objectId: 'e1', title: 'Concert', startsAt: '2031-05-11T03:00:00+00:00' },
+  ];
+  jest.mocked(fetchOwnedApi).mockResolvedValue({ ok: true, status: 200, json: async () => value });
+  await render(<ConversationContext {...props()} />);
+  await waitFor(() => expect(screen.getByText(`upcoming · ${new Date(2031, 4, 10, 19, 30).toLocaleString()}`)).toBeTruthy());
+  expect(screen.getByText(`upcoming · ${new Date(Date.UTC(2031, 4, 11, 3)).toLocaleString()}`)).toBeTruthy();
 });

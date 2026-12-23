@@ -481,6 +481,20 @@ describe('GET /api/circles/:circleId/chat — access control', () => {
     }
   });
 
+  it('19c. a member who left the circle thread comes back when they open it, not when somebody else does', async () => {
+    const s = baseState();
+    const { app } = makeApp(s);
+    const open = async (tok: string) => (await req(app, 'GET', `/api/circles/${ALICE_ID}/chat`, tok)).body.thread;
+    await open('alice-tok');
+    const bob = s.message_thread_members.find(m => m.user_id === BOB_ID)!;
+    bob.left_at = '2026-02-01T00:00:00Z';
+    assert.equal((await open('alice-tok')).memberAccess, 'active');
+    assert.equal((await req(app, 'POST', `/api/circles/${ALICE_ID}/chat/sync`, 'alice-tok')).status, 200);
+    assert.equal(bob.left_at, '2026-02-01T00:00:00Z');
+    assert.equal((await open('bob-tok')).memberAccess, 'active');
+    assert.equal(bob.left_at, null);
+  });
+
   it('20. circle thread creation is idempotent (no duplicate)', async () => {
     const s = baseState();
     const { app } = makeApp(s);

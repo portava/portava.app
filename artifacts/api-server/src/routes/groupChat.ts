@@ -421,7 +421,7 @@ router.get('/circles/:circleId/chat', asyncHandler(async (req, res) => {
     return;
   }
 
-  const threadId = await syncCircleChatMembers(circleOwnerId, sc);
+  const threadId = await syncCircleChatMembers(circleOwnerId, sc, user.id);
   if (!threadId) { sendError(res, 'db_error', 'Failed to resolve circle chat thread', { exposeDetail: true }); return; }
 
   const { active, left, unreadable, visibleFrom } = await isActiveThreadMember(sc, threadId, user.id);

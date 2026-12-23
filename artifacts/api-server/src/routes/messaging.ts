@@ -4007,7 +4007,7 @@ router.get('/circles/:circleOwnerId/chat', async (req, res) => {
   if (!ownerProfile) { sendError(res, 'not_found', 'Circle owner not found'); return; }
 
   try {
-    const threadId = await syncCircleChatMembers(sc, circleOwnerId);
+    const threadId = await syncCircleChatMembers(sc, circleOwnerId, user.id); // who opens the chat themselves may come back to it
     const displayName = (ownerProfile as any).name ?? (ownerProfile as any).full_name
       ?? resolveHandle(ownerProfile as any) ?? 'Circle';
     const threadTitle = circleThreadTitle(displayName);

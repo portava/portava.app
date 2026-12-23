@@ -15,6 +15,8 @@
  *     outage does not
  *
  * Run with: pnpm test:component
+ *
+ * @jest-environment ./src/jest.timeZoneEnv.js
  */
 import React from 'react';
 import { AppState } from 'react-native';
@@ -142,6 +144,13 @@ describe('COMP-F14 daily brief actions', () => {
       telegraphMeetupTime:params.meetupTime, telegraphMeetupLocation:params.meetupLocation,
     });
     expect(router.push).toHaveBeenCalledWith(`/trip/${TRIP}?${expected}`);
+  });
+
+  it("the meal chip follows the hour the meetup's people chose, wherever the phone is", async () => {
+    const params = { prompt: 'x', meetupId: 'm1', meetupTime: '2031-05-10T19:30:00+00:00' };
+    serve(() => GET_OK(brief({ quickActions: [{ id: 'qa_premeetup_m1', label: 'Find dinner nearby', kind: 'ask_telegraph', params }] })));
+    const view = await render(<DailyBriefCard tripId={TRIP} />);
+    expect(await view.findByText('Find dinner option')).toBeTruthy();
   });
 
   it('a refused action says so and does not navigate', async () => {

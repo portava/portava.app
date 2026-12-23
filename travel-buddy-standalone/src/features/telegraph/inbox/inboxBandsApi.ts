@@ -6,7 +6,7 @@
  * independently: one band's outage does not take the other three with it.
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { freshToken } from '../../../services/apiToken.ts';
+import { freshToken } from '../../../services/apiToken.ts'; import { meetupWallDate } from '../../../lib/meetupTime.ts';
 
 export interface InboxBandsData {
   /** The person's own quick status; null when the read failed. */
@@ -95,7 +95,7 @@ export function upcomingPlans(raw: unknown, nowMs: number): InboxBandsData['upco
   for (const item of body.meetups) {
     const m = rec(item);
     const id = str(m?.id);
-    const startsAt = str(m?.startsAt);
+    const startsAt = meetupWallDate(str(m?.startsAt))?.toISOString(); // the moment, in this phone's zone
     // A plan the viewer DECLINED (or cancelled) is not their upcoming plan: /me/meetups
     // returns every invitation with `myRsvp` (verifier F5).
     if (!m || !id || !startsAt || m.status === 'cancelled' || m.myRsvp === 'declined' || m.myRsvp === 'cancelled' || !(Date.parse(startsAt) > nowMs)) continue;

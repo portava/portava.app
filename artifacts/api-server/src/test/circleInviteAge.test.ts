@@ -68,6 +68,7 @@ let baseUrl: string;
 before(async () => {
   const app = express();
   app.use(express.json());
+  app.use((req: any, _res, next) => { req.log = { error() {}, warn() {}, info() {} }; next(); }); // the chat sync after an acceptance is not awaited, and logs a failure
 
   const { default: requestsRouter } = await import("../routes/requests.js");
   app.use(requestsRouter);

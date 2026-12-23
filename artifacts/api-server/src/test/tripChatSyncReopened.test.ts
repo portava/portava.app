@@ -16,7 +16,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { syncTripChatMembers as fromLib, syncCircleChatMembers as circleFromLib } from "../lib/chatSync.js";
 import { subscribe } from "../lib/telegraphEvents.js";
-import { syncTripChatMembers as fromService } from "../services/groupChatSync.js";
+import { syncTripChatMembers as fromService, syncCircleChatMembers as circleFromService } from "../services/groupChatSync.js";
 import { threadRoleRefusal } from "./helpers/failClosedSupabase.js";
 
 type Row = Record<string, any>;
@@ -177,6 +177,7 @@ describe("two chat syncs that both saw somebody missing", () => {
     ["lib/chatSync, trip", (sc: any) => fromLib("trip", sc)],
     ["lib/chatSync, circle", (sc: any) => circleFromLib(HOST, sc)],
     ["services/groupChatSync, trip", (sc: any) => fromService(sc, "trip")],
+    ["services/groupChatSync, circle", (sc: any) => circleFromService(sc, HOST)],
   ] as const) {
     it(`${name}: both succeed, the person is in the chat once and is announced once`, async () => {
       const joined: unknown[] = [];

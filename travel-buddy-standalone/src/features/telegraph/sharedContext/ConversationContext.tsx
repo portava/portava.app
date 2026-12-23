@@ -6,7 +6,7 @@ import { answerFor } from '../sharing/shareRevocationPoller.ts';
 import { useSession } from '../../../context/SessionContext.tsx';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
-import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
+import { useTelegraphPalette } from '../theme/telegraphTheme.ts'; import { meetupWallDate } from '../../../lib/meetupTime.ts';
 import { resolveShareProjections, type ShareRef } from '../sharing/shareApi.ts';
 import type { SharedContextItem, TelegraphAction, TelegraphSharedContextProjection } from './types.ts';
 
@@ -102,7 +102,7 @@ export function ConversationContext({ threadId, expanded, onExpanded, actions, o
       {projection && !items.length && <Text style={text}>{shared?.value?.incomplete ? 'Shared plans could not be fully loaded.' : 'No shared plans to show yet.'}</Text>}
       {items.length > 0 && <ScrollView style={{ maxHeight: 240 }} nestedScrollEnabled>{items.map(item => <View key={`${item.objectType}:${item.objectId}`}>
         {button(item.title, () => { if (currentRequest.current?.isCurrent()) onOpenObject(item); })}
-        <Text style={{ ...text, color: p.mute }}>{item.orderBand.replace(/_/g, ' ').toLowerCase()}{item.startsAt && Number.isFinite(Date.parse(item.startsAt)) ? ` · ${new Date(item.startsAt).toLocaleString()}` : ''}</Text>
+        <Text style={{ ...text, color: p.mute }}>{item.orderBand.replace(/_/g, ' ').toLowerCase()}{startLabel(item)}</Text>
       </View>)}</ScrollView>}
       {unique.map(action => <View key={action}>{button(actions[action]!.label, () => { if (currentRequest.current?.isCurrent() && live?.capabilities[offered.find(a => a.action === action)!.capability]) actions[action]?.run(); })}</View>)}
     </View>}
@@ -146,4 +146,10 @@ function GroupContextContent({ threadId }: { threadId: string }) {
     {expanded && <ConversationContext threadId={threadId} expanded onExpanded={setExpanded}
       actions={{}} onOpenObject={open} />}
   </>;
+}
+
+/** A meetup's start is the day and hour its people chose; an event's or a trip's is a real moment. */
+function startLabel(item: SharedContextItem): string {
+  const at = item.objectType === 'MEETUP' ? meetupWallDate(item.startsAt) : item.startsAt ? new Date(item.startsAt) : null;
+  return at && Number.isFinite(at.getTime()) ? ` · ${at.toLocaleString()}` : '';
 }

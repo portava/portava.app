@@ -18,7 +18,7 @@
  *
  * Dark-mode-first (§4) via the shared map-chrome palette.
  */
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Pressable, TextInput, ActivityIndicator, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MapPin, Users, X as XIcon } from 'lucide-react-native';
@@ -26,13 +26,14 @@ import { mapChrome } from '../../theme/mapChrome.ts';
 import { space, radius, type as t } from '../../theme/tokens.ts';
 import { createMeetup, type MeetupVisibility } from '../../services/meetups.ts';
 import {
-  MEET_AUDIENCES,
   MEET_REFUSAL_TEXT,
-  defaultAudienceFor,
+  preselectedAudience,
   proposeMeetHere,
+  reachableAudiences,
   type MeetAudience,
   type MeetRefusalReason,
   type MeetTarget,
+  type ReachableMeetAudience,
 } from '../../features/map/meet/meetHereModel.ts';
 import type { PrivacyClass } from '../../types/mapObjects.ts';
 
@@ -42,18 +43,14 @@ import type { PrivacyClass } from '../../types/mapObjects.ts';
  * WHO the user chose, the service describes HOW the row is scoped — so the
  * mapping is stated here rather than assumed to be the same word.
  */
-const AUDIENCE_VISIBILITY: Record<MeetAudience, MeetupVisibility> = {
+const AUDIENCE_VISIBILITY: Record<ReachableMeetAudience, MeetupVisibility> = {
   crew: 'trip',
   friends: 'friends',
-  group: 'invitees',
-  buddy: 'invitees',
 };
 
-const AUDIENCE_LABEL: Record<MeetAudience, string> = {
+const AUDIENCE_LABEL: Record<ReachableMeetAudience, string> = {
   crew: 'Trip crew',
   friends: 'Friends',
-  group: 'Event group',
-  buddy: 'Buddy',
 };
 
 /** How the rung reads to a person, so the disclosure is legible before they commit. */
@@ -65,6 +62,8 @@ const RUNG_NOTE: Partial<Record<PrivacyClass, string>> = {
 export interface MeetHereSheetProps {
   /** What the user chose to meet at. `null` renders nothing. */
   target: MeetTarget | null;
+  /** The trip the map is showing. Its crew can be offered only when there is one. */
+  tripId?: string | null;
   /** Where the user asked from, so a refusal can say which surface hit it. */
   surface?: 'action_rail' | 'long_press' | 'place_sheet';
   onClose: () => void;
@@ -89,6 +88,7 @@ export interface MeetHereSheetProps {
 
 export function MeetHereSheet({
   target,
+  tripId,
   surface = 'action_rail',
   onClose,
   onCreated,
@@ -98,12 +98,22 @@ export function MeetHereSheet({
   const decision = useMemo(() => (target ? proposeMeetHere(target) : null), [target]);
 
   const [title, setTitle] = useState('');
-  const [audience, setAudience] = useState<MeetAudience>(
-    target ? defaultAudienceFor(target) : 'friends',
-  );
+  const [chosen, setChosen] = useState<ReachableMeetAudience | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reportedRefusalRef = useRef<MeetRefusalReason | null>(null);
+
+  // The map keeps this sheet mounted, so each target starts from a clean form.
+  const [formTarget, setFormTarget] = useState(target);
+  if (formTarget !== target) {
+    setFormTarget(target);
+    setTitle('');
+    setChosen(null);
+    setBusy(false);
+    setError(null);
+  }
+  const latestTarget = useRef(target);
+  useEffect(() => { latestTarget.current = target; }, [target]);
 
   if (!target || !decision) return null;
 
@@ -130,6 +140,8 @@ export function MeetHereSheet({
   }
 
   const { proposal } = decision;
+  const offered = reachableAudiences(tripId);
+  const audience = chosen && offered.includes(chosen) ? chosen : preselectedAudience(target, offered);
   const effectiveTitle = title.trim() || proposal.title;
 
   const submit = async () => {
@@ -141,11 +153,14 @@ export function MeetHereSheet({
       // coordinate pair, at a rung the subject permits.
       locationName: proposal.title,
       visibility: AUDIENCE_VISIBILITY[audience],
+      ...(audience === 'crew' && tripId ? { tripId } : {}),
     }).catch(() => null);
-    setBusy(false);
+    // Closed, or opened on something else, while the answer was on its way.
+    const stillOpen = latestTarget.current === target;
+    if (stillOpen) setBusy(false);
 
     if (!res || !res.ok) {
-      setError('Could not create the meeting point.');
+      if (stillOpen) setError(res?.message ?? 'Could not create the meeting point.');
       return;
     }
     onCreated?.({
@@ -155,7 +170,7 @@ export function MeetHereSheet({
       sharedAs: proposal.sharedAs,
       inviteeCount: 0,
     });
-    onClose();
+    if (stillOpen) onClose();
   };
 
   return (
@@ -184,10 +199,10 @@ export function MeetHereSheet({
 
       <Text style={styles.sectionLabel}>WHO</Text>
       <View style={styles.audienceRow}>
-        {MEET_AUDIENCES.map((a) => (
+        {offered.map((a) => (
           <Pressable
             key={a}
-            onPress={() => setAudience(a)}
+            onPress={() => setChosen(a)}
             style={[styles.chip, a === audience && styles.chipActive]}
             accessibilityRole="button"
             accessibilityState={{ selected: a === audience }}

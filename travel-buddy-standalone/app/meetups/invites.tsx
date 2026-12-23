@@ -21,14 +21,15 @@ import {
   getMyMeetupInvites, rsvpMeetup, type MeetupInvite, type RsvpStatus,
 } from '../../src/services/meetups.ts';
 import { splitMeetupInbox } from '../../src/lib/meetupInvites.ts';
+import { meetupWallDate } from '../../src/lib/meetupTime.ts';
 import { Avatar } from '../../src/components/ui.tsx';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens.ts';
 
 const BLOCK_LABEL: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', late: 'Late' };
 
 function whenLine(m: NonNullable<MeetupInvite['meetup']>): string {
-  if (m.startsAt) {
-    const d = new Date(m.startsAt);
+  const d = meetupWallDate(m.startsAt);
+  if (d) {
     return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
       + ' · ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }

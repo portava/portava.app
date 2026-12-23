@@ -6,6 +6,8 @@
  * draws NO band and no "nothing here" line; one band's outage leaves the other
  * three; the nearby band speaks only when the surface is ENABLED (the flag is
  * not an empty neighbourhood); a band item opens its conversation.
+ *
+ * @jest-environment ./src/jest.timeZoneEnv.js
  */
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react-native';
@@ -26,6 +28,8 @@ import {
 
 const NOW = Date.parse('2026-10-05T18:00:00.000Z');
 const later = (h: number) => new Date(NOW + h * 3_600_000).toISOString();
+/** That moment as /me/meetups answers it: the hour on this phone's clock, marked as UTC (lib/meetupTime.ts). */
+const chosen = (h: number) => { const t = NOW + h * 3_600_000; return new Date(t - new Date(t).getTimezoneOffset() * 60_000).toISOString(); };
 
 function full(over: Partial<InboxBandsData> = {}): InboxBandsData {
   return {
@@ -59,10 +63,10 @@ describe('the band parsers say null for a failed read and a value for an answer'
 
   it('upcoming: future and not cancelled, soonest first', () => {
     const r = upcomingPlans({ meetups: [
-      { id: 'late', title: 'Beach', startsAt: later(48), status: 'active', chatThreadId: null },
-      { id: 'past', title: 'Old', startsAt: later(-2), status: 'active' },
-      { id: 'off', title: 'Off', startsAt: later(5), status: 'cancelled' },
-      { id: 'soon', title: 'Hoi An', startsAt: later(20), status: 'confirmed', chatThreadId: 'th-2' },
+      { id: 'late', title: 'Beach', startsAt: chosen(48), status: 'active', chatThreadId: null },
+      { id: 'past', title: 'Old', startsAt: chosen(-2), status: 'active' },
+      { id: 'off', title: 'Off', startsAt: chosen(5), status: 'cancelled' },
+      { id: 'soon', title: 'Hoi An', startsAt: chosen(20), status: 'confirmed', chatThreadId: 'th-2' },
     ] }, NOW);
     expect(r?.map((m) => m.id)).toEqual(['soon', 'late']);
     expect(upcomingPlans('garbage', NOW)).toBeNull();
@@ -75,8 +79,15 @@ describe('the band parsers say null for a failed read and a value for an answer'
   });
 
   it('VERIFIER F5: UPCOMING excludes a plan the viewer DECLINED', () => {
-    expect(upcomingPlans({ meetups: [{ id: 'm1', title: 'Beach', startsAt: later(5), status: 'active', chatThreadId: 't', myRsvp: 'declined' }] }, NOW)).toEqual([]);
-    expect(upcomingPlans({ meetups: [{ id: 'm2', title: 'Beach', startsAt: later(5), status: 'active', chatThreadId: 't', myRsvp: 'going' }] }, NOW)?.length).toBe(1);
+    expect(upcomingPlans({ meetups: [{ id: 'm1', title: 'Beach', startsAt: chosen(5), status: 'active', chatThreadId: 't', myRsvp: 'declined' }] }, NOW)).toEqual([]);
+    expect(upcomingPlans({ meetups: [{ id: 'm2', title: 'Beach', startsAt: chosen(5), status: 'active', chatThreadId: 't', myRsvp: 'going' }] }, NOW)?.length).toBe(1);
+  });
+
+  it('UPCOMING ends when the hour the people chose comes on this phone', () => {
+    const body = { meetups: [{ id: 'm1', title: 'Dinner', startsAt: '2031-05-10T19:30:00+00:00', status: 'confirmed', chatThreadId: null }] };
+    const start = new Date(2031, 4, 10, 19, 30).getTime();
+    expect(upcomingPlans(body, start - 60_000)?.map((m) => Date.parse(m.startsAt!))).toEqual([start]);
+    expect(upcomingPlans(body, start)).toEqual([]);
   });
 
   it('a status line is said only for a live status', () => {
@@ -177,7 +188,7 @@ describe('the four reads are independent', () => {
           ? { enabled: false, people: [] }
           : u.includes('/me/coordination-sessions')
             ? { sessions: [] } // a well-formed body on a 503: the STATUS must decide, not the shape
-            : { meetups: [{ id: 'm1', title: 'Hoi An', startsAt: later(3), status: 'active', chatThreadId: 'th-2' }] };
+            : { meetups: [{ id: 'm1', title: 'Hoi An', startsAt: chosen(3), status: 'active', chatThreadId: 'th-2' }] };
       const failed = u.includes('/me/coordination-sessions');
       return { ok: !failed, status: failed ? 503 : 200, json: async () => body } as Response;
     }) as typeof fetch;

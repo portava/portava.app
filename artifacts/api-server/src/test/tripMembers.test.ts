@@ -425,6 +425,7 @@ function makeFakeClientExt(state: ExtState) {
     const b: any = {
       select(_cols?: string)       { return b; },
       insert(row: any)             { _op = "insert"; _insertRow = Array.isArray(row) ? row[0] : row; return b; },
+      upsert(row: any, opts: any)  { assert.equal(opts?.ignoreDuplicates, true); const keys = String(opts.onConflict).split(","); const there = getSource().some((r: any) => keys.every((k) => r[k] === row[k])); return { select: async () => { if (!there) getSource().push({ ...row }); return { data: there ? [] : [{ ...row }], error: null }; } }; }, // on conflict do nothing: only a new row comes back
       update(patch: any)           { _op = "update"; _updatePayload = patch; return b; },
       delete()                     { _op = "delete"; return b; },
       eq(col: string, val: any)    { filters.push((r: any) => r[col] === val); return b; },

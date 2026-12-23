@@ -140,7 +140,7 @@ export function mayNameSubject(sharedAs: PrivacyClass): boolean {
   return mayRenderIdentity(sharedAs) && precisionRank(sharedAs) >= precisionRank('place_level');
 }
 
-/** The default audience for a target, when the caller has no better context. */
+/** The audience a target suggests. It may not be reachable: preselect with preselectedAudience. */
 export function defaultAudienceFor(target: MeetTarget): MeetAudience {
   if (target.kind === 'coordinate') return 'friends';
   switch (target.object.kind) {
@@ -155,4 +155,22 @@ export function defaultAudienceFor(target: MeetTarget): MeetAudience {
     default:
       return 'friends';
   }
+}
+
+/**
+ * The audiences a meeting point can really reach. A 'trip' meetup is open to the
+ * crew of the trip it names, so without a trip there is no crew to offer.
+ * 'group' and 'buddy' would need named invitees, and the sheet has no way to
+ * choose any: a meeting point made for them was open to its creator alone.
+ */
+export type ReachableMeetAudience = Extract<MeetAudience, 'crew' | 'friends'>;
+
+export function reachableAudiences(tripId: string | null | undefined): readonly ReachableMeetAudience[] {
+  return tripId ? ['crew', 'friends'] : ['friends'];
+}
+
+/** The audience selected when the sheet opens: the subject's own default where it can be reached, else friends. */
+export function preselectedAudience(target: MeetTarget, offered: readonly ReachableMeetAudience[]): ReachableMeetAudience {
+  const wanted = defaultAudienceFor(target);
+  return offered.find((a) => a === wanted) ?? 'friends';
 }

@@ -22,7 +22,7 @@ import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
 import { Router } from "express";
 import { requireUser, sendError } from "../lib/http";
 import { normalizedFriendshipPair, isUuid } from "../lib/friendDecisions";
-import { getServiceClient } from "../lib/supabase";
+import { getServiceClient } from "../lib/supabase"; import { requireCircleChatSync } from "../lib/chatSync.js";
 import { getAgeEligibilityReason } from "../lib/ageEligibility";
 import {
   gateAgeFrom,
@@ -573,7 +573,7 @@ router.post("/me/requests/circle_invite/:id/accept", async (req, res) => {
     sendError(res, "db_error", cmUpsertErr.message);
     return;
   }
-
+  requireCircleChatSync(inv.owner_id, getServiceClient() ?? sc).catch((e) => req.log.error({ err: e }, "syncCircleChatMembers failed")); // as POST /circle-invites/:inviteId/accept: without it the new member waited for somebody else's sync
   res.status(200).json({ status: "accepted", ownerId: inv.owner_id });
 });
 

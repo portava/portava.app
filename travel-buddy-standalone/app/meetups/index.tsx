@@ -17,7 +17,7 @@ import {
   ArrowLeft, CalendarClock, MapPin, Plus, CalendarX, Inbox,
 } from 'lucide-react-native';
 import { getMyMeetups, type MeetupListItem, type MeetupStatus, type RsvpStatus } from '../../src/services/meetups';
-import { localTodayKey } from '../../src/utils/localDate';
+import { localTodayKey } from '../../src/utils/localDate'; import { meetupWallDate } from '../../src/lib/meetupTime.ts';
 import { MeetupCreationSheet } from '../../src/components/MeetupCreationSheet';
 import { RsvpBar } from '../../src/components/RsvpBar';
 import { useSession } from '../../src/context/SessionContext';
@@ -29,8 +29,8 @@ import { LayoverSessionProvider } from '../../src/context/LayoverSessionContext'
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function formatDate(m: MeetupListItem): string {
-  if (m.startsAt) {
-    const d = new Date(m.startsAt);
+  const d = meetupWallDate(m.startsAt);
+  if (d) {
     const datePart = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
     const timePart = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     return `${datePart} · ${timePart}`;
@@ -45,7 +45,7 @@ function formatDate(m: MeetupListItem): string {
 
 function isUpcoming(m: MeetupListItem): boolean {
   if (m.status === 'cancelled') return false;
-  if (m.startsAt) return new Date(m.startsAt) >= new Date();
+  const start = meetupWallDate(m.startsAt); if (start) return start >= new Date();
   // Compare the local approximateDate against the LOCAL today, not UTC — at a
   // positive offset a meetup dated today was falling into "Past".
   if (m.approximateDate) return m.approximateDate >= localTodayKey();
@@ -164,8 +164,10 @@ function MeetupsScreenInner() {
       getMyMeetups('upcoming'),
       getMyMeetups('past'),
     ]);
-    if (!upRes.ok && !pastRes.ok) {
-      setError(upRes.message ?? 'Failed to load meetups');
+    // Half an answer is not the list: what was loaded before stays, and it is not marked as fresh.
+    const refused = !upRes.ok ? upRes : !pastRes.ok ? pastRes : null;
+    if (refused) {
+      setError(refused.message ?? 'Failed to load meetups');
     } else {
       const upcoming = upRes.data?.meetups ?? [];
       const past     = pastRes.data?.meetups ?? [];
@@ -212,10 +214,10 @@ function MeetupsScreenInner() {
         <View style={styles.center}>
           <ActivityIndicator color={color.signal} />
         </View>
-      ) : error ? (
+      ) : error && meetups.length === 0 ? (
         <View style={styles.center}>
           <Text style={styles.errorText}>{error}</Text>
-          <Pressable onPress={load} style={styles.retryBtn}>
+          <Pressable accessibilityRole="button" onPress={load} style={styles.retryBtn}>
             <Text style={styles.retryText}>Retry</Text>
           </Pressable>
         </View>
@@ -240,6 +242,14 @@ function MeetupsScreenInner() {
           onScroll={navBarScrollHandler}
           scrollEventThrottle={16}
         >
+          {error ? (
+            <View style={styles.staleNotice}>
+              <Text style={styles.staleText}>{`This list may be out of date. ${error}`}</Text>
+              <Pressable accessibilityRole="button" onPress={load} style={styles.retryBtn}>
+                <Text style={styles.retryText}>Retry</Text>
+              </Pressable>
+            </View>
+          ) : null}
           {upcoming.length > 0 && (
             <>
               <SectionHeader title="Upcoming" count={upcoming.length} />
@@ -316,6 +326,16 @@ const styles = StyleSheet.create({
     ...t.body,
     color: color.mute,
     textAlign: 'center',
+  },
+  staleNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+  },
+  staleText: {
+    ...t.small,
+    color: color.mute,
+    flex: 1,
   },
   retryBtn: {
     paddingHorizontal: space.lg,

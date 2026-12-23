@@ -887,7 +887,7 @@ router.post("/circle-invites/:inviteId/accept", async (req, res) => {
     return;
   }
 
-  // Fire-and-forget: sync group chat membership for this circle.
+  // Fire-and-forget: sync the circle's chat. This newer acceptance also opens a row that a removal had closed.
   syncCircleChatMembers((inv as any).owner_id, sc).catch((e) => req.log.error({ err: e }, "syncCircleChatMembers failed"));
 
   res.status(200).json({ status: "accepted", ownerId: (inv as any).owner_id });
@@ -1034,8 +1034,8 @@ router.delete("/circles/:circleOwnerId/members/:memberId", async (req, res) => {
 
   // Once more, now that the membership is gone: a sync that ran between the two
   // may have opened the chat again. The removal itself is done, so a failure here
-  // is logged and does not unsay it. No whole sync: it would also bring back
-  // members who left the chat themselves.
+  // is logged and does not unsay it. A sync that is still running reads the circle
+  // again after its own writes (settleCircleSeats in lib/chatSync.ts).
   const again = await closeCircleChatSeat(sc, circleOwnerId, memberId);
   if (!again.ok) {
     req.log.error(

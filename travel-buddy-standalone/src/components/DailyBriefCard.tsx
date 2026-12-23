@@ -15,7 +15,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { Zap, ChevronDown, ChevronUp, Clock, AlertTriangle, Calendar, Sparkles, RefreshCw, Ticket, Cloud, CloudRain, Sun, MapPin, Globe } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, dot} from '../theme/tokens.ts';
 import { fetchDailyBrief, refreshDailyBrief, dismissBriefRecommendation, executeBriefAction, briefAccessLost, briefAccessUnreadable } from '../services/intelligence.ts';
-import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useSession } from '../context/SessionContext.tsx';
+import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useSession } from '../context/SessionContext.tsx'; import { meetupWallDate } from '../lib/meetupTime.ts';
 
 interface BriefAction {
   id: string;
@@ -546,8 +546,8 @@ function SuggestionRow({ suggestion, tripId, onDismiss }: { suggestion: any; tri
  */
 function chipLabelForAction(action: any): string {
   // Meal nudge — derive from the meetup's scheduled hour
-  if (action.params?.meetupTime) {
-    const h = new Date(action.params.meetupTime).getHours();
+  const start = meetupWallDate(action.params?.meetupTime); if (start) {
+    const h = start.getHours();
     if (h >= 7 && h < 11) return 'Find breakfast nearby';
     if (h >= 11 && h < 14) return 'Find lunch spot';
     if (h >= 17) return 'Find dinner option';

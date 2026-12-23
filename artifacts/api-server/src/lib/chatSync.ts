@@ -7,10 +7,10 @@
  *   • Adds missing members and updates roles only on active rows.
  *   • Sets left_at = now() for any thread members no longer in the accepted set.
  *
- * syncCircleChatMembers(circleOwnerId, sc)
+ * syncCircleChatMembers(circleOwnerId, sc, openedBy?)
  *   • Ensures a 'circle' thread exists for the circle owner (create if absent).
  *   • Reads accepted members from circle_memberships (user_id = circle owner, other_id = member).
- *   • Upserts circle owner + accepted members, all with role member.
+ *   • Adds who is missing (owner + accepted members, all with role member). A closed row stays closed: settleCircleSeats.
  *   • Sets left_at = now() for members no longer in the accepted set.
  *
  * Both functions return the resolved threadId.
@@ -226,7 +226,7 @@ export async function syncTripChatMembers(
 
 export async function syncCircleChatMembers(
   circleOwnerId: string,
-  sc: SupabaseClient,
+  sc: SupabaseClient, openedBy: string | null = null, // who is opening the chat right now, if anybody
 ): Promise<string | null> {
   const now = new Date().toISOString();
 
@@ -294,10 +294,10 @@ export async function syncCircleChatMembers(
   //
   // Same rule as the trip branch: this is the input to step 5, and an
   // unreadable `circle_memberships` read as an empty circle evicts every member
-  // but the owner. The circle branch does restore on the next healthy sync
-  // (step 4 here clears `left_at`, which the trip branch does not) — but a
-  // recoverable eviction is still an eviction, and between the two syncs every
-  // member is told they are not in a circle chat they never left.
+  // but the owner, and a closed row is not opened again by a later sync.
+  // Refusing changes nothing and leaves the reconciling to a sync that can see
+  // the circle: an eviction by mistake would tell every member that they are
+  // not in a circle chat they never left.
   const { data: memberRows, error: memberErr } = await sc
     .from('circle_memberships')
     .select('other_id')
@@ -311,82 +311,82 @@ export async function syncCircleChatMembers(
     return null;
   }
 
-  const memberIds = ((memberRows ?? []) as any[]).map((r) => r.other_id);
-
-  const acceptedSet = new Set([circleOwnerId, ...memberIds]);
-  const allAccepted = [
-    { user_id: circleOwnerId, role: 'member' }, // as services/groupChatSync.ts; the CHECK refuses 'owner', and the host is circle_owner_id, not a role
-    ...memberIds.map((id) => ({ user_id: id, role: 'member' })),
-  ];
-
-  // 3. Read current thread members. Refused for the same reason as the trip
-  // branch's step 3.
-  const { data: currentMembers, error: currentErr } = await sc
-    .from('message_thread_members')
-    .select('user_id, left_at, role')
-    .eq('thread_id', threadId);
-
-  if (currentErr) {
-    console.error(
-      `syncCircleChatMembers: thread roster read failed for circle ${circleOwnerId}: ${currentErr.message} ` +
-        `— refusing to reconcile against a roster this read could not see`,
-    );
-    return null;
-  }
-
-  const currentById = new Map(
-    ((currentMembers ?? []) as any[]).map((m) => [m.user_id, m]),
-  );
-
-  const mayJoin = await maySitInCircleChat(sc, circleOwnerId, [...acceptedSet], new Set([...currentById.values()].filter((m) => m.left_at === null).map((m) => m.user_id))); if (!mayJoin.ok) { console.error(`syncCircleChatMembers: invitation read failed for circle ${circleOwnerId}: ${mayJoin.message}`); return null; } // a newcomer must have accepted (lib/circleConsent.ts)
-  for (const { user_id, role } of allAccepted.filter((m) => mayJoin.ids.has(m.user_id))) { // 4. Upsert them.
-    const ex = currentById.get(user_id);
-    if (!ex) {
-      const { data: added, error: insErr } = await sc.from('message_thread_members').upsert({ // another sync may have added them since
-        thread_id: threadId,
-        user_id,
-        role,
-        joined_at: now,
-        left_at: null,
-      }, { onConflict: 'thread_id,user_id', ignoreDuplicates: true }).select('user_id'); // its row stays as it is
-      if (insErr) {
-        console.error(`syncCircleChatMembers: member insert failed for circle ${circleOwnerId}: ${insErr.message}`);
-        return null;
-      }
-      // Telegraph §13.2 `member.joined` — see the trip branch above.
-      if ((added ?? []).some((row) => row.user_id === user_id)) void publishToThread(sc, threadId, {
-        type: 'member.joined',
-        payload: { userId: user_id, source: 'circle_sync', circleOwnerId, joinedAt: now },
-      });
-    } else if (ex.left_at !== null || ex.role !== role) {
-      const { error: updErr } = await sc
-        .from('message_thread_members')
-        .update({ left_at: null, role })
-        .eq('thread_id', threadId)
-        .eq('user_id', user_id);
-      if (updErr) {
-        console.error(`syncCircleChatMembers: member restore failed for circle ${circleOwnerId}: ${updErr.message}`);
-        return null;
-      }
-    }
-  }
-
-  // 5. Remove members no longer in the accepted set.
-  for (const [user_id, m] of currentById.entries()) {
-    if (!acceptedSet.has(user_id) && m.left_at === null) {
-      const { error: leaveErr } = await sc
-        .from('message_thread_members')
-        .update({ left_at: now })
-        .eq('thread_id', threadId)
-        .eq('user_id', user_id);
-      if (leaveErr) {
-        console.error(`syncCircleChatMembers: member removal failed for circle ${circleOwnerId}: ${leaveErr.message}`);
-        return null;
-      }
-    }
-  }
-
+  // 3-5. The rows of the chat.
+  const settled = await settleCircleSeats(sc, circleOwnerId, threadId, ((memberRows ?? []) as any[]).map((r) => r.other_id), openedBy);
+  if (!settled.ok) { console.error(`syncCircleChatMembers: ${settled.message} (circle ${circleOwnerId})`); return null; }
   return threadId;
+}
+
+/**
+ * The rows of a circle's chat, for both circle syncs (this file and services/groupChatSync.ts).
+ *
+ * A closed row stays closed: its owner left the chat, or was removed. It opens again only for `openedBy`, who is opening
+ * the chat now, and for somebody who accepted a NEW invitation after the row was closed. A return is a new interval: it
+ * starts a new `joined_at`, and the database moves `visible_from_at` (2400, 2966). Open rows keep both.
+ *
+ * A removal can run between any two statements here. So the circle is read again after the writes, and who is no longer
+ * in it is closed. A removal that deletes the membership only after that read closes the row itself afterwards
+ * (closeCircleChatSeat in routes/friends.ts).
+ */
+export async function settleCircleSeats(
+  sc: SupabaseClient, circleOwnerId: string, threadId: string, memberIds: readonly string[], openedBy: string | null,
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  const failed = (what: string, error: { message: string }) => ({ ok: false as const, message: `${what} failed: ${error.message}` });
+  const seats = () => sc.from('message_thread_members');
+
+  const { data: rows, error: rowsErr } = await seats().select('user_id, left_at, role, joined_at').eq('thread_id', threadId);
+  if (rowsErr) return failed('thread roster read from message_thread_members', rowsErr);
+  const rowOf = new Map(((rows ?? []) as any[]).map((m) => [m.user_id as string, m]));
+  const open = new Set([...rowOf.values()].filter((m) => m.left_at === null).map((m) => m.user_id as string));
+  const may = await maySitInCircleChat(sc, circleOwnerId, [circleOwnerId, ...memberIds], open); // a newcomer must have accepted (lib/circleConsent.ts)
+  if (!may.ok) return failed('invitation read', may);
+
+  const now = new Date().toISOString();
+  const seated: string[] = [];
+  const missing = [...may.ids].filter((id) => !rowOf.has(id));
+  if (missing.length > 0) {
+    const { data, error } = await seats().upsert( // another sync may have added them since: its row stays as it is
+      missing.map((user_id) => ({ thread_id: threadId, user_id, role: 'member', joined_at: now, left_at: null })),
+      { onConflict: 'thread_id,user_id', ignoreDuplicates: true },
+    ).select('user_id');
+    if (error) return failed('member insert', error);
+    seated.push(...((data ?? []) as any[]).map((r) => r.user_id as string));
+  }
+  const closed = [...may.ids].filter((id) => rowOf.has(id) && !open.has(id));
+  if (closed.length > 0) {
+    const { data: invites, error: invitesErr } = await sc.from('circle_invites').select('recipient_id, responded_at')
+      .eq('owner_id', circleOwnerId).eq('status', 'accepted').in('recipient_id', closed);
+    if (invitesErr) return failed('invitation read', invitesErr);
+    const acceptedAt = new Map(((invites ?? []) as any[]).map((i) => [i.recipient_id as string, Date.parse(i.responded_at)]));
+    for (const id of closed) {
+      const { left_at } = rowOf.get(id);
+      if (id !== openedBy && !(acceptedAt.get(id)! > Date.parse(left_at))) continue;
+      const { data, error } = await seats().update({ left_at: null, role: 'member', joined_at: now })
+        .eq('thread_id', threadId).eq('user_id', id).eq('left_at', left_at).select('user_id'); // a later exit wins
+      if (error) return failed('member restore', error);
+      if ((data ?? []).length > 0) seated.push(id);
+    }
+  }
+  const { error: roleErr } = [...open].some((id) => may.ids.has(id) && rowOf.get(id).role !== 'member') // the CHECK refuses 'owner'; the host is circle_owner_id, not a role
+    ? await seats().update({ role: 'member' }).eq('thread_id', threadId).in('user_id', [...may.ids]).is('left_at', null) : { error: null };
+  if (roleErr) return failed('role update', roleErr);
+
+  // The chat first, then the circle: whoever is closed was in the chat before, and a return since has a new joined_at.
+  const { data: inChat, error: inChatErr } = await seats().select('user_id, joined_at').eq('thread_id', threadId).is('left_at', null);
+  if (inChatErr) return failed('active-member read from message_thread_members', inChatErr);
+  const { data: circle, error: circleErr } = await sc.from('circle_memberships').select('other_id').eq('user_id', circleOwnerId);
+  if (circleErr) return failed('second member read from circle_memberships', circleErr);
+  const belongs = new Set<string>([circleOwnerId, ...((circle ?? []) as any[]).map((r) => r.other_id as string)]);
+  for (const m of ((inChat ?? []) as any[]).filter((r) => !belongs.has(r.user_id))) {
+    const { error } = await seats().update({ left_at: new Date().toISOString() })
+      .eq('thread_id', threadId).eq('user_id', m.user_id).eq('joined_at', m.joined_at).is('left_at', null);
+    if (error) return failed('member removal', error);
+  }
+
+  for (const userId of seated.filter((id) => belongs.has(id))) void publishToThread(sc, threadId, { // Telegraph §13.2, as in the trip branch
+    type: 'member.joined', payload: { userId, source: 'circle_sync', circleOwnerId, joinedAt: now },
+  });
+  return { ok: true };
 }
 
 /**
@@ -432,7 +432,7 @@ export async function requireCircleChatSync(circleOwnerId: string, sc: SupabaseC
 
 /**
  * Closes one person's row in the circle's chat. Reading by thread id asks only for an open row, so a removal must close
- * it itself: a whole sync can fail on somebody else, and it would also bring back members who left the chat.
+ * it itself: a whole sync can fail on somebody else.
  */
 export async function closeCircleChatSeat(
   sc: SupabaseClient, circleOwnerId: string, userId: string,

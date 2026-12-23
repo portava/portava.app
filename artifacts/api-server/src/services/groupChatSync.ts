@@ -251,14 +251,14 @@ export async function syncTripChatMembers(
 // ---------------------------------------------------------------------------
 
 /**
- * Ensure a 'circle' type thread exists for circleOwnerId, then reconcile its
- * membership to the owner plus all circle_memberships members.
- *
- * Returns the thread's UUID.
+ * Ensure a 'circle' type thread exists for circleOwnerId, then reconcile it with
+ * the owner plus all circle_memberships members (settleCircleSeats in
+ * lib/chatSync.ts). A closed row stays closed, except for `openedBy`, who is
+ * opening the chat now, and after a new acceptance. Returns the thread's UUID.
  */
 export async function syncCircleChatMembers(
   sc: SupabaseClient,
-  circleOwnerId: string,
+  circleOwnerId: string, openedBy: string | null = null,
 ): Promise<string> {
   const now = new Date().toISOString();
 
@@ -348,77 +348,8 @@ export async function syncCircleChatMembers(
     );
   }
 
-  const memberIds = new Set<string>([
-    circleOwnerId,
-    ...((circleMembers ?? []) as any[]).map((m) => m.other_id as string),
-  ]);
-
-  // Telegraph §13.2 `member.joined` — same rule as the trip branch above: the
-  // prior roster is read BEFORE the upsert, and an unreadable roster means no
-  // event rather than an event for every member.
-  const { data: priorCircleMembers, error: priorCircleErr } = await sc
-    .from('message_thread_members')
-    .select('user_id')
-    .eq('thread_id', threadId)
-    .is('left_at', null);
-  const priorCircleIds = priorCircleErr
-    ? null
-    : new Set(((priorCircleMembers ?? []) as any[]).map((m) => m.user_id as string));
-
-  const mayJoin = await maySitInCircleChat(sc, circleOwnerId, [...memberIds], priorCircleIds ?? new Set()); if (!mayJoin.ok) throw new Error(`syncCircleChatMembers: invitation read failed for circle ${circleOwnerId}: ${mayJoin.message}`); // a newcomer must have accepted (lib/circleConsent.ts)
-  const upsertRows = [...mayJoin.ids].map((userId) => ({
-    thread_id: threadId,
-    user_id: userId,
-    role: 'member',
-    joined_at: now,
-    left_at: null,
-  }));
-
-  const { error: upsertErr } = await sc.from('message_thread_members').upsert(upsertRows, {
-    onConflict: 'thread_id,user_id',
-    ignoreDuplicates: false,
-  });
-  if (upsertErr) throw new Error(`syncCircleChatMembers: member upsert failed for circle ${circleOwnerId}: ${upsertErr.message}`);
-
-  if (priorCircleIds !== null) {
-    const newcomers = [...mayJoin.ids].filter((id) => !priorCircleIds.has(id));
-    for (const userId of newcomers) {
-      void publishToThread(sc, threadId, {
-        type: 'member.joined',
-        payload: { userId, source: 'circle_sync', circleOwnerId, joinedAt: now },
-      });
-    }
-  }
-
-  // Mark any thread members no longer in the circle as left. Bound for the same
-  // reason as the trip branch's active-member read.
-  const { data: activeMembers, error: activeMembersErr } = await sc
-    .from('message_thread_members')
-    .select('user_id')
-    .eq('thread_id', threadId)
-    .is('left_at', null);
-
-  if (activeMembersErr) {
-    throw new Error(
-      `syncCircleChatMembers: active-member read from message_thread_members failed for circle ${circleOwnerId}: ` +
-        `${activeMembersErr.message} — refusing rather than reporting nobody to remove`,
-    );
-  }
-
-  const toRemove = ((activeMembers ?? []) as any[])
-    .map((m) => m.user_id as string)
-    .filter((id) => !memberIds.has(id));
-
-  if (toRemove.length > 0) {
-    const { error: removeErr } = await sc
-      .from('message_thread_members')
-      .update({ left_at: now })
-      .eq('thread_id', threadId)
-      .in('user_id', toRemove);
-    if (removeErr) throw new Error(`syncCircleChatMembers: member removal failed for circle ${circleOwnerId}: ${removeErr.message}`);
-  }
-
+  const settled = await settleCircleSeats(sc, circleOwnerId, threadId, ((circleMembers ?? []) as any[]).map((m) => m.other_id as string), openedBy);
+  if (!settled.ok) throw new Error(`syncCircleChatMembers: ${settled.message} (circle ${circleOwnerId})`);
   return threadId;
 }
-import { isAcceptedTripRow, tripChatThreadRole, withTripOwner } from '../lib/chatSync.js'; // follow-up hotfix 2026-10-24; at the foot so no cited line moves
-import { maySitInCircleChat } from '../lib/circleConsent.js';
+import { isAcceptedTripRow, settleCircleSeats, tripChatThreadRole, withTripOwner } from '../lib/chatSync.js'; // follow-up hotfix 2026-10-24; at the foot so no cited line moves

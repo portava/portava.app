@@ -30,17 +30,14 @@ import { RichText } from '../../src/components/RichText';
 import { color, space, radius, type as t, shadow, avatar } from '../../src/theme/tokens';
 import { addMeetupToCalendar } from '../../src/services/calendar';
 import { ageRefusalPresentation } from '../../src/lib/ageRefusal';
+import {
+  afterShowing, changedParts, meetupEditForm, meetupPatch, overwrittenParts,
+  type MeetupEditForm, type MeetupEditPart,
+} from '../../src/lib/meetupEditForm.ts'; import { meetupWallDate, meetupWallTime } from '../../src/lib/meetupTime.ts';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
 
 const TODAY_START = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })();
-
-function toISODate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
 
 const BLOCK_OPTIONS: { key: TimeBlock; label: string }[] = [
   { key: 'morning',   label: 'Morning' },
@@ -50,25 +47,15 @@ const BLOCK_OPTIONS: { key: TimeBlock; label: string }[] = [
 ];
 
 function relDate(iso: string | null | undefined): string {
-  if (!iso) return '';
-  return new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  return meetupWallDate(iso)?.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) ?? '';
 }
 
 function relDateTime(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
+  const d = meetupWallDate(iso);
+  if (!d) return '';
   const datePart = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   const timePart = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   return `${datePart} · ${timePart}`;
-}
-
-function combineDateTime(date: Date, time: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  const h = String(time.getHours()).padStart(2, '0');
-  const min = String(time.getMinutes()).padStart(2, '0');
-  return `${y}-${m}-${day}T${h}:${min}:00`;
 }
 
 const BLOCK_LABELS: Record<string, string> = {
@@ -89,6 +76,20 @@ function timeOptionPill(opt: import('../../src/services/meetups').MeetupTimeOpti
   if (opt.proposedTime) return formatProposedTime(opt.proposedTime);
   if (opt.timeBlock) return BLOCK_LABELS[opt.timeBlock] ?? opt.timeBlock;
   return 'Time TBD';
+}
+
+/** The value a part holds on the server, for a person about to write over it. */
+function describePart(m: MeetupDetail, part: MeetupEditPart): string {
+  switch (part) {
+    case 'title':       return `Title: ${m.title}`;
+    case 'location':    return `Place: ${m.locationName || 'none'}`;
+    case 'description': return `Description: ${m.description || 'none'}`;
+    case 'when': {
+      const block = m.timeBlock ? BLOCK_LABELS[m.timeBlock] ?? m.timeBlock : '';
+      return `Time: ${m.startsAt ? relDateTime(m.startsAt) : [relDate(m.approximateDate), block].filter(Boolean).join(' · ') || 'none'}`;
+    }
+    case 'age':         return `Age limit: ${m.ageLimitEnabled ? m.ageLimitLabel ?? 'on' : 'none'}`;
+  }
 }
 
 const STATUS_COLORS: Record<string, { bg: string; fg: string }> = {
@@ -243,23 +244,22 @@ export default function MeetupScreen() {
   const [editMaxAge, setEditMaxAge] = useState('');
   const locationInputRef = useRef<TextInput>(null);
 
+  /** The form as it stood when it opened, or as the server's answer stood when a conflict was shown: what the person changed is measured against it. */
+  const openedForm = useRef<MeetupEditForm | null>(null);
+
   function startEdit(focusField: 'title' | 'location' = 'title') {
     if (!meetup) return;
-    setEditTitle(meetup.title);
-    setEditLocation(meetup.locationName ?? '');
-    setEditDesc(meetup.description ?? '');
-    if (meetup.approximateDate) {
-      setEditDate(new Date(meetup.approximateDate + 'T12:00:00'));
-    } else if (meetup.startsAt) {
-      setEditDate(new Date(meetup.startsAt));
-    } else {
-      setEditDate(null);
-    }
-    setEditExactTime(meetup.startsAt ? new Date(meetup.startsAt) : null);
-    setEditTimeBlock(meetup.startsAt ? null : (meetup.timeBlock ?? null));
-    setEditAgeLimitEnabled(meetup.ageLimitEnabled ?? false);
-    setEditMinAge(meetup.minAge != null ? String(meetup.minAge) : '');
-    setEditMaxAge(meetup.maxAge != null ? String(meetup.maxAge) : '');
+    const form = meetupEditForm(meetup);
+    openedForm.current = form;
+    setEditTitle(form.title);
+    setEditLocation(form.location);
+    setEditDesc(form.description);
+    setEditDate(form.date);
+    setEditExactTime(form.exactTime);
+    setEditTimeBlock(form.timeBlock);
+    setEditAgeLimitEnabled(form.ageLimitEnabled);
+    setEditMinAge(form.minAge);
+    setEditMaxAge(form.maxAge);
     setEditFocusField(focusField);
     setEditing(true);
   }
@@ -271,39 +271,64 @@ export default function MeetupScreen() {
     }
   }, [editing, editFocusField]);
 
+  /**
+   * Counts every change made to the meetup on this screen: a full read, or a
+   * save, RSVP or vote that has finished. A poll that started before the latest
+   * one carries an older meetup and is dropped.
+   */
+  const revision = useRef(0);
+
+  /**
+   * Sends only what the person changed. Another editor may have changed the same
+   * part meanwhile, so the meetup is read first; if it did, the person is told
+   * what it says now and decides.
+   */
   async function handleSaveEdit() {
-    if (!id || !meetup || actioning) return;
+    const opened = openedForm.current;
+    if (!id || !meetup || !opened || actioning) return;
+    const form: MeetupEditForm = {
+      title: editTitle, location: editLocation, description: editDesc,
+      date: editDate, exactTime: editExactTime, timeBlock: editTimeBlock,
+      ageLimitEnabled: editAgeLimitEnabled, minAge: editMinAge, maxAge: editMaxAge,
+    };
+    const parts = changedParts(opened, form);
+    if (parts.length === 0) { setEditing(false); return; }
+
     setActioning('edit');
-    const newStartsAt = (editDate && editExactTime)
-      ? combineDateTime(editDate, editExactTime)
-      : null;
-    const minAgeNum = editMinAge ? parseInt(editMinAge, 10) : undefined;
-    const maxAgeNum = editMaxAge ? parseInt(editMaxAge, 10) : undefined;
-    const res = await updateMeetup(id, {
-      title:            editTitle.trim() || meetup.title,
-      locationName:     editLocation.trim() || null,
-      description:      editDesc.trim() || null,
-      approximateDate:  editDate ? toISODate(editDate) : null,
-      timeBlock:        editExactTime ? null : editTimeBlock,
-      startsAt:         newStartsAt,
-      ageLimitEnabled:  editAgeLimitEnabled,
-      minAge:           editAgeLimitEnabled && minAgeNum ? minAgeNum : undefined,
-      maxAge:           editAgeLimitEnabled && maxAgeNum ? maxAgeNum : undefined,
-    });
+    const now = await getMeetup(id);
+    if (!now.ok || !now.data) {
+      setActioning(null);
+      Alert.alert('Error', now.message ?? 'Could not save changes');
+      return;
+    }
+    const current = now.data;
+    revision.current += 1;
+    setMeetup(current);
+    const currentForm = meetupEditForm(current);
+    const overwritten = overwrittenParts(opened, currentForm, form, parts);
+    if (overwritten.length > 0) {
+      setActioning(null);
+      openedForm.current = afterShowing(opened, currentForm, overwritten);
+      const title = 'Changed while you were editing';
+      const says = `This meetup now says:\n${overwritten.map((p) => describePart(current, p)).join('\n')}`;
+      if (Platform.OS === 'web') { // Alert.alert is empty in react-native-web
+        if (typeof window !== 'undefined' && window.confirm(`${title}\n${says}\nSave yours instead?`)) await handleSaveEdit();
+        return;
+      }
+      Alert.alert(title, says, [
+        { text: 'Keep editing', style: 'cancel' },
+        { text: 'Save mine', onPress: () => { void handleSaveEdit(); } },
+      ]);
+      return;
+    }
+
+    const patch = meetupPatch(form, parts);
+    const res = await updateMeetup(id, patch);
+    revision.current += 1;
     setActioning(null);
     if (res.ok) {
-      setMeetup((prev) => prev ? {
-        ...prev,
-        title:            editTitle.trim() || prev.title,
-        locationName:     editLocation.trim() || null,
-        description:      editDesc.trim() || null,
-        approximateDate:  editDate ? toISODate(editDate) : null,
-        timeBlock:        editExactTime ? null : editTimeBlock,
-        startsAt:         newStartsAt,
-        ageLimitEnabled:  editAgeLimitEnabled,
-        minAge:           editAgeLimitEnabled && minAgeNum ? minAgeNum : null,
-        maxAge:           editAgeLimitEnabled && maxAgeNum ? maxAgeNum : null,
-      } : prev);
+      // The server's answer is the saved meetup; the patch stands in when there is none.
+      setMeetup((prev) => prev ? { ...prev, ...patch, ...res.data } : prev);
       setEditing(false);
     } else {
       Alert.alert('Error', res.message ?? 'Could not save changes');
@@ -316,6 +341,7 @@ export default function MeetupScreen() {
     if (!id) return;
     setLoading(true);
     setError(null);
+    revision.current += 1;
     const res = await getMeetup(id);
     setLoading(false);
     if (res.ok && res.data) setMeetup(res.data);
@@ -324,19 +350,13 @@ export default function MeetupScreen() {
 
   const silentPoll = useCallback(async () => {
     if (!id || appStateRef.current !== 'active') return;
+    const startedAt = revision.current;
     const res = await getMeetup(id);
-    if (!res.ok || !res.data) return;
-    setMeetup((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        counts:         res.data!.counts,
-        myRsvp:         res.data!.myRsvp ?? prev.myRsvp, canManage: res.data!.canManage, canCancel: res.data!.canCancel,
-        timeOptions:    res.data!.timeOptions ?? prev.timeOptions,
-        goingAttendees: res.data!.goingAttendees ?? prev.goingAttendees,
-        totalGoing:     res.data!.totalGoing ?? prev.totalGoing,
-      };
-    });
+    if (!res.ok || !res.data || revision.current !== startedAt) return;
+    const fresh = res.data;
+    revision.current += 1;
+    // The whole answer: rights without the text they apply to would open the edit form on old values.
+    setMeetup((prev) => prev ? fresh : prev);
   }, [id]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -356,6 +376,7 @@ export default function MeetupScreen() {
     if (!id || actioning) return;
     setActioning(`rsvp_${status}`);
     const res = await rsvpMeetup(id, status);
+    revision.current += 1;
     // census-trust §31 (TV-5b): every age refusal the server sends is NAMED —
     // including `not_verified_adult`, the verified-minor refusal, which used to
     // reach this screen only as an unlabelled "Cannot join" alert.
@@ -384,6 +405,7 @@ export default function MeetupScreen() {
     if (!id || actioning) return;
     setActioning(`vote_${optionId}_${vote}`);
     const res = await voteTimeOption(id, optionId, vote);
+    revision.current += 1;
     if (res.ok && res.data) {
       setMeetup((prev) => {
         if (!prev) return prev;
@@ -443,7 +465,7 @@ export default function MeetupScreen() {
       type:          'meetup',
       title:         meetup.title,
       locationName:  meetup.locationName ?? undefined,
-      confirmedTime: meetup.startsAt ?? undefined,
+      confirmedTime: meetupWallTime(meetup.startsAt) ?? undefined,
     });
   }
 
@@ -503,7 +525,7 @@ export default function MeetupScreen() {
             accessibilityLabel="Save"
             accessibilityState={{ busy: Boolean(actioning === 'edit') }}
             style={[s.editSaveBtn, actioning === 'edit' && { opacity: 0.6 }]}
-            onPress={handleSaveEdit}
+            onPress={() => handleSaveEdit()}
             disabled={actioning === 'edit'}
           >
             {actioning === 'edit'

@@ -90,15 +90,17 @@ before(async () => {
   app.use(express.json());
   app.use((req: any, _res, next) => { req.log = { error: (_o: unknown, m: string) => { logged.push(m); }, warn() {}, info() {}, debug() {} }; next(); });
   app.use((await import("../routes/friends.js")).default);
+  app.use((await import("../routes/requests.js")).default);
+  app.use((await import("../routes/messaging.js")).default);
   await new Promise<void>((done) => { server = app.listen(0, "127.0.0.1", () => done()); });
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });
 after(() => { server.close(); _clearTestClient(); _setTestServiceClient(null); });
 
-async function call(w: World, method: string, path: string) {
+async function call(w: World, method: string, path: string, body?: Row) {
   _setTestClient(w.sc, true); _setTestServiceClient(w.sc);
   logged.length = 0;
-  const r = await fetch(`${base}${path}`, { method, headers: { authorization: "Bearer t" } });
+  const r = await fetch(`${base}${path}`, { method, headers: { authorization: "Bearer t", "content-type": "application/json" }, body: body && JSON.stringify(body) });
   return { status: r.status, body: await r.json() as any };
 }
 const remove = (w: World) => call(w, "DELETE", `/circles/${OWNER}/members/${BEN}`);
@@ -125,6 +127,12 @@ describe("DELETE /circles/:circleOwnerId/members/:memberId and the chat", () => 
     assert.equal(typeof w.chat()[BEN], "string");
     assert.deepEqual([w.chat()[OWNER], w.chat()[CAM], w.circle()], [null, LEFT, [CAM]], "who left the chat themselves is not brought back");
     assert.deepEqual(logged, []);
+  });
+
+  it("ends the invitation, closes the row, ends the membership and looks at the row again, in this order", async () => {
+    const order: string[] = []; // circleChatClosedRows.test.ts tries this order against a running sync
+    assert.equal((await remove(world({ before: (op) => { if (op.kind !== "select") order.push(`${op.table}:${op.kind}`); } }))).status, 200);
+    assert.deepEqual(order, ["circle_invites:update", "message_thread_members:update", "circle_memberships:delete", "message_thread_members:update"]);
   });
 
   it("an earlier exit of the removed member keeps its time, and a circle without a chat is no obstacle", async () => {
@@ -162,10 +170,10 @@ describe("DELETE /circles/:circleOwnerId/members/:memberId and the chat", () => 
   });
 });
 
-describe("POST /circle-invites/:inviteId/accept and the chat", () => {
+for (const path of [`/circle-invites/${INVITE}/accept`, `/me/requests/circle_invite/${INVITE}/accept`]) describe(`POST ${path.replace(INVITE, ":id")} and the chat`, () => {
   const accept = async (w: World) => {
     w.as(DAN);
-    const r = await call(w, "POST", `/circle-invites/${INVITE}/accept`);
+    const r = await call(w, "POST", path);
     await new Promise((done) => setTimeout(done, 20)); // the sync is not awaited
     return r.status;
   };
@@ -173,10 +181,34 @@ describe("POST /circle-invites/:inviteId/accept and the chat", () => {
     const w = world();
     assert.equal(await accept(w), 200);
     assert.deepEqual([w.chat()[DAN], logged], [null, []]);
+    assert.equal(w.chat()[CAM], LEFT, "who left the chat stays out of it when somebody else accepts");
+  });
+  it("a member who was removed, invited again and accepts is in the chat again", async () => {
+    const w = world();
+    assert.equal((await remove(w)).status, 200);
+    w.seat(BEN).left_at = LEFT; // the removal was some time ago
+    const invited = await call(w, "POST", "/circle-invites", { recipientId: BEN });
+    assert.deepEqual([invited.status, invited.body.reactivated, w.chat()[BEN]], [200, true, LEFT]);
+    w.as(BEN);
+    assert.equal((await call(w, "POST", path.replace(INVITE, invited.body.inviteId))).status, 200);
+    await new Promise((done) => setTimeout(done, 20));
+    assert.deepEqual([w.chat()[BEN], w.chat()[CAM], logged], [null, LEFT, []]);
+    assert.ok(w.seat(BEN).joined_at > LEFT, "a new interval starts");
   });
   it("a sync that answers null is logged, not lost", async () => {
     const w = world({ fail: (op) => op.table === "message_threads" });
     assert.equal(await accept(w), 200);
     assert.deepEqual(logged, ["syncCircleChatMembers failed"]);
+  });
+});
+
+describe("GET /circles/:circleOwnerId/chat as the app reaches it (routes/messaging.ts)", () => {
+  it("who left may come back by opening the chat; anybody else opening it brings nobody back", async () => {
+    const w = world();
+    assert.equal((await call(w, "GET", `/circles/${OWNER}/chat`)).status, 200);
+    assert.equal(w.chat()[CAM], LEFT);
+    w.as(CAM);
+    assert.equal((await call(w, "GET", `/circles/${OWNER}/chat`)).status, 200);
+    assert.deepEqual([w.chat()[CAM], w.seat(CAM).joined_at > LEFT], [null, true]);
   });
 });
