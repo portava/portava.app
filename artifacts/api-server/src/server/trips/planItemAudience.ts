@@ -20,7 +20,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { isAbsentTableError } from "../../lib/absentTableError.js";
+import { isAbsentTableError } from "../../lib/absentTableError.js"; import { isExcluded, readBlockExclusions } from "../../lib/exclusionSet.js";
 import { gemItemClosedTo, gemsUndecided, planItemVisibility, redactWithheldPlanItem, WITHHELD_PLAN_TITLE, type PlanItemAccess } from "../../domain/trips/policies/privateAnchorAccess.js"; import { mayCopyGem } from "../../services/hiddenGems/gemPlanItems.js";
 import {
   planScopeChangeRefusal, privacyScopeRefusal, PLAN_AUDIENCE_AUTHOR_ONLY_REASON, type TripPlanPrivacyScope,
@@ -132,7 +132,7 @@ export async function replacePlanItemAudience(sc: SupabaseClient, planItemId: st
 
 export type ScopeGate =
   | { ok: true; memberIds: string[] | null }
-  | { ok: false; status: 422 | 503; body: Record<string, unknown> };
+  | { ok: false; status: 403 | 422 | 503; body: Record<string, unknown> };
 
 /**
  * The write door's decision for a plan that will carry `scope` after this write (census-trips §96).
@@ -141,7 +141,7 @@ export type ScopeGate =
  *   - the store absent (3727 unapplied) → §90's 422 TRIP_PRIVACY_SCOPE_NOT_ENFORCED, unchanged; unread → 503;
  *   - `memberIds` absent while `required` (the scope is being ENTERED) → 422: entering the scope without naming
  *     anyone would promise a sharing that does not exist;
- *   - otherwise the list must pass checkAudience.
+ *   - otherwise the list must pass checkAudience, and choose nobody anew across a block (`itemId`: the plan it replaces the list of).
  */
 export async function selectedScopeGate(
   sc: SupabaseClient,
@@ -150,7 +150,7 @@ export async function selectedScopeGate(
   authorId: string,
   required: boolean,
   readAccepted: () => Promise<Set<string> | null>,
-  refusalBody: (store: SelectionStore) => Record<string, unknown> | null,
+  refusalBody: (store: SelectionStore) => Record<string, unknown> | null, itemId?: string,
 ): Promise<ScopeGate> {
   if (scope !== "selected_participants") {
     if (memberIds !== undefined) {
@@ -170,7 +170,7 @@ export async function selectedScopeGate(
   }
   const checked = checkAudience(authorId, memberIds, await readAccepted());
   if (!checked.ok) return { ok: false, status: checked.status, body: { error: checked.status === 503 ? "degraded_unavailable" : "invalid_payload", reason: checked.reason, message: checked.message } };
-  return { ok: true, memberIds: checked.memberIds };
+  return (await newChoiceRefusal(sc, authorId, checked.memberIds, itemId)) ?? { ok: true, memberIds: checked.memberIds };
 }
 
 // ── The PATCH door's halves, here so routes/trips.ts keeps its cited lines (census-trips §96) ──────────────────
@@ -203,7 +203,7 @@ export async function decidePlanPatchScope(
   const nextScope = a.privacyScope ?? currentScope;
   const entering = nextScope === "selected_participants" && currentScope !== "selected_participants";
   const named = a.privacyScope;
-  const gate = await selectedScopeGate(sc, nextScope, a.selectedMemberIds, a.actorId, entering && isAuthor, readAccepted, (store) => (named === undefined ? null : privacyScopeRefusal(named, store)));
+  const gate = await selectedScopeGate(sc, nextScope, a.selectedMemberIds, a.actorId, entering && isAuthor, readAccepted, (store) => (named === undefined ? null : privacyScopeRefusal(named, store)), a.itemId);
   if (!gate.ok) return gate;
   return { ok: true, memberIds: gate.memberIds, isAuthor };
 }
@@ -311,4 +311,40 @@ function isHeldSlot(stored: Record<string, unknown>, dbPatch: Record<string, unk
 /** The selection of a plan just CREATED as selected_participants; the 503 body when it failed (the plan stays its author's alone). */
 export async function writeCreatedAudience(sc: SupabaseClient, row: Record<string, unknown> | null, authorId: string, memberIds: string[] | null, log?: { error?: (o: unknown, m: string) => void }): Promise<Record<string, unknown> | null> {
   return finishAudienceWrite(sc, String(row?.id ?? ""), authorId, memberIds, row, log);
+}
+
+// ── Blocks ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The selections that count for `viewerId`: a plan's author and the person chosen see nothing of each other's while
+ * there is a block between them, in either direction. The stored choice stays, so it counts again after the block.
+ * `null`: the authors or the blocks could not be read, and no choice counts.
+ */
+export async function selectionsAcrossNoBlock(sc: SupabaseClient, viewerId: string, itemIds: ReadonlySet<string>): Promise<Set<string> | null> {
+  const ids = [...itemIds], authorOf = new Map<string, string | null>();
+  try {
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data, error } = await sc.from("trip_plan_items").select("id, creator_id").in("id", ids.slice(i, i + 100));
+      if (error || !Array.isArray(data)) return null;
+      for (const row of data as Array<{ id: string; creator_id: string | null }>) authorOf.set(row.id, row.creator_id);
+    }
+  } catch {
+    return null;
+  }
+  const authors = [...new Set([...authorOf.values()].filter((id): id is string => typeof id === "string"))];
+  const blocks = await readBlockExclusions(sc, viewerId, { among: authors });
+  return blocks.ok ? new Set(ids.filter((id) => authorOf.has(id) && !isExcluded(blocks, authorOf.get(id)))) : null;
+}
+
+/** Nobody is chosen anew across a block, or while the blocks cannot be read. Keeping somebody chosen before, and taking somebody off, asks nothing about blocks. */
+async function newChoiceRefusal(sc: SupabaseClient, authorId: string, memberIds: readonly string[], itemId?: string): Promise<Extract<ScopeGate, { ok: false }> | null> {
+  const unread = { ok: false, status: 503, body: { error: "degraded_unavailable", reason: "TRIP_PLAN_AUDIENCE_UNCHECKABLE", message: "We could not check who you can share this plan with right now. Please try again shortly." } } as const;
+  const before = itemId ? await readPlanItemAudience(sc, itemId) : [];
+  if (before === null) return unread;
+  const added = memberIds.filter((id) => !before.includes(id));
+  if (added.length === 0) return null;
+  const blocks = await readBlockExclusions(sc, authorId, { among: added });
+  if (!blocks.ok) return unread;
+  if (!added.some((id) => isExcluded(blocks, id))) return null;
+  return { ok: false, status: 403, body: { error: "forbidden", reason: "TRIP_PLAN_AUDIENCE_NOT_ALLOWED", message: "You can't share this plan with one of the people you chose." } };
 }

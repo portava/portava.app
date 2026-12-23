@@ -398,7 +398,8 @@ describe("a person's identity across a block, in what a trip answers", () => {
       (b, id) => { const j = b[0].joiners.find((u: any) => u.id === id); return { handle: j.handle, name: j.name, photo: j.avatarUrl, removed: j.removed }; },
       (id) => ({ handle: `u${id.slice(0, 4)}`, name: `D ${id.slice(0, 4)}`, photo: `p/${id}`, removed: false }), () => ({ handle: null, name: null, photo: null, removed: false })],
     ["the arrivals", "carl", BOB, ALICE, `/api/trips/${TRIP}/arrival-board`,
-      (b, id) => ({ handle: b.board.find((u: any) => u.userId === id).handle }), (id) => ({ handle: `h${id.slice(0, 4)}` }), () => ({ handle: null })],
+      (b, id) => { const m = b.board.find((u: any) => u.userId === id); return { handle: m.handle, flight: m.arrival?.label ?? null, when: Boolean(m.arrival?.time) }; },
+      (id) => ({ handle: `h${id.slice(0, 4)}`, flight: `${id.slice(0, 4)} to Da Nang, SQ 173`, when: true }), () => ({ handle: null, flight: null, when: false })],
     ["who joined a route", "carl", BOB, ALICE, `/api/route-plans/${PLAN}/members`,
       (b, id) => { const m = b.members.find((u: any) => u.userId === id); return { name: m.displayName, photo: m.avatarUrl }; },
       (id) => ({ name: `D ${id.slice(0, 4)}`, photo: `p/${id}` }), () => ({ name: "Traveler", photo: null })],
@@ -419,6 +420,7 @@ describe("a person's identity across a block, in what a trip answers", () => {
       route_plan_members: [ALICE, BOB, CARL].map((user_id) => ({ route_plan_id: PLAN, user_id, joined_at: "2026-10-01T00:00:00Z" })),
       feature_flags: [{ flag: "plan_geofence_enabled", enabled: true }],
       plan_geofences: [{ id: "g", trip_id: TRIP, check_in_radius_m: 100 }],
+      trip_reservations: [ALICE, BOB].map((user_id) => ({ id: `f${user_id.slice(1)}`, trip_id: TRIP, user_id, creator_id: user_id, type: "flight", title: `${user_id.slice(0, 4)} to Da Nang, SQ 173`, starts_at: "2026-10-05T10:00:00Z", ends_at: "2026-10-05T14:20:00Z", status: "confirmed" })),
     });
   }
   const id = { alice: ALICE, carl: CARL };
@@ -446,6 +448,20 @@ describe("a person's identity across a block, in what a trip answers", () => {
       });
     });
   }
+
+  it("an arrival left out across a block is not called a missing booking", async () => {
+    const note = async (over: Partial<State>, down: string[] = []) => {
+      let said: unknown;
+      await withServer(Object.assign(crew(), over), new Set(down), async (port) => { said = (await call(port, "GET", `/api/trips/${TRIP}/arrival-board`, "carl")).body.note; });
+      return said;
+    };
+    const flights = crew().trip_reservations, carls = { ...flights[0], id: "f-carl", user_id: CARL, creator_id: CARL };
+    const blocks = [{ blocker_id: BOB, blocked_id: CARL }];
+    assert.equal(await note({ blocks, trip_reservations: [...flights, carls] }), null, "everybody he may see has a flight");
+    assert.equal(await note({ trip_reservations: [...flights, carls] }, ["blocks:list"]), null, "nobody else can be checked");
+    assert.match(String(await note({ blocks })), /^Add flight reservations/, "his own is missing");
+    assert.match(String(await note({ blocks, trip_reservations: [flights[1], carls] })), /^Add flight reservations/, "and so is one he would see");
+  });
 
   it("a route still names the caller when blocks cannot be read", async () => {
     await withServer(crew(), new Set(["blocks:list"]), async (port) => {

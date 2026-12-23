@@ -209,6 +209,7 @@ describe("public anchor grant loaders validate the entire SDK payload", () => {
   it("keeps selected audience independent of the disabled anchor-sharing flag", async () => {
     const store = fixture();
     store.feature_flags.push({ flag: "trip_plan_selected_participants_enabled", enabled: true });
+    store.trip_plan_items = [plan(500)];
     store.trip_plan_item_audience = [{ trip_id: TRIP, plan_item_id: ANCHOR, member_id: VIEWER }];
     const { client, requests } = clientFor(store);
     const access = await planItemAccessFor(client, TRIP, VIEWER);

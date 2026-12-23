@@ -11030,8 +11030,8 @@ plan or take over `creator_id`.
   — a selection admits only to a live `selected_participants` plan; `private` and unknown scopes stay the author's.
   The one loader reads the selection beside the grants
   (`artifacts/api-server/src/server/trips/privateAnchorShares.ts:96#readSelectedPlanItemIds(sc, tripId, viewerId)]`),
-  valid only while the viewer is accepted crew
-  (`artifacts/api-server/src/server/trips/privateAnchorShares.ts:102#return accepted.has(viewerId) ? { ...anchor, selected: selectedRaw } : anchor;`);
+  valid only while the viewer is accepted crew and no block stands between them and the plan's author, either way
+  (`artifacts/api-server/src/server/trips/privateAnchorShares.ts:102#if (!accepted.has(viewerId)) return anchor; const selected = await selectionsAcrossNoBlock(`);
   a failed read admits through no selection and is named (`selectionUnread`), without touching the grants. Being
   selected for a PLAN is not a grant of its private PLACE (OD-TRIP-3): that stays the anchor rule's.
 - **Behind a switch, OFF:** `trip_plan_selected_participants_enabled`, seeded FALSE by 3727 and OFF in the beta

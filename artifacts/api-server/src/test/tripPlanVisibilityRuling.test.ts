@@ -147,6 +147,11 @@ interface State {
   failAudienceRead?: boolean;
   failFlagRead?: boolean;
   failRpc?: boolean;
+  blocks?: any[];
+  failBlockRead?: boolean;
+  failItemRead?: boolean;
+  /** Only the read of this column of the audience fails: the store itself answers. */
+  failAudienceReadOf?: string;
   rpcCalls: any[];
 }
 
@@ -173,14 +178,15 @@ function makeFakeClient(state: State) {
   function from(table: string) {
     const filters: Array<(r: any) => boolean> = [];
     let op: "select" | "insert" | "update" | "delete" = "select";
-    let payload: any = null;
+    let payload: any = null, columns = "";
     const rows = (): any[] => (state as any)[table] ?? [];
     async function resolve(one: boolean) {
       if (table === "feature_flags" && state.failFlagRead) return { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
       if (table === "trip_plan_item_audience") {
         if (!state.trip_plan_item_audience) return { data: null, error: { code: "PGRST205", message: "Could not find the table 'public.trip_plan_item_audience' in the schema cache" } };
-        if (state.failAudienceRead) return { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
+        if (state.failAudienceRead || (state.failAudienceReadOf !== undefined && columns === state.failAudienceReadOf)) return { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
       }
+      if ((table === "blocks" && state.failBlockRead) || (table === "trip_plan_items" && state.failItemRead)) return { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
       const m = rows().filter((r) => filters.every((f) => f(r)));
       if (op === "select") return { data: one ? (m[0] ?? null) : m, error: null };
       if (op === "insert") {
@@ -203,7 +209,7 @@ function makeFakeClient(state: State) {
       return { data: null, error: null };
     }
     const b: any = {
-      select() { return b; },
+      select(c = "") { columns = c; return b; },
       insert(p: any) { op = "insert"; payload = p; return b; },
       update(p: any) { op = "update"; payload = p; return b; },
       delete() { op = "delete"; return b; },
@@ -268,14 +274,14 @@ const audienceOf = (s: State) => (s.trip_plan_item_audience ?? []).map((a) => a.
 
 describe("L. planItemAccessFor reads the selection", () => {
   it("L1. the viewer's selections on this trip, while they are accepted crew", async () => {
-    const s = baseState();
-    s.trip_plan_item_audience = [{ plan_item_id: ITEM, trip_id: TRIP, member_id: BEN, added_by: ANA }];
+    const s = baseState(); s.trip_plan_items = [plan({ privacy_scope: "selected_participants" })];
+    s.trip_plan_item_audience = [ITEM, "66666666-0000-0000-0000-0000000000ff"].map((plan_item_id) => ({ plan_item_id, trip_id: TRIP, member_id: BEN, added_by: ANA }));
     const a = await planItemAccessFor(makeFakeClient(s) as any, TRIP, BEN);
     assert.deepEqual([...(a.selected ?? [])], [ITEM]);
     assert.equal(a.selectionUnread, undefined);
   });
   it("L2. a selection of someone who LEFT the trip admits nothing", async () => {
-    const s = baseState();
+    const s = baseState(); s.trip_plan_items = [plan({ privacy_scope: "selected_participants" })];
     s.trip_plan_item_audience = [{ plan_item_id: ITEM, trip_id: TRIP, member_id: BEN, added_by: ANA }];
     s.trip_members.find((m) => m.user_id === BEN)!.status = "left";
     const a = await planItemAccessFor(makeFakeClient(s) as any, TRIP, BEN);
@@ -289,6 +295,29 @@ describe("L. planItemAccessFor reads the selection", () => {
     assert.equal(a.selected?.size ?? 0, 0);
     assert.match(String(a.selectionUnread), /could not be read/);
     assert.equal(planScopeAdmitsViewer(a, plan({ privacy_scope: "selected_participants" })), false);
+  });
+  for (const [name, block] of [["the author blocked them", { blocker_id: ANA, blocked_id: BEN }], ["they blocked the author", { blocker_id: BEN, blocked_id: ANA }]] as const) {
+    it(`L5. a choice does not count while there is a block: ${name}. Afterwards it does again, and a third person's never stopped`, async () => {
+      const s = baseState(), other = "66666666-0000-0000-0000-000000000065";
+      s.trip_plan_items = [plan({ privacy_scope: "selected_participants" }), plan({ id: other, creator_id: CLEO, privacy_scope: "selected_participants" })];
+      s.trip_plan_item_audience = [ITEM, other].map((plan_item_id) => ({ plan_item_id, trip_id: TRIP, member_id: BEN }));
+      s.blocks = [block];
+      const during = await planItemAccessFor(makeFakeClient(s) as any, TRIP, BEN);
+      assert.deepEqual([[...(during.selected ?? [])], during.selectionUnread], [[other], undefined]);
+      assert.deepEqual(withholdPrivatePlanItems(s.trip_plan_items, during).map((r) => r.id), [other]);
+      s.blocks = [];
+      assert.deepEqual([...((await planItemAccessFor(makeFakeClient(s) as any, TRIP, BEN)).selected ?? [])], [ITEM, other]);
+      assert.equal(s.trip_plan_item_audience.length, 2, "the stored choice was never touched");
+    });
+  }
+  for (const down of ["failBlockRead", "failItemRead"] as const) it(`L6. no choice counts, and the answer says so, when it cannot be checked (${down})`, async () => {
+    const s = baseState();
+    s.trip_plan_items = [plan({ privacy_scope: "selected_participants" })];
+    s.trip_plan_item_audience = [{ plan_item_id: ITEM, trip_id: TRIP, member_id: BEN }];
+    s[down] = true;
+    const a = await planItemAccessFor(makeFakeClient(s) as any, TRIP, BEN);
+    assert.equal(a.selected?.size, 0);
+    assert.match(String(a.selectionUnread), /could not be read/);
   });
   it("L4. 3727 not applied: no selection exists, exactly", async () => {
     const s = baseState(); delete s.trip_plan_item_audience;
@@ -457,6 +486,42 @@ describe("W. selected_participants is stored WITH its selection", () => {
     const r = await withServer(s, (call) => call(ANA, "PATCH", `/trips/${TRIP}/plan/items/${ITEM}`, { privacyScope: "private" }));
     assert.equal(r.status, 200);
     assert.deepEqual(audienceOf(s), []);
+  });
+
+  const chosen = (over: Partial<State> = {}): State => Object.assign(baseState(), { trip_plan_items: [plan({ privacy_scope: "selected_participants" })], trip_plan_item_audience: [{ plan_item_id: ITEM, trip_id: TRIP, member_id: BEN, added_by: ANA }] }, over);
+  const patch = (s: State, body: unknown) => withServer(s, (call) => call(ANA, "PATCH", `/trips/${TRIP}/plan/items/${ITEM}`, body));
+  for (const [name, block] of [["she blocked them", { blocker_id: ANA, blocked_id: BEN }], ["they blocked her", { blocker_id: BEN, blocked_id: ANA }]] as const) {
+    it(`W11. nobody is chosen anew across a block (${name}): not in a new plan, not when the plan is narrowed to chosen people, not later`, async () => {
+      const created = baseState(); created.blocks = [block];
+      const a = await withServer(created, (call) => call(ANA, "POST", `/trips/${TRIP}/plan/items`, { ...CREATE, privacyScope: "selected_participants", selectedMemberIds: [BEN, CLEO] }));
+      assert.deepEqual([a.status, a.body.reason, created.trip_plan_items.length, created.rpcCalls.length], [403, "TRIP_PLAN_AUDIENCE_NOT_ALLOWED", 0, 0]);
+      const entering = baseState(); entering.blocks = [block]; entering.trip_plan_items = [plan()];
+      const b = await patch(entering, { privacyScope: "selected_participants", selectedMemberIds: [BEN] });
+      assert.deepEqual([b.status, entering.trip_plan_items[0].privacy_scope, audienceOf(entering)], [403, "crew", []]);
+      const later = chosen({ blocks: [block], trip_plan_item_audience: [{ plan_item_id: ITEM, trip_id: TRIP, member_id: CLEO, added_by: ANA }] });
+      const c = await patch(later, { selectedMemberIds: [BEN, CLEO] });
+      assert.deepEqual([c.status, audienceOf(later)], [403, [CLEO]]);
+      const control = await patch(chosen({ blocks: [block], trip_plan_item_audience: [] }), { selectedMemberIds: [CLEO] });
+      assert.equal(control.status, 200, "somebody without a block can be chosen");
+    });
+    it(`W12. who was chosen before the block can stay on the list or be taken off (${name})`, async () => {
+      const s = chosen({ blocks: [block] });
+      assert.deepEqual([(await patch(s, { selectedMemberIds: [BEN, CLEO] })).status, audienceOf(s)], [200, [BEN, CLEO]]);
+      assert.deepEqual([(await patch(s, { selectedMemberIds: [CLEO] })).status, audienceOf(s)], [200, [CLEO]]);
+      assert.equal((await patch(s, { selectedMemberIds: [BEN, CLEO] })).status, 403, "and choosing them again is a new choice");
+    });
+  }
+  it("W13. while the blocks cannot be read nobody is chosen anew, and somebody can still be taken off", async () => {
+    const created = baseState(); created.failBlockRead = true;
+    const a = await withServer(created, (call) => call(ANA, "POST", `/trips/${TRIP}/plan/items`, { ...CREATE, privacyScope: "selected_participants", selectedMemberIds: [BEN] }));
+    assert.deepEqual([a.status, a.body.reason, created.trip_plan_items.length], [503, "TRIP_PLAN_AUDIENCE_UNCHECKABLE", 0]);
+    const s = chosen({ failBlockRead: true, trip_plan_item_audience: [BEN, CLEO].map((member_id) => ({ plan_item_id: ITEM, trip_id: TRIP, member_id, added_by: ANA })) });
+    assert.equal((await patch(s, { selectedMemberIds: [CLEO] })).status, 200);
+    assert.deepEqual([(await patch(s, { selectedMemberIds: [BEN, CLEO] })).status, audienceOf(s)], [503, [CLEO]]);
+  });
+  it("W14. the list she chose before cannot be read: 503, and nothing is written", async () => {
+    const s = chosen({ failAudienceReadOf: "member_id" });
+    assert.deepEqual([(await patch(s, { selectedMemberIds: [CLEO] })).status, s.rpcCalls.length], [503, 0]);
   });
 });
 

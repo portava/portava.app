@@ -28,7 +28,7 @@ import {
   anchorsVisibleTo, ownerOnlyAccess, canSeePlanItemLocation, gemItemClosedTo, gemsUndecided, withholdDecidedPlanItems, planScopeAdmitsCrew, type AnchorGrantRead, type PlanItemAccess, type PlanRowLike,
 } from "../../domain/trips/policies/privateAnchorAccess.js";
 import { ok, unread, type Layer, type MapPoint } from "../../domain/trips/projections/TripMapProjection.js";
-import { readSelectedPlanItemIds } from "./planItemAudience.js"; import { closedGemCopies, closedGemPlanItems, mayCopyGem, storedCopyIds } from "../../services/hiddenGems/gemPlanItems.js";
+import { readSelectedPlanItemIds, selectionsAcrossNoBlock } from "./planItemAudience.js"; import { closedGemCopies, closedGemPlanItems, mayCopyGem, storedCopyIds } from "../../services/hiddenGems/gemPlanItems.js";
 
 export const ANCHOR_SHARING_FLAG = "trip_private_anchor_sharing_enabled";
 
@@ -99,7 +99,7 @@ export async function planItemAccessFor(sc: SupabaseClient, tripId: string, view
   // A selection is valid only while the viewer is accepted crew (3727's trigger also deletes it when they leave).
   const accepted = await readAcceptedTripMembers(sc, tripId);
   if (!accepted) return { ...anchor, selected: new Set(), selectionUnread: "trip membership could not be read" };
-  return accepted.has(viewerId) ? { ...anchor, selected: selectedRaw } : anchor;
+  if (!accepted.has(viewerId)) return anchor; const selected = await selectionsAcrossNoBlock(sc, viewerId, selectedRaw); return selected ? { ...anchor, selected } : { ...anchor, selected: new Set(), selectionUnread: "blocks could not be read" };
 }
 
 async function anchorAccessFor(sc: SupabaseClient, tripId: string, viewerId: string): Promise<PlanItemAccess> {

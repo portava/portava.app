@@ -445,6 +445,7 @@ router.get("/trips/:tripId/arrival-board", asyncHandler(async (req, res) => {
   ).filter((r) => String((r as any).type ?? "") === "flight");
 
   const board = memberIds.map((uid) => {
+    if (across.withhold(uid)) return { userId: uid, handle: null, arrival: null }; // nor when and with which flight they come
     const own = flights.filter(
       (r) => (r as any).user_id === uid || (r as any).creator_id === uid,
     );
@@ -467,7 +468,7 @@ router.get("/trips/:tripId/arrival-board", asyncHandler(async (req, res) => {
   });
 
   // Honest note when the board is sparse instead of pretending it's complete.
-  const sparse = board.length === 0 || board.some((b) => b.arrival === null);
+  const sparse = board.length === 0 || board.some((b) => b.arrival === null && !across.withhold(b.userId)); // an arrival left out across a block is not a missing booking
 
   res.json({
     tripId,
