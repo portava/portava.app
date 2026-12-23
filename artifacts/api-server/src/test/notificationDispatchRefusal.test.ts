@@ -20,7 +20,7 @@ type Row = Record<string, unknown>;
  * Reads answer empty unless the table is listed in `fail`; attempts are kept, and their writes can be made to fail or
  * to lose the reply; the claim can be deleted; every call is logged in order.
  */
-function fake(opts: { ghost?: boolean; fail?: string[]; record?: "fails" | "stored-reply-lost"; start?: "no-answer" | "started"; attempts?: Row[]; rowsOf?: Record<string, Row[]> } = {}) {
+function fake(opts: { fail?: string[]; record?: "fails" | "stored-reply-lost"; start?: "no-answer" | "started"; attempts?: Row[]; rowsOf?: Record<string, Row[]> } = {}) {
   const log: string[] = [];
   const claim: Row & { gone?: boolean } = { id: CLAIM.id, claim_nonce: CLAIM.nonce, status: "processing", user_id: USER, notification_id: NOTICE, payload: { early: "true" } };
   const attempts: Row[] = [...(opts.attempts ?? [])];
@@ -29,7 +29,6 @@ function fake(opts: { ghost?: boolean; fail?: string[]; record?: "fails" | "stor
     const answer = () => {
       log.push(`${verb} ${table}`);
       if (opts.fail?.includes(table)) return { data: null, error: { message: "unreadable", code: "XX000" } };
-      if (opts.ghost && table === "location_preferences") return { data: [{ location_mode: "ghost" }], error: null };
       if (table === "notification_delivery_attempts") {
         if (verb === "insert") { if (opts.record === "fails") return { data: null, error: { message: "write failed", code: "XX000" } };
           if (opts.record === "stored-reply-lost") { attempts.push({ id: `a-${attempts.length + 1}`, ...row }); return { data: null, error: { message: "socket hang up" } }; }
@@ -143,7 +142,7 @@ describe("the producer's answer when no notification was stored", () => {
     for (const ghost of [true, false]) it(`${path} returns ${ghost ? "a final refusal for Ghost Mode" : "a retryable failure for unreadable privacy"}`, async () => {
       const { default: router } = await import("../routes/notifications.js");
       const { _setTestServiceClient } = await import("../lib/supabase.js");
-      const f = fake(ghost ? { ghost } : { fail: ["location_preferences"] });
+      const f = fake(ghost ? { rowsOf: { location_preferences: [{ location_mode: "off" }] } } : { fail: ["location_preferences"] });
       const original = process.env.INTERNAL_API_SECRET;
       const synthetic = "synthetic-notification-test";
       try {
@@ -152,8 +151,8 @@ describe("the producer's answer when no notification was stored", () => {
         const result = await new Promise<{ status: number; body: unknown }>((resolve, reject) => {
           let status = 200;
           const req = { method: "POST", url: path, headers: { "x-internal-secret": synthetic },
-            body: { userId: USER, senderId: SENDER, eventType: "safe_return.missed",
-              category: "safe_return", priority: "urgent", title: "Missed check-in", body: "Open the app" } };
+            body: { userId: USER, senderId: SENDER, eventType: ghost ? "telegraph.location" : "safe_return.missed",
+              category: ghost ? "location" : "safe_return", priority: ghost ? "important" : "urgent", title: ghost ? "Location" : "Missed check-in", body: "Open the app" } };
           const res = { status(n: number) { status = n; return this; }, json(body: unknown) { resolve({ status, body }); } };
           router(req as never, res as never, error => reject(error ?? Error("unmatched notification route")));
         });
@@ -172,29 +171,44 @@ describe("the producer's answer when no notification was stored", () => {
 });
 
 describe("a worker's refusal while it carries out a started handoff (N23), through resumePush", () => {
-  // The database does not allow the value today (README, N34); the rule is pinned for when a readable setting can hide a sender.
-  const hidden = { ghost: true };
+  // N34 (owner, 2026-12-22): a sender is hidden by the invisible-mode rule, here "location off". It applies to location
+  // notices; a Safe Return notice is held only by an unreadable read (the last test of this block).
+  const hidden = { rowsOf: { location_preferences: [{ location_mode: "off" }] } };
+  const located = { category: "location", eventType: "telegraph.location", priority: "important", sourceType: null } as Partial<NotificationRow>;
 
   it("the refusal cannot be stored: thrown, and the claim stays for the next look", async () => {
     const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
     const f = fake({ ...hidden, record: "fails" });
-    await assert.rejects(new NotificationRouter(f.db).resumePush(notice({}), CLAIM, { senderId: SENDER }), /could not be recorded/); // the named refusal, not a fault of the stand-in
+    await assert.rejects(new NotificationRouter(f.db).resumePush(notice(located), CLAIM, { senderId: SENDER }), /could not be recorded/); // the named refusal, not a fault of the stand-in
     assert.deepEqual([f.claim.gone ?? false, f.attempts.length], [false, 0], f.log.join(" | "));
   });
 
   it("the refusal is stored: the claim ends, and nothing is sent", async () => {
     const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
     const f = fake(hidden);
-    await new NotificationRouter(f.db).resumePush(notice({}), CLAIM, { senderId: SENDER });
+    await new NotificationRouter(f.db).resumePush(notice(located), CLAIM, { senderId: SENDER });
     assert.deepEqual([f.claim.gone, f.attempts.map((a) => a.status)], [true, ["suppressed"]], f.log.join(" | "));
+  });
+
+  it("N34: a Safe Return notice about a hidden sender is not refused, and the unstorable value 'ghost' hides nobody", async () => {
+    const { NotificationPrivacyGuard } = await import("../services/notifications/NotificationPrivacyGuard.js");
+    const ask = (rows: Row[], category: string) => new NotificationPrivacyGuard(fake({ rowsOf: { location_preferences: rows } }).db)
+      .sanitise("t", "b", { recipientId: USER, senderId: SENDER, category, eventType: category === "location" ? "telegraph.location" : "safe_return.missed" });
+    assert.equal((await ask([{ location_mode: "off" }], "safe_return")).blocked, false);
+    assert.equal((await ask([{ location_mode: "ghost" }], "location")).blocked, false);
+    for (const row of [{ location_mode: "off" }, { location_mode: "city", sharing_paused: true }, { location_mode: "city", discovery_visibility: "nobody" }]) {
+      const out = await ask([row], "location");
+      assert.deepEqual([out.blocked, out.blockReason, out.unreadable ?? false], [true, "ghost_mode", false], JSON.stringify(row));
+    }
+    assert.equal((await ask([], "location")).blocked, false, "no row is the default, which shares");
   });
 });
 
 describe("follow-ups to the review of ec99d466e", () => {
   it("N32: a refusal that was stored with its reply lost counts as stored: the worker's claim ends, and it is written once", async () => {
     const { NotificationRouter } = await import("../services/notifications/NotificationRouter.js");
-    const f = fake({ rowsOf: { location_preferences: [{ location_mode: "ghost" }] }, record: "stored-reply-lost" });
-    await new NotificationRouter(f.db).resumePush(notice({}), CLAIM, { senderId: SENDER });
+    const f = fake({ rowsOf: { location_preferences: [{ location_mode: "off" }] }, record: "stored-reply-lost" });
+    await new NotificationRouter(f.db).resumePush(notice({ category: "location", eventType: "telegraph.location", priority: "important", sourceType: null }), CLAIM, { senderId: SENDER });
     assert.deepEqual([f.claim.gone, f.attempts.length], [true, 1], f.log.join(" | "));
   });
 

@@ -317,7 +317,7 @@ describe("NotificationPrivacyGuard", () => {
 describe("NotificationPrivacyGuard — Ghost Mode", () => {
   it("blocks location notification when sender is in Ghost Mode", async () => {
     const state: FakeState = {
-      locationPreferences: [{ user_id: OTHER_ID, location_mode: "ghost" }],
+      locationPreferences: [{ user_id: OTHER_ID, location_mode: "off" }], // N34: the stored value that hides a sender; "ghost" cannot be stored
       tripMembers: [],
     };
     const client = makeFakeClient(state);

@@ -148,7 +148,7 @@ export async function financeProposalWorld(proposals: readonly string[]) {
   }
   /** And it goes through. */
   async function again(b: Earned, more: { tipMinor?: number } = {}, by = deps): Promise<{ id: string; ref: string }> { const { id, ref, pays } = await attempt(b, more, by); await pays(); return { id, ref }; }
-  const refund = (b: Earned, paymentId: string, amountMinor = 4400, by = deps) => requestBookingRefund(by, { bookingId: b.booking, paymentId, actorUserId: fin, actorIsAdmin: true, trigger: "support_decision", amountMinor, requestKey: `back-${amountMinor}` });
+  const refund = (b: Earned, paymentId: string, amountMinor = 4400, by = deps) => requestBookingRefund(by, { bookingId: b.booking, paymentId, actorUserId: fin, actorIsAdmin: true, trigger: "support_decision", amountMinor, requestKey: `back-${paymentId}-${amountMinor}` });
   const refunded = async (b: Earned, paymentId: string, amountMinor = 4400, by = deps) => { const r = await refund(b, paymentId, amountMinor, by); assert.ok(r.httpStatus < 300, JSON.stringify(r.body)); await deliver(by); };
   /** The payer disputes the payment, all of it or this much. `closes`: Stripe closes the dispute, and says so. */
   async function disputed(payment: string, amountMinor?: number): Promise<{ dispute: string; closes: (status: "lost" | "won", after: number) => Promise<void> }> {

@@ -386,20 +386,23 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     assert.deepEqual([await balance(b), await findings(b, late.id)], [0, []]);
   });
 
-  it("the app's refund names no payment: support gives back the first one, every other reason gives back both, and nothing goes back once the first one was paid out", async () => {
-    const ask = async (b: Earned, trigger: "support_decision" | "service_unavailable") => {
-      const r = await requestBookingRefund(deps, { bookingId: b.booking, actorUserId: fin, actorIsAdmin: true, trigger, ...(trigger === "support_decision" && { amountMinor: 4400 }), requestKey: "from-the-app" });
+  it("support says which payment goes back, also once the first one was paid out; without a choice nothing does, and every other reason gives back both", async () => {
+    const ask = async (b: Earned, trigger: "support_decision" | "service_unavailable", paymentId?: string) => {
+      const r = await requestBookingRefund(deps, { bookingId: b.booking, actorUserId: fin, actorIsAdmin: true, trigger, ...(trigger === "support_decision" && { amountMinor: 4400 }), ...(paymentId && { paymentId }), requestKey: "from-the-app" });
       await deliver();
       return [r.httpStatus, r.body["error"], (await w.all<Json>("SELECT amount_refunded_minor::int AS back FROM public.rent_buddy_booking_payments WHERE booking_id=$1 ORDER BY attempt_no", [b.booking])).map((x) => x["back"]), await balance(b)];
     };
     const one = await earned("app_support"), late = await again(one);
-    assert.deepEqual([await ask(one, "support_decision"), await said(late.id), await said(late.id, one.payment)], [[202, undefined, [4400, 0], 0], [409, "money_not_back"], [200, "duplicate_replacement"]]);
+    assert.deepEqual(await ask(one, "support_decision"), [409, "payment_choice_required", [0, 0], 0]);
+    assert.deepEqual([await ask(one, "support_decision", late.id), await said(late.id)], [[202, undefined, [0, 4400], 0], [200, "duplicate_returned"]]);
     const both = await earned("app_all");
     await again(both);
     assert.deepEqual(await ask(both, "service_unavailable"), [202, undefined, [4400, 4400], 0]);
     const { b, settle } = await paidOutThenLost("app_paid_out");
-    await settle(); await again(b);
-    assert.deepEqual(await ask(b, "support_decision"), [409, "prior_payout_review", [0, 0], 0]);
+    await settle();
+    const second = await again(b);
+    assert.deepEqual([await ask(b, "support_decision"), await ask(b, "support_decision", b.payment)], [[409, "payment_choice_required", [0, 0], 0], [409, "prior_payout_review", [0, 0], 0]]);
+    assert.deepEqual([(await ask(b, "support_decision", second.id)).slice(0, 3), await said(second.id)], [[202, undefined, [0, 4400]], [200, "duplicate_returned"]]);
   });
 
   // ── what the Buddy was already paid ────────────────────────────────────────
