@@ -320,7 +320,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       </View>
     );
   }
-  if (screenState === 'not_open') return <NotOpen title={contextLabel} safeReturnOpen={safeReturnOpen} setSafeReturnOpen={setSafeReturnOpen} goToSettings={goToSettings} />;
+  if (screenState === 'not_open') return <NotOpen title={contextLabel} onSafeReturn={onNeedHelp} goToSettings={goToSettings} />;
   if (screenState === 'ended') {
     const msg =
       contextType === 'trip' ? 'This trip has ended.' : 'This event has ended.';
@@ -633,8 +633,8 @@ const g = StyleSheet.create({
 });
 
 /** For somebody who is on the trip or going to the event while its circle is closed to them. */
-function NotOpen({ title, safeReturnOpen, setSafeReturnOpen, goToSettings }: {
-  title: string; safeReturnOpen: boolean; setSafeReturnOpen: (open: boolean) => void; goToSettings: () => void;
+function NotOpen({ title, onSafeReturn, goToSettings }: {
+  title: string; onSafeReturn: () => void; goToSettings: () => void;
 }) {
   return (
     <View style={g.screen}>
@@ -643,14 +643,13 @@ function NotOpen({ title, safeReturnOpen, setSafeReturnOpen, goToSettings }: {
         <Users size={40} color={color.faint} />
         <Text style={g.stateTitle}>This Circle isn't open to you.</Text>
         <Text style={g.stateBody}>You can still set up a Safe Return and change your own sharing settings.</Text>
-        <Pressable style={g.actionBtn} accessibilityRole="button" onPress={() => setSafeReturnOpen(true)}>
+        <Pressable style={g.actionBtn} accessibilityRole="button" onPress={onSafeReturn}>
           <Text style={g.actionText}>Safe Return</Text>
         </Pressable>
         <Pressable accessibilityRole="button" onPress={goToSettings} hitSlop={8}>
           <Text style={g.pauseLink}>Sharing settings</Text>
         </Pressable>
       </View>
-      <SafeReturnSetupSheet visible={safeReturnOpen} onClose={() => setSafeReturnOpen(false)} />
     </View>
   );
 }
