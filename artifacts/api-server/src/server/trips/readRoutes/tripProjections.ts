@@ -60,7 +60,7 @@ import { sendTripRefusal } from "../../../domain/trips/contracts/tripReasonCodes
 import { toCamel, readPlanItemsInOrder } from "../../../routes/plan.js";
 import { isMissingColumnError } from "../../../lib/capability/schemaCapability.js";
 import { computeWarnings } from "../../../routes/trips.js";
-import { serveMapProjection } from "./tripMapProjection.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js"; import { callsForHelp } from "../../../domain/trips/projections/TripSafetyProjection.js";
+import { serveMapProjection } from "./tripMapProjection.js"; import { fetchBlockedSet } from "../../../lib/blocks.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js"; import { callsForHelp } from "../../../domain/trips/projections/TripSafetyProjection.js";
 import { liveEnvelope, readTripVersion } from "../../../domain/trips/contracts/TripProjectionEnvelope.js";
 import { proposalContractPayload } from "../../../domain/trips/contracts/TripProposalContract.js";
 import { buildTripTimeline, withStageLocalTimes, orderByInstant, type TimelineStage } from "../../../domain/trips/projections/TripTimelineProjection.js";
@@ -940,7 +940,7 @@ router.get("/trips/:tripId/safety", asyncHandler(async (req, res) => {
 
   // Who hides in Settings. Asked for the others whose session is not a call for
   // help, so that a call for help alone never waits for this read.
-  const rows = (sessions ?? []) as SafetySessionRow[];
+  const blocked = ((sessions ?? []) as SafetySessionRow[]).some((s) => s.user_id !== user.id) ? await fetchBlockedSet(sc, user.id) : new Set<string>(); if (blocked === null) { sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "Safe Return status could not be read right now. Please try again shortly."); return; } const rows = ((sessions ?? []) as SafetySessionRow[]).filter((s) => !blocked.has(s.user_id)); // across a block nobody is named or counted, as on the crew map
   const letOthersSee = await whoLetsOthersSee(sc, rows.filter((s) => s.user_id !== user.id && !callsForHelp(s)).map((s) => s.user_id));
   if (letOthersSee === null) {
     sendTripRefusal(res, "degraded_unavailable", "TRIP_PROJECTION_UNAVAILABLE", "Sharing preferences could not be read right now. Please try again shortly.");

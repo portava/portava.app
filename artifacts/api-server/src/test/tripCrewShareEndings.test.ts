@@ -281,3 +281,19 @@ it("the closing of a trip asks for the end of each share, and judges it by its o
   };
   assert.deepEqual([await close(30, 0), await close(-1, 0), await close(30, 60)], [1, 0, 0]);
 });
+
+it("a removal that could not take the person off the shares of others says so; the sweep does it later", async () => {
+  const body = async (store: CrewStore) => {
+    _setTestClient(store.client, true); _setTestServiceClient(store.client);
+    const res = await fetch(`${base}/trips/${TRIP}/members/${BEN}`, { method: "DELETE", headers: { authorization: "Bearer me" } });
+    return { status: res.status, ...(await res.json() as object) };
+  };
+  const done = { status: 200, tripId: TRIP, userId: BEN };
+  assert.deepEqual(await body(sharing("active")), { ...done, status: "removed" });
+  const store = sharing("active"); store.fails = (q) => q.table === SESSIONS && q.op === "update";
+  assert.deepEqual(await body(store), { ...done, status: "removed", accessRevoked: false });
+  assert.ok(rowOf(store, "mine").allowed_member_ids.includes(BEN), "control: the name is still there");
+  store.fails = () => false;
+  await endStrandedShares(store.client); await settled();
+  assert.deepEqual([rowOf(store, "mine").allowed_member_ids.includes(BEN), rowOf(store, "mine").status], [false, "active"]);
+});

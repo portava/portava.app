@@ -31,3 +31,17 @@ it('keeps the reason on screen beside the spinner; a first load has only the spi
   expect(screen.getByText('Could not refresh crew locations.')).toBeTruthy();
   expect(screen.getByLabelText('Loading crew')).toBeTruthy();
 });
+
+it('says that it could not check who has arrived, and only then', async () => {
+  const mate = { userId: 'mate', name: 'Mate', handle: null, avatarUrl: null, statusLabel: 'not_shared', areaLabel: null, planCheckInStatus: null, safeReturnActive: false, liveShareActive: false, liveShareExpiresAt: null, ghostMode: false, updatedAt: null };
+  const before = mockMap, known = { ...before, members: [mate], totalCount: 1, loading: false, error: null, arrivalsUnknown: false } as unknown as typeof mockMap;
+  const text = /Could not check who has arrived/;
+  mockMap = known;
+  const first = await render(<CrewMapSection tripId="t" />);
+  expect(screen.queryByText(text)).toBeNull();
+  await first.unmount();
+  mockMap = { ...known, arrivalsUnknown: true } as unknown as typeof mockMap;
+  await render(<CrewMapSection tripId="t" />);
+  expect(screen.getByText(text)).toBeTruthy();
+  mockMap = before;
+});

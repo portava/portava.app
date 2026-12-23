@@ -4,9 +4,9 @@
  *
  * Run: node --import tsx/esm --test src/test/tripCrewArrivedOnly.test.ts
  */
-import { describe, it } from "node:test";
-import assert from "node:assert/strict";
-
+import { after, before, describe, it } from "node:test";
+import assert from "node:assert/strict"; import http from "node:http"; import express from "express";
+import { _setTestClient } from "../lib/http.js"; import { _setTestServiceClient } from "../lib/supabase.js"; import geofenceRouter from "../routes/geofence.js";
 import { canSeePresence, ownArrivalCounts, type OwnArrival } from "../domain/trips/policies/tripPresencePolicy.js";
 import { buildCrewCard, type RawMemberLocation } from "../domain/trips/services/tripCrewLocation.js";
 import { getCrewMap } from "../domain/trips/services/TripCrewLocationService.js";
@@ -204,7 +204,7 @@ describe("two full days after the last day of the trip", () => {
   });
 
   it("a Safe Return that the person shares is not hidden by the date; one that they do not share shows nothing", async () => {
-    const running = { safe_return_sessions: [{ user_id: ALICE, status: "active" }] };
+    const running = { safe_return_sessions: [{ user_id: ALICE, trip_id: TRIP, status: "active" }] };
     const card = await cardOf(old(PAST, {}, running));
     assert.deepEqual([card.statusLabel, card.areaLabel, card.safeReturnActive, card.planCheckInStatus], ["safe_return_active", "IT Park, Cebu City", true, null]);
     assert.equal((await cardOf(old(PAST, { default_visibility: "arrived_only" }, running))).statusLabel, "safe_return_active");
@@ -267,6 +267,112 @@ describe("'arrived' next to an area: only the person's own check-in says so, and
       const map = await getCrewMap(store.client, TRIP, BOB, NOW);
       assert.equal(map.checkInsUnreadable, true, table);
       assert.equal(map.members.find((m) => m.userId === ALICE)!.planCheckInStatus, null);
+    }
+  });
+});
+
+describe("a Safe Return belongs to its own trip", () => {
+  const shown = { trip_crew_location_preferences: [{ trip_id: TRIP, user_id: ALICE, default_visibility: "neighborhood", share_arrival_status: true, share_safe_return_status: true }] };
+  const on = async (trip_id: string | null, end_date: string | null) => {
+    const store = world([], { ...shown, safe_return_sessions: [{ user_id: ALICE, trip_id, status: "active" }], trips: [{ id: TRIP, owner_id: OWNER, status: "active", end_date, timezone: "UTC" }] });
+    const card = await cardOf(store);
+    return [card.safeReturnActive, card.statusLabel, card.areaLabel];
+  };
+  const LONG_AGO = "2026-06-10", AREA = "IT Park, Cebu City";
+  it("half a year after the trip only one of this trip is shown", async () => {
+    assert.deepEqual(await on(TRIP, LONG_AGO), [true, "safe_return_active", AREA]);
+    assert.deepEqual(await on("another-trip", LONG_AGO), [false, "not_shared", null]);
+    assert.deepEqual(await on(null, LONG_AGO), [false, "not_shared", null]);
+  });
+  it("on the days of the trip one without a trip is shown too, and one of another trip is not", async () => {
+    assert.deepEqual(await on(TRIP, null), [true, "safe_return_active", AREA]);
+    assert.deepEqual(await on(null, null), [true, "safe_return_active", AREA]);
+    assert.deepEqual(await on("another-trip", null), [false, "neighborhood", AREA]);
+  });
+});
+
+describe("somebody who is only invited", () => {
+  for (const default_visibility of ["arrived_only", "neighborhood"]) it(`learns of no arrival and no Safe Return (${default_visibility})`, async () => {
+    const rows = { trip_crew_location_preferences: [{ trip_id: TRIP, user_id: ALICE, default_visibility, share_arrival_status: true, share_safe_return_status: true }] };
+    const invited = (store: CrewStore) => { Object.assign(store.tables.trip_members!.find((row) => row.user_id === BOB)!, { role: "invited", status: "invited" }); return store; };
+    for (const over of [rows, { ...rows, safe_return_sessions: [{ user_id: ALICE, trip_id: TRIP, status: "active" }] }]) {
+      const said = (card: any) => [card.statusLabel, card.planCheckInStatus, card.safeReturnActive];
+      const nothing = said(await cardOf(world([], rows)));
+      assert.notDeepEqual(said(await cardOf(world([checkIn()], over))), nothing, "control: a member is told");
+      assert.deepEqual(said(await cardOf(invited(world([checkIn()], over)))), nothing);
+    }
+    const unread = invited(world([checkIn()], rows)); unread.fails = (q) => q.table === "plan_checkins";
+    assert.equal((await getCrewMap(unread.client, TRIP, BOB, NOW)).checkInsUnreadable, false, "and not of one that could not be read");
+  });
+  it("a Safe Return does not bring the area back for them after the trip", async () => {
+    const store = world([], { trip_crew_location_preferences: [{ trip_id: TRIP, user_id: ALICE, default_visibility: "neighborhood", share_safe_return_status: true }],
+      safe_return_sessions: [{ user_id: ALICE, trip_id: TRIP, status: "active" }], trips: [{ id: TRIP, owner_id: OWNER, status: "active", end_date: "2026-06-10", timezone: "UTC" }] });
+    assert.equal((await cardOf(store)).areaLabel, "IT Park, Cebu City", "control: a member sees it");
+    Object.assign(store.tables.trip_members!.find((row) => row.user_id === BOB)!, { role: "invited", status: "invited" });
+    saysNothingOfThePosition(await cardOf(store));
+  });
+});
+
+describe("the owner moves the meeting point", () => {
+  let server: http.Server, base = "";
+  before(async () => {
+    const app = express();
+    app.use(express.json());
+    app.use((req: any, _res, next) => { req.log = { error() {}, warn() {}, info() {}, debug() {} }; next(); });
+    app.use("/api", geofenceRouter);
+    await new Promise<void>((ok) => { server = app.listen(0, "127.0.0.1", () => { base = `http://127.0.0.1:${(server.address() as any).port}/api`; ok(); }); });
+  });
+  after(() => new Promise<void>((ok) => server.close(() => ok())));
+  const POINT = { id: "point-1", trip_id: TRIP, plan_item_id: null, check_in_window_start: null, lat: 10.33, lng: 123.9, check_in_radius_m: 150 };
+  const before2 = [checkIn(), checkIn({ user_id: OWNER, status: "late" }), checkIn({ user_id: "carol", status: "excused" })];
+  const lunch = (over: Record<string, any[]> = {}) => { const store = world(before2.map((row) => ({ ...row })), { plan_geofences: [{ ...POINT }], feature_flags: [{ flag: "plan_geofence_enabled", enabled: true }], geofence_admin_settings: [], ...over });
+    store.client.auth.getUser = async () => ({ data: { user: { id: OWNER } }, error: null }); return store; };
+  const save = async (store: CrewStore, body: object) => {
+    _setTestClient(store.client, true); _setTestServiceClient(store.client);
+    const res = await fetch(`${base}/trips/${TRIP}/geofence`, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer owner" }, body: JSON.stringify({ lat: POINT.lat, lng: POINT.lng, checkInRadiusM: 150, ...body }) });
+    return { status: res.status, body: await res.json() as any };
+  };
+  const FAR = { lat: POINT.lat + 0.045 }, points = (store: CrewStore) => store.tables.plan_checkins!.map((row) => row.geofence_id); // about five kilometers
+
+  it("whoever had arrived at the old place has not arrived at the new one; it stays on record that they were on the trip", async () => {
+    const store = lunch();
+    assert.equal((await cardOf(store)).statusLabel, "arrived", "control");
+    assert.equal((await save(store, FAR)).status, 201);
+    assert.equal(store.tables.plan_geofences![0]!.lat, FAR.lat);
+    assert.deepEqual([(await cardOf(store)).statusLabel, (await cardOf(store)).planCheckInStatus], ["not_shared", null]);
+    assert.deepEqual(points(store), [null, null, "point-1"], "what the owner has noted for somebody stays");
+    assert.deepEqual(store.tables.plan_checkins!.map((row) => [row.trip_id, row.status, row.checked_in_at, row.updated_at]), before2.map((row) => [row.trip_id, row.status, row.checked_in_at, row.updated_at]));
+    store.tables.plan_checkins!.push(checkIn({ checked_in_at: at(-MIN), updated_at: at(-MIN) }));
+    assert.equal((await cardOf(store)).statusLabel, "arrived", "a check-in at the new place counts");
+  });
+  it("another name, another opening time or a pin that is put right leaves the arrivals", async () => {
+    for (const body of [{ locationName: "Lunch" }, { checkInWindowStart: at(-2 * HOUR) }, { lat: POINT.lat + 0.0009 }]) { // the last one is a hundred meters
+      const store = lunch();
+      assert.equal((await save(store, body)).status, 201);
+      assert.deepEqual([points(store), (await cardOf(store)).statusLabel], [["point-1", "point-1", "point-1"], "arrived"], JSON.stringify(body));
+    }
+    const wide = lunch({ plan_geofences: [{ ...POINT, check_in_radius_m: 5000 }] });
+    await save(wide, { lat: POINT.lat + 0.0027 }); // three hundred meters, and the new circle is small again
+    assert.deepEqual(points(wide), [null, null, "point-1"]);
+  });
+  it("when the arrivals cannot be taken off it, the point stays where it is", async () => {
+    const store = lunch(); store.fails = (q) => q.table === "plan_checkins" && q.op === "update";
+    const { status, body } = await save(store, FAR);
+    assert.deepEqual([status, body.error, store.tables.plan_geofences![0]!.lat], [503, "degraded_unavailable", POINT.lat]);
+    store.fails = () => false;
+    assert.equal((await save(store, FAR)).status, 201);
+    assert.deepEqual(points(store), [null, null, "point-1"], "the next try does all of it");
+  });
+  it("a check-in at the old place that comes in while the point is being moved does not count either", async () => {
+    const store = lunch({ plan_checkins: [] });
+    store.before = (q) => { if (q.table === "plan_geofences" && q.op === "update") store.tables.plan_checkins!.push(checkIn({ checked_in_at: at(-1000), updated_at: at(-1000) })); };
+    assert.equal((await save(store, FAR)).status, 201);
+    assert.deepEqual(points(store), [null]);
+  });
+  it("the first point of a trip and one without a place ask for nothing", async () => {
+    for (const plan_geofences of [[], [{ ...POINT, lat: null, lng: null }]]) {
+      const store = lunch({ plan_geofences }); store.fails = (q) => q.table === "plan_checkins";
+      assert.equal((await save(store, FAR)).status, 201);
     }
   });
 });

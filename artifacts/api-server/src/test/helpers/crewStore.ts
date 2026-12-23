@@ -19,6 +19,8 @@ const DEFAULTS: Record<string, () => Row> = {
   trip_crew_location_preferences: () => ({ default_visibility: "city_only", ghost_mode_enabled: false, share_arrival_status: true, share_safe_return_status: false, updated_at: new Date().toISOString() }),
 };
 
+/** The words that the table takes (trip_crew_location_events_event_type_check). A row with any other word is refused. */
+const EVENT_TYPES = ["ghost_on", "ghost_off", "live_share_start", "live_share_end", "live_share_started", "live_share_stopped", "live_share_expired", "access_revoked"];
 const comparable = (v: any): any => (typeof v === "string" && Number.isFinite(Date.parse(v)) ? Date.parse(v) : v);
 const OPS: Record<string, (a: any, b: any) => boolean> = {
   eq: (a, b) => (Array.isArray(a) ? `{${a.join(",")}}` : a) === b, neq: (a, b) => a !== b, is: (a, b) => (a ?? null) === b,
@@ -37,7 +39,7 @@ export function crewStore(tables: Record<string, Row[]>, users: Record<string, s
       const hit = rows.filter((r) => filters.every((f) => f(r)));
       let out: Row[] = hit;
       if (q.op === "insert" || q.op === "upsert") {
-        out = [];
+        out = []; if (table === "trip_crew_location_events" && [q.row].flat().some((given) => !EVENT_TYPES.includes(given.event_type))) return { data: null, error: { code: "23514", message: "violates check constraint" } };
         for (const given of [q.row].flat()) {
           const held = q.op === "upsert" ? rows.find((r) => String(options.onConflict).split(",").every((c) => r[c] === given[c])) : undefined;
           if (held && options.ignoreDuplicates) continue;

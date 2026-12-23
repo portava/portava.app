@@ -62,7 +62,7 @@ export interface CrewMemberCard {
 export interface CrewMapResponse {
   members: CrewMemberCard[];
   totalCount: number;
-  featureEnabled: boolean;
+  featureEnabled: boolean; /** Whether somebody has arrived could not be read, so a missing arrival says nothing. */ checkInsUnreadable?: boolean;
 }
 
 export interface CrewPreferences {

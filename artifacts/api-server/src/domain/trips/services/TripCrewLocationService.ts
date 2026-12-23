@@ -389,10 +389,10 @@ export async function getCrewMap(
     ((checkinsRes.data as any[]) ?? []).map((c) => [c.user_id, c.status]),
   ), storedAsArrived = new Set(((checkinsRes.data as any[]) ?? []).filter((c) => c.status === "arrived" || c.status === "late").map((c) => c.user_id)); // whether it counts is asked next
 
-  const passiveOver = passiveAreaIsOver(ownerRes.data as any, nowMs); /* two days after the last day: no area without a share, and no arrival */ const ownArrivals = await readOwnArrivals(db, tripId, allUserIds.filter((id) => !passiveOver && (storedAsArrived.has(id) || prefsMap.get(id)?.default_visibility === "arrived_only")), nowMs); if (ownArrivals === null) checkInsUnreadable = true; // 6. Load active safe-return sessions
+  const passiveOver = passiveAreaIsOver(ownerRes.data as any, nowMs); /* two days after the last day: no area without a share, and no arrival */ const ownArrivals = await readOwnArrivals(db, tripId, allUserIds.filter((id) => recipients.has(viewerId) && !passiveOver && (storedAsArrived.has(id) || prefsMap.get(id)?.default_visibility === "arrived_only")), nowMs); if (ownArrivals === null) checkInsUnreadable = true; // 6. Load active safe-return sessions
   const srRes = await db
     .from("safe_return_sessions")
-    .select("user_id")
+    .select("user_id, trip_id")
     .in("user_id", allUserIds)
     .eq("status", "active");
   // REFUSE. This is the safety-critical one. An unreadable table produced
@@ -403,7 +403,7 @@ export async function getCrewMap(
   // serving.
   if (srRes.error) throw crewMapUnavailable("safe_return_sessions", srRes.error);
   const activeSRSet = new Set<string>(
-    ((srRes.data as any[]) ?? []).map((r) => r.user_id),
+    ((srRes.data as any[]) ?? []).filter((r) => recipients.has(viewerId) && (r.trip_id == null ? !passiveOver : r.trip_id === tripId)).map((r) => r.user_id), // for members only, as in GET /trips/:id/safety. The way home on another trip is not this crew's; one without a trip is, on the days of this one
   );
 
   // 7. Load active live-share sessions visible to this viewer
@@ -492,7 +492,7 @@ export async function getCrewMap(
         accuracyMeters: typeof loc.accuracy_meters === "number" ? loc.accuracy_meters : null,
       } : null,
       hotelBlurEnabled: hotelBlurUnreadable || hotelBlur,
-      checkInStatus: passiveOver ? null : checkinMap.get(uid) ?? null, ownArrival: ownArrivals?.get(uid) ?? null,
+      checkInStatus: passiveOver || !recipients.has(viewerId) ? null : checkinMap.get(uid) ?? null, ownArrival: ownArrivals?.get(uid) ?? null,
       hasSafeReturnActive: activeSRSet.has(uid),
       liveShare: liveShare ? {
         id: liveShare.id,
@@ -511,7 +511,7 @@ export async function getCrewMap(
     return { ...card, canReceiveLiveShare: recipients.has(uid) };
   });
 
-  return { members: cards, totalCount: cards.length, checkInsUnreadable };
+  return { members: cards, totalCount: cards.length, checkInsUnreadable: checkInsUnreadable && recipients.has(viewerId) };
 }
 
 /**

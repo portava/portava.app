@@ -572,7 +572,7 @@ router.post("/trips/:tripId/geofence", async (req, res) => {
   // above already follows.
   const { data: existing, error: existingErr } = await db
     .from("plan_geofences")
-    .select("id")
+    .select("id, lat, lng, check_in_radius_m")
     .eq("trip_id", tripId)
     .maybeSingle();
 
@@ -582,13 +582,13 @@ router.post("/trips/:tripId/geofence", async (req, res) => {
     return;
   }
 
-  let writeError: any = null;
-  if ((existing as any)?.id) {
+  let writeError: any = null; const moved = isAnotherPlace(existing, record);
+  if (moved && !(await leaveArrivalsBehind(db, (existing as any).id))) { sendError(res, "degraded_unavailable", "We could not update who has already checked in, so the meeting point was not changed. Please try again."); return; } if ((existing as any)?.id) {
     const { error } = await db
       .from("plan_geofences")
       .update(record)
       .eq("id", (existing as any).id);
-    writeError = error;
+    writeError = error; if (moved && !error) await leaveArrivalsBehind(db, (existing as any).id); // whoever checked in at the old place in between
   } else {
     const { error } = await db
       .from("plan_geofences")
@@ -1166,3 +1166,21 @@ router.post("/trips/:tripId/geofence/attendance/:userId/override", async (req, r
 });
 
 export default router;
+
+type MeetingPoint = { lat?: number | null; lng?: number | null; check_in_radius_m?: number | null };
+/** Moved so far that an arrival at the old point is none at the new one. A pin that is put right is the same place. */
+function isAnotherPlace(old: unknown, now: MeetingPoint): boolean {
+  const was = old as MeetingPoint | null;
+  if (!was || typeof was.lat !== "number" || typeof was.lng !== "number") return false; // nobody could check in there
+  return calculateDistanceMeters(was.lat, was.lng, now.lat!, now.lng!) > Math.min(was.check_in_radius_m ?? now.check_in_radius_m!, now.check_in_radius_m!);
+}
+
+/**
+ * A trip has one meeting point, and moving it keeps its row. The arrivals at the old place are taken off it: they stay on
+ * record as arrivals on this trip, but nobody counts as arrived at the new place, and everybody can check in there.
+ */
+async function leaveArrivalsBehind(db: NonNullable<ReturnType<typeof getServiceClient>>, geofenceId: string): Promise<boolean> {
+  const { error } = await db.from("plan_checkins").update({ geofence_id: null }).eq("geofence_id", geofenceId).in("status", ["arrived", "late"]);
+  if (error) logger.error({ err: error, geofenceId }, "geofence: the arrivals at the old meeting point could not be taken off it");
+  return !error;
+}

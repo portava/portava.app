@@ -196,7 +196,7 @@ describe("a new live share", () => {
     for (const way of ["fails", "silent"] as const) for (const table of [SETTINGS, MASTER]) {
       const store = world(); store[way] = (q) => q.table === table;
       const { status, body } = await ask(store, "alice", "POST", `${crew}/live-share/start`, START);
-      assert.deepEqual([status, body.error, body.retryable, body.reason], [503, "degraded_unavailable", true, undefined], `${way} ${table}`);
+      assert.deepEqual([status, body.error, body.retryable, body.reason], [503, "degraded_unavailable", true, "not_started"], `${way} ${table}`);
       assert.match(body.message, /nothing was started\. Please try again\./);
       assert.deepEqual(running(store), []);
     }
@@ -405,5 +405,25 @@ describe("Safe Return goes on", () => {
       const said = await guard.sanitise("Alice needs help", "Open the trip.", { recipientId: BOB, senderId: ALICE, category: "safe_return", eventType: "circle.need_help_host_alert" } as any);
       assert.deepEqual([said.blocked, said.title], [false, "Alice needs help"]);
     }
+  });
+});
+
+describe("GET /trips/:id/safety across a block", () => {
+  const way = (over: object = {}) => ({ id: "r-1", trip_id: TRIP, user_id: ALICE, status: "active", escalation_level: 0, timer_start_at: at(-HOUR), timer_end_at: at(HOUR), notify_trip_crew_enabled: true, closed_at: null, updated_at: at(-HOUR), ...over });
+  const safety = (store: CrewStore, who: "alice" | "bob" = "bob") => ask(store, who, "GET", `/trips/${TRIP}/safety`);
+  const BLOCKS = [{ blocker_id: ALICE, blocked_id: BOB }, { blocker_id: BOB, blocked_id: ALICE }];
+  for (const [what, over] of [["on the way", {}], ["a missed check-in", { status: "missed", timer_end_at: at(-HOUR / 2) }], ["a session that is not shared", { notify_trip_crew_enabled: false }]] as const) it(`nobody is named or counted: ${what}`, async () => {
+    const rows = { safe_return_sessions: [way(over)], [PREFS]: [wants({ share_safe_return_status: false })] };
+    const open = (await safety(world(rows))).body;
+    assert.equal(open.members.length + open.withheld, 1, "control");
+    for (const block of BLOCKS) {
+      const { body } = await safety(world({ ...rows, blocks: [block] }));
+      assert.deepEqual([body.members, body.withheld, body.needsHelpCount], [[], 0, 0]);
+      assert.equal((await safety(world({ ...rows, blocks: [block] }), "alice")).body.members.length, 1, "their own stays");
+    }
+  });
+  it("blocks that cannot be read ask to try again; the own session needs no such question", async () => {
+    const store = world({ safe_return_sessions: [way()] }); store.fails = (q) => q.table === "blocks";
+    assert.deepEqual([(await safety(store)).status, (await safety(store, "alice")).status], [503, 200]);
   });
 });

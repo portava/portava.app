@@ -161,7 +161,7 @@ export function CrewMapSection(props: Props) {
 function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { stopOnly?: boolean }) {
   const sharing = useCrewSharing(tripId);
   const { prefs, own, unknown, saving, stopping, warning, settingsWarnings, startWarning, stopWarning, sharesNotice, paused } = sharing;
-  const { members, totalCount, featureEnabled, loading, error, refresh } = useTripCrewMap(tripId, refreshKey, sharing.poll);
+  const { members, totalCount, featureEnabled, arrivalsUnknown, loading, error, refresh } = useTripCrewMap(tripId, refreshKey, sharing.poll);
   const { blockedIds, blockerIds } = useBlockedIds();
 
   function isBlockedMember(userId: string): boolean {
@@ -301,7 +301,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
               <Text style={s.emptySub}>Invite friends to your trip to see their approximate location here.</Text>
             </View>
           ) : (
-            <View>{error ? <Text style={s.controlSub} accessibilityLiveRegion="polite">{error}</Text> : null}
+            <View>{error ? <Text style={s.controlSub} accessibilityLiveRegion="polite">{error}</Text> : null}{arrivalsUnknown ? <Text style={s.controlSub} accessibilityLiveRegion="polite">Could not check who has arrived. Somebody may be there already.</Text> : null}
               {members.map((m) => (
                 <CrewMemberCard
                   key={m.userId}

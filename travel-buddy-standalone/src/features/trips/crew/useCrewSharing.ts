@@ -36,9 +36,9 @@ const STOP_AGAIN_MS = 10_000;
 export type SharesUnknown = 'unanswered' | { notMember: true; until?: string; running: boolean; unsure: boolean; stopRefused: boolean };
 
 type Setting = { ghostModeEnabled: boolean } | { defaultVisibility: CrewPreferences['defaultVisibility'] };
-type Answer = { ok: true; data: { ok?: boolean } } | { ok: false; temporary?: boolean; unheard?: true; code?: string } | null;
-/** Anything but a plain yes or a refusal leaves it open whether the change is made, now or later. */
-const howItEnded = (result: Answer) => (result?.ok ? (result.data?.ok === true ? 'done' : 'unclear') : result && !result.temporary && !result.unheard ? 'refused' : 'unclear');
+type Answer = { ok: true; data: { ok?: boolean } } | { ok: false; temporary?: boolean; unheard?: true; code?: string; body?: unknown } | null;
+/** Anything but a plain yes, a refusal or "surely not started" leaves it open whether the change is made, now or later. */
+const howItEnded = (result: Answer) => (result?.ok ? (result.data?.ok === true ? 'done' : 'unclear') : result && !result.unheard && (!result.temporary || (result.body as { reason?: unknown } | undefined)?.reason === 'not_started') ? 'refused' : 'unclear');
 const isNotMember = (result: Answer) => result?.ok === false && result.code === 'not_member';
 
 /** Every Stop goes through here, also one that is pressed outside the crew section (CrewSharesInView): a share that the

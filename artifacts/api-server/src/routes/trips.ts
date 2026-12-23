@@ -2466,10 +2466,10 @@ router.delete("/trips/:tripId/members/:userId", async (req, res) => {
   syncTripChatMembers(tripId, client).catch((e) => req.log?.error({ err: e }, "syncTripChatMembers failed"));
 
   const [{ revokeAccessForMember }, { endLiveShares }] = await Promise.all([import("../domain/trips/services/TripCrewLiveShareService.js"), import("../domain/trips/services/TripCrewSharingStanding.js")]); if (!(await endLiveShares(client, { tripId, userId }, "removed_from_trip"))) req.log?.error({ tripId, userId }, "removed from the trip, but their own live share was not stopped"); // they are told that it ended; left on, it would show again if they came back before its end
-  revokeAccessForMember(client, tripId, userId).catch((e: unknown) => req.log?.error({ err: e }, "revokeAccessForMember failed"));
+  const accessRevoked = await revokeAccessForMember(client, tripId, userId).then(() => true, (e: unknown) => { req.log?.error({ err: e }, "revokeAccessForMember failed"); return false; }); // the sweep tries again
 
   { const scClear = getServiceClient(); if (!scClear || !(await clearAnchorGrantsForMember(scClear, tripId, userId))) req.log?.warn?.({ tripId, userId }, "private-anchor grants not cleared for a removed member; the read-time rule still denies them"); } // census-trips §81.3
-  { const scPay = getServiceClient(); if (scPay) void tellMemberLeft(scPay, tripId, userId); } res.status(200).json({ status: "removed", tripId, userId });
+  { const scPay = getServiceClient(); if (scPay) void tellMemberLeft(scPay, tripId, userId); } res.status(200).json({ status: "removed", tripId, userId, ...(accessRevoked ? {} : { accessRevoked }) });
 });
 
 router.post("/trips/:tripId/plan/items/:itemId/reorder", async (req, res) => {

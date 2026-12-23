@@ -44,7 +44,7 @@ let active = false, sharedWith: string[] | undefined = ['a'], lasts = 60_000;
 let stopAllowed = false;
 let unreadable = false;
 let ghost = true, arrivedOnly = false;
-let startReply: 'lost' | 'malformed' | 'not there' | null = null;
+let startReply: 'lost' | 'malformed' | 'not there' | 'surely not' | 'unclear' | null = null;
 /** Holds the next answer to this route until it is released. */
 const held = new Map<string, Promise<void>>();
 function hold(route: string) { let release!: () => void; held.set(route, new Promise<void>(done => { release = done; })); return release; }
@@ -70,6 +70,7 @@ beforeEach(() => {
     }
     if (route === 'POST ghost-mode/disable') { ghost = false; await held.get(route); return answer({ ok: true }); }
     if (route === 'POST live-share/start' && startReply === 'not there') throw new TypeError('Network request failed'); // it may still arrive
+    if (route === 'POST live-share/start' && (startReply === 'surely not' || startReply === 'unclear')) return answer({ error: 'degraded_unavailable', message: 'We could not check this request, so nothing was started. Please try again.', ...(startReply === 'surely not' ? { reason: 'not_started' } : {}) }, 503);
     if (route === 'POST live-share/start') {
       active = true;
       if (startReply === 'lost') throw new TypeError('Network request failed');
@@ -265,4 +266,21 @@ it('a share that another phone starts takes the notice away for good', () => {
   expect(record.sharesNotice).toBeNull();
   sharesRead(record, [], moment()); // this one ended by the clock
   expect(record.sharesNotice).toBeNull();
+});
+
+it('a start that the server surely did not make can be sent again at once; without that word it cannot', async () => {
+  const MAY = /may be visible|may still arrive/;
+  for (const [reply, sent] of [['surely not', 2], ['unclear', 1]] as const) {
+    calls.length = 0; active = false; startReply = reply;
+    const view = await render(<CrewMapSection tripId="trip" />);
+    await fireEvent.press(await screen.findByText('Share location temporarily'));
+    await fireEvent.press(screen.getByLabelText('Start sharing'));
+    expect(await screen.findByText(/nothing was started\. Please try again\./)).toBeTruthy();
+    expect(screen.queryAllByText(MAY).length > 0).toBe(reply === 'unclear');
+    startReply = null;
+    await fireEvent.press(screen.getByLabelText('Start sharing'));
+    if (reply === 'surely not') expect(await screen.findByText(/Audience .*Ana/)).toBeTruthy();
+    expect(calls.filter(x => x === 'POST live-share/start')).toHaveLength(sent);
+    await view.unmount();
+  }
 });

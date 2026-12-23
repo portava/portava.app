@@ -150,3 +150,17 @@ describe('reads that stay open without an answer', () => {
     expect(view.result.current.members).toEqual([]);
   });
 });
+
+it('says that arrivals could not be read for as long as that is the last answer', async () => {
+  const view = await renderHook(() => useTripCrewMap('one'));
+  expect(view.result.current.arrivalsUnknown).toBe(false);
+  const partly = reply('first');
+  read.mockResolvedValueOnce({ ...partly, data: { ...partly.data, checkInsUnreadable: true } });
+  await act(async () => { await view.result.current.refresh(); });
+  expect(view.result.current.arrivalsUnknown).toBe(true);
+  read.mockResolvedValueOnce({ ok: false, error: 'x', temporary: true });
+  await act(async () => { await view.result.current.refresh(); });
+  expect(view.result.current).toMatchObject({ totalCount: 1, arrivalsUnknown: true });
+  await act(async () => { await view.result.current.refresh(); });
+  expect(view.result.current.arrivalsUnknown).toBe(false);
+});

@@ -113,11 +113,11 @@ async function order(seed: number, second = false) {
         note(`lands: ${path} ${init.body && !start ? init.body : ''}`);
       };
       const done = () => yes(answer(start ? 201 : 200, { ok: true, sessionId: own, expiresAt: new Date(server.ends).toISOString() }));
-      const how = calm ? 'ok' : down ? 'lost' : pick(['ok', 'ok', 'slow', 'lost', 'late', 'late', 'late', '503', 'late503', 'late503', 'refused'] as const);
+      const how = calm ? 'ok' : down ? 'lost' : pick(['ok', 'ok', 'slow', 'lost', 'late', 'late', 'late', '503', 'late503', 'late503', 'refused', ...(start ? ['surely not'] as const : [])] as const);
       note(`sent: ${path} ${init.body && !start ? init.body : ''} -> ${how}`);
-      if (start && !['lost', '503', 'refused'].includes(how)) startsToCome++;
+      if (start && !['lost', '503', 'refused', 'surely not'].includes(how)) startsToCome++;
       if (how === 'ok' || how === 'slow') setTimeout(() => { land(); setTimeout(done, calm ? 50 : upTo(1_000)); }, calm ? 50 : upTo(how === 'ok' ? 1_000 : 13_000));
-      else if (how === 'refused') setTimeout(() => yes(answer(403, { error: 'forbidden' })), upTo(4_000));
+      else if (how === 'refused') setTimeout(() => yes(answer(403, { error: 'forbidden' })), upTo(4_000)); else if (how === 'surely not') setTimeout(() => yes(answer(503, { error: 'degraded_unavailable', reason: 'not_started' })), upTo(4_000));
       else {
         // The answer is lost, comes as a 503, or never; the change lands long after that, or never.
         if (how !== 'late' || chance(0.5)) setTimeout(() => { if (how.endsWith('503')) yes(answer(503, { error: 'db_error' })); else lose(); }, upTo(10_000));

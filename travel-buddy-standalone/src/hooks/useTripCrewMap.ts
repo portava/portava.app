@@ -16,7 +16,7 @@ import { elapsedMs, moment, type Moment } from '../lib/liveShareTime.ts';
 export interface UseTripCrewMapResult {
   members: CrewMemberCard[];
   totalCount: number;
-  featureEnabled: boolean;
+  featureEnabled: boolean; /** The server could not read who has arrived. */ arrivalsUnknown: boolean;
   loading: boolean;
   error: string | null;
   refresh: () => Promise<void>;
@@ -27,8 +27,8 @@ const POLL_INTERVAL_MS = 30_000;
 const READ_LIMIT_MS = 20_000;
 const UNANSWERED = { ok: false as const, error: 'Could not refresh crew locations.', temporary: true };
 
-type Snapshot = Pick<UseTripCrewMapResult, 'members' | 'totalCount' | 'featureEnabled' | 'loading' | 'error'>;
-const empty: Snapshot = { members: [], totalCount: 0, featureEnabled: true, loading: false, error: null };
+type Snapshot = Pick<UseTripCrewMapResult, 'members' | 'totalCount' | 'featureEnabled' | 'arrivalsUnknown' | 'loading' | 'error'>;
+const empty: Snapshot = { members: [], totalCount: 0, featureEnabled: true, arrivalsUnknown: false, loading: false, error: null };
 
 function removeExpired(state: Snapshot): Snapshot {
   const now = Date.now();
@@ -81,9 +81,9 @@ export function useTripCrewMap(tripId: string | null, refreshKey = 0, onPoll?: (
           return { ...kept, state: { ...state, loading: false, error: state.members.length ? 'Could not refresh crew locations. Showing the last answer.' : UNANSWERED.error } }; });
         return;
       }
-      const { members, totalCount, featureEnabled } = result.data;
+      const { members, totalCount, featureEnabled, checkInsUnreadable } = result.data;
       setSnapshot({ scope, answeredAt: asked, state: featureEnabled && Array.isArray(members)
-        ? removeExpired({ ...empty, members, totalCount, featureEnabled })
+        ? removeExpired({ ...empty, members, totalCount, featureEnabled, arrivalsUnknown: checkInsUnreadable === true })
         : { ...empty, featureEnabled: false } });
     };
     active.current = { scope, refresh: read };

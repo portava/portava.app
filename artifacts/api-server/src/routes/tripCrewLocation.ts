@@ -94,13 +94,13 @@ const UNREADABLE = { readable: false, role: null } as const;
 function refuseUnlessMember(
   res: Parameters<typeof sendError>[0],
   read: { readable: boolean; role: string | null },
-  notMemberMessage?: string,
+  notMemberMessage?: string, unread?: { reason: string },
 ): boolean {
   if (!read.readable) {
     sendError(
       res,
       "degraded_unavailable",
-      "This trip's membership could not be read, so access could not be decided. Please try again.",
+      "This trip's membership could not be read, so access could not be decided. Please try again.", unread,
     );
     return true;
   }
@@ -304,7 +304,7 @@ router.get("/trips/:tripId/crew/map", async (req, res) => {
 
   try {
     const result = await getCrewMap(sc, tripId, user.id);
-    res.status(200).json({ featureEnabled: true, ...result });
+    res.status(200).json({ featureEnabled: true, ...result, members: result.members.map(withoutEmptyPresence) });
   } catch (err) {
     // getCrewMap refuses with CrewMapUnavailableError (503
     // degraded_unavailable, retryable) when an input it cannot answer without
@@ -464,7 +464,7 @@ router.post("/trips/:tripId/crew/live-share/start", async (req, res) => {
 
   const { tripId } = req.params;
   const roleRead = await getMemberRole(sc, tripId, user.id);
-  if (refuseUnlessMember(res, roleRead)) return;
+  if (refuseUnlessMember(res, roleRead, undefined, NOT_STARTED)) return;
 
   // ── Trust: location_plan_join, the other restriction nothing enforced ──────
   //
@@ -484,7 +484,7 @@ router.post("/trips/:tripId/crew/live-share/start", async (req, res) => {
   // because an outage is not a restriction on this person.
   const locTrust = await getRestrictionState(sc, user.id);
   if (locTrust.degradedReason === "fail_closed") {
-    sendError(res, "degraded_unavailable", "We could not verify your permissions right now. Please try again shortly.");
+    sendError(res, "degraded_unavailable", "We could not verify your permissions right now. Please try again shortly.", NOT_STARTED);
     return;
   }
   if (!locTrust.canJoinLocationPlans) {
@@ -503,7 +503,7 @@ router.post("/trips/:tripId/crew/live-share/start", async (req, res) => {
     sendError(
       res,
       "degraded_unavailable",
-      "This trip's membership could not be read, so the recipients could not be checked. Please try again.",
+      "This trip's membership could not be read, so the recipients could not be checked. Please try again.", NOT_STARTED,
     );
     return;
   }
@@ -596,4 +596,16 @@ const LATE_WRITE_SECONDS = WRITE_LIMIT_MS / 1000 + 20;
 /** Counted from the arrival, as the request log has it: what runs before the handler can wait too. */
 function inTime(res: Response): () => boolean {
   return () => Date.now() - res[startTime] < WRITE_LIMIT_MS;
+}
+
+/** Beside a "try again": this start was surely not made, so the app need not wait for it to arrive. */
+const NOT_STARTED = { reason: "not_started" } as const;
+
+/**
+ * An arrival or a Safe Return that comes without any position has no age of a position either. An app from before "Arrived
+ * only" would write "Offline" under the name for it, which nobody has said.
+ */
+function withoutEmptyPresence<T extends { statusLabel: string; areaLabel: string | null; observedAt: string | null; freshnessClass: unknown }>(card: T): Omit<T, "freshnessClass"> & { freshnessClass?: T["freshnessClass"] } {
+  const bare = (card.statusLabel === "arrived" || card.statusLabel === "safe_return_active") && card.areaLabel === null && card.observedAt === null;
+  return bare ? { ...card, freshnessClass: undefined } : card;
 }

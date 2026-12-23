@@ -91,7 +91,7 @@ async function refuseStart(
     .update({ status: "stopped", stopped_at: justBefore(arrivedAt) })
     .eq("id", sessionId).or(RUNNING_OR_STARTING);
   if (error) logger.error({ err: error, sessionId }, "live share: a refused start could not be closed");
-  if (!error || why.code !== "degraded_unavailable") return { ok: false, ...why };
+  if (!error || why.code !== "degraded_unavailable") return { ok: false, ...why, ...(why.code === "degraded_unavailable" ? { reason: "not_started" as const } : {}) };
   return { ok: false, code: why.code, error: `We could not confirm this request, so sharing may be on.${earlier} Press Stop sharing to end it.` };
 }
 
@@ -185,14 +185,14 @@ export async function stopLiveShare(
     .update({ status: "stopped", stopped_at: new Date(arrivedAt).toISOString() })
     .eq("trip_id", tripId)
     .eq("user_id", userId)
-    .or(RUNNING_OR_STARTING).select("id"); const { data: closed, error } = await close();
+    .or(RUNNING_OR_STARTING).select(CLOSED); const { data: closed, error } = await close();
 
   if (error) {
     logger.error({ err: error, tripId, userId }, "stopLiveShare: update failed");
     return { ok: false, error: error.message };
   }
 
-  if (closed?.length !== 0) await logEvent(db, tripId, userId, "live_share_stopped"); else return stopWhatMayCome(db, tripId, userId, arrivedAt, close, revokedEstimates); // anybody may ask, so only a real end, or a member's Stop, is on the record
+  if (closed?.length !== 0) { await logEvent(db, tripId, userId, "live_share_stopped"); await tellOfNewerShare(db, closed, arrivedAt); } else return stopWhatMayCome(db, tripId, userId, arrivedAt, close, revokedEstimates); // anybody may ask, so only a real end, or a member's Stop, is on the record
   return { ok: true, revokedEstimates };
 }
 
@@ -290,8 +290,8 @@ export async function revokeAccessForMember(
       // here is what made the original defect invisible: the member is already
       // gone from trip_members, so without this row nothing anywhere says their
       // live-share access may still stand.
-      await logEvent(db, tripId, removedUserId, "access_revoke_failed", {
-        reason: "member_removed",
+      await logEvent(db, tripId, removedUserId, "access_revoked", {
+        failed: true, reason: "member_removed", // the table knows no other word for it
         stage: "read_sessions",
         detail: readError.message,
       });
@@ -343,8 +343,8 @@ export async function revokeAccessForMember(
   await tellSharersOfEnd(db, ran(alone), "nobody_left"); await tellSharersOfEnd(db, ran(unchanged), "list_not_changed");
 
   if (failedSessionIds.length > 0) {
-    await logEvent(db, tripId, removedUserId, "access_revoke_failed", {
-      reason: "member_removed",
+    await logEvent(db, tripId, removedUserId, "access_revoked", {
+      failed: true, reason: "member_removed",
       stage: "update_sessions",
       failedSessionIds,
     });
@@ -354,8 +354,8 @@ export async function revokeAccessForMember(
   }
 
   // Only now, and only because no share that runs or is on its way names them
-  // any more. "access_revoked" is an assertion about the world, not a note
-  // that the function ran.
+  // any more. "access_revoked" without `failed` is an assertion about the world,
+  // not a note that the function ran.
   await logEvent(db, tripId, removedUserId, "access_revoked", { reason: "member_removed", ...(endedSessionIds.length > 0 ? { endedSessionIds } : {}) });
   return { endedSessionIds };
 }
@@ -476,8 +476,27 @@ async function stopWhatMayCome(
   if (await isOnTrip(db, tripId, userId) === false) return { ok: true, revokedEstimates };
   const mark = await db.from("trip_crew_location_events").insert(
     { trip_id: tripId, user_id: userId, event_type: "live_share_stopped", created_at: new Date(arrivedAt).toISOString(), metadata: { nothingRunning: true } });
-  const { error } = mark.error ? mark : await close();
-  if (!error) return { ok: true, revokedEstimates };
+  const { error, data } = mark.error ? mark : await close();
+  if (!error) { await tellOfNewerShare(db, data, arrivedAt); return { ok: true, revokedEstimates }; }
   logger.error({ err: error, tripId, userId }, "stopLiveShare: a start that is on its way could not be ruled out");
   return { ok: false, error: error.message };
+}
+
+/** What a Stop reads back of the rows that it closed. */
+const CLOSED = "id, trip_id, user_id, started_at, expires_at";
+
+/**
+ * A Stop ends everything that runs, also a share that was started after it on another phone while the Stop was held up.
+ * It stays that way: the clocks of two servers are not the same, and a share that goes on after a Stop is the worse
+ * mistake. But somebody was told that this share is on, so they are told that it ended. A start that was still on its way
+ * answers for itself: only a share that is on the record as started was confirmed.
+ */
+async function tellOfNewerShare(db: SupabaseClient, closed: unknown, arrivedAt: number): Promise<void> {
+  const newer = ((closed as any[] | null) ?? []).filter((row) => Date.parse(row.started_at) > arrivedAt);
+  if (newer.length === 0) return;
+  const { data, error } = await db.from("trip_crew_location_events").select("metadata").eq("trip_id", newer[0].trip_id).eq("user_id", newer[0].user_id)
+    .eq("event_type", "live_share_started").gt("created_at", new Date(arrivedAt).toISOString()).limit(50);
+  if (error) logger.warn({ err: error }, "whether a newer share was confirmed could not be read; its sharer is told that it ended");
+  const confirmed = new Set(((data as any[]) ?? []).map((event) => event.metadata?.sessionId));
+  await tellSharersOfEnd(db, newer.filter((row) => error || confirmed.has(row.id)), "late_stop");
 }

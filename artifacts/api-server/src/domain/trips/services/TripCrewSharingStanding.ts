@@ -51,7 +51,7 @@ export async function isOnTrip(db: SupabaseClient, tripId: string, userId: strin
   return (trip.data as any)?.owner_id === userId || isAcceptedSeat(seat.data);
 }
 
-export type SharingRefusal = { code: "conflict" | "not_member" | "forbidden" | "degraded_unavailable"; error: string; /** For an app that knows this case. */ reason?: "sharing_paused" };
+export type SharingRefusal = { code: "conflict" | "not_member" | "forbidden" | "degraded_unavailable"; error: string; /** For an app that knows this case. */ reason?: "sharing_paused" | "not_started" };
 
 /** Those of `recipients` whom this person may share with in this crew now, or why they may not share at all. */
 export async function whoMayReceive(db: SupabaseClient, tripId: string, userId: string, recipients: string[]): Promise<string[] | SharingRefusal> {
@@ -129,7 +129,8 @@ export async function endSharesIfOver(db: SupabaseClient, tripId: string, status
 
 /**
  * The second try for every ending that failed: ends the active shares of people who may not share there any more, and
- * those that name nobody. What cannot be read is left for the next sweep. Returns how many it ended; it never throws.
+ * those that name nobody. Whoever has no place on the trip any more is taken off the others (takeOffTheGone).
+ * What cannot be read is left for the next sweep. Returns how many it ended; it never throws.
  */
 export async function endStrandedShares(db: SupabaseClient, nowMs: number = Date.now()): Promise<number> {
   let ended = 0;
@@ -140,6 +141,7 @@ export async function endStrandedShares(db: SupabaseClient, nowMs: number = Date
     for (const row of (data as any[]) ?? []) byTrip.set(row.trip_id, [...(byTrip.get(row.trip_id) ?? []), row]);
     for (const [tripId, rows] of byTrip) {
       const may = await inStanding(db, tripId, [...new Set(rows.map((row) => row.user_id))]);
+      if (may) ended += await takeOffTheGone(db, tripId, rows.filter((row) => may.has(row.user_id)));
       const stranded = may === null ? [] : rows.filter((row) => !may.has(row.user_id) || row.allowed_member_ids?.length === 0);
       if (stranded.length === 0) continue;
       const stop = await db.from("trip_crew_location_sessions").update({ status: "stopped", stopped_at: new Date(nowMs).toISOString() })
@@ -162,4 +164,31 @@ async function noteEnded(db: SupabaseClient, rows: any[], reason: string): Promi
   const { error } = await db.from("trip_crew_location_events").insert(rows.map((row) => (
     { trip_id: row.trip_id, user_id: row.user_id, event_type: "live_share_stopped", metadata: { sessionId: row.id, reason } })));
   if (error) logger.warn({ err: error, reason }, "live share events could not be written (non-fatal)");
+}
+
+/**
+ * A removal and a departure take the person off the shares that name them, and that can fail. While they are off the trip
+ * nobody shows them anything, but with a new seat the old name would count again, and the sharer did not choose that. So
+ * the sweep takes off whoever has no accepted seat. Returns how many shares ended because nobody was left on them.
+ */
+async function takeOffTheGone(db: SupabaseClient, tripId: string, rows: any[]): Promise<number> {
+  const named: string[] = [...new Set(rows.flatMap((row) => row.allowed_member_ids ?? []))];
+  if (named.length === 0) return 0;
+  const [trip, seats] = await Promise.all([
+    db.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
+    db.from("trip_members").select("user_id, role, status").eq("trip_id", tripId).in("user_id", named),
+  ]);
+  if (trip.error || seats.error || !trip.data || !Array.isArray(seats.data)) {
+    logger.warn({ err: trip.error ?? seats.error, tripId }, "live shares: whether everybody they name is still on the trip could not be read");
+    return 0;
+  }
+  const seated = seatedOn(trip.data, seats.data), gone = named.filter((id) => !seated.has(id));
+  if (gone.length === 0) return 0;
+  const { revokeAccessForMember } = await import("./TripCrewLiveShareService.js"); // it loads this file
+  let ended = 0;
+  for (const id of gone) {
+    await revokeAccessForMember(db, tripId, id).then((done) => { ended += done.endedSessionIds.length; },
+      (err: unknown) => logger.error({ err, tripId, userId: id }, "somebody who is no longer on the trip could not be taken off a live share"));
+  }
+  return ended;
 }

@@ -13,13 +13,14 @@ import { sendTripPush } from "../policies/tripPush.js";
 
 const logger = rootLogger.child({ service: "TripCrewShareEndedNotice" });
 
-export type ShareEnd = "trip_over" | "nobody_left" | "list_not_changed" | "not_in_standing";
+export type ShareEnd = "trip_over" | "nobody_left" | "list_not_changed" | "not_in_standing" | "late_stop";
 /** Only the share is spoken of: the area that somebody lets the crew see without one is another matter. Who left is not said. */
 const BODY: Record<ShareEnd, (trip: string) => string> = {
   trip_over: (trip) => `${trip} has ended, so your location share with the crew stopped early.`,
   nobody_left: (trip) => `Nobody you chose is on ${trip} any more, so your location share stopped early.`,
   list_not_changed: (trip) => `Somebody is no longer on ${trip} and your location share could not be updated, so it was stopped. You can share again.`,
   not_in_standing: (trip) => `Your location share with the crew of ${trip} stopped early.`,
+  late_stop: (trip) => `A Stop that you pressed earlier arrived late and ended your location share with the crew of ${trip}. You can share again.`,
 };
 
 /** What a write that ends shares has to give back for this. */
