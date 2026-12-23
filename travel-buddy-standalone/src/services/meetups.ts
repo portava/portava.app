@@ -165,7 +165,7 @@ export async function createMeetup(params: {
   ageLimitEnabled?: boolean;
   minAge?: number;
   maxAge?: number;
-}): Promise<MeetupResult<MeetupSummary & { inviteErrors?: string[] }>> {
+}): Promise<MeetupResult<MeetupSummary & { inviteErrors?: string[]; /** Chosen people who got no invitation. Absent from an older server. */ ineligible?: string[]; ageIneligible?: string[] }>> {
   return apiCall('/api/meetups', 'POST', params as Record<string, unknown>);
 }
 

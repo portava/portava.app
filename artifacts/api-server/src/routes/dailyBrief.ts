@@ -815,14 +815,14 @@ async function buildBriefContext(
 /* ── Staleness check for smart invalidation ──────────────────────────────── */
 
 async function getLastModifiedTs(client: any, tripId: string, viewerId: string): Promise<number> { // census-trips §96: `isStale` is served to the viewer, so only plans they may see can move it
-  const { data: tripMeetupRows } = await client
+  const { data: allMeetupRows, error: meetupRowsErr } = await client
     .from("meetups")
-    .select("id,updated_at")
+    .select("id,updated_at,trip_id,creator_id,visibility,circle_owner_id")
     .eq("trip_id", tripId)
-    .order("updated_at", { ascending: false });
-
-  const meetupIds = (tripMeetupRows ?? []).map((m: any) => m.id as string);
-  const latestMeetupUpdatedAt: string | null = tripMeetupRows?.[0]?.updated_at ?? null;
+    .order("updated_at", { ascending: false }); if (meetupRowsErr) briefLogger.warn({ err: meetupRowsErr, tripId }, "brief staleness: the trip's meetups are unreadable, so none of them counts");
+  const tripMeetupRows = await meetupsThatMayAgeTheBrief(client, viewerId, allMeetupRows ?? []);
+  const meetupIds = tripMeetupRows.map((m: any) => m.id as string);
+  const latestMeetupUpdatedAt: string | null = tripMeetupRows[0]?.updated_at ?? null;
 
   const [planItemRow, rsvpRow] = await Promise.all([
     client
@@ -1132,4 +1132,19 @@ async function meetupsClosedTo(sc: any, tripId: string, userId: string): Promise
   if (!open) return null;
   const mayOpen = new Set(open.map((m) => m.id));
   return data.map((m: { id: string }) => m.id).filter((id: string) => !mayOpen.has(id)).sort();
+}
+
+/**
+ * Of a trip's meetups, in the order given, those whose changes may mark this reader's brief as out of date: the ones
+ * they may open. A change to any other says only that something they cannot see has moved. A meetup for the whole trip
+ * is open to whoever is on it, which both callers have asked already, so the usual trip costs no further read.
+ * Where that cannot be read, a meetup counts for nothing: no news is told about it.
+ */
+async function meetupsThatMayAgeTheBrief(client: any, viewerId: string, rows: any[]): Promise<any[]> {
+  const asked = rows.filter((m) => m.visibility !== "trip");
+  if (asked.length === 0) return rows;
+  const open = await openMeetups(coalescingClient(client), asked, viewerId);
+  if (!open) briefLogger.warn({ viewerId }, "brief staleness: who may open the meetups is unreadable, so those count for nothing");
+  const mayOpen = new Set((open ?? []).map((m) => m.id));
+  return rows.filter((m) => m.visibility === "trip" || mayOpen.has(m.id));
 }

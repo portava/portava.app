@@ -61,3 +61,22 @@ export function canManageMeetup(m: { isCreator: boolean; canManage?: boolean }):
 export function canCancelMeetup(m: { isCreator: boolean; canManage?: boolean; canCancel?: boolean }): boolean {
   return m.canCancel ?? canManageMeetup(m);
 }
+
+/**
+ * What to tell somebody whose new meetup did not reach everyone they chose; null when it did. The person is named, never
+ * why: the server's lists tell being off the trip, no longer a friend (perhaps a block) and an age limit apart, and none
+ * of that is the creator's to learn. `inviteErrors` means a check or the save failed, and then nobody was invited.
+ */
+export function notInvitedNotice(
+  r: { inviteErrors?: string[] | null; ineligible?: string[] | null; ageIneligible?: string[] | null },
+  nameOf: (id: string) => string | null | undefined,
+): string | null {
+  if (r.inviteErrors?.length) return 'Your meetup was created, but no invitation was sent. Open the meetup to try again.';
+  const ids = [...new Set([...(r.ineligible ?? []), ...(r.ageIneligible ?? [])])];
+  if (ids.length === 0) return null;
+  const names = ids.map(nameOf).filter((n): n is string => Boolean(n));
+  const unnamed = ids.length - names.length;
+  if (unnamed > 0) names.push(names.length === 0 ? `${unnamed} of the people you chose` : unnamed === 1 ? '1 other person' : `${unnamed} other people`);
+  const listed = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `Your meetup was created, but ${listed} could not be invited to it.`;
+}

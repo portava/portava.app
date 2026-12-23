@@ -729,3 +729,199 @@ describe("creating a meetup for a trip without naming the trip", () => {
     assert.equal((await http(BEN, "GET", `/meetups/${r.body.id}`)).status, 200);
   });
 });
+
+const COH = "99999999-0000-4000-8000-000000000001"; // accepted co-host
+const VIE = "99999999-0000-4000-8000-000000000002"; // accepted viewer
+const CREW_CHAT = "99999999-0000-4000-8000-0000000000cc";
+const NOT_ON_TRIP = [LEF, REM, RET, OUT]; // RET keeps the record only, and is not drawn into new plans
+
+/** What the database does with NULL, which the shared double does not: `<>` never matches it, and it is no id in a list. */
+function strictNulls(c: FakeClient): FakeClient {
+  const from = c.from;
+  c.from = (table) => {
+    const q = from(table); const { neq, in: within } = q;
+    q.neq = (col: string, val: unknown) => neq(col, val).not(col, "is", null);
+    q.in = (col: string, vals: unknown[]) => vals.includes(null)
+      ? Promise.resolve({ data: null, error: { code: "22P02", message: "invalid input syntax for type uuid: \"null\"" } }) : within(col, vals);
+    return q;
+  };
+  return c;
+}
+
+describe("who may be invited to a trip's meetup is one answer on both invite paths (CB98)", () => {
+  const crew = (opts?: FakeDbOptions) => {
+    const c = use({}, opts);
+    c._store.trip_members.push({ ...member(COH, "accepted"), role: "co_host" }, { ...member(VIE, "accepted"), role: "viewer" });
+    c._store.meetup_invites = [];
+    return c;
+  };
+  const everybody = [ORG, BEN, COH, VIE, ...NOT_ON_TRIP];
+  const invitedTo = (c: FakeClient, id: string) => c._store.meetup_invites.filter((i) => i.meetup_id === id).map((i) => i.user_id).sort();
+  const create = (extra: object) => http(CAM, "POST", "/meetups", { title: "Sunset", visibility: "invitees", ...extra });
+  const invites = (id: string, userIds: string[]) => http(CAM, "POST", `/meetups/${id}/invites`, { userIds });
+
+  it("the organizer without a crew row, a co-host and a viewer are invited, and find it; everybody else is named as not invited", async () => {
+    for (const path of ["create", "invites"]) {
+      const c = crew();
+      const r = path === "create" ? await create({ tripId: TRIP, inviteeIds: everybody }) : await invites(MEET, everybody);
+      assert.equal(r.status, path === "create" ? 201 : 200, JSON.stringify(r.body));
+      const id = path === "create" ? r.body.id : MEET;
+      assert.deepEqual(invitedTo(c, id), [ORG, BEN, COH, VIE].sort(), path);
+      assert.deepEqual([r.body.ineligible, r.body.ageIneligible], [NOT_ON_TRIP, []], path);
+      for (const i of c._store.meetup_invites) Object.assign(i, { status: "pending", invited_at: iso(0) }); // the column defaults
+      for (const who of [ORG, COH, VIE]) {
+        assert.ok((await listed(who)).includes(id), `${path}: in the list of ${who}`);
+        assert.ok((await http(who, "GET", "/me/meetup-invites")).body.invites.some((i: any) => i.meetupId === id), `${path}: in the inbox of ${who}`);
+      }
+    }
+  });
+
+  it("a circle's and a plain meetup say as well whom they left out", async () => {
+    const c = crew();
+    c._store.circle_memberships = [{ user_id: CAM, other_id: BEN }]; c._store.user_friendships = [{ user_a: ORG, user_b: CAM }];
+    for (const [scope, invited] of [[{ circleOwnerId: CAM }, BEN], [{}, ORG]] as const) {
+      const r = await create({ ...scope, inviteeIds: [BEN, ORG, OUT, CAM] });
+      assert.deepEqual([invitedTo(c, r.body.id), r.body.ineligible, r.body.inviteErrors], [[invited], [BEN, ORG, OUT].filter((id) => id !== invited), []]);
+    }
+  });
+
+  it("a roster or an age that cannot be read is 'try again' and calls nobody ineligible", async () => {
+    /** Readable until the route turns to the meetup itself, so that its earlier gates pass. */
+    const lost = (table: string) => {
+      const opts: FakeDbOptions = { errors: {} };
+      const c = crew(opts); const from = c.from;
+      c.from = (t) => { if (t === "meetups") opts.errors![table] = DOWN; return from(t); };
+      c._store.message_threads = [{ id: CREW_CHAT, trip_id: TRIP, thread_type: "trip" }];
+      return { c, recover: () => { opts.errors = {}; } };
+    };
+    /** The meetup exists, and nothing posts its card later: the crew must find it in the chat all the same. */
+    const cardPosted = (c: FakeClient, id: string, table: string) => {
+      const cards = (c._store.messages ?? []).filter((m) => m.subtype === "meetup" && JSON.parse(m.body as string).meetupId === id);
+      assert.deepEqual([cards.map((m) => m.thread_id), c._store.meetups.find((m) => m.id === id)?.chat_thread_id], [[CREW_CHAT], CREW_CHAT], table);
+    };
+    for (const table of ["trips", "trip_members"]) {
+      const { c } = lost(table);
+      const r = await create({ tripId: TRIP, inviteeIds: [BEN, OUT] });
+      assert.deepEqual([r.status, r.body.ineligible, r.body.inviteErrors.length], [201, [], 1], table);
+      assert.match(r.body.inviteErrors[0], /no invitation was sent.*try again/i);
+      assert.equal(c._store.meetup_invites.length, 0); cardPosted(c, r.body.id, table);
+    }
+    for (const table of ["profiles", "identity_verifications"]) {
+      const { c, recover } = lost(table);
+      Object.assign(c._store.meetups[0], { age_limit_enabled: true, min_age: 18 });
+      const made = await create({ tripId: TRIP, inviteeIds: [BEN, OUT], ageLimitEnabled: true, minAge: 18 });
+      assert.deepEqual([made.status, made.body.ineligible, made.body.ageIneligible, made.body.inviteErrors.length], [201, [OUT], [], 1], table); cardPosted(c, made.body.id, table);
+      recover();
+      const later = await invites(MEET, [BEN]);
+      assert.deepEqual([later.status, later.body.error], [503, "degraded_unavailable"], table);
+      assert.equal(c._store.meetup_invites.length, 0);
+    }
+  });
+});
+
+describe("a meetup whose creator deleted their account (CB99)", () => {
+  const world = (extra: Record<string, unknown> = {}) => uninvite(strictNulls(use({ creator: "removed", meet: { creator_id: null, ...extra } })), ORG);
+
+  it("stays in the organizer's list, in every filter, and is theirs to manage", async () => {
+    const c = world();
+    const mine = (await http(ORG, "GET", "/me/meetups")).body.meetups;
+    assert.deepEqual(mine.map((m: any) => [m.id, m.creatorId, m.isCreator, m.canManage]), [[MEET, null, false, true]]);
+    assert.deepEqual((await http(BEN, "GET", "/me/meetups")).body.meetups.map((m: any) => m.canManage), [false], "control: the crew does not");
+    for (const [method, path, body] of MANAGE) {
+      const status = (await http(ORG, method, path(MEET), body)).status;
+      if (method !== "DELETE") assert.ok(status === 200 || status === 201, `${method} ${path(MEET)}: ${status}`);
+      else { assert.equal(status, 200); assert.deepEqual([await listed(ORG), await listed(ORG, "?filter=past")], [[], [MEET]]); c._store.meetups[0].status = "active"; }
+    }
+  });
+
+  it("does not take the names from the other invitations in the inbox", async () => {
+    const c = world();
+    for (const i of c._store.meetup_invites) i.status = "pending";
+    c._store.meetup_invites.push(invite(PLAIN, BEN, "pending"));
+    const inbox = (await http(BEN, "GET", "/me/meetup-invites")).body.invites;
+    assert.deepEqual(inbox.map((i: any) => [i.meetupId, i.creator?.handle ?? null]).sort(), [[MEET, null], [PLAIN, "u1"]].sort());
+  });
+});
+
+describe("a daily brief is out of date only for somebody who may open what changed (CB145)", () => {
+  const date = iso(48).slice(0, 10); // a day no other case asks for
+  const path = `/trips/${TRIP}/daily-brief`;
+  const staleAfter = async (c: FakeClient, change: () => void) => {
+    assert.equal((await http(BEN, "POST", `${path}/refresh`, { date })).status, 200);
+    const read = async () => { const r = await http(BEN, "GET", `${path}?date=${date}`); assert.equal(r.body.fromCache, true, JSON.stringify(r.body)); return r.body.brief.isStale; };
+    assert.equal(await read(), false, "control: nothing changed");
+    change();
+    return read();
+  };
+  const changes: [string, (c: FakeClient) => void][] = [
+    ["the meetup", (c) => { c._store.meetups[0].updated_at = iso(1); }],
+    ["an invite to it", (c) => { c._store.meetup_invites.find((i) => i.meetup_id === MEET && i.user_id === ORG).updated_at = iso(1); }],
+  ];
+  for (const [what, change] of changes) {
+    it(`${what} changes: news for the invited and for a whole crew, not for somebody it is hidden from`, async () => {
+      const invited = use(); assert.equal(await staleAfter(invited, () => change(invited)), true);
+      const hidden = uninvite(use(), BEN); assert.equal(await staleAfter(hidden, () => change(hidden)), false);
+      const whole = uninvite(use({ meet: { visibility: "trip" } }), BEN); assert.equal(await staleAfter(whole, () => change(whole)), true);
+    });
+  }
+
+  it("asks nothing more about people when every meetup is for the whole trip", async () => {
+    const reads = async (visibility: string) => {
+      const c = use({ meet: { visibility } });
+      await http(BEN, "POST", `${path}/refresh`, { date });
+      const before = c._observed.selects.length;
+      await http(BEN, "GET", `${path}?date=${date}`);
+      return c._observed.selects.slice(before).filter((s) => s.table === "trips" || s.table === "trip_members").length;
+    };
+    const [whole, invitees] = [await reads("trip"), await reads("invitees")];
+    assert.equal(invitees - whole, 4, "two for which meetups are closed, two for which may have moved; none of them for a whole crew");
+  });
+});
+
+describe("meetups somebody may not open do not crowd theirs out of a chat", () => {
+  const plans = (n: number, extra: (i: number) => Record<string, unknown>) =>
+    Array.from({ length: n }, (_, i) => meetup(`c1000000-0000-4000-8000-${String(i).padStart(12, "0")}`, TRIP, { title: `P${i}`, status: "confirmed", ...extra(i) }));
+  /** Ben may open "Crew dinner" (it is for the whole trip) and none of the `n` in front of it. */
+  const behind = (n: number, meet: Record<string, unknown>, hidden: (i: number) => Record<string, unknown>) => {
+    const c = use({ meet: { status: "confirmed", visibility: "trip", created_at: iso(-900), ...meet } });
+    c._store.meetups.unshift(...plans(n, hidden));
+    return c;
+  };
+  const shared = (c: FakeClient) => telegraphGetSharedPlans(sc(c), BEN, { conversationId: THREAD }) as Promise<any>;
+  const coordination = async () => { const r = await http(BEN, "GET", `/threads/${THREAD}/coordination`); assert.equal(r.status, 200); return r.body.coordination; };
+
+  for (const [when, own, sign] of [["to come", 900, 1], ["over", -900, -1]] as const) {
+    it(`a plan ${when} behind sixty hidden ones is found by both readers`, async () => {
+      const c = behind(60, { starts_at: iso(own) }, (i) => ({ starts_at: iso(sign * (20 + i)) }));
+      const view = await coordination();
+      assert.deepEqual([view.plan?.title, view.planKnown], ["Crew dinner", true]);
+      const r = await shared(c);
+      assert.deepEqual([r.plans?.map((p: any) => p.title), r.count, r.morePlans, r.degraded], [["Crew dinner"], 1, undefined, undefined]);
+    });
+  }
+
+  it("sixty hidden ones and nothing else is 'no plan': all of them were read", async () => {
+    const c = behind(60, { visibility: "invitees" }, (i) => ({ starts_at: iso(20 + i) })); uninvite(c, BEN);
+    const view = await coordination();
+    assert.deepEqual([view.plan, view.planKnown], [null, true]);
+    assert.deepEqual(await shared(c), { authorized: true, conversationId: THREAD, plans: [], count: 0 });
+  });
+
+  it("past the bound it says that it does not know, and never that there is no plan", async () => {
+    const c = behind(320, { starts_at: iso(900) }, (i) => ({ starts_at: iso(20 + i) }));
+    const view = await coordination();
+    assert.deepEqual([view.plan, view.planKnown], [null, false]);
+    assert.deepEqual(await shared(c), { authorized: false, reason: "plans_unavailable", degraded: true });
+    c._store.meetups.find((m) => m.id === MEET).starts_at = iso(1);
+    const some = await shared(c);
+    assert.deepEqual([some.plans.map((p: any) => p.title), some.morePlans, some.degraded], [["Crew dinner"], true, true]);
+    assert.match(some.note, /may have more plans/);
+  });
+
+  it("the plan still to come is listed before twenty newer ones that are over, and the list says there are more", async () => {
+    const c = behind(30, { starts_at: iso(30) }, (i) => ({ visibility: "trip", starts_at: iso(-20 - i), created_at: iso(-1) }));
+    const r = await shared(c);
+    assert.deepEqual([r.plans[0].title, r.count, r.morePlans, r.degraded], ["Crew dinner", 20, true, undefined]);
+    assert.equal((await coordination()).plan.title, "Crew dinner");
+  });
+});

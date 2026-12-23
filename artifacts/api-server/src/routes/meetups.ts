@@ -20,7 +20,7 @@
 import { Router, type Response } from "express";
 import { z } from "zod";
 import { requireUser, isAcceptedTripMember, sendError } from "../lib/http.js";
-import { getServiceClient } from "../lib/supabase.js"; import { refuseRetainedTripWrite, retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
+import { getServiceClient } from "../lib/supabase.js"; import { refuseRetainedTripWrite } from "../lib/tripRetainedRecordGuard.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
 import { isKillSwitchEngaged, killSwitchStateUnknown, KILL_SWITCH_UNKNOWN_MESSAGE } from '../lib/featureFlags.js';
 import { enrichSpans } from "../lib/enrichSpans.js";
 import { notifyPlanTimeConfirmed } from "../services/notifications/planNotifications.js"; // census-telegraph T397: the confirm-time notification goes through the ledger (it was a sendPushWithRetry outside it)
@@ -106,7 +106,7 @@ async function meetupsOnTripsLedBy(
   const parts: string[][] = [];
   for (let i = 0; i < tripIds.length; i += LED_TRIPS_PER_READ) parts.push(tripIds.slice(i, i + LED_TRIPS_PER_READ));
   const reads = await Promise.all(parts.map((part) =>
-    narrow(client.from("meetups").select("*").in("trip_id", part).neq("creator_id", userId))));
+    narrow(client.from("meetups").select("*").in("trip_id", part).or(`creator_id.is.null,creator_id.neq.${userId}`)))); // a deleted account leaves the creator NULL, which `neq` alone drops
   if (reads.some((r: any) => r.error || !Array.isArray(r.data))) return null;
   return reads.flatMap((r: any) => r.data);
 }
@@ -209,52 +209,18 @@ router.post("/meetups", async (req, res) => {
   // Bulk-invite: same scope eligibility AND (census-trust §31) the same AGE pre-check as /invites —
   // this path skipped it, inviting age-ineligible users (a verified minor included) into an 18+
   // meetup; an invite row is what canAccessMeetup admits on. A failed read invites nobody, and says so.
-  let inviteErrors: string[] = [];
+  const inviteErrors: string[] = [];
   const ageIneligible: string[] = [];
+  let ineligible: string[] = [];
   if (b.inviteeIds && b.inviteeIds.length > 0) {
-    let candidateIds = b.inviteeIds.filter((id) => id !== user.id);
-    // Trip-scoped: only accepted trip members may be invited
-    if (b.tripId && candidateIds.length > 0) {
-      const { data: tripMemberRows, error: tripMembersErr } = await client
-        .from("trip_members")
-        .select("user_id")
-        .eq("trip_id", b.tripId)
-        .in("role", ["owner", "member"]).eq("status", "accepted")
-        .in("user_id", candidateIds);
-      if (tripMembersErr) inviteErrors.push(INVITE_SCOPE_UNREADABLE);
-      const eligible = new Set((tripMembersErr ? [] : ((tripMemberRows as any[] | null) ?? [])).map((r: any) => r.user_id as string));
-      candidateIds = candidateIds.filter((id) => eligible.has(id));
-    }
-    // Circle-scoped: only circle members (+ owner) may be invited
-    if (b.circleOwnerId && !b.tripId && candidateIds.length > 0) {
-      const { data: circleMemberRows, error: circleErr } = await client
-        .from("circle_memberships")
-        .select("other_id")
-        .eq("user_id", b.circleOwnerId)
-        .in("other_id", candidateIds);
-      if (circleErr) inviteErrors.push(INVITE_SCOPE_UNREADABLE);
-      const eligible = new Set(circleErr ? [] : [b.circleOwnerId, ...(((circleMemberRows as any[] | null) ?? []).map((r: any) => r.other_id as string))]);
-      candidateIds = candidateIds.filter((id) => eligible.has(id));
-    }
-    // Plain meetup: only mutual friends of the creator may be invited
-    if (!b.tripId && !b.circleOwnerId && candidateIds.length > 0) {
-      const orParts = candidateIds.flatMap((id) => [
-        `and(user_a.eq.${user.id},user_b.eq.${id})`,
-        `and(user_b.eq.${user.id},user_a.eq.${id})`,
-      ]).join(",");
-      const { data: friendships, error: friendErr } = await client
-        .from("user_friendships")
-        .select("user_a, user_b")
-        .or(orParts);
-      if (friendErr) inviteErrors.push(INVITE_SCOPE_UNREADABLE);
-      const friendSet = new Set((friendErr ? [] : ((friendships as any[] | null) ?? []))
-        .flatMap((f: any) => [f.user_a as string, f.user_b as string]).filter((id) => id !== user.id));
-      candidateIds = candidateIds.filter((id) => friendSet.has(id));
-    }
+    const scope = await splitByInviteScope(client, meetup as any, b.inviteeIds.filter((id) => id !== user.id));
+    if (!scope) inviteErrors.push(INVITE_SCOPE_UNREADABLE);
+    ineligible = scope?.ineligible ?? [];
+    let candidateIds = scope?.eligible ?? [];
     // The age seam, batched, exactly as /invites applies it (partitionInviteesByAge).
     if (b.ageLimitEnabled && candidateIds.length > 0) {
       const aged = await partitionInviteesByAge(getServiceClient(), meetup, candidateIds);
-      if (aged === null) inviteErrors.push(AGE_CHECK_UNAVAILABLE_MESSAGE);
+      if (aged === null) inviteErrors.push(INVITE_SCOPE_UNREADABLE);
       ageIneligible.push(...(aged?.ageIneligible ?? []));
       candidateIds = aged?.eligible ?? [];
     }
@@ -270,8 +236,8 @@ router.post("/meetups", async (req, res) => {
     }
   }
 
-  // Post system message to chat thread if scoped to trip or circle
-  if ((b.tripId || b.circleOwnerId) && !inviteErrors.length) {
+  // Post the card to the trip's or circle's chat, also when nobody could be invited: nothing posts it later.
+  if (b.tripId || b.circleOwnerId) {
     await postMeetupSystemMessage(client, meetupId, (meetup as any).title, b.tripId ?? null, b.circleOwnerId ?? null, user.id, {
       locationName: b.locationName ?? null,
       approximateDate: b.approximateDate ?? null,
@@ -297,7 +263,7 @@ router.post("/meetups", async (req, res) => {
     }
   }
 
-  res.status(201).json({ ...(meetup as any), inviteErrors, ageIneligible });
+  res.status(201).json({ ...(meetup as any), inviteErrors, ineligible, ageIneligible });
 });
 
 // ── GET /api/meetups/:meetupId ────────────────────────────────────────────────
@@ -590,62 +556,12 @@ router.post("/meetups/:meetupId/invites", async (req, res) => {
   const parsed = InviteSchema.safeParse(req.body);
   if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body"); return; }
 
-  let candidateIds = parsed.data.userIds.filter((id) => id !== user.id);
-  if (candidateIds.length === 0) { res.json({ invited: [], skipped: [], ineligible: [] }); return; }
+  const askedIds = parsed.data.userIds.filter((id) => id !== user.id);
+  if (askedIds.length === 0) { res.json({ invited: [], skipped: [], ineligible: [] }); return; }
 
-  // ── Enforce scope-based invite eligibility ────────────────────────────────
-  let ineligible: string[] = [];
-  const tripId = (meetup as any).trip_id as string | null;
-  const circleOwnerId = (meetup as any).circle_owner_id as string | null;
-
-  if (tripId) {
-    // Only accepted trip members may be invited to a trip-scoped meetup
-    const { data: tripMembers, error: tripMembersErr } = await client
-      .from("trip_members")
-      .select("user_id, permissions")
-      .eq("trip_id", tripId)
-      .in("role", ["owner", "member"]).eq("status", "accepted")
-      .in("user_id", candidateIds);
-    if (tripMembersErr) { sendError(res, "degraded_unavailable", INVITE_SCOPE_UNREADABLE); return; }
-    const eligibleSet = new Set((tripMembers ?? []).filter((r: any) => retainedAccessOf(r) !== "retained_record_only").map((r: any) => r.user_id as string)); // census-trips §86: a retained-record-only member is not drawn into new trip activity
-    ineligible = candidateIds.filter((id) => !eligibleSet.has(id));
-    candidateIds = candidateIds.filter((id) => eligibleSet.has(id));
-  } else if (circleOwnerId) {
-    // Only circle members (+ owner) may be invited to a circle-scoped meetup
-    const { data: circleMembers, error: circleErr } = await client
-      .from("circle_memberships")
-      .select("other_id")
-      .eq("user_id", circleOwnerId)
-      .in("other_id", candidateIds);
-    if (circleErr) { sendError(res, "degraded_unavailable", INVITE_SCOPE_UNREADABLE); return; }
-    const eligibleSet = new Set([
-      circleOwnerId,
-      ...((circleMembers ?? []).map((r: any) => r.other_id as string)),
-    ]);
-    ineligible = candidateIds.filter((id) => !eligibleSet.has(id));
-    candidateIds = candidateIds.filter((id) => eligibleSet.has(id));
-  } else {
-    // Plain meetup (no trip/circle scope): only mutual friends of the creator may be invited
-    const creatorId = (meetup as any).creator_id as string;
-    if (candidateIds.length > 0) {
-      const orParts = candidateIds.flatMap((id) => [
-        `and(user_a.eq.${creatorId},user_b.eq.${id})`,
-        `and(user_b.eq.${creatorId},user_a.eq.${id})`,
-      ]).join(",");
-      const { data: friendships, error: friendErr } = await client
-        .from("user_friendships")
-        .select("user_a, user_b")
-        .or(orParts);
-      if (friendErr) { sendError(res, "degraded_unavailable", INVITE_SCOPE_UNREADABLE); return; }
-      const friendSet = new Set(
-        ((friendships as any[] | null) ?? [])
-          .flatMap((f: any) => [f.user_a as string, f.user_b as string])
-          .filter((id) => id !== creatorId),
-      );
-      ineligible = candidateIds.filter((id) => !friendSet.has(id));
-      candidateIds = candidateIds.filter((id) => friendSet.has(id));
-    }
-  }
+  const scope = await splitByInviteScope(client, meetup as any, askedIds);
+  if (!scope) { sendError(res, "degraded_unavailable", INVITE_SCOPE_UNREADABLE); return; }
+  const { eligible: candidateIds, ineligible } = scope;
 
   if (candidateIds.length === 0 && ineligible.length > 0) {
     sendError(res, "forbidden", "None of the provided users are eligible to be invited (scope restriction)");
@@ -656,30 +572,14 @@ router.post("/meetups/:meetupId/invites", async (req, res) => {
   const { data: existing, error: existingErr } = await client
     .from("meetup_invites").select("user_id").eq("meetup_id", meetupId).in("user_id", candidateIds); if (existingErr) { sendError(res, "degraded_unavailable", INVITE_SCOPE_UNREADABLE); return; }
   const alreadyInvited = new Set((existing ?? []).map((r: any) => r.user_id as string));
-  const toInvite = candidateIds.filter((id) => !alreadyInvited.has(id));
+  let toInvite = candidateIds.filter((id) => !alreadyInvited.has(id));
 
   // ── Age pre-check: filter out age-ineligible invitees when meetup has age limit ──
   let ageIneligible: string[] = [];
   if ((meetup as any).age_limit_enabled && toInvite.length > 0) {
-    const sc = getServiceClient();
-    // THROUGH THE SEAM (lib/gateAge.ts), batched; a verified minor is age-ineligible whatever DOB they typed.
-    // census-trust §31: this was `if (sc) {` with no else — no service client SKIPPED the age check entirely.
-    if (!sc) { sendError(res, "degraded_unavailable", AGE_CHECK_UNAVAILABLE_MESSAGE); return; } else {
-      const resolved = await resolveGateAges(sc, toInvite);
-      const eligible: string[] = [];
-      for (const uid of toInvite) {
-        const gate = resolved.get(uid) ?? { state: "unreadable" as const };
-        const result = gate.state === "ok"
-          ? getAgeEligibilityReason(gate.dateOfBirth, true, (meetup as any).min_age, (meetup as any).max_age)
-          : { eligible: false };
-        if (result.eligible) {
-          eligible.push(uid);
-        } else {
-          ageIneligible.push(uid);
-        }
-      }
-      toInvite.splice(0, toInvite.length, ...eligible);
-    }
+    const aged = await partitionInviteesByAge(getServiceClient(), meetup, toInvite);
+    if (!aged) { sendError(res, "degraded_unavailable", INVITE_SCOPE_UNREADABLE); return; }
+    ({ eligible: toInvite, ageIneligible } = aged);
   }
 
   if (toInvite.length > 0) {
@@ -1402,7 +1302,7 @@ router.get("/me/meetup-invites", async (req, res) => {
   const people = await readMeetupTripPeople(client, (meetups ?? []).map((m: any) => m.trip_id), [user.id]); if (!people.readable) { sendError(res, "degraded_unavailable", MEETUP_LIST_UNREADABLE); return; }
   const meetupMap: Record<string, any> = {}; const openMeetups = (meetups ?? []).filter((m: any) => people.admits(m.trip_id, user.id));
   for (const m of openMeetups) meetupMap[m.id] = m;
-  const creatorIds = [...new Set(openMeetups.map((m: any) => m.creator_id as string))];
+  const creatorIds = [...new Set(openMeetups.map((m: any) => m.creator_id as string | null))].filter((id): id is string => Boolean(id)); // one NULL (a deleted account) in the list fails the read for every name
   const { data: profiles } = await client.from("profiles").select("id, handle, name, avatar_url").in("id", creatorIds);
   // Universal display-name rule: creator real names default to hidden (@handle).
   const allowedNames = await nameVisibilitySet(client, creatorIds);
@@ -1552,17 +1452,13 @@ const INVITE_SCOPE_UNREADABLE =
 /**
  * The age pre-check for an age-limited meetup, shared by BOTH invite paths.
  *
- * POST /meetups/:id/invites applied it inline; POST /meetups — which also
- * invites, from `inviteeIds` — applied the scope rules and skipped the age
- * rule, so an age-ineligible invitee (a verified minor included) received an
- * invitation to an 18+ meetup, and the invite row is what `canAccessMeetup`
- * admits on. This is that inline rule, unchanged, for the create path:
- * through the seam (lib/gateAge.ts), batched, and anything that is not
- * `ok`-and-eligible is withheld — `verified_minor` and `unreadable` included.
+ * An invite row is what `canAccessMeetup` admits on, so nobody the limit leaves
+ * out may get one. Through the seam (lib/gateAge.ts), batched; a `verified_minor`
+ * is ineligible whatever date of birth they typed.
  *
- * Returns null when the check cannot run at all (no service client): the
- * caller sends no invitation on it and says so. It never admits on a check
- * that did not run.
+ * Null when the check could not run: no service client, or an age that could not
+ * be read. The caller then invites nobody and says "try again"; an unread age is
+ * not a finding about the person, so it is never reported as `ageIneligible`.
  */
 async function partitionInviteesByAge(
   sc: ReturnType<typeof getServiceClient>,
@@ -1575,11 +1471,52 @@ async function partitionInviteesByAge(
   const eligible: string[] = [];
   const ageIneligible: string[] = [];
   for (const uid of ids) {
-    const gate = resolved.get(uid) ?? { state: "unreadable" as const };
+    const gate = resolved.get(uid);
+    if (!gate || gate.state === "unreadable") return null;
     const ok = gate.state === "ok" && getAgeEligibilityReason(gate.dateOfBirth, true, m.min_age ?? null, m.max_age ?? null).eligible;
     (ok ? eligible : ageIneligible).push(uid);
   }
   return { eligible, ageIneligible };
+}
+
+/**
+ * Whom the meetup's own scope lets in, for BOTH invite paths: the people on its
+ * trip (MeetupTripPeople.mayBeInvited), else its circle and that circle's owner,
+ * else the friends of its creator. Null when the scope could not be read.
+ *
+ * Neither path asks about blocks here. A block ends the friendship and the two
+ * people's places in each other's circle (routes/blocks.ts), so those close with
+ * it. On a trip, or in somebody else's circle, both stay: the pickers do not
+ * offer the other across a block, but an id sent directly is still invited.
+ */
+async function splitByInviteScope(
+  client: any,
+  meetup: { creator_id?: string | null; trip_id?: string | null; circle_owner_id?: string | null },
+  userIds: readonly string[],
+): Promise<{ eligible: string[]; ineligible: string[] } | null> {
+  const ids = [...new Set(userIds)];
+  if (ids.length === 0) return { eligible: [], ineligible: [] };
+  const { trip_id: tripId, circle_owner_id: circleOwnerId, creator_id: creatorId } = meetup;
+  let mayBeInvited: (id: string) => boolean;
+  if (tripId) {
+    const people = await readMeetupTripPeople(client, [tripId], ids);
+    if (!people.readable) return null;
+    mayBeInvited = (id) => people.mayBeInvited(tripId, id);
+  } else if (circleOwnerId) {
+    const { data, error } = await client
+      .from("circle_memberships").select("other_id").eq("user_id", circleOwnerId).in("other_id", ids);
+    if (error) return null;
+    const inCircle = new Set([circleOwnerId, ...(data ?? []).map((r: any) => r.other_id as string)]);
+    mayBeInvited = (id) => inCircle.has(id);
+  } else {
+    const { data, error } = await client
+      .from("user_friendships").select("user_a, user_b")
+      .or(ids.flatMap((id) => [`and(user_a.eq.${creatorId},user_b.eq.${id})`, `and(user_b.eq.${creatorId},user_a.eq.${id})`]).join(","));
+    if (error) return null;
+    const friends = new Set((data ?? []).flatMap((f: any) => [f.user_a as string, f.user_b as string]));
+    mayBeInvited = (id) => friends.has(id);
+  }
+  return { eligible: ids.filter(mayBeInvited), ineligible: ids.filter((id) => !mayBeInvited(id)) };
 }
 
 export default router;

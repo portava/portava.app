@@ -634,11 +634,11 @@ router.get("/trips/:tripId/invitable-users", async (req, res) => {
   const membership = await requireTripMember(sc, tripId, user.id);
   if (!membership) { sendError(res, "forbidden", "Not a trip member"); return; }
 
-  const [{ data: memberRows, error: memberRowsErr }, { data: friendsAsA, error: friendsAErr }, { data: friendsAsB, error: friendsBErr }, blockedSet] = await Promise.all([
+  const [{ data: memberRows, error: memberRowsErr }, { data: friendsAsA, error: friendsAErr }, { data: friendsAsB, error: friendsBErr }, blockedSet, { data: tripRow, error: tripRowErr }] = await Promise.all([
     sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId).in("role", ["owner", "co_host", "member", "viewer", "invited"]), sc.from("user_friendships").select("user_b").eq("user_a", user.id),
-    sc.from("user_friendships").select("user_a").eq("user_b", user.id), readBlockExclusions(sc, user.id)]);
+    sc.from("user_friendships").select("user_a").eq("user_b", user.id), readBlockExclusions(sc, user.id), sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle()]);
   // §79: an unread crew list offered the trip's own crew as invitees and an unread friend list said "nobody to invite" — refuse.
-  const rosterErr = memberRowsErr ?? friendsAErr ?? friendsBErr;
+  const rosterErr = memberRowsErr ?? friendsAErr ?? friendsBErr ?? tripRowErr; const ownerId = (tripRow as { owner_id?: string | null } | null)?.owner_id ?? null; // the organizer may have no trip_members row
   if (rosterErr) { req.log.error({ err: rosterErr }, "trips/invitable-users: roster unreadable"); sendError(res, "degraded_unavailable", "We could not load who you can invite right now. Please try again shortly."); return; }
   //
   // FAIL-CLOSED, shape 3 (lib/exclusionSet.ts): both halves of this response —
@@ -656,13 +656,13 @@ router.get("/trips/:tripId/invitable-users", async (req, res) => {
     return;
   }
 
-  const groupMemberIds = (memberRows ?? []).filter((r: any) => r.role !== "invited" && isAcceptedStatus(r)) // accepted crew, requireTripMember's rule (§79)
-    .map((r: any) => r.user_id as string)
-    .filter((id) => id !== user.id && !isExcluded(blockedSet, id));
+  const recordOnly = new Set((memberRows ?? []).filter((r: any) => r.permissions?.access === "retained_record_only").map((r: any) => r.user_id as string)); // may not be invited to a meetup either
+  const crewIds = (memberRows ?? []).filter((r: any) => r.role !== "invited" && isAcceptedStatus(r)).map((r: any) => r.user_id as string); // accepted crew, requireTripMember's rule (§79)
+  const groupMemberIds = [...new Set([...crewIds, ...(ownerId ? [ownerId] : [])])].filter((id) => id !== user.id && !recordOnly.has(id) && !isExcluded(blockedSet, id));
 
   // Only a voluntary departure can receive a new invitation. Pending,
   // removed and retained-only records are neither active crew nor candidates.
-  const unavailable = new Set((memberRows ?? []).filter(r => !mayInviteAgain(r)).map(r => r.user_id));
+  const unavailable = new Set([...(memberRows ?? []).filter(r => !mayInviteAgain(r)).map(r => r.user_id), ownerId]);
   const otherFollowerIds = [
     ...(friendsAsA ?? []).map((r: any) => r.user_b as string),
     ...(friendsAsB ?? []).map((r: any) => r.user_a as string),

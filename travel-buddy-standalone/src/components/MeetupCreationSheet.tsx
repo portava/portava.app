@@ -25,7 +25,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator,
-  ScrollView,
+  ScrollView, Alert,
 } from 'react-native';
 import { Avatar } from './ui/Avatar.tsx';
 import {
@@ -42,6 +42,7 @@ import {
 import {
   getMyFriends, getTripInvitableUsers, getCircleInvitableUsers, type FriendUser,
 } from '../services/friends.ts';
+import { notInvitedNotice } from '../lib/meetupInvites.ts';
 import { color, space, radius, type as t, icon } from '../theme/tokens.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -404,6 +405,13 @@ export function MeetupCreationSheet({
     }
 
     const meetupId = res.data.id;
+
+    // An alert, because most screens close this sheet as soon as the meetup exists.
+    const notInvited = notInvitedNotice(res.data, (id) => {
+      const person = [...allCandidates, ...frequentInvitees].find((u) => u.id === id);
+      return person && (person.name || (person.handle ? `@${person.handle}` : null));
+    });
+    if (notInvited) Alert.alert('Not everyone was invited', notInvited);
 
     // Post each valid time slot; collect any failures
     if (proposeMode && validSlots.length > 0) {

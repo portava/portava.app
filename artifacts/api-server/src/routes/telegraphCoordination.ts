@@ -28,7 +28,7 @@
 import { Router } from "express"; import { withholdLocationAcrossBlocks } from "../services/telegraph/locationAcrossBlocks.js"; // PR-TREL-5
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { requireUser, sendError } from "../lib/http.js"; import { openMeetups } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js";
+import { requireUser, sendError } from "../lib/http.js"; import { openMeetupsInPages } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { logger as rootLogger } from "../lib/logger.js";
 import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegraphThreadWrite.js"; import { boundAnnouncementsForViewer, textOfPayload } from "../domain/telegraph/policies/groupControlsPolicy.js"; import { getServiceClient } from "../lib/supabase.js";
@@ -851,31 +851,31 @@ router.get(
     // The plan the thread is coordinating around: the soonest meetup whose
     // chat thread this is. A thread with no plan has no coordination state,
     // which is different from having one that is PREPARING.
-    let plan: CoordinatedPlan | null = null;
-    const { data: meetups, error: mErr } = await client
+    // Only plans this person may open: a hidden one is not named and does not take the place of theirs. Not yet over
+    // first, soonest first; only when there is none of those, the last one that is over.
+    let plan: CoordinatedPlan | null = null; const nowIso = nowDate.toISOString();
+    const firstOpen = (when: "gte" | "lt") => openMeetupsInPages<any>(
+      coalescingClient(client), user.id, 1, (from, to) => client
       .from("meetups")
       .select("id, title, starts_at, ends_at, status, trip_id, creator_id, visibility, circle_owner_id")
-      .eq("chat_thread_id", threadId)
-      .limit(20); const open = mErr ? null : await openMeetups(coalescingClient(client), (meetups as any[]) ?? [], user.id); // only plans this person may open: a hidden one is not named and does not take the place of theirs
-    if (!open) {
-      log.warn({ threadId, message: mErr?.message ?? "who may open the meetups is unreadable" }, "meetup read failed; coordination state omitted");
-    } else {
-      const candidates = open
-        .filter((m) => m.starts_at)
-        .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
-      const chosen =
-        candidates.find((m) => Date.parse(m.ends_at ?? m.starts_at) >= nowMs) ??
-        candidates[candidates.length - 1] ??
-        null;
-      if (chosen) {
-        plan = {
-          objectId: chosen.id as string,
-          title: (chosen.title as string) ?? "Plan",
-          startsAt: (chosen.starts_at as string) ?? null,
-          endsAt: (chosen.ends_at as string) ?? null,
-          status: (chosen.status as string) ?? null,
-        };
-      }
+      .eq("chat_thread_id", threadId).not("starts_at", "is", null)
+      .or(`ends_at.${when}.${nowIso},and(ends_at.is.null,starts_at.${when}.${nowIso})`)
+      .order("starts_at", { ascending: when === "gte" }).order("id", { ascending: true }).range(from, to));
+    let found = await firstOpen("gte");
+    if ("open" in found && found.ended && found.open.length === 0) found = await firstOpen("lt");
+
+    const chosen = "open" in found ? found.open[0] ?? null : null;
+    const planKnown = "open" in found && (chosen !== null || found.ended); // the bound reached without an open one is not "no plan"
+    if (!planKnown) {
+      log.warn({ threadId, message: "unread" in found ? found.unread : "page bound reached" }, "no open meetup found before the reads ended; coordination state omitted");
+    } else if (chosen) {
+      plan = {
+        objectId: chosen.id as string,
+        title: (chosen.title as string) ?? "Plan",
+        startsAt: (chosen.starts_at as string) ?? null,
+        endsAt: (chosen.ends_at as string) ?? null,
+        status: (chosen.status as string) ?? null,
+      };
     }
 
     const state = plan ? derivedCoordinationState(plan, nowMs) : null;
@@ -925,7 +925,7 @@ router.get(
       arrivedCount: quickStates.filter((q2) => q2.state === "ARRIVED").length,
       onMyWayCount: quickStates.filter((q2) => q2.state === "ON_MY_WAY").length,
       session,
-      rosterKnown: activeMemberIds !== null, planKnown: open !== null,
+      rosterKnown: activeMemberIds !== null, planKnown,
       decisions,
       commitments,
       rendezvous: rendezvousRows.map((r) => ({

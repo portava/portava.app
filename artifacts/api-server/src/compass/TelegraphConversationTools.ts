@@ -64,7 +64,7 @@ import {
   visibleFromOf,
   withinWindow,
 } from "../services/groupChatHistoryBound.js";
-import { projectPublicWindows, windowRelationshipFromEdges, type ViewerRelationship } from "../services/passport/OpenToPlansService.js"; import { canMessage } from "../lib/messagingPermissions.js"; import { openMeetups } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js";
+import { projectPublicWindows, windowRelationshipFromEdges, type ViewerRelationship } from "../services/passport/OpenToPlansService.js"; import { canMessage } from "../lib/messagingPermissions.js"; import { openMeetupsInPages } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js";
 
 const log = rootLogger.child({ mod: "telegraphCompassTools" });
 
@@ -299,19 +299,19 @@ export async function telegraphGetSharedPlans(
   const gate = await gateConversation(sc, userId, args);
   if (gate.authorized !== true) return gate;
 
-  const { data: meetups, error } = await sc
-    .from("meetups")
+  const since = new Date(Date.now() - 12 * 3_600_000).toISOString(), day = since.slice(0, 10); // half a day back: under way now, or a day that is not over everywhere
+  const listed = (when: "gte" | "lt") => openMeetupsInPages<any>(coalescingClient(sc), userId, SHARED_PLANS_MAX, (from, to) => sc.from("meetups")
     .select("id, title, location_name, approximate_date, time_block, status, starts_at, trip_id, creator_id, visibility, circle_owner_id")
-    .eq("chat_thread_id", gate.conversationId)
-    .neq("status", "cancelled")
-    .order("created_at", { ascending: false })
-    .limit(20);
-  if (error) {
-    log.warn({ err: error, conversationId: gate.conversationId }, "shared plans unreadable");
-    return refuse("plans_unavailable", true);
-  } const open = await openMeetups(coalescingClient(sc), (meetups as any[]) ?? [], userId); if (!open) log.warn({ conversationId: gate.conversationId }, "shared plans: who may open them is unreadable"); if (!open) return refuse("plans_unavailable", true);
-  // Being in the chat is not enough: a plan is listed only to somebody who may open its meetup.
-  const plans = open.map((m) => ({
+    .eq("chat_thread_id", gate.conversationId).neq("status", "cancelled").or(`starts_at.${when}.${since},and(starts_at.is.null,approximate_date.${when}.${day}),and(starts_at.is.null,approximate_date.is.null)`)
+    .order("starts_at", { ascending: when === "gte", nullsFirst: false }).order("approximate_date", { ascending: when === "gte", nullsFirst: false }).order("id", { ascending: true }).range(from, to));
+  const ahead = await listed("gte");
+  const past = "open" in ahead && ahead.ended && ahead.open.length < SHARED_PLANS_MAX ? await listed("lt") : null;
+  const unread = "unread" in ahead ? ahead.unread : past && "unread" in past ? past.unread : null; if (unread) log.warn({ err: unread, conversationId: gate.conversationId }, "shared plans unreadable");
+  const open = [...new Map([...("open" in ahead ? ahead.open : []), ...(past && "open" in past ? past.open : [])].map((m) => [m.id, m])).values()];
+  const complete = Boolean(past && "open" in past && past.ended && open.length <= SHARED_PLANS_MAX);
+  const cutShort = !complete && open.length < SHARED_PLANS_MAX; if (unread || (cutShort && open.length === 0)) return refuse("plans_unavailable", true); // the bound reached without an open one is not "no plan"
+  // Being in the chat is not enough: a plan is listed only to somebody who may open its meetup. What is still to come is read first.
+  const plans = open.slice(0, SHARED_PLANS_MAX).map((m) => ({
     id: String(m.id),
     title: String(m.title ?? ""),
     // `location_name` is a human place NAME, capped at 300 chars by a CHECK —
@@ -323,7 +323,7 @@ export async function telegraphGetSharedPlans(
     startsAt: (m.starts_at ?? null) as string | null,
   }));
 
-  return { authorized: true, conversationId: gate.conversationId, plans, count: plans.length };
+  return { authorized: true, conversationId: gate.conversationId, plans, count: plans.length, ...(complete ? {} : { morePlans: true, note: SHARED_PLANS_CUT }), ...(cutShort ? { degraded: true } : {}) };
 }
 
 /* ───────────────────── 3. getParticipantAvailability ──────────────────────── */
@@ -764,3 +764,7 @@ async function mutualOrPublic(sc: SupabaseClient, viewerId: string, ownerId: str
     return "public";
   }
 }
+
+/** The most plans getSharedPlans lists, and what it says when the conversation may hold more of them. */
+const SHARED_PLANS_MAX = 20;
+const SHARED_PLANS_CUT = "This list is not complete: the conversation may have more plans. Do not say that these are all of them.";

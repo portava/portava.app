@@ -9695,7 +9695,7 @@ failure became a sentence about the trip:
   All refuse: `artifacts/api-server/src/routes/trips.ts:641#const rosterErr` and
   `artifacts/api-server/src/routes/trips.ts:674#if (profilesErr)`. The roster also counted only
   owner and member, so a **co-host was offered an invite to their own trip**; it now uses
-  requireTripMember's rule (`artifacts/api-server/src/routes/trips.ts:659#const groupMemberIds`).
+  requireTripMember's rule (`artifacts/api-server/src/routes/trips.ts:661#const groupMemberIds`).
 - **plan-editable-trips** dropped every `specific_members` trip from the "add to a trip" picker when
   `plan_editors` was unreadable: `artifacts/api-server/src/routes/trips.ts:1555#if (editorErr)`.
 - **pending invites' `memberCount`** counted owner and member and never read status. It now counts
@@ -10253,7 +10253,7 @@ thread and passed every meetup's trip check. The rule is now read by
 `artifacts/api-server/src/lib/tripRetainedRecordGuard.ts:120#export async function refuseRetainedTripWrite(`
 (403 `trip_record_read_only`; 503 when unreadable) at every write on a meetup that belongs to the trip — create,
 edit, invite, RSVP, time options, vote, confirm (cancelling one's own is not refused) — and such a member is not
-invitable (`artifacts/api-server/src/routes/meetups.ts:610#const eligibleSet = new Set((tripMembers ?? []).filter((r: any) => retainedAccessOf(r) !== "retained_record_only")`).
+invitable (`artifacts/api-server/src/routes/meetups.ts:1504#mayBeInvited = (id) => people.mayBeInvited(tripId, id);`).
 Every Telegraph write into the trip's own thread is refused by
 `artifacts/api-server/src/lib/telegraphThreadWrite.ts:314#export async function retainedTripThreadRefusal(`
 (a safety send never; a direct thread that names the trip is untouched; census-telegraph §50). Starting a crew live
