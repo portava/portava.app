@@ -44,7 +44,7 @@ import {
   loadParticipantVisibility,
   projectParticipants,
 } from "../services/memory/memoryParticipantVisibility.js";
-import { truncateDisplayName } from "../lib/displayName.js";
+import { truncateDisplayName } from "../lib/displayName.js"; import { tripStatusAtRead } from "../domain/trips/invariants/tripStatus.js";
 import { logger } from "../lib/logger.js";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -2773,7 +2773,7 @@ router.post("/trips/:tripId/memory", async (req, res) => {
   // client retries and gets ONE Memory, not a second one.
   const { data: trip, error: tripErr } = await sc
     .from("trips")
-    .select("id, owner_id, title, destination_city, destination_country, start_date, end_date, status")
+    .select("id, owner_id, title, destination_city, destination_country, start_date, end_date, status, timezone")
     .eq("id", tripId)
     .maybeSingle();
 
@@ -2785,8 +2785,8 @@ router.post("/trips/:tripId/memory", async (req, res) => {
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
   if ((trip as any).owner_id !== user.id) { sendError(res, "forbidden", "Only the trip owner can create a memory"); return; }
 
-  if ((trip as any).status !== "completed") {
-    sendError(res, "forbidden", "Only completed trips can be converted to a memory");
+  if (tripStatusAtRead(trip as any) !== "completed") { // the status the app is told: stored 'completed', or past the last day in the trip's zone
+    sendError(res, "forbidden", "A Memory of a trip can be made only when the trip is over, and not when it was cancelled or archived.");
     return;
   }
 

@@ -133,3 +133,16 @@ it('fast repeated taps on Submit send one review', async () => {
   expect(mockCreateEventReview).toHaveBeenCalledTimes(1);
   expect(mockCreateEventReview.mock.calls[0][0]).toStrictEqual({ eventId: 'ev-9', rating: 2, body: undefined, anonymous: false });
 });
+
+it('a refused trip review says when a trip can be reviewed; other refusals keep their own reason', async () => {
+  for (const [entityType, reason] of [['trip', /once it is over, if you are on it/], ['place', /confirmed attendance/]] as const) {
+    mockParams.mockReturnValue({ entityType, entityId: 'x-1', entityName: 'Paris' });
+    mockCreateReview.mockRejectedValue(Object.assign(new Error('refused'), { code: 'review_not_eligible' }));
+    const view = await render(<ReviewComposerScreen />);
+    await screen.findByText('Leave a Review');
+    await fireEvent.press(star(5));
+    await fireEvent.press(screen.getByRole('button', { name: 'Submit Review' }));
+    await waitFor(() => expect(alertSpy).toHaveBeenLastCalledWith('Not eligible', expect.stringMatching(reason)));
+    await view.unmount();
+  }
+});

@@ -13,7 +13,7 @@
  * - POST /api/reviews/:id/report: 404 when review is hidden or removed
  */
 import { jsonObject, jsonRows } from "./helpers/jsonResponse.js";
-import { describe, it, afterEach } from "node:test";
+import { describe, it, afterEach } from "node:test"; import { todayInTimezone } from "../domain/trips/invariants/tripStatus.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import app from "../app.js";
@@ -1081,5 +1081,48 @@ describe("POST /api/reviews/:id/report", () => {
     );
     assert.equal(status, 201);
     assert.equal(body.ok, true);
+  });
+});
+
+describe("POST /api/reviews of a trip that is over by its dates", () => {
+  /** A trip and a seat answer with the columns that were asked for, or not at all. */
+  async function review(trip: Row, how: { seat?: Row; unread?: string } = {}) {
+    const tables = completedTripTables();
+    tables.trips!.rows = [{ id: TRIP_ID, owner_id: OTHER_ID, status: "active", start_date: "2026-01-01", end_date: "2026-01-05", timezone: null, ...trip }];
+    Object.assign(tables.trip_members!.rows[0]!, how.seat);
+    const server = await startServer(tables), from = server.client.from;
+    server.client.from = (table: string) => {
+      const query = from(table), one = query.maybeSingle;
+      if (table !== "trips" && table !== "trip_members") return query;
+      let columns: string[] = [];
+      query.select = (asked: string) => { columns = asked.split(",").map((c) => c.trim()); return query; };
+      query.maybeSingle = async () => {
+        const { data } = await one();
+        return how.unread === table ? { data: null, error: { message: "down" } } : { data: data && Object.fromEntries(columns.map((c) => [c, data[c]])), error: null };
+      };
+      return query;
+    };
+    const { status, body } = await fetchPost(server.url, "/api/reviews", "reviewer-token", { entityType: "trip", entityId: TRIP_ID, rating: 5 }).finally(() => server.close());
+    return { status, error: body.error, written: tables.reviews!.rows.length, stored: tables.trips!.rows[0]!.status, ...(status === 503 ? { message: body.message } : {}) };
+  }
+  const REFUSED = { status: 403, error: "review_not_eligible", written: 0 };
+
+  it("an accepted member can review it though 'completed' is not stored, and the trip stays as it is", async () => {
+    for (const status of ["active", "upcoming", "planning", "completed"]) assert.deepEqual(await review({ status }), { status: 201, error: undefined, written: 1, stored: status });
+  });
+  it("not before the last day is over in the trip's zone, nor when it was cancelled, archived or never finished", async () => {
+    const today = todayInTimezone("Pacific/Pago_Pago");
+    assert.deepEqual(await review({ end_date: today, timezone: "Pacific/Pago_Pago" }), { ...REFUSED, stored: "active" });
+    assert.equal((await review({ end_date: today, timezone: "Pacific/Kiritimati" })).status, 201, "there the same day is over");
+    for (const over of [{ end_date: null }, { status: "cancelled" }, { status: "archived" }, { status: "draft" }]) assert.deepEqual(await review(over), { ...REFUSED, stored: (over as Row).status ?? "active" }, JSON.stringify(over));
+  });
+  it("nobody else can: an open invitation, a member who left, one who was taken off", async () => {
+    for (const seat of [{ role: "invited", status: "accepted" }, { role: "invited", status: "invited" }, { status: "invited" }, { status: "left" }, { status: "removed" }]) assert.deepEqual(await review({}, { seat }), { ...REFUSED, stored: "active" }, JSON.stringify(seat));
+  });
+  it("a trip or a seat that cannot be read is 'try again', not 'you were not there'", async () => {
+    for (const unread of ["trips", "trip_members"]) {
+      const { status, error, written, message } = await review({}, { unread });
+      assert.deepEqual([status, error, written, message], [503, "degraded_unavailable", 0, "We could not check this right now. Please try again."], unread);
+    }
   });
 });

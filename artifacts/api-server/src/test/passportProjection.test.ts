@@ -58,8 +58,8 @@ function resolver(res: ViewerResolution) {
   return async () => res;
 }
 
-function seedDb() {
-  return makePassportDb({
+function seedDb(build: (tables: Parameters<typeof makePassportDb>[0]) => ReturnType<typeof makePassportDb> = makePassportDb) {
+  return build({
     profiles: [{
       id: OWNER, handle: "wanderer", display_name: "Wanderer", name: "Wanderer",
       avatar_url: "https://x/a.png", cover_photo_url: "https://x/c.png",
@@ -93,9 +93,9 @@ function seedDb() {
     ],
     trips: [
       { id: "trip-past", owner_id: OWNER, title: "Vietnam", destination_city: "Da Nang", destination_country: "Vietnam", start_date: "2025-03-01", end_date: "2025-03-30", status: "completed", visibility: "public", show_on_profile: true, show_exact_dates: true },
-      { id: "trip-now", owner_id: OWNER, title: "Da Nang now", destination_city: "Da Nang", destination_country: "Vietnam", start_date: "2025-09-01", end_date: "2025-09-20", status: "active", visibility: "public", show_on_profile: true, show_exact_dates: true },
-      { id: "trip-up", owner_id: OWNER, title: "Bangkok soon", destination_city: "Bangkok", destination_country: "Thailand", start_date: "2025-12-01", end_date: "2025-12-05", status: "upcoming", visibility: "public", show_on_profile: true, show_exact_dates: true },
-      { id: "trip-up-priv", owner_id: OWNER, title: "Secret plan", destination_city: "Tokyo", destination_country: "Japan", start_date: "2025-12-20", end_date: "2025-12-25", status: "upcoming", visibility: "private", show_on_profile: true, show_exact_dates: true },
+      { id: "trip-now", owner_id: OWNER, title: "Da Nang now", destination_city: "Da Nang", destination_country: "Vietnam", start_date: "2025-09-01", end_date: "2099-09-20", status: "active", visibility: "public", show_on_profile: true, show_exact_dates: true },
+      { id: "trip-up", owner_id: OWNER, title: "Bangkok soon", destination_city: "Bangkok", destination_country: "Thailand", start_date: "2099-12-01", end_date: "2099-12-05", status: "upcoming", visibility: "public", show_on_profile: true, show_exact_dates: true },
+      { id: "trip-up-priv", owner_id: OWNER, title: "Secret plan", destination_city: "Tokyo", destination_country: "Japan", start_date: "2099-12-20", end_date: "2099-12-25", status: "upcoming", visibility: "private", show_on_profile: true, show_exact_dates: true },
     ],
     passport_memories: [
       { id: "m-pub", user_id: OWNER, status: "active", title: "Beach", city: "Da Nang", country: "Vietnam", trip_id: "trip-past", visibility: "public", earned_at: "2025-03-05", photo_url: null, category: "moment" },
@@ -771,5 +771,30 @@ describe("D-103 on the Passport page — the raw follow edges decide a window's 
   it("F1h. an unreadable user_follows is no edge: a mutual pair whose follows cannot be read is refused (fail closed)", async () => {
     const p = await page({ viewerFollows: true, ownerFollows: true }, [win("followers")], { failReads: { user_follows: { message: "boom" } } });
     assert.equal(p.availability, undefined);
+  });
+});
+
+describe("buildPassportProjection — a trip past its last day, while 'active' or 'upcoming' is still stored", () => {
+  const self: ViewerResolution = { context: "self", permissions: permsFull(), sharedTrip: false, sharedEvent: false, ownerIsTripHost: false, buddyRole: null };
+  async function page(change: (trips: any[]) => void) {
+    const db = seedDb((tables) => { at(tables.trips!, "trip-now").destination_city = "Hue"; change(tables.trips!); return makePassportDb(tables); }); // the profile itself says "Da Nang"
+    return (await buildPassportProjection(db, OWNER, OWNER, { resolveViewerContext: async () => self }))!;
+  }
+  const at = (trips: any[], id: string) => trips.find((t) => t.id === id);
+
+  it("is neither where the owner is now nor a plan", async () => {
+    const p = await page((trips) => { at(trips, "trip-now").end_date = "2025-09-20"; at(trips, "trip-up").end_date = "2025-12-05"; });
+    assert.equal(p.travelerState?.city, "Da Nang");
+    assert.deepEqual(p.upcomingPlans.map((x) => x.tripId), ["trip-up-priv"]);
+  });
+  it("an ended trip does not hide the one the owner is on now", async () => {
+    const p = await page((trips) => { trips.unshift({ ...at(trips, "trip-now"), id: "trip-ended", destination_city: "Paris", start_date: "2025-09-02", end_date: "2025-09-05" }); });
+    assert.equal(p.travelerState?.label, "Traveling · Hue");
+  });
+  it("the last day counts in the trip's own zone", async () => {
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Pago_Pago" }).format(new Date());
+    const there = (timezone: string) => page((trips) => { Object.assign(at(trips, "trip-now"), { end_date: day, timezone }); });
+    assert.equal((await there("Pacific/Pago_Pago")).travelerState?.city, "Hue", "still the last day there");
+    assert.equal((await there("Pacific/Kiritimati")).travelerState?.city, "Da Nang", "there it is the next day");
   });
 });

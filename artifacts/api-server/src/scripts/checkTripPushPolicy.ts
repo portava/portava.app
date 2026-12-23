@@ -42,7 +42,7 @@ const SRC = new URL("../", import.meta.url).pathname.replace(/\/$/, "");
 const FILES = [
   "routes/trips.ts",
   "routes/trips-expansion.ts",
-  "server/trips/projectionWorkers/tripReminderScheduler.ts",
+  "server/trips/projectionWorkers/tripReminderScheduler.ts", "services/passport/tripEndAwards.ts",
 ];
 
 /** Direct dispatch: the transport wrapper, called without the router. */

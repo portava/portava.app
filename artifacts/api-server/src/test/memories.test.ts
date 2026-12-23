@@ -673,7 +673,7 @@ describe("POST /api/trips/:tripId/memory", () => {
 
   it("returns 403 for non-completed trip", async () => {
     const state = baseState();
-    state.trips[0].status = "planning";
+    state.trips[0].status = "planning"; state.trips[0].end_date = "2099-01-14"; // a trip past its last day is over, whatever is stored
     const app = await startApp(state);
     try {
       const { status } = await post(app.baseUrl, `/api/trips/${TRIP_ID}/memory`, auth("owner-tok"));

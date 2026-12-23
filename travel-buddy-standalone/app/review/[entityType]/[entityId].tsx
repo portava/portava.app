@@ -316,7 +316,7 @@ export default function ReviewComposerScreen() {
         if (code === 'duplicate_review') {
           Alert.alert('Already reviewed', 'You have already submitted a review for this.');
         } else if (code === 'review_not_eligible') {
-          Alert.alert('Not eligible', 'You need confirmed attendance to leave a review.');
+          Alert.alert('Not eligible', entityType === 'trip' ? 'You can review a trip once it is over, if you are on it. A cancelled or archived trip cannot be reviewed.' : 'You need confirmed attendance to leave a review.');
         } else {
           Alert.alert('Error', e?.message ?? 'Could not submit review. Please try again.');
         }

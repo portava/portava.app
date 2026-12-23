@@ -27,7 +27,7 @@ import { invalidateDiscoveryCacheForOsmId } from "../lib/discoveryPersistentCach
 import { evictOsmPlaceFromL1Cache } from "./discovery.js";
 
 import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { refusedOwnGeneralReview } from "../lib/adminOwnCases.js";
-import { checkRateLimit } from "../lib/rateLimit.js";
+import { checkRateLimit } from "../lib/rateLimit.js"; import { tripStatusAtRead } from "../domain/trips/invariants/tripStatus.js"; import { isPendingTripInvite } from "../domain/trips/invariants/tripMembership.js";
 
 const router = Router();
 
@@ -85,7 +85,7 @@ async function checkEligibility(
   userId: string,
   entityType: string,
   entityId: string,
-): Promise<boolean> {
+): Promise<boolean | null> { // null: it could not be read
   switch (entityType) {
     case "place": {
       // Any authenticated user may rate a seeded/community place.
@@ -115,20 +115,20 @@ async function checkEligibility(
       return gemVisibleTo(gemRow as any, userId);
     }
     case "trip": {
-      const { data: membership } = await sc
+      const { data: membership, error: memberErr } = await sc
         .from("trip_members")
-        .select("user_id")
+        .select("user_id, role, status")
         .eq("trip_id", entityId).eq("status", "accepted")
         .eq("user_id", userId)
         .maybeSingle();
-      if (!membership) return false;
-      // Only allow reviews once the trip is marked completed
-      const { data: tripRow } = await sc
+      if (!memberErr && (!membership || isPendingTripInvite(membership as any))) return false;
+      const { data: tripRow, error: tripErr } = await sc
         .from("trips")
-        .select("status")
+        .select("status, end_date, timezone")
         .eq("id", entityId)
         .maybeSingle();
-      return (tripRow as any)?.status === "completed";
+      if (memberErr || tripErr || !tripRow) return null; // not "you were not there"
+      return tripStatusAtRead(tripRow as any) === "completed"; // over, as the app is told: stored 'completed', or past the last day in the trip's zone; never cancelled or archived
     }
     case "rent_buddy_booking": {
       // buddy_id references rent_buddy_profiles(id), not a user — there is no buddy_user_id (wave 5, 2026-10-17) — so the buddy side is two reads.
@@ -222,7 +222,7 @@ router.post("/reviews", asyncHandler(async (req, res) => {
   if (entityType === 'place' && !await requireVisiblePlace(sc, entityId, res)) return;
 
   const eligible = await checkEligibility(sc, auth.user.id, entityType, entityId);
-  if (!eligible) {
+  if (eligible === null) { sendError(res, "degraded_unavailable", "We could not check this right now. Please try again."); return; } if (!eligible) {
     sendError(res, "review_not_eligible", "You must have confirmed attendance to leave a review");
     return;
   }

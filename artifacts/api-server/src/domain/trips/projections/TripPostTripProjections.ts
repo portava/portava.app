@@ -247,12 +247,12 @@ function uniq(values: (string | null | undefined)[]): string[] {
 export function buildTripPassportProjection(inputs: PostTripInputs): TripPassportProjection {
   const { trip, viewerId } = inputs;
   const live = (inputs.stamps ?? []).filter((s) => !s.revoked);
-  const countries = uniq([trip.destinationCountry, ...live.map((s) => s.country)]);
-  const cities = uniq([trip.destinationCity, ...live.map((s) => s.city)]);
-  const completed = trip.status === "completed";
+  const completed = trip.status === "completed"; // then only its stamps count: the Passport adds no place for the destination alone
+  const added = (destination: string | null, stamped: (string | null)[]) => { const named = uniq(stamped); return uniq([destination, ...named]).filter((place) => !completed || named.some((n) => n.toLowerCase() === place.toLowerCase())); };
+  const countries = added(trip.destinationCountry, live.map((s) => s.country)), cities = added(trip.destinationCity, live.map((s) => s.city));
   const reading = [
-    completed ? "completion is recorded on the trip" : `the trip is ${trip.status ?? "unknown"}: completion is not yet recorded, so nothing here is counted by the Passport`,
-    `${countries.length} country/ies and ${cities.length} city/ies from the destination` + (live.length > 0 ? " and the stamps" : ""),
+    completed ? "the trip is over" : `the trip is ${trip.status ?? "unknown"}, so nothing here is counted by the Passport`,
+    `${countries.length} country/ies and ${cities.length} city/ies from ` + (completed ? "the stamps" : "the destination" + (live.length > 0 ? " and the stamps" : "")),
     inputs.stamps === null ? "user_stamps not read" : `${live.length} stamp(s) awarded for this trip`,
   ].join("; ") + ".";
   return {
@@ -264,7 +264,7 @@ export function buildTripPassportProjection(inputs: PostTripInputs): TripPasspor
 
 /* ── the reader ─────────────────────────────────────────────────────────── */
 
-import { tripOperationalProjectionsGate } from "../policies/tripOperationalProjections.js";
+import { tripOperationalProjectionsGate } from "../policies/tripOperationalProjections.js"; import { tripStatusAtRead } from "../invariants/tripStatus.js";
 import { logger } from "../../../lib/logger.js"; import { readStampPresenceView } from "../../../services/passport/stampPresenceView.js";
 import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, canSeePlanItemLocation } from "../policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
@@ -283,7 +283,7 @@ export async function readPostTripInputs(sc: any, tripId: string, viewerId: stri
   const unread: string[] = [];
 
   const { data: trip, error: tErr } = await sc.from("trips")
-    .select("id, title, status, destination_city, destination_country, start_date, end_date")
+    .select("id, title, status, destination_city, destination_country, start_date, end_date, timezone")
     .eq("id", tripId).maybeSingle();
   if (tErr) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The trip could not be read" };
   if (!trip) return { ok: false, reason: "TRIP_NOT_FOUND", message: "Trip not found" };
@@ -374,7 +374,7 @@ export async function readPostTripInputs(sc: any, tripId: string, viewerId: stri
   return {
     ok: true,
     inputs: {
-      trip: { id: String((trip as any).id), title: (trip as any).title ?? null, status: (trip as any).status ?? null, destinationCity: (trip as any).destination_city ?? null, destinationCountry: (trip as any).destination_country ?? null, startDate: (trip as any).start_date ?? null, endDate: (trip as any).end_date ?? null },
+      trip: { id: String((trip as any).id), title: (trip as any).title ?? null, status: tripStatusAtRead(trip as any, now), destinationCity: (trip as any).destination_city ?? null, destinationCountry: (trip as any).destination_country ?? null, startDate: (trip as any).start_date ?? null, endDate: (trip as any).end_date ?? null },
       viewerId,
       planItems: withholdPrivatePlanItems((items ?? []) as any[], await planItemAccessFor(sc, tripId, viewerId)).map((p) => // census-trips §81
  ({ id: String(p.id), title: p.title ?? null, category: p.category ?? null, status: p.status ?? null, dayDate: p.day_date ?? null, startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null, locationName: p.location_name ?? null, sourceType: p.source_type ?? null, sourceId: p.source_id ?? null })),

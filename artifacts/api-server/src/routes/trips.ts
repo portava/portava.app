@@ -34,9 +34,9 @@ import { toCamel, readPlanItemsInOrder } from "./plan.js"; import { withholdPriv
 import { logTripActivity, findTripActivityByKey } from "../domain/trips/events/tripActivityLog.js";
 import { syncTripChatMembers } from "../lib/chatSync.js";
 import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js";
-import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellMemberLeft } from "../domain/trips/policies/trailPaymentNotice.js"; import { endSharesIfOver } from "../domain/trips/services/TripCrewSharingStanding.js"; import { tripStatusEventId, tripMemberEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
+import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellMemberLeft } from "../domain/trips/policies/trailPaymentNotice.js"; import { endSharesIfOver } from "../domain/trips/services/TripCrewSharingStanding.js"; import { tripMemberEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
 import { recordOpportunityCompletion } from "../domain/trips/services/tripOpportunityMetrics.js";
-import { awardStamp, type StampLogger } from "../services/passport/StampAwardEngine.js"; import { readTripPresenceEvidence, countEvidencedCompletedTrips } from "../services/passport/tripCompletionPresence.js";
+import { awardStamp, type StampLogger } from "../services/passport/StampAwardEngine.js"; import { readTripPresenceEvidence, countEvidencedCompletedTrips } from "../services/passport/tripCompletionPresence.js"; import { creditAndAskAfterTrip } from "../services/passport/tripEndAwards.js";
 import { placelessAward, TRIP_CREATION_STAMP_LOCATION_TEXT } from "../services/passport/nonPresenceStampAwards.js";
 import { buildConsumerProjection } from "../services/passport/PassportConsumerProjections.js";
 import { nameVisibilitySet, sanitizeIdentity, nameVisibleFor } from "../lib/publicIdentity";
@@ -90,7 +90,7 @@ function pickTripColumns(row: Record<string, unknown>): Record<string, unknown> 
 
 
 // ── Trip-completion stamp awards ──────────────────────────────────────────────
-// Called fire-and-forget (non-fatal) when a trip transitions → "completed".
+// Called fire-and-forget (non-fatal) when a trip transitions → "completed", and by services/passport/tripEndAwards.ts when a trip is over by its dates. False: something was unreadable or unwritten, try again.
 //
 // Every award routes through POST /stamps/award (internal HTTP endpoint) so the
 // endpoint is exercised by a real server-side trigger.  If INTERNAL_API_SECRET
@@ -130,13 +130,13 @@ async function callInternalStampAward(
   // Promise.allSettled, so any individual failure does not block others.
 }
 
-async function awardTripCompletionStamps(
+export async function awardTripCompletionStamps(
   sc: SupabaseClient,
   tripId: string,
   ownerId: string,
   trip: Record<string, any>,
   log?: StampLogger,
-): Promise<void> {
+): Promise<boolean> {
   // Only accepted participants earn completion stamps — exclude pending invitees.
   //
   // FAIL-CLOSED, and this one MINTS A PERMANENT USER-VISIBLE CLAIM. The read
@@ -154,16 +154,16 @@ async function awardTripCompletionStamps(
     .eq("trip_id", tripId)
     .in("role", ["owner", "member"]).eq("status", "accepted");
 
-  if (membersErr) {
+  if (membersErr || !Array.isArray(membersData)) {
     log?.warn?.(
-      { err: membersErr.message, tripId },
+      { err: membersErr?.message ?? "no rows", tripId },
       "awardTripCompletionStamps: trip_members unreadable — awarding NO completion stamps. " +
       "A party size read from a failed query would mint solo_traveler for a group trip.",
     );
-    return;
+    return false;
   }
 
-  const memberIds: string[] = (membersData ?? []).map((m: any) => m.user_id as string);
+  const memberIds: string[] = membersData.map((m: any) => m.user_id as string);
   if (!memberIds.includes(ownerId)) memberIds.push(ownerId);
   const memberCount = memberIds.length;
 
@@ -279,7 +279,7 @@ async function awardTripCompletionStamps(
         if (row) await notifRouter.route(row);
       }),
     );
-  }
+  } return !countErr && completedCount != null && presence.unreadable.length === 0 && settled.every((r) => r.status === "fulfilled" && (r.value.awarded || !/unreadable|unavailable|failed|not_found|feature_disabled/.test(r.value.reason)));
 }
 
 router.post("/trips", async (req, res) => {
@@ -1022,80 +1022,80 @@ router.patch("/trips/:tripId", async (req, res) => {
 
   // Post-attendance review prompt — fire-and-forget when trip transitions to completed
   if (patch.status === "completed" && t.status !== "completed") {
-    void (async () => {
-      try {
-        // Only accepted participants get the review prompt — exclude pending
-        // invitees and removed members (mirrors awardTripCompletionStamps).
-        const { data: members } = await sc
-          .from("trip_members")
-          .select("user_id")
-          .eq("trip_id", tripId)
-          .in("role", ["owner", "member"]).eq("status", "accepted");
-        if (members && (members as any[]).length > 0) {
-          const memberIds: string[] = (members as any[]).map((m: any) => m.user_id);
-          const tripTitle: string = (updated as any)?.title ?? "your trip";
-          // §20 ledger (TABLE 21): a COMPLETED trip is the verified moment for
-          // `trip_crew_participation` — a positive event that adds to the
-          // contributor level. It had no writer anywhere before 2026-09-05.
-          // Same accepted-participant set as the review prompt (owner/member,
-          // never a pending invitee), keyed on the trip so re-completing it
-          // cannot double-credit.
-          const { recordContributionIfEnabled } = await import(
-            "../services/passport/PassportContributionService.js"
-          );
-          const crewCity: string | null = (updated as any)?.destination_city ?? null;
-          await Promise.allSettled(
-            memberIds.map((uid) =>
-              recordContributionIfEnabled(sc, {
-                userId: uid,
-                eventType: "trip_crew_participation",
-                sourceType: "trips",
-                sourceId: tripId,
-                verificationLevel: "crew",
-                metadata: { city: crewCity, category: "trip" },
-              }),
-            ),
-          );
-          // Route through NotificationService so the privacy guard + dedup run;
-          // notifRouter.route() is intentionally NOT called here; the push is sent
-          // below via sendTripPush, only to the members whose row was written (T397).
-          const { NotificationService } = await import("../services/notifications/NotificationService.js");
-          const notifSvc = new NotificationService(sc);
-          const told = await Promise.allSettled(
-            memberIds.map((uid) =>
-              notifSvc.create({
-                userId: uid,
-                actorId: user.id,
-                eventType: "trip.review_prompt",
-                category: "trips",
-                title: "How was the trip?",
-                body: `Leave a review for "${tripTitle}" — your feedback helps the community.`,
-                sourceType: "trips",
-                sourceId: tripId,
-                tripId, causalEventId: tripStatusEventId(tripId, "completed"), // census-telegraph T397: the trip's completion, whoever reports it
-                metadata: { entityType: "trip", entityId: tripId, entityName: tripTitle },
-              }),
-            ),
-          );
-          // Push tokens live on profiles.expo_push_token (notification_devices is empty)
-          const { data: devices } = await sc.from("profiles").select("id, expo_push_token").in("id", memberIds);
-          const tokensByUser = new Map<string, (string | null | undefined)[]>();
-          for (const d of (devices as any[]) ?? []) {
-            const uid = d.id as string;
-            if (!tokensByUser.has(uid)) tokensByUser.set(uid, []);
-            tokensByUser.get(uid)!.push(d.expo_push_token);
-          }
-          const toldIds = new Set(told.flatMap((r) => (r.status === "fulfilled" && r.value ? [r.value.userId] : []))); const recipients = [...tokensByUser.entries()].filter(([userId]) => toldIds.has(userId)).map(([userId, tokens]) => ({ userId, tokens })); // T397: no push for a row the ledger refused (this change already told, or the privacy guard)
-          if (recipients.length > 0) {
-            await sendTripPush(sc, recipients, {
-              title: "How was the trip?",
-              body: `Leave a review for "${tripTitle}" — your feedback helps the community.`,
-              data: { type: "review_prompt", entityType: "trip", entityId: tripId, entityName: tripTitle },
-            });
-          }
-        }
-      } catch {}
-    })();
+    void creditAndAskAfterTrip(sc, { id: tripId, title: (updated as any)?.title, destination_city: (updated as any)?.destination_city }, user.id).catch(() => {});
+    //
+    // The credit for taking part and the question "How was the trip?" are in
+    // services/passport/tripEndAwards.ts since 2026-12-23, because a trip that is
+    // over by its dates gives them too. The empty lines keep the line numbers of
+    // this file: documents cite them.
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
+    //
 
     // Passport stamp awards — fire-and-forget, fully idempotent
     void awardTripCompletionStamps(sc, tripId, user.id, updated as Record<string, any>, req.log).catch(() => {});

@@ -132,7 +132,7 @@ describe("§20 contribution ledger — producer coverage", () => {
       plan_attendance_verified: "routes/geofence.ts",
       safe_return_completed: "routes/safeReturn.ts",
       hidden_gem_verified: "routes/hiddenGems.ts",
-      trip_crew_participation: "routes/trips.ts",
+      trip_crew_participation: "services/passport/tripEndAwards.ts",
     };
     for (const [type, file] of Object.entries(expected)) {
       assert.ok(
@@ -146,7 +146,7 @@ describe("§20 contribution ledger — producer coverage", () => {
     // passport_contribution_events_dedup_idx is UNIQUE (user_id, event_type,
     // source_id) WHERE source_id IS NOT NULL. A producer that omits it
     // double-credits on every repeat of the same real-world action.
-    for (const file of ["routes/location.ts", "routes/geofence.ts", "routes/safeReturn.ts", "routes/hiddenGems.ts", "routes/trips.ts"]) {
+    for (const file of ["routes/location.ts", "routes/geofence.ts", "routes/safeReturn.ts", "routes/hiddenGems.ts", "services/passport/tripEndAwards.ts"]) {
       const src = fs.readFileSync(path.join(SRC, file), "utf8");
       const calls = src.split("recordContributionIfEnabled(").slice(1);
       assert.ok(calls.length > 0, `${file} no longer calls recordContributionIfEnabled`);

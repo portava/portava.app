@@ -21,7 +21,7 @@ it('shows the passport preview and the candidates; "keep" sends the draft and re
     loadPassport={jest.fn().mockResolvedValue(passport)}
     keep={keep} />);
   await waitFor(() => screen.getByTestId('trip-posttrip-passport'));
-  expect(screen.getByText('Adds 1 country and 1 city · 0 stamps')).toBeTruthy();
+  expect(screen.getByText('Nothing from this trip is in your Passport. Stamps come the morning after the trip, if you checked in on it')).toBeTruthy();
   expect(screen.getByTestId('trip-posttrip-open-plan:p2')).toBeTruthy();
   expect(screen.getByTestId('trip-posttrip-unread')).toBeTruthy();
   await fireEvent.press(screen.getByTestId('trip-posttrip-keep-plan:p1'));

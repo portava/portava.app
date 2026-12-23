@@ -63,7 +63,7 @@ import {
 } from "./OpenToPlansService.js";
 import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { LOCATE_FRIENDS_CREW_PRESENCE } from "../../lib/capability/registry.js";
-import { resolveCapability } from "../../lib/capability/schemaCapability.js";
+import { resolveCapability } from "../../lib/capability/schemaCapability.js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js";
 import { logger as rootLogger } from "../../lib/logger.js"; import { ownerAvailabilityWithheld } from "../telegraph/availabilityInvisibility.js"; // lead ruling P-T1
 import { THREAD_ALLOWED_STATUSES, isOneOf } from "../../lib/rentBuddyBookingStatus.js";
 
@@ -1716,10 +1716,10 @@ async function buildUpcomingPlans(
   try {
     const { data } = await sc
       .from("trips")
-      .select("id, title, destination_city, destination_country, start_date, end_date, status, visibility, show_on_profile, show_exact_dates")
+      .select("id, title, destination_city, destination_country, start_date, end_date, timezone, status, visibility, show_on_profile, show_exact_dates")
       .in("id", Array.from(tripIds))
       .in("status", ["planning", "upcoming", "active"]);
-    rows = (data as any[]) ?? [];
+    rows = ((data as any[]) ?? []).filter((t) => !tripHasEnded(t)); // past its last day it is no plan any more
   } catch {
     return [];
   }
@@ -1752,11 +1752,11 @@ async function loadActiveTripCity(sc: SupabaseClient, userId: string): Promise<s
   try {
     const { data: owned } = await sc
       .from("trips")
-      .select("destination_city, status")
+      .select("destination_city, status, end_date, timezone")
       .eq("owner_id", userId)
       .eq("status", "active")
-      .limit(1);
-    if (Array.isArray(owned) && owned.length > 0) return (owned[0] as any).destination_city ?? null;
+      .order("start_date", { ascending: false }).limit(50);
+    return ((owned ?? []) as any[]).find((t) => !tripHasEnded(t))?.destination_city ?? null; // past its last day it is over, also while "active" is stored
   } catch {
     /* tolerate */
   }

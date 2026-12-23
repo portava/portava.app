@@ -59,7 +59,7 @@ function makeSc(opts: FakeOpts = {}) {
           // head count. `counts.trips = N` stages N completed trips the user
           // checked in on, which is what every case here means by it.
           if (table === "trips") {
-            resolve({ data: Array.from({ length: counts.trips ?? 0 }, (_, i) => ({ id: `trip-${i}` })), error: null }); return;
+            resolve({ data: Array.from({ length: counts.trips ?? 0 }, (_, i) => ({ id: `trip-${i}`, status: "completed" })), error: null }); return;
           }
           if (table === "plan_checkins") {
             // H4, wave 5 (stampPresenceView.ts): a staged VISITED place is a

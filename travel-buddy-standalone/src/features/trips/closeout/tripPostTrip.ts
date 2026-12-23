@@ -94,8 +94,9 @@ export function draftToMemoryInput(c: MemoryCandidate): KeepMemoryInput | null {
 
 export function passportLine(p: Pick<TripPassportProjection, 'completed' | 'countries' | 'cities' | 'stamps'>): string {
   if (!p.completed) return 'Nothing is added to your Passport until the trip is completed';
+  if (p.stamps === null) return 'The stamps from this trip could not be read';
+  if (!p.stamps.length) return 'Nothing from this trip is in your Passport. Stamps come the morning after the trip, if you checked in on it';
   const n = (k: number, w: string, ws: string) => `${k} ${k === 1 ? w : ws}`;
   const head = `Adds ${n(p.countries.length, 'country', 'countries')} and ${n(p.cities.length, 'city', 'cities')}`;
-  const stamps = p.stamps === null ? 'stamps could not be read' : n(p.stamps.length, 'stamp', 'stamps');
-  return `${head} · ${stamps}`;
+  return `${head} · ${n(p.stamps.length, 'stamp', 'stamps')}`;
 }

@@ -36,6 +36,7 @@ import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { logger } from "../lib/logger.js";
 import memoriesRouter from "../routes/memories.js";
+import { todayInTimezone } from "../domain/trips/invariants/tripStatus.js";
 
 const OWNER = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
 const CREW = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
@@ -71,9 +72,9 @@ function makeClient(store: Record<string, any[]>, failReads: Set<string>) {
     const filters: Array<(r: any) => boolean> = [];
     let single = false, head = false, isWrite = false, selectedAfterWrite = false;
     let mode: "insert" | "update" | "delete" | null = null;
-    let payload: any = null;
+    let payload: any = null, columns: string[] | null = null;
     const obj: any = {
-      select(_c?: string, o?: any) { if (o?.head) head = true; if (isWrite) selectedAfterWrite = true; return obj; },
+      select(c?: string, o?: any) { columns = table === "trips" && c ? c.split(",").map((x) => x.trim()) : null; if (o?.head) head = true; if (isWrite) selectedAfterWrite = true; return obj; },
       insert(d: any) { isWrite = true; mode = "insert"; payload = d; return obj; },
       update(d: any) { isWrite = true; mode = "update"; payload = d; return obj; },
       upsert(d: any) { isWrite = true; mode = "insert"; payload = d; return obj; },
@@ -117,6 +118,7 @@ function makeClient(store: Record<string, any[]>, failReads: Set<string>) {
           ? { data: single ? (matched[0] ?? null) : matched, error: null, count: matched.length }
           : { data: null, error: null, count: null };
       }
+      if (columns) matched = matched.map((r) => Object.fromEntries(columns!.map((c) => [c, r[c]]))); // a trip answers with what was asked for
       if (single) return { data: matched[0] ?? null, error: null, count: null };
       return { data: matched, error: null, count: head ? matched.length : null };
     }
@@ -211,6 +213,42 @@ describe("POST /trips/:tripId/memory — §28.11 structured error state", () => 
     assert.equal(app.store.memories.length, 0,
       "a canonical Memory was written from a participant set the server could not read");
     assert.equal(app.store.memory_tags.length, 0, "no tag may be written either");
+  });
+});
+
+// ── 1b. Over by its dates is over: the app offers the Memory then ────────────
+
+describe("POST /trips/:tripId/memory — a trip that is over by its dates", () => {
+  const create = async (over: Record<string, unknown>, who = OWNER) => {
+    app = await startApp();
+    Object.assign(app.store.trips[0]!, { status: "active" }, over);
+    const r = await call(app, "POST", `/api/trips/${TRIP}/memory`, who);
+    const written = app.store.memories.length, status = app.store.trips[0]!.status;
+    await app.close(); app = null;
+    return { status: r.status, written, stored: status, message: r.body?.message };
+  };
+  const today = todayInTimezone("Pacific/Pago_Pago"); // the last place where a day ends; in Kiritimati it is over by then
+
+  it("its owner can make the Memory though 'completed' is not stored, and nothing is stored", async () => {
+    for (const status of ["planning", "upcoming", "active"]) {
+      const { message: _message, ...r } = await create({ status });
+      assert.deepEqual(r, { status: 201, written: 1, stored: status });
+    }
+    assert.equal((await create({ end_date: today, timezone: "Pacific/Kiritimati" })).status, 201);
+  });
+
+  it("before the last day is over in its zone, and for a cancelled, archived or unfinished trip, it is refused with the reason", async () => {
+    for (const over of [{ end_date: today, timezone: "Pacific/Pago_Pago" }, { end_date: null }, { status: "cancelled" }, { status: "archived" }, { status: "draft" }]) {
+      const r = await create(over);
+      assert.deepEqual([r.status, r.written], [403, 0], JSON.stringify(over));
+      assert.match(r.message, /only when the trip is over, and not when it was cancelled or archived/);
+    }
+  });
+
+  it("a member who is not the owner is still refused", async () => {
+    const r = await create({}, CREW);
+    assert.deepEqual([r.status, r.written], [403, 0]);
+    assert.match(r.message, /Only the trip owner/);
   });
 });
 

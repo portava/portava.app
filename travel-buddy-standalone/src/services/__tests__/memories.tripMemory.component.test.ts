@@ -139,6 +139,15 @@ describe('Trip Memory read and create scope', () => {
     expect(keyOf(calls[1]!)).not.toBe(keyOf(calls[2]!));
     expect(calls[0]!.init.cache).toBe('no-store');
   });
+  it('says why a Memory was refused, and "try again" only when that can help', async()=>{
+    const why='A Memory of a trip can be made only when the trip is over, and not when it was cancelled or archived.';
+    captureFetch({ok:false,status:403,body:{error:'forbidden',message:why}});
+    expect(await createTripMemory(TRIP,null,access())).toMatchObject({ok:false,kind:'forbidden',message:why});
+    for (const failure of [{status:403,body:{error:'forbidden'}},{status:503,body:{error:'degraded_unavailable',message:'internal words'}}]) {
+      captureFetch({ok:false,...failure});
+      expect(await createTripMemory(TRIP,null,access())).toMatchObject({ok:false,message:expect.stringMatching(/^Could not confirm this trip.s Memory\. Please try again\.$/)});
+    }
+  });
   it('requires the current owner response for a creation offer after a transfer', async()=>{
     const masked = {error:'not_found', message:'No memory for this trip'};
     captureFetch({ok:false,status:404,body:masked});

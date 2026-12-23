@@ -390,6 +390,17 @@ export const ALLOWLIST: readonly AllowEntry[] = [
       "give-up ERROR (no pass saw the last point); the rows themselves stay in public.messages, and the first " +
       "attempt is the door's own, in the request. Stated in safetyNotifications.ts's re-drive block and the handback.",
   },
+  {
+    key: 'services/passport/tripEndAwards.ts::runTripEndAwards::trips.gte("end_date")',
+    kind: "governed",
+    requires: ["TRIP_END_LOOK_BACK_MS = 72 * HOUR_MS", "nowMs - TRIP_END_LOOK_BACK_MS - 48 * HOUR_MS", "triesOf(t) !== DONE"],
+    reason:
+      "The look-back is a DEADLINE by decision (2026-12-23): a trip that ended longer ago gives nothing, so that " +
+      "switching the run on asks nobody about old trips. Nothing is consumed per window: every pass reads every trip " +
+      "of the last 72 hours again, and what was given is known from unique keys and stored notices, so a gap shorter " +
+      "than that loses nothing. A gap LONGER than 61 hours (09:00 after the last day to 22:00 two days later) can forfeit " +
+      "the stamps, the credit and the question of trips that ended inside it. The trace stops at `now`, a parameter.",
+  },
 
   // ── known defects: a real relative window nobody has fixed ────────────────
   {

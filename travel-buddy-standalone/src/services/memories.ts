@@ -542,7 +542,7 @@ export async function createTripMemory(
     });
     const json = await res.json().catch(() => null);
     if (!res.ok) {
-      return { ok:false, message:unavailable, kind:writeErrorKind(res.status,json), operationId:opId };
+      return { ok:false, message:json?.error === 'forbidden' && typeof json.message === 'string' && json.message ? json.message : unavailable, kind:writeErrorKind(res.status,json), operationId:opId }; // a refusal says why; "try again" would never help
     }
     if (!verifiedTripMemory(json?.memory, tripId, owner.ownerId, owner.ownerId)) {
       return { ok:false, message:unavailable, kind:'db_error', operationId:opId };

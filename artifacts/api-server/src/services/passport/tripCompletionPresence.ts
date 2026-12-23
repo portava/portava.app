@@ -50,10 +50,10 @@
  * for the purpose of a count: `countEvidencedCompletedTrips` refuses on any
  * failed read, as the milestone count it replaces already did.
  *
- * KNOWN LIMIT, stated: the award fires once, on the transition to completed. A
- * check-in recorded after that transition does not reach back.
+ * KNOWN LIMIT, stated: the award fires when the trip is over (tripEndAwards.ts) or
+ * is set to completed. A check-in recorded after that does not reach back.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js";
 
 /** `plan_checkins.status` values that follow an arrival (2302's vocabulary). */
 export const TRIP_PRESENCE_CHECKIN_STATUSES: ReadonlySet<string> = new Set(["arrived", "late", "left"]);
@@ -121,8 +121,8 @@ export async function readTripPresenceEvidence(
 }
 
 /**
- * The number of the owner's completed trips the owner has occurrence evidence
- * for — the count `road_warrior` (5) and `frequent_flyer` (10) are about.
+ * The number of the owner's trips that are over (stored `completed`, or past their last day in
+ * their own zone) with occurrence evidence — what `road_warrior` (5) and `frequent_flyer` (10) are about.
  *
  * Shaped `{ count, error }` like the supabase count read it replaces, so a
  * caller keeps its own "a failed count is not zero" handling. ANY failed read
@@ -136,9 +136,9 @@ export async function countEvidencedCompletedTrips(
   const fail = (message: string) => ({ count: null, error: { message } });
   try {
     const { data: trips, error: tripsErr } = await sc
-      .from("trips").select("id").eq("owner_id", ownerId).eq("status", "completed");
+      .from("trips").select("id, status, end_date, timezone").eq("owner_id", ownerId).in("status", ["planning", "upcoming", "active", "completed"]);
     if (tripsErr || !Array.isArray(trips)) return fail(`trips: ${tripsErr?.message ?? "no rows array"}`);
-    const ids = (trips as Row[]).map((t) => t.id).filter((id): id is string => typeof id === "string");
+    const ids = (trips as Row[]).filter((t) => tripHasEnded(t)).map((t) => t.id).filter((id): id is string => typeof id === "string");
     if (ids.length === 0) return { count: 0, error: null };
 
     const [checkins, stamps] = await Promise.all([

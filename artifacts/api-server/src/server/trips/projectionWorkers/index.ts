@@ -3,7 +3,7 @@
  * trip-derived state true over time, started and stopped as one set.
  * census-trips TR440.
  *
- *   reminders          §11.4's reminder pushes, claimed and de-duplicated
+ *   reminders          §11.4's reminder pushes, claimed and de-duplicated; then what a trip that is over gives (stamps, credit, the question)
  *   live-share-expiry  §6.1's live-share grants swept past their expires_at
  *   retention-sweep    §5.3's activity-log prune and §5.3's raw_text forget
  *

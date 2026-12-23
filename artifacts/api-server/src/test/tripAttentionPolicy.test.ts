@@ -76,7 +76,7 @@ describe("§11.4 decideAttention — a cost ladder", () => {
 describe("§11.4 every trip push passes the policy — domain/trips/policies/tripPush.ts", () => {
   const here = dirname(fileURLToPath(import.meta.url));
   it("no route or scheduler calls sendPushWithRetry for a trip push any more; every push kind those files send has a profile", () => {
-    const files = ["../routes/trips.ts", "../routes/trips-expansion.ts", "../server/trips/projectionWorkers/tripReminderScheduler.ts"].map((f) => readFileSync(resolve(here, f), "utf8"));
+    const files = ["../routes/trips.ts", "../routes/trips-expansion.ts", "../server/trips/projectionWorkers/tripReminderScheduler.ts", "../services/passport/tripEndAwards.ts"].map((f) => readFileSync(resolve(here, f), "utf8"));
     for (const src of files) {
       assert.equal(src.includes("sendPushWithRetry("), false, "a trip push bypasses the attention policy");
       for (const m of src.matchAll(/type:\s*"([a-z_0-9]+)"/g)) {
@@ -84,9 +84,9 @@ describe("§11.4 every trip push passes the policy — domain/trips/policies/tri
         assert.ok(m[1] in TRIP_PUSH_EVENT_PROFILES, `push kind ${m[1]} has no TRIP_PUSH_EVENT_PROFILES row`);
       }
     }
-    assert.ok((files[0].match(/sendTripPush\(/g) ?? []).length >= 4);
+    assert.ok((files[0].match(/sendTripPush\(/g) ?? []).length >= 3); // the fourth, "How was the trip?", is in files[3] now
     assert.ok((files[1].match(/sendTripPush\(/g) ?? []).length >= 5);
-    assert.ok((files[2].match(/sendTripPush\(/g) ?? []).length >= 1);
+    assert.ok((files[2].match(/sendTripPush\(/g) ?? []).length >= 1); assert.ok((files[3].match(/sendTripPush\(/g) ?? []).length >= 1);
   });
   it("refuses a payload with no type, and a type with no profile — a new site cannot skip the policy by omission", async () => {
     await assert.rejects(() => sendTripPush(null, { userId: "u", tokens: [] }, { title: "t", body: "b", data: {} } as any), /data\.type is required/);

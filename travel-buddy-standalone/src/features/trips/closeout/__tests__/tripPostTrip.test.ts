@@ -58,9 +58,10 @@ describe('post-trip projections', () => {
     const r = await mod.fetchPassportPreview('t1');
     assert.equal(calls[0], 'http://api.test/api/trips/t1/passport-projection');
     assert.equal(r.state, 'ok');
-    if (r.state === 'ok') assert.equal(mod.passportLine(r.data), 'Adds 1 country and 2 cities · stamps could not be read');
+    if (r.state === 'ok') assert.equal(mod.passportLine(r.data), 'The stamps from this trip could not be read');
     assert.equal(mod.passportLine({ completed: false, countries: [], cities: [], stamps: [] } as any), 'Nothing is added to your Passport until the trip is completed');
     assert.equal(mod.passportLine({ completed: true, countries: ['PT'], cities: ['Lisboa'], stamps: [{ id: 's', slug: null, name: 'Lisbon', earnedAt: null }] } as any), 'Adds 1 country and 1 city · 1 stamp');
+    assert.equal(mod.passportLine({ completed: true, countries: ['PT'], cities: ['Lisboa'], stamps: [] } as any), 'Nothing from this trip is in your Passport. Stamps come the morning after the trip, if you checked in on it', 'no stamp, no promise');
   });
 
   it('a failed read is unavailable, and a body without candidates is not "no candidates"', async () => {

@@ -27,7 +27,7 @@
  */
 import { logger as rootLogger } from "../../../lib/logger.js";
 import { getServiceClient } from "../../../lib/supabase.js";
-import { sendTripPush } from "../../../domain/trips/policies/tripPush.js";
+import { sendTripPush } from "../../../domain/trips/policies/tripPush.js"; import { runTripEndAwards } from "../../../services/passport/tripEndAwards.js";
 
 const logger = rootLogger.child({ job: "TripReminderScheduler" });
 
@@ -390,12 +390,16 @@ export function clearReminderDedup(tripId: string): void {
   reminded.delete(tripId);
 }
 
+/** One poll: the reminders, then what a trip whose last day is over gives (stamps, credit, the question how it was). Either may fail without stopping the other. */
+export async function pollOnce(): Promise<void> {
+  await runOnce().catch((err) => logger.warn({ err }, "TripReminderScheduler: reminder run error"));
+  await runTripEndAwards(getServiceClient(), new Date(getNow())).catch((err) => logger.warn({ err }, "TripReminderScheduler: trip end run error"));
+}
+
 export function startTripReminderScheduler(): void {
   logger.info({ intervalMs: POLL_INTERVAL_MS }, "TripReminderScheduler: starting");
 
   // Run immediately, then on every interval.
-  runOnce().catch((err) => logger.warn({ err }, "TripReminderScheduler: initial run error"));
-  setInterval(() => {
-    runOnce().catch((err) => logger.warn({ err }, "TripReminderScheduler: poll error"));
-  }, POLL_INTERVAL_MS);
+  void pollOnce();
+  setInterval(() => { void pollOnce(); }, POLL_INTERVAL_MS);
 }
