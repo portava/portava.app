@@ -1218,6 +1218,13 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
   };
   const IN_THREE_DAYS = "((clock_timestamp() AT TIME ZONE 'UTC')::date+3)";
 
+  it("a pending delay blocks reviewed cancellation and leaves the appointment scheduled", async () => {
+    const {a, traveller} = await c.paidForty();
+    await c.delayWaits(a);
+    await assert.rejects(cancelReviewed(a, traveller, null, null), /rescue_review_required/);
+    assert.equal((await c.booking(a)).status, "scheduled");
+  });
+
   it("D4 cancels under the booking lock only for its traveler and the reviewed terms, once", async () => {
     const {a, traveller, change} = await imposed();
     const other = randomUUID();

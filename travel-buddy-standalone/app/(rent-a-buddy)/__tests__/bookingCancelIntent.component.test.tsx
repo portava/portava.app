@@ -138,3 +138,19 @@ it('offers a refresh rather than cancellation when refund terms cannot be read',
   expect(getBooking).toHaveBeenCalledTimes(2);
   expect(cancelBooking).not.toHaveBeenCalled();
 });
+
+it.each([
+  ['rescue_review_required', /Nothing was cancelled.*reported delay/],
+  ['cancel_refused', /Nothing was cancelled/],
+  ['cancel_unconfirmed', /may have gone through/],
+] as const)('explains %s and refreshes without resending', async (error, message) => {
+  mockParams = { id: 'bk-1', intent: 'cancel' };
+  jest.mocked(getBooking).mockResolvedValue({ok: true, data: {booking: {...booking('scheduled'), cancelTerms: {basis: 'none', changeId: null, step: null}}}});
+  jest.mocked(cancelBooking).mockResolvedValue({ok: false, error});
+  await render(<BookingDetail />);
+  const buttons = screen.getAllByText('Cancel booking');
+  await fireEvent.press(buttons[buttons.length - 1]);
+  expect(alert).toHaveBeenCalledWith(expect.any(String), expect.stringMatching(message));
+  expect(cancelBooking).toHaveBeenCalledTimes(1);
+  expect(getBooking).toHaveBeenCalledTimes(2);
+});

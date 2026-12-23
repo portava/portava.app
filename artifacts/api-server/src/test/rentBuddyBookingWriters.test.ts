@@ -146,6 +146,16 @@ describe('reviewed traveler cancellation', () => {
       ['rab_material_change_cancel_booking',{p_booking:'booking',p_traveler:'actor',p_change:terms.changeId,p_seen_step:3,p_showed_review:true,p_reason:'plans'}],
     ]);
   });
+  it('distinguishes a rolled-back refusal from a missing reply without exposing database messages', async () => {
+    for (const [code, message, expected] of [
+      ['P0001', 'rescue_review_required', 'rescue_review_required'],
+      ['P0001', 'internal details', 'cancel_refused'],
+      [undefined, 'rescue_review_required', 'cancel_unconfirmed'],
+    ] as const) {
+      const db = {rpc: async () => ({error: {code, message}})} as unknown as Client;
+      assert.equal(await cancelReviewedBooking(db,'booking','actor',terms,null), expected);
+    }
+  });
   it('never retries an unconfirmed write or submits incomplete terms', async () => {
     let writes = 0;
     const db = {rpc: async () => { writes++; throw new Error('reply lost'); }} as unknown as Client;

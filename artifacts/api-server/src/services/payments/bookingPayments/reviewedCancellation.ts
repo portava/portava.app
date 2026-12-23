@@ -32,6 +32,8 @@ export async function cancelReviewedBooking(db: SupabaseClient, booking: string,
       p_booking: booking, p_traveler: traveler, p_change: terms.changeId, p_seen_step: terms.step,
       p_showed_review: terms.basis === 'review', p_reason: reason,
     });
+    // A raised database exception rolled the statement back. Only expose known reasons.
+    if (error?.code === 'P0001') return error.message === 'rescue_review_required' ? 'rescue_review_required' : 'cancel_refused';
     if (error) return 'cancel_unconfirmed';
     switch (data) {
       case 'cancelled': case 'forbidden': case 'review_required': case 'invalid_transition': return data;
