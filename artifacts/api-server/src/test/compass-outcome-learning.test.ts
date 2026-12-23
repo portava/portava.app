@@ -562,7 +562,7 @@ describe("value-delivered aggregate", () => {
       try {
         const refused = await api("GET", "/compass/value-delivered?days=30", undefined, "admin-token");
         assert.equal(refused.status, 422);
-        assert.match(refused.json.message, /too many rows for 30 days.*shorter period/i);
+        assert.match(String(refused.json.message), /too many rows for 30 days.*shorter period/i);
       } finally {
         if (env === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = env;
         _setTestServiceClient(fake.fakeClient);
