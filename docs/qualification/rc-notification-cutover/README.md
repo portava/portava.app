@@ -975,6 +975,10 @@ A second reading added four points, all closed:
 | N62 | The record of a help alert deferred for ended sign-ins now carries "; queued for retry", so a dispatch that dies before its queue row does not leave a record that counts as final. There is no single test that kills a dispatch in between and then follows the worker; the record, the kept claim and the worker's wait are each tested |
 | N63 | A sign-out that does not say who is leaving reads the account from the session's token (bounded to half a second) |
 | N64 | The sign-out counter is read before the token is fetched |
+| N66 | The password-recovery sign-out asks for the registration again whenever no sign-out follows its removal step: also when the sign-out throws, and when another account took the session during the removal |
+| N68 | Tests only. `sendPushNotification` throws in a test run that set no provider stand-in, instead of falling back to the real network |
+
+**Incident, 2026-12-23, excluded from evidence.** While the joined N62 test was being written, one probe run outside the sandbox made one real request to the push provider: a message to the made-up address `ExponentPushToken[signed-out-phone]`, with no user data and no credential. Cause: the helper `routed()` in `notificationDispatchRefusal.test.ts` takes the stand-in away when it returns, and the probe sent again without setting one. N68 closes that way out.
 
 Two more things changed with these:
 

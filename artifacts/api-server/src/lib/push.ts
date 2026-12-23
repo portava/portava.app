@@ -82,6 +82,12 @@ let _testFetch: typeof fetch | null = null;
  * Override the fetch implementation used by sendPushNotification in tests.
  * Pass null to restore the default global fetch.
  */
+/** True in a test run (`node --test` sets NODE_TEST_CONTEXT in each test file's process), as lib/pushReceipts.ts tells it. */
+function underTest(): boolean { return process.env.NODE_ENV === "test" || process.env.NODE_TEST_CONTEXT !== undefined; }
+/** The text of the refusal below; a test that sees it forgot its provider stand-in. */
+export const NO_PROVIDER_STAND_IN = "push: a test asked the real push provider (no stand-in is set); refused";
+// Review N68 (2026-12-23): until now `_setTestFetch(null)` fell back to the real network, and a test that forgot to
+// set its stand-in again sent a made-up message to the real provider. sendPushNotification now throws instead.
 export function _setTestFetch(fn: typeof fetch | null): void {
   _testFetch = fn;
 }
@@ -128,6 +134,9 @@ export async function sendPushNotification(
     ...(payload.timeSensitiveTokens?.includes(to) ? { interruptionLevel: "time-sensitive" as const } : {}), ...(pushTtl(payload) !== undefined ? { ttl: pushTtl(payload) } : {}),
   }));
 
+  // Review N68: a test without a stand-in never reaches the real provider. Thrown here, outside the exchange below,
+  // so that it is not taken for a network failure and queued as a retry: the test that forgot its stand-in fails.
+  if (!opts?.fetchImpl && !_testFetch && underTest()) throw new Error(NO_PROVIDER_STAND_IN);
   const doFetch = opts?.fetchImpl ?? _testFetch ?? fetch;
 
   // One limit and one abort for the whole exchange, body included. `answered`

@@ -10,7 +10,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { dispatchStoredNotice } from "../services/notifications/NotificationDispatch.js";
 import { REFUSED_AUDIENCE, _setTestRetryAudience } from "../lib/pushRetryQueue.js";
 import { LEFT_CONVERSATION, THREAD_SAFETY_SOURCE } from "../lib/pushRetrySafety.js";
-import { _setTestFetch } from "../lib/push.js";
+import { _setTestFetch, sendPushNotification, NO_PROVIDER_STAND_IN } from "../lib/push.js";
 import type { NotificationRow } from "../services/notifications/NotificationService.js";
 
 const USER = "00000000-0000-4000-8000-000000000001", SENDER = "00000000-0000-4000-8000-000000000002", NOTICE = "00000000-0000-4000-8000-0000000000aa";
@@ -548,6 +548,28 @@ describe("N50: only a presence notice about a hidden sender is held; a share the
 
   it("an unreadable setting holds every location notice that names a sender, as it did before", async () => {
     for (const eventType of ["location.nearby_traveler", "location.live_share_started"]) assert.equal(await ask({}, eventType, true), true, eventType);
+  });
+});
+
+// Review N68 (2026-12-23): a test that set no stand-in, or whose helper took it away (routed() above does), must not
+// reach the real provider. One probe did; see the incident in the README.
+describe("N68: a push in a test run without a provider stand-in asks nobody", () => {
+  it("the send throws and names the missing stand-in; the real fetch is not called", async () => {
+    _setTestFetch(null);
+    const real = globalThis.fetch; let asked = 0;
+    globalThis.fetch = (async () => { asked++; throw new Error("the real network was asked"); }) as typeof fetch;
+    try {
+      await assert.rejects(sendPushNotification(["ExponentPushToken[no-stand-in]"], { title: "t", body: "b" }), { message: NO_PROVIDER_STAND_IN });
+      assert.equal(asked, 0, "the real fetch must not be called under test");
+      // An address the provider would never be asked for is still answered without anyone being asked.
+      assert.equal((await sendPushNotification(["not-an-address"], { title: "t", body: "b" })).sent, 0);
+    } finally { globalThis.fetch = real; }
+  });
+  it("a stand-in handed in for one call is still used", async () => {
+    let asked = 0;
+    const standIn = (async (_u: unknown, init: { body: string }) => { asked++; return { ok: true, status: 200, headers: new Headers(), json: async () => ({ data: (JSON.parse(init.body) as unknown[]).map(() => ({ status: "ok", id: "t" })) }) }; }) as unknown as typeof fetch;
+    const one = await sendPushNotification(["ExponentPushToken[with-stand-in]"], { title: "t", body: "b" }, { fetchImpl: standIn });
+    assert.deepEqual([one.sent, asked], [1, 1]);
   });
 });
 
