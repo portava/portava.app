@@ -79,7 +79,7 @@ export function ImageReportSheet({
   placeId,
   imageUrl,
 }: ImageReportSheetProps) {
-  const [step, setStep]           = useState<'choose' | 'done'>('choose');
+  'use no memo'; const [step, setStep]           = useState<'choose' | 'done'>('choose');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError]           = useState<string | null>(null);
 

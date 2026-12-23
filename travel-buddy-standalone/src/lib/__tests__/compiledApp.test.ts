@@ -4,9 +4,9 @@
  * answer of a plain call until an argument of that call changes. Two things are then dead in the
  * finished app only:
  *
- *  1. The time, or whether an account is still the current one, asked for while drawing (`Date.now()`,
- *     `timeAgo(x)`, `request.isCurrent()`). It is asked once, and that answer stays on the screen for as
- *     long as the screen is open.
+ *  1. The time, whether an account is still the current one, or what a module keeps, asked for while
+ *     drawing (`Date.now()`, `timeAgo(x)`, `request.isCurrent()`, `reported.has(id)`). It is asked once,
+ *     and that answer stays on the screen for as long as the screen is open.
  *  2. A value that stands only in the list of a useCallback or useMemo and not in its function. The
  *     compiler throws the list away, so a "Try again" counter no longer makes a new reader.
  *
@@ -34,7 +34,15 @@ const FIRST_ANSWER_IS_RIGHT: Record<string, string> = {
   'app/(rent-a-buddy)/checkout.tsx RentABuddyCheckout': 'the clock only fills in for a date that cannot be read, and gives fromHHmm a day; TripDetail.compiled wants this form compiled',
   'app/(rent-a-buddy)/waitlist.tsx RentABuddyWaitlist': 'fromHHmm: only the hour and the minute of its answer are shown',
   'src/components/DatePickerField.tsx DatePickerField': 'where the picker starts while no date is chosen',
+  'src/components/SaveButton.tsx SaveButtonForItem': 'the stored bookmark is only the first value of two states; effects follow it',
   'src/components/discovery/DiscoveryMapView.tsx DiscoveryMapView': 'portavaBaseMapStyle builds one style once and keeps it',
+  'src/hooks/usePopularCities.ts usePopularCities': 'the stored cities are only the first value of a state; an effect reads them again',
+};
+
+/** Stores that give the same answer for the same key as long as the app runs. */
+const SAME_FOR_EVER: Record<string, string> = {
+  'src/features/map/time/timeMachine.ts dtfCache': 'one formatter for each time zone',
+  'src/platform/input-assistance/paste/itineraryTimes.ts formatters': 'one formatter for each time zone',
 };
 
 const HOOK = /^use[A-Z]/;
@@ -42,7 +50,7 @@ type Found = { key: string; line: number; text: string };
 type Fn = NodePath<T.Function>;
 /** A top-level function: what it asks itself (null: nothing), and which functions it calls. */
 interface Top { asks: string | null; calls: string[] }
-interface Module { tops: Map<string, Top>; from: Map<string, [file: string, name: string]>; stars: string[] }
+interface Module { tops: Map<string, Top>; from: Map<string, [file: string, name: string]>; stars: string[]; changing: Set<string> }
 
 const parse = (file: string, source: string) => parseSync(source, {
   filename: file, babelrc: false, configFile: false,
@@ -71,6 +79,17 @@ function onlyInList(node: T.Node): T.Node[] {
   return list.elements.filter((one): one is T.Expression => { const own = one ? names(one) : []; return own.length > 0 && !own.some((name) => used.includes(name)); });
 }
 
+/** The names of everything that this file puts something in or takes something out of. */
+function filledIn(tree: T.File): Set<string> {
+  const names = new Set<string>();
+  t.traverseFast(tree, (node) => {
+    const to = t.isCallExpression(node) || t.isOptionalCallExpression(node) ? node.callee : null;
+    if (t.isMemberExpression(to) && t.isIdentifier(to.object) && /^(set|add|delete|clear)$/.test(calledName(to))) names.add(to.object.name);
+  });
+  return names;
+}
+const isStore = (value: T.Node | null | undefined) => t.isNewExpression(value) && /^(Map|Set)$/.test(calledName(value.callee));
+
 function ownName(fn: Fn): string | null {
   const id = fn.isFunctionDeclaration() ? fn.node.id : fn.parentPath?.isVariableDeclarator() ? fn.parentPath.node.id : null;
   return t.isIdentifier(id) ? id.name : null;
@@ -79,7 +98,15 @@ function ownName(fn: Fn): string | null {
 class Sources {
   private readonly modules = new Map<string, Module | null>();
   private readonly answers = new Map<string, string | null>();
+  /** The stores of SAME_FOR_EVER that were met. */
+  readonly same = new Set<string>();
   constructor(private readonly read: (file: string) => string | null) {}
+
+  private isSame(file: string, name: string): boolean {
+    const key = `${file} ${name}`;
+    if (key in SAME_FOR_EVER) this.same.add(key);
+    return key in SAME_FOR_EVER;
+  }
 
   private resolve(from: string, spec: string): string | null {
     if (!spec.startsWith('.')) return null;
@@ -91,10 +118,10 @@ class Sources {
     if (this.modules.has(file)) return this.modules.get(file)!;
     const source = this.read(file);
     if (source === null) { this.modules.set(file, null); return null; }
-    const found: Module = { tops: new Map(), from: new Map(), stars: [] };
+    const found: Module = { tops: new Map(), from: new Map(), stars: [], changing: new Set() };
     this.modules.set(file, found);
-    const bodies: [string, T.Node][] = [], changing = new Set<string>();
-    for (const item of parse(file, source).program.body) {
+    const bodies: [string, T.Node][] = [], { changing } = found, tree = parse(file, source), filled = filledIn(tree);
+    for (const item of tree.program.body) {
       if (t.isExportAllDeclaration(item)) { found.stars.push(item.source.value); continue; }
       if (t.isImportDeclaration(item)) {
         for (const one of item.specifiers) if (!t.isImportNamespaceSpecifier(one)) {
@@ -109,7 +136,7 @@ class Sources {
       const own = (t.isExportNamedDeclaration(item) || t.isExportDefaultDeclaration(item)) && item.declaration ? item.declaration : item;
       if (t.isFunctionDeclaration(own)) { if (own.id) bodies.push([own.id.name, own]); if (t.isExportDefaultDeclaration(item)) bodies.push(['default', own]); }
       if (t.isVariableDeclaration(own)) for (const one of own.declarations) if (t.isIdentifier(one.id)) {
-        if (t.isFunction(one.init)) bodies.push([one.id.name, one.init]); else if (own.kind === 'let') changing.add(one.id.name);
+        if (t.isFunction(one.init)) bodies.push([one.id.name, one.init]); else if (own.kind === 'let' || (isStore(one.init) && filled.has(one.id.name) && !this.isSame(file, one.id.name))) changing.add(one.id.name);
       }
     }
     for (const [name, body] of bodies) {
@@ -149,8 +176,8 @@ class Sources {
       const inner = name === null ? null : this.asks(file, name);
       return asksDirectly(node) ?? (inner && `${name} > ${inner}`);
     };
-    const tree = parse(file, source);
-    let any = false;
+    const tree = parse(file, source), changing = this.module(file)!.changing;
+    let any = changing.size > 0;
     t.traverseFast(tree, (node) => { any ||= why(node) !== null || onlyInList(node).length > 0; });
     if (!any) return { asked, listed };
     const calls: [NodePath, string][] = [], lists: [NodePath, string][] = [];
@@ -160,8 +187,13 @@ class Sources {
       if (said && !hidden) calls.push([at, said]);
       for (const one of onlyInList(at.node)) lists.push([at, source.slice(one.start!, one.end!)]);
     };
-    traverse(tree, { NewExpression: ask, OptionalCallExpression: ask, CallExpression: ask });
+    const read = (at: NodePath<T.Identifier>) => {
+      if (changing.has(at.node.name) && at.isReferencedIdentifier() && at.scope.getBinding(at.node.name)?.scope === at.scope.getProgramParent()) calls.push([at, `the changing value ${at.node.name}`]);
+    };
+    traverse(tree, { NewExpression: ask, OptionalCallExpression: ask, CallExpression: ask, Identifier: read });
 
+    /** `useState(Date.now)` and `useRef(…)` want the first answer. */
+    const first = (at: NodePath) => !!at.findParent((up) => up.isCallExpression() && /^use(State|Ref|Reducer)$/.test(calledName(up.node.callee)));
     const runsAtOnce = (value: NodePath): boolean => {
       const call = value.parentPath;
       return !!call?.isCallExpression() && (call.node.callee === value.node
@@ -177,11 +209,9 @@ class Sources {
       if (runsAtOnce(fn)) return drawing(fn, is, seen);
       const own = ownName(fn);
       if (own === null || HOOK.test(own)) return null; // a hook runs by itself every time, and is judged by itself
-      for (const use of (fn.parentPath ?? fn).scope.getBinding(own)?.referencePaths ?? []) if (runsAtOnce(use)) { const by = drawing(use, is, seen); if (by) return by; }
+      for (const use of (fn.parentPath ?? fn).scope.getBinding(own)?.referencePaths ?? []) if (runsAtOnce(use) && !first(use)) { const by = drawing(use, is, seen); if (by) return by; }
       return null;
     };
-    /** `useState(Date.now)` and `useRef(…)` want the first answer. */
-    const first = (at: NodePath) => !!at.findParent((up) => up.isCallExpression() && /^use(State|Ref|Reducer)$/.test(calledName(up.node.callee)));
     const drawn = calls.filter(([at]) => !first(at) && drawing(at, (fn) => (!fn.getFunctionParent() || /^([A-Z]|use[A-Z])/.test(ownName(fn) ?? '') ? 'maybe' : null)));
     if (!drawn.length && !lists.length) return { asked, listed };
 
@@ -234,6 +264,19 @@ describe('what React Compiler would freeze', () => {
     assert.deepEqual(sample('src/row.tsx', { ...files, 'src/row.tsx': left }).asked, []);
   });
 
+  it('finds what a module keeps, and leaves a table that never changes and a first value alone', () => {
+    const page = (more: string) => `
+      const NAMES = new Map([['a', 'Ada']]), reported = new Set<string>(); let last = '';
+      const count = () => reported.size;
+      export function Sheet({ id }: { id: string }) {
+        const done = reported.has(id); const [first] = useState(count()); const [again] = useState(() => reported.has(id));
+        return <Button disabled={done} title={NAMES.get(id)} hint={last} onPress={() => { ${more} }}>{first}{again}</Button>;
+      }`;
+    const found = (more: string) => said(sample('src/sheet.tsx', { 'src/sheet.tsx': page(more) }).asked).map((one) => one.replace('src/sheet.tsx Sheet:', ''));
+    assert.deepEqual(found('reported.add(id);').sort(), ['5 the changing value reported', '6 the changing value last']);
+    assert.deepEqual(found('last = id;'), ['6 the changing value last']);
+  });
+
   it('leaves the time in a handler, an effect or a first value alone', () => {
     const page = `
       import { ago } from './ago.ts';
@@ -264,6 +307,7 @@ describe('what React Compiler would freeze', () => {
     const asked = all.flatMap((one) => one.asked);
     assert.deepEqual(said(asked.filter((one) => !(one.key in FIRST_ANSWER_IS_RIGHT))), []);
     assert.deepEqual(said(all.flatMap((one) => one.listed)), []);
-    assert.deepEqual(Object.keys(FIRST_ANSWER_IS_RIGHT).filter((key) => !asked.some((one) => one.key === key)), [], 'these no longer need an exception');
+    const unused = [...Object.keys(FIRST_ANSWER_IS_RIGHT).filter((key) => !asked.some((one) => one.key === key)), ...Object.keys(SAME_FOR_EVER).filter((key) => !sources.same.has(key))];
+    assert.deepEqual(unused, [], 'these no longer need an exception');
   });
 });
