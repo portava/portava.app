@@ -24,11 +24,13 @@
 -- run it again.
 BEGIN;
 SET LOCAL lock_timeout='10s';
-LOCK TABLE public.rab_material_changes,public.rab_material_change_steps,public.rab_material_change_no_show_notes IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE public.rab_material_change_cancel_notices,public.rab_material_changes,public.rab_material_change_steps,public.rab_material_change_no_show_notes IN ACCESS EXCLUSIVE MODE;
 DO $guard$
 BEGIN
  IF to_regclass('public.rab_material_change_payment_state') IS NOT NULL THEN RAISE EXCEPTION 'material_change_rollback_refused'
    USING DETAIL='The Finance link is installed. Roll it back first.'; END IF;
+ IF EXISTS (SELECT FROM public.rab_material_change_cancel_notices) THEN RAISE EXCEPTION 'material_change_rollback_refused'
+   USING DETAIL='Drain pending traveler cancellation notices first.'; END IF;
  IF EXISTS (SELECT FROM public.rab_material_changes) OR EXISTS (SELECT FROM public.rab_material_change_steps)
     OR EXISTS (SELECT FROM public.rab_material_change_no_show_notes)
  THEN RAISE EXCEPTION 'material_change_rollback_refused'
@@ -49,7 +51,10 @@ DROP FUNCTION public.rab_material_change_start_gate();
 DROP FUNCTION public.rab_material_change_start_block(uuid);
 DROP TRIGGER zz_rab_material_change_on_cancel ON public.rent_buddy_bookings;
 DROP FUNCTION public.rab_material_change_on_cancel();
-DROP FUNCTION public.rab_material_change_cancel_booking(uuid,uuid,uuid,integer,boolean,text);
+DROP FUNCTION public.rab_material_change_cancel_booking(uuid,uuid,uuid,integer,boolean,text,boolean);
+DROP FUNCTION public.rab_material_change_claim_cancel(uuid);
+DROP FUNCTION public.rab_material_change_finish_cancel(uuid,uuid);
+DROP TABLE public.rab_material_change_cancel_notices;
 DROP FUNCTION public.rab_material_change_cancel_preview(uuid,uuid);
 DROP FUNCTION public.rab_material_change_cancellation_check(uuid,uuid,integer,boolean);
 DROP FUNCTION public.rab_material_change_kept_basis(uuid,timestamptz);

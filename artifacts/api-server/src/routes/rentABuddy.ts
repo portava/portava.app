@@ -2500,7 +2500,7 @@ router.get("/rent-a-buddy/bookings", async (req, res) => {
 
   return res.json({ bookings: (data ?? []).map(mapBooking) });
 });
-
+import { sendDueCancellations } from '../lib/rentBuddyEndingNotices.js';
 import { cancellationPreview, cancelReviewedBooking, reviewedCancellationEnabled } from '../services/payments/bookingPayments/reviewedCancellation.js';
 router.get("/rent-a-buddy/bookings/:bookingId", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -2625,15 +2625,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/cancel", async (req, res) => {
   // sweeper defect: a counter moved by a READ SET instead of by the write's
   // affected rows.
   //
-  // Sequentially the read guard hides it, because a second /cancel re-reads the
-  // now-cancelled row and 409s. Concurrently it does not: two in-flight cancels
-  // both read `scheduled`, both pass the guard, both write, and the buddy takes
-  // TWO cancel_count increments (adjustBuddyCounter is atomic, so neither is
-  // lost) for one cancellation. cancel_count feeds search ranking and the
-  // reliability surface, and nothing ever recomputes it from the bookings
-  // table, so that drift is permanent. The Trust event survives this only by
-  // accident — TrustEventService dedups on (user, type, source) within 24h.
-  //
+  // Concurrent callers can both read scheduled. Only the winner should
+  // record an event or change reliability counters.
   // Re-asserting the cancellable statuses inside the same statement makes the
   // check and the write inseparable; `.select("id")` makes it RETURNING so zero
   // rows is visible. Zero rows means somebody else moved the booking first, so
@@ -2670,7 +2663,10 @@ router.post("/rent-a-buddy/bookings/:bookingId/cancel", async (req, res) => {
     }
   }
 
-  const stopped = stopPaymentsOf(serviceClient, [bookingId]); recordBookingEvent(serviceClient, req.log, { // asked at once, and the payer's answer waits for it below
+  const stopped = stopPaymentsOf(serviceClient, [bookingId]);
+  const queued = reviewed && isTravelerCancel;
+  // The reviewed RPC writes the audit event under the booking lock.
+  if (!queued) recordBookingEvent(serviceClient, req.log, { // asked at once, and the payer's answer waits for it below
     booking_id: bookingId, actor_user_id: auth.user.id, event: cancelStatus,
     from_status: b.status, to_status: cancelStatus,
     metadata: { hoursUntil: Math.round(hoursUntil * 10) / 10, cancellation_reason: cancellation_reason ?? null },
@@ -2692,24 +2688,28 @@ router.post("/rent-a-buddy/bookings/:bookingId/cancel", async (req, res) => {
     sourceId: bookingId,
   });
 
-  void emitBookingMilestone(serviceClient, bookingId, auth.user.id, "rent_buddy_cancelled", "Booking cancelled.");
-  void emitBookingCard(serviceClient, bookingId, auth.user.id, "cancelled");
+  if (queued) {
+    // The scheduler can recover even if the request never gets this far.
+    void sendDueCancellations(serviceClient, bookingId).catch(err =>
+      req.log.warn({ err, bookingId }, "Cancellation delivery will retry"));
+  } else {
+    void emitBookingMilestone(serviceClient, bookingId, auth.user.id, "rent_buddy_cancelled", "Booking cancelled.");
+    void emitBookingCard(serviceClient, bookingId, auth.user.id, "cancelled");
 
-  // Notify the other party
-  const notifyUserId = isTravelerCancel ? buddyUserIdForCancel : b.traveler_id as string;
-  const notifyEvent  = isTravelerCancel ? "rent_buddy.booking_cancelled_by_traveler" : "rent_buddy.booking_cancelled_by_buddy";
-  const sc2 = getServiceClient();
-  if (notifyUserId) {
-    await notifyBookingParty(sc2, notifyUserId, notifyEvent, bookingId);
+    // Notify the other party
+    const notifyUserId = isTravelerCancel ? buddyUserIdForCancel : b.traveler_id as string;
+    const notifyEvent  = isTravelerCancel ? "rent_buddy.booking_cancelled_by_traveler" : "rent_buddy.booking_cancelled_by_buddy";
+    if (notifyUserId) {
+      await notifyBookingParty(getServiceClient(), notifyUserId, notifyEvent, bookingId);
+    }
   }
-
   // Calls policy: an active call on this booking's thread deliberately rides
   // out the cancellation (we do NOT terminate the call session here). Only
   // the next call START is denied (rab_context_ineligible) once this booking
   // leaves the call-eligible statuses. See lib/calls/callGatewayAdapter.ts.
 
   // Invalidate compass cache before response so caller sees fresh active_booking state
-  await invalidateCompassCache(sc2, auth.user.id, "booking_cancel");
+  await invalidateCompassCache(getServiceClient(), auth.user.id, "booking_cancel");
   if (isTravelerCancel) await stopped; const payment = isTravelerCancel ? await cancelledBookingPayment(serviceClient, { ...b, status: cancelStatus }) : null; // read after the cancellation; only the payer hears it
   return res.json({ ok: true, ...(payment ? { payment } : {}) });
 });

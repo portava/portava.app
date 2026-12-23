@@ -566,8 +566,82 @@ export function scanSchemaReferences(root: string = SRC, embedScan: EmbedScan = 
  * text with each unresolvable substitution replaced by the sentinel, so the
  * column names can still be read. Null for anything that is not a template.
  */
+// Follow filter-building helpers through their source. Expand optional
+// branches too, so predicates on the viewer and saved gems are counted.
+function filterParts(expr: ts.Expression, sf: ts.SourceFile, env: Env, depth = 0): string[] | null {
+  if (depth > 10) return null;
+  const e = unwrap(expr);
+  const pos = e.getStart(sf);
+  const next = (x: ts.Expression) => filterParts(x, sf, env, depth + 1);
+  if (ts.isConditionalExpression(e)) {
+    const yes = next(e.whenTrue), no = next(e.whenFalse);
+    return yes && no ? [...yes, ...no] : null;
+  }
+  if (ts.isCallExpression(e) && ts.isIdentifier(e.expression)) {
+    const fn = functionNamed(sf, e.expression.text);
+    if (!fn || !/HiddenGem(PrivacyGuard|DiscoveryService)\.ts$/.test(fn.sf.fileName)) return null;
+    const bindings = new Map(env);
+    fn.decl.parameters.forEach((p, i) => {
+      const arg = e.arguments[i];
+      if (ts.isIdentifier(p.name) && arg) bindings.set(p.name.text, { expr: arg, sf, usePos: pos, env });
+    });
+    const parts: string[] = [];
+    for (const ret of returnExpressions(fn.decl)) {
+      if (!ret || ret.kind === ts.SyntaxKind.NullKeyword) continue;
+      const values = filterParts(ret, fn.sf, bindings, depth + 1);
+      if (!values) return null;
+      parts.push(...values);
+    }
+    return parts.length ? parts : null;
+  }
+  if (ts.isTemplateExpression(e)) {
+    let out = [e.head.text];
+    for (const span of e.templateSpans) {
+      const value = span.expression;
+      const nested = ts.isIdentifier(value) && !env.has(value.text) ? initializerIn(sf, value.text, pos) : null;
+      const parts = resolveStrings(value, sf, pos, 0, env)
+        ?? (nested && nested.sf === sf ? next(nested.init) : ts.isCallExpression(value) ? next(value) : null)
+        ?? [SENTINEL];
+      out = out.flatMap(prefix => parts.map(piece => prefix + piece + span.literal.text));
+      if (out.length > 64) return null;
+    }
+    return out;
+  }
+  return resolveStrings(e, sf, pos, 0, env);
+}
+
+// A local array built with conditional pushes. Scan every possible arm.
+// Reject other uses (mutation, aliases or spreads) instead of assuming
+// the initializer alone describes the list.
+function joinedFilterParts(call: ts.CallExpression, name: ts.Identifier, sf: ts.SourceFile, env: Env): string[] | null {
+  const hit = initializerIn(sf, name.text, call.getStart(sf));
+  if (!hit || hit.sf !== sf || !ts.isArrayLiteralExpression(hit.init)) return null;
+  const elements = [...hit.init.elements];
+  let complete = true;
+  const visit = (node: ts.Node) => {
+    if (node.end <= hit.init.end || node.getStart(sf) >= call.getStart(sf)) return;
+    if (ts.isIdentifier(node) && node.text === name.text) {
+      const member = node.parent;
+      if (ts.isPropertyAccessExpression(member) && member.expression === node && member.name.text === "push" &&
+          ts.isCallExpression(member.parent) && member.parent.expression === member) elements.push(...member.parent.arguments);
+      else complete = false;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  if (!complete) return null;
+  const result: string[] = [];
+  for (const item of elements) {
+    const parts = filterParts(item, sf, env);
+    if (!parts) return null;
+    result.push(...parts);
+  }
+  return result.length ? result : null;
+}
+
 function skeleton(expr: ts.Expression, sf: ts.SourceFile, usePos: number, env: Env): string[] | null {
   const e = unwrap(expr);
+  if (ts.isCallExpression(e) && ts.isIdentifier(e.expression)) return filterParts(e, sf, env);
   if (ts.isTemplateExpression(e)) {
     let acc = [e.head.text];
     for (const span of e.templateSpans) {
@@ -595,6 +669,10 @@ function skeleton(expr: ts.Expression, sf: ts.SourceFile, usePos: number, env: E
   if (ts.isCallExpression(e) && ts.isPropertyAccessExpression(e.expression) && e.expression.name.text === "join") {
     // [`a.eq.${x}`, `b.eq.${x}`].join(",")
     const recv = unwrap(e.expression.expression);
+    if (ts.isIdentifier(recv) && sf.fileName.endsWith("HiddenGemDiscoveryService.ts") &&
+        e.arguments[0] && ts.isStringLiteral(e.arguments[0]) && e.arguments[0].text === ",") {
+      return joinedFilterParts(e, recv, sf, env);
+    }
     if (!ts.isArrayLiteralExpression(recv)) return null;
     const sep = e.arguments[0] ? resolveStrings(e.arguments[0], sf, usePos, 0, env) : [","];
     if (!sep || sep.length !== 1) return null;
@@ -904,7 +982,7 @@ export function provenance(): Provenance {
   }
   const cancellation = "src/test/db/fixtures/bookingMaterialChangeProposal.sql";
   const proposed = declarationsIn(fs.readFileSync(path.join(API_ROOT, cancellation), "utf8"));
-  for (const name of ["rab_material_change_cancel_preview", "rab_material_change_cancel_booking"]) {
+  for (const name of ["rab_material_change_cancel_preview", "rab_material_change_cancel_booking", "rab_material_change_claim_cancel", "rab_material_change_finish_cancel"]) {
     if (!proposed.functions.has(name)) throw new Error("Missing material cancellation declaration " + name);
     note(out.functions, name, cancellation);
   }

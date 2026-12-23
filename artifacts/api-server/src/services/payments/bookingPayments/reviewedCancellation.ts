@@ -43,7 +43,7 @@ export async function cancelReviewedBooking(db: SupabaseClient, booking: string,
   try {
     const { data, error } = await db.rpc('rab_material_change_cancel_booking', {
       p_booking: booking, p_traveler: traveler, p_change: terms.changeId, p_seen_step: terms.step,
-      p_showed_review: terms.basis === 'review', p_reason: reason,
+      p_showed_review: terms.basis === 'review', p_reason: reason, p_queue_notice: true,
     });
     // A raised database exception rolled the statement back. Only expose known reasons.
     if (error?.code === 'P0001') return error.message === 'rescue_review_required' ? 'rescue_review_required' : 'cancel_refused';
@@ -54,4 +54,18 @@ export async function cancelReviewedBooking(db: SupabaseClient, booking: string,
       default: return confirmCancellation(db, booking, traveler, reason);
     }
   } catch { return confirmCancellation(db, booking, traveler, reason); }
+}
+
+export interface CancellationClaim { id: string; booking_id: string; lease: string }
+
+export async function claimCancellations(db: SupabaseClient, booking: string | null): Promise<CancellationClaim[]> {
+  const { data, error } = await db.rpc('rab_material_change_claim_cancel', { p_booking: booking });
+  if (error || !Array.isArray(data) || data.some(row => !row?.id || !row.lease || !row.booking_id ||
+    (booking !== null && row.booking_id !== booking))) throw new Error('Could not claim cancellation notices');
+  return data;
+}
+
+export async function finishCancellation(db: SupabaseClient, row: CancellationClaim) {
+  const { data, error } = await db.rpc('rab_material_change_finish_cancel', { p_id: row.id, p_lease: row.lease });
+  if (error || data !== true) throw new Error('Cancellation notice lease not confirmed');
 }

@@ -266,7 +266,7 @@ describe("cancel_count — booking cancellation", () => {
         }});
         const res = await call("POST", `/api/rent-a-buddy/bookings/${BOOKING_ID}/cancel`, fake, {cancelTerms: terms, reason: "plans"});
         assert.equal(res.status, status);
-        assert.deepEqual(writes, [{p_booking:BOOKING_ID,p_traveler:TRAVELER_ID,p_change:terms.changeId,p_seen_step:3,p_showed_review:true,p_reason:"plans"}]);
+        assert.deepEqual(writes, [{p_booking:BOOKING_ID,p_traveler:TRAVELER_ID,p_change:terms.changeId,p_seen_step:3,p_showed_review:true,p_reason:"plans",p_queue_notice:true}]);
         assert.ok(!fake.updates.some(u => u.table === "rent_buddy_bookings"));
         assert.ok(!fake.inserts.some(u => u.table === "buddy_booking_events"));
       }
@@ -275,25 +275,50 @@ describe("cancel_count — booking cancellation", () => {
       else process.env.RAB_REVIEWED_CANCELLATION = prior;
     }
   });
-  it("recovers a committed traveler cancellation after response loss and asks for one Buddy notice", async t => {
+  for (const lostRead of [false, true]) it("recovers a committed traveler cancellation, lost reread=" + lostRead, async t => {
     const prior = process.env.RAB_REVIEWED_CANCELLATION;
     const { NotificationService } = await import("../services/notifications/NotificationService.js");
-    const notices = t.mock.method(NotificationService.prototype, "create", async () => null);
+    const { sendDueCancellations } = await import("../lib/rentBuddyEndingNotices.js");
+    const notices = t.mock.method(NotificationService.prototype, "createDetailed", async () =>
+      ({row: null, refusal: "duplicate" as const}));
     process.env.RAB_REVIEWED_CANCELLATION = "true";
     try {
-      const fake = makeFakeClient({ userId: TRAVELER_ID, bookingStatus: "scheduled" });
-      let writes = 0;
-      Object.assign(fake.client, { rpc: async (name: string) => {
+      const opts = { userId: TRAVELER_ID, bookingStatus: "scheduled", bookingExists: true };
+      const fake = makeFakeClient(opts);
+      let writes = 0, queued = false, finished = 0;
+      const from = fake.client.from;
+      fake.client.from = table => {
+        const query = from(table);
+        if (table === "notifications") query.then = (resolve: any) => resolve({data: [{id: "notice"}], error:null});
+        return query;
+      };
+      Object.assign(fake.client, { rpc: async (name: string, args: Record<string, unknown>) => {
+        if (name === "rab_material_change_claim_cancel") {
+          const data = queued ? [{id: "row", booking_id: BOOKING_ID, lease: "lease"}] : [];
+          queued = false;
+          return { data, error: null };
+        }
+        if (name === "rab_material_change_finish_cancel") {
+          assert.deepEqual(args, { p_id: "row", p_lease: "lease" });
+          finished++;
+          return {data:true, error:null};
+        }
         if (name !== "rab_material_change_cancel_booking") return { data: null, error: null };
         writes++;
+        queued = true;
         Object.assign(fake.booking, { status: "cancelled_by_traveler", cancellation_reason: "plans" });
+        opts.bookingExists = !lostRead;
         throw new Error("response lost");
       }});
       const res = await call("POST", `/api/rent-a-buddy/bookings/${BOOKING_ID}/cancel`, fake,
         { cancelTerms: { basis: "none", changeId: null, step: null }, reason: "plans" });
-      assert.equal(res.status, 200);
+      assert.equal(res.status, lostRead ? 503 : 200);
+      opts.bookingExists = true;
+      if (lostRead) assert.equal(notices.mock.calls.length, 0);
+      assert.equal(await sendDueCancellations(fake.client as any), 0);
       assert.equal(writes, 1);
-      assert.equal(fake.inserts.filter(u => u.table === "buddy_booking_events").length, 1);
+      assert.equal(finished, 1);
+      assert.equal(fake.inserts.filter(u => u.table === "buddy_booking_events").length, 0, "only the RPC records the event");
       assert.equal(notices.mock.calls.filter(({ arguments: [notice] }) =>
         notice?.userId === BUDDY_USER_ID && notice.eventType === "rent_buddy.booking_cancelled_by_traveler").length, 1);
     } finally {

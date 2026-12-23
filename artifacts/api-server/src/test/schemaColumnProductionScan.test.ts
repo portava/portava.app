@@ -389,6 +389,18 @@ describe("the reader's grammar", () => {
     assert.equal(bareColumn("count"), null);
   });
 
+  it("measures the optional owner, blocked submitter and both nearby coordinate filters", () => {
+    const columns = (suffix: string) => new Set(scan.refs.filter(r => r.file.endsWith(suffix) &&
+      r.table === "hidden_gems" && r.method === "or").map(r => r.name));
+    for (const name of ["submitted_by", "visibility", "status", "sensitivity_level"]) {
+      assert.ok(columns("MediaGemStateService.ts").has(name), name);
+    }
+    for (const name of ["submitted_by", "latitude", "longitude", "approx_latitude", "approx_longitude", "sensitivity_level", "id"]) {
+      assert.ok(columns("HiddenGemDiscoveryService.ts").has(name), name);
+    }
+    assert.ok(columns("HiddenGemService.ts").has("submitted_by"));
+  });
+
   it("logicTreeColumns reads columns through and()/or()/not., and marks a dynamic column", () => {
     assert.deepEqual(logicTreeColumns("a.eq.1,and(b.is.null,not.c.in.(x,y)),or(d.gt.2)"), ["a", "b", "c", "d"]);
     assert.deepEqual(logicTreeColumns("\u0000.eq.1,e.eq.\u0000"), [null, "e"]);

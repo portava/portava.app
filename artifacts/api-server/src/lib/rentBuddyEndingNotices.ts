@@ -48,6 +48,8 @@ import { resolveGateAccountRestriction } from "./accountStateGate.js";
 import { logger as rootLogger } from "./logger.js";
 import { getServiceClient } from "./supabase.js";
 
+import { claimCancellations, finishCancellation, reviewedCancellationEnabled, type CancellationClaim } from "../services/payments/bookingPayments/reviewedCancellation.js";
+
 const logger = rootLogger.child({ service: "RentBuddyEndingNotices" });
 
 /** How often a server looks for rows that are due. The same wait for every ending. */
@@ -65,7 +67,7 @@ interface Booking {
 }
 
 /** A fixed id in the shape of a (version 8) uuid: the same row gives the same message and the same notice. */
-function idOf(row: Due, what: string): string {
+function idOf(row: Pick<Due, "id">, what: string): string {
   const h = createHash("sha256").update(`rab_ending|${row.id}|${what}`).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
@@ -108,7 +110,7 @@ async function tell(db: SupabaseClient, row: Due, userId: string | null, eventTy
 interface ChatPart { sender: string | null; subtype: string; text: string; card: string | null; archive: boolean }
 
 /** The message in the booking's chat, and the card after it. `sender` is the person it has always been sent for. */
-async function writeInChat(db: SupabaseClient, row: Due, booking: Booking, { sender, subtype, text, card: cardStatus }: ChatPart): Promise<void> {
+async function writeInChat(db: SupabaseClient, row: Pick<Due, "id">, booking: Booking, { sender, subtype, text, card: cardStatus }: ChatPart): Promise<void> {
   if (!booking.telegraph_thread_id || !sender) return;
   const { emitBookingCard, emitBookingMilestone } = await import("../routes/rentABuddy.js");
   const message = idOf(row, "message"), card = idOf(row, "card");
@@ -244,11 +246,54 @@ const status = { lastRunAt: null as string | null, consecutiveFailures: 0, /** R
 let looks = 0;
 export function getEndingNoticeStatus(): Readonly<typeof status> { return { ...status }; }
 
+// Reviewed pre-start cancellations have their own immediate queue. Never
+// apply the fifteen-minute session-ending delay or archive a cancelled chat.
+async function deliverCancellation(db: SupabaseClient, row: CancellationClaim) {
+  const booking = await read<Booking | null>("cancelled booking", db.from("rent_buddy_bookings")
+    .select("id,status,traveler_id,buddy_id,telegraph_thread_id").eq("id", row.booking_id).maybeSingle());
+  if (!booking || booking.status !== "cancelled_by_traveler") return;
+  const profile = await read<{user_id: string} | null>("the Buddy", db.from("rent_buddy_profiles")
+    .select("user_id").eq("id", booking.buddy_id).maybeSingle());
+  if (!profile) throw new Error("Missing Buddy for cancellation");
+  const userId = await reachable(db, profile.user_id);
+  if (userId) {
+    const idempotentId = idOf(row, "traveler-cancelled");
+    const made = await new NotificationService(db).createDetailed({
+      userId, idempotentId, eventType: "rent_buddy.booking_cancelled_by_traveler",
+      sourceType: "booking", sourceId: booking.id, params: { bookingId: booking.id },
+    }, "send");
+    if (made.row) {
+      if (made.dispatchQueued) await dispatchStoredNotice(db, made.row, {});
+      else await new NotificationRouter(db).route(made.row);
+    } else if (made.refusal !== "privacy_blocked" && !await stored(db, "notifications", idempotentId)) {
+      throw new Error("Cancellation notice not confirmed");
+    }
+  }
+  if (booking.telegraph_thread_id) {
+    const sender = await reachable(db, booking.traveler_id);
+    await writeInChat(db, row, booking, { sender, subtype: "rent_buddy_cancelled", text: "Booking cancelled.", card: "cancelled", archive: false });
+  }
+}
+
+export async function sendDueCancellations(db: SupabaseClient, booking: string | null = null): Promise<number> {
+  if (!reviewedCancellationEnabled()) return 0;
+  const rows = await claimCancellations(db, booking);
+  const results = await Promise.allSettled(rows.map(async row => {
+    await within(deliverCancellation(db, row));
+    await finishCancellation(db, row);
+  }));
+  return results.filter(result => result.status === "rejected").length;
+}
+
 export async function tickOnce(): Promise<void> {
   const db = getServiceClient();
   if (!db) return; // no service client yet: try again at the next look
   try {
-    const pass = await sendDueEndingNotices(db);
+    const [pass, failed] = await Promise.all([sendDueEndingNotices(db), sendDueCancellations(db).catch(err => {
+      logger.error({ err }, "Cancellation notices will retry");
+      return 1;
+    })]);
+    pass.failed += failed;
     if (pass.failed > 0 || looks++ % 12 === 0) {
       // A pass that finds nothing due says nothing about the rows that wait for their next attempt.
       const { count, error } = await db.from("rab_ending_notices").select("id", { count: "exact", head: true }).gte("attempts", STUCK_AFTER);

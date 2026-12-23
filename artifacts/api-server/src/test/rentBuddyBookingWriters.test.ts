@@ -143,7 +143,7 @@ describe('reviewed traveler cancellation', () => {
     assert.equal(await cancelReviewedBooking(db,'booking','actor',view,'plans'),'cancelled');
     assert.deepEqual(calls, [
       ['rab_material_change_cancel_preview',{p_booking:'booking',p_traveler:'actor'}],
-      ['rab_material_change_cancel_booking',{p_booking:'booking',p_traveler:'actor',p_change:terms.changeId,p_seen_step:3,p_showed_review:true,p_reason:'plans'}],
+      ['rab_material_change_cancel_booking',{p_booking:'booking',p_traveler:'actor',p_change:terms.changeId,p_seen_step:3,p_showed_review:true,p_reason:'plans',p_queue_notice:true}],
     ]);
   });
   it('distinguishes a rolled-back refusal from a missing reply without exposing database messages', async () => {

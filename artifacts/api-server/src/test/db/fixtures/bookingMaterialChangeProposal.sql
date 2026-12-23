@@ -507,11 +507,43 @@ END $preview$;
 REVOKE ALL ON FUNCTION public.rab_material_change_cancel_preview(uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.rab_material_change_cancel_preview(uuid,uuid) TO service_role;
 
+-- Only explicit, reviewed traveler cancellations enqueue here. They are not
+-- discreet session endings. The event and work survive a lost HTTP reply.
+CREATE TABLE public.rab_material_change_cancel_notices (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ booking_id uuid UNIQUE NOT NULL REFERENCES public.rent_buddy_bookings(id) ON DELETE CASCADE,
+ available_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ lease uuid, attempts integer NOT NULL DEFAULT 0
+);
+CREATE INDEX rab_cancel_due ON public.rab_material_change_cancel_notices(available_at,id);
+ALTER TABLE public.rab_material_change_cancel_notices ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.rab_material_change_cancel_notices FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT ON public.rab_material_change_cancel_notices TO service_role;
+
+CREATE FUNCTION public.rab_material_change_claim_cancel(p_booking uuid)
+RETURNS TABLE(id uuid,booking_id uuid,lease uuid)
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+ UPDATE public.rab_material_change_cancel_notices n
+ SET lease=gen_random_uuid(), attempts=least(n.attempts+1,30000),
+     available_at=statement_timestamp()+least(interval '2 minutes'*power(2,least(n.attempts,12)),interval '6 hours')
+ FROM (SELECT due.id FROM public.rab_material_change_cancel_notices due
+       WHERE due.available_at<=statement_timestamp() AND (p_booking IS NULL OR due.booking_id=p_booking)
+       ORDER BY due.available_at,due.id LIMIT 20 FOR UPDATE SKIP LOCKED) page
+ WHERE page.id=n.id RETURNING n.id,n.booking_id,n.lease
+$$;
+CREATE FUNCTION public.rab_material_change_finish_cancel(p_id uuid,p_lease uuid)
+RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+ WITH finished AS (DELETE FROM public.rab_material_change_cancel_notices WHERE id=p_id AND lease=p_lease RETURNING id)
+ SELECT EXISTS(SELECT FROM finished)
+$$;
+REVOKE ALL ON FUNCTION public.rab_material_change_claim_cancel(uuid),public.rab_material_change_finish_cancel(uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.rab_material_change_claim_cancel(uuid),public.rab_material_change_finish_cancel(uuid,uuid) TO service_role;
+
 -- The booking lock is also the first lock in change_open, answer and expiry.
 -- The check and the UPDATE therefore see one order of concurrent decisions.
 CREATE FUNCTION public.rab_material_change_cancel_booking(
  p_booking uuid, p_traveler uuid, p_change uuid, p_seen_step integer,
- p_showed_review boolean, p_reason text
+ p_showed_review boolean, p_reason text, p_queue_notice boolean DEFAULT true
 ) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $cancel_booking$
 DECLARE b public.rent_buddy_bookings; refusal text; at_time timestamptz; basis text;
 BEGIN
@@ -545,10 +577,16 @@ BEGIN
  UPDATE public.rent_buddy_bookings SET status='cancelled_by_traveler',cancelled_at=at_time,
    cancellation_reason=p_reason,updated_at=at_time WHERE id=p_booking AND status=b.status AND traveler_id=p_traveler;
  IF NOT FOUND THEN RETURN 'invalid_transition'; END IF;
+ IF p_queue_notice IS NOT TRUE THEN RAISE EXCEPTION 'cancellation_notice_required'; END IF;
+ INSERT INTO public.buddy_booking_events(booking_id,actor_user_id,event,from_status,to_status,metadata)
+ VALUES(p_booking,p_traveler,'cancelled_by_traveler',b.status,'cancelled_by_traveler',
+    jsonb_build_object('cancellation_reason',p_reason,'hoursUntil',
+      round(extract(epoch FROM (coalesce(b.rab_starts_at,(b.booking_date+coalesce(b.start_time::time,time '12:00')) AT TIME ZONE 'UTC')-at_time))/3600,1)));
+ INSERT INTO public.rab_material_change_cancel_notices(booking_id) VALUES(p_booking);
  RETURN 'cancelled';
 END $cancel_booking$;
-REVOKE ALL ON FUNCTION public.rab_material_change_cancel_booking(uuid,uuid,uuid,integer,boolean,text) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.rab_material_change_cancel_booking(uuid,uuid,uuid,integer,boolean,text) TO service_role;
+REVOKE ALL ON FUNCTION public.rab_material_change_cancel_booking(uuid,uuid,uuid,integer,boolean,text,boolean) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.rab_material_change_cancel_booking(uuid,uuid,uuid,integer,boolean,text,boolean) TO service_role;
 
 -- A no-show cannot be reported while an imposed change waits for its answer or has run out and is not
 -- cancelled yet. The deadline is capped by the start, so before it nobody can have failed to appear,

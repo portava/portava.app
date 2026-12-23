@@ -28,7 +28,7 @@ type Json = Record<string, any>;
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}.sql`, import.meta.url), "utf8");
 const CHANGES = "public.rab_material_changes";
 const PAYMENTS = "public.rent_buddy_booking_payments";
-const OBJECTS = `SELECT (to_regclass('${CHANGES}') IS NOT NULL)::int + (to_regclass('public.rab_material_change_steps') IS NOT NULL)::int
+const OBJECTS = `SELECT (to_regclass('public.rab_material_change_cancel_notices') IS NOT NULL)::int + (to_regclass('${CHANGES}') IS NOT NULL)::int + (to_regclass('public.rab_material_change_steps') IS NOT NULL)::int
   + (to_regclass('public.rab_material_change_refund_basis') IS NOT NULL)::int + (to_regclass('public.rab_material_change_price_state') IS NOT NULL)::int
   + (to_regclass('public.rab_material_change_payment_state') IS NOT NULL)::int + (to_regclass('public.rab_material_change_no_show_notes') IS NOT NULL)::int
   + (SELECT count(*)::int FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname LIKE 'rab\\_material\\_change\\_%')
@@ -1225,6 +1225,26 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     assert.equal((await c.booking(a)).status, "scheduled");
   });
 
+  it("records one cancellation event and recovers a lost notice lease without a second cancellation", async () => {
+    const {a, traveller} = await c.paidForty();
+    const claim = () => w.root.all<Json>("SELECT * FROM public.rab_material_change_claim_cancel($1)", [a.booking]);
+    const finish = (row: Json) => w.root.one<boolean>("SELECT public.rab_material_change_finish_cancel($1,$2)", [row.id,row.lease]);
+    assert.equal(await cancelReviewed(a, traveller, null, null), "cancelled");
+    assert.equal(await cancelReviewed(a, traveller, null, null), "invalid_transition");
+    assert.equal(await w.root.one<number>("SELECT count(*)::int FROM public.buddy_booking_events WHERE booking_id=$1 AND actor_user_id=$2 AND event='cancelled_by_traveler'", [a.booking, traveller]), 1);
+    const [first] = await claim();
+    assert.ok(first);
+    assert.deepEqual(await claim(), []);
+    await w.root.all("UPDATE public.rab_material_change_cancel_notices SET available_at=now() WHERE booking_id=$1", [a.booking]);
+    const [retry] = await claim();
+    assert.ok(retry);
+    assert.equal(retry.id, first.id);
+    assert.notEqual(retry.lease, first.lease);
+    assert.equal(await finish(first), false);
+    assert.equal(await finish(retry), true);
+    assert.deepEqual(await claim(), []);
+  });
+
   it("D4 cancels under the booking lock only for its traveler and the reviewed terms, once", async () => {
     const {a, traveller, change} = await imposed();
     const other = randomUUID();
@@ -2104,7 +2124,7 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
     await assert.rejects(w.root.all(`DELETE FROM ${CHANGES} WHERE booking_id=$1`, [a.booking]), /material_change_record_fixed/);
     await assert.rejects(w.root.all(`UPDATE public.rab_material_change_steps SET revised_minor=0 WHERE change_id IN (SELECT id FROM ${CHANGES} WHERE booking_id=$1)`, [a.booking]), /material_change_record_fixed/);
     // Every function and relation of the draft, by what is installed and not by a list kept here.
-    const relations = [CHANGES, "public.rab_material_change_steps", "public.rab_material_change_refund_basis", "public.rab_material_change_price_state",
+    const relations = [CHANGES, "public.rab_material_change_cancel_notices", "public.rab_material_change_steps", "public.rab_material_change_refund_basis", "public.rab_material_change_price_state",
       "public.rab_material_change_payment_state", "public.rab_material_change_no_show_notes"];
     const usable = (role: string) => w.root.all<Json>(`SELECT p.proname AS name FROM pg_proc p WHERE p.pronamespace='public'::regnamespace
       AND p.proname LIKE 'rab\\_material\\_change\\_%' AND has_function_privilege($1,p.oid,'EXECUTE') ORDER BY 1`, [role]);
@@ -2113,7 +2133,7 @@ describe("PROPOSED: changed terms of a confirmed Buddy booking, the booking's si
       for (const what of relations) assert.equal(await w.root.one<boolean>("SELECT has_table_privilege($1,$2,'SELECT')", [role, what]), false, `${role} may read ${what}`);
     }
     assert.deepEqual((await usable("service_role")).map((f) => f.name),
-      ["rab_material_change_answer", "rab_material_change_cancel_booking", "rab_material_change_cancel_preview", "rab_material_change_cancellation_check", "rab_material_change_expire_due", "rab_material_change_kept_basis", "rab_material_change_open", "rab_material_change_price_in_force", "rab_material_change_start_block"]);
+      ["rab_material_change_answer", "rab_material_change_cancel_booking", "rab_material_change_cancel_preview", "rab_material_change_cancellation_check", "rab_material_change_claim_cancel", "rab_material_change_expire_due", "rab_material_change_finish_cancel", "rab_material_change_kept_basis", "rab_material_change_open", "rab_material_change_price_in_force", "rab_material_change_start_block"]);
     for (const what of relations) {
       assert.equal(await w.root.one<boolean>("SELECT has_table_privilege('service_role',$1,'SELECT')", [what]), true, what);
       assert.equal(await w.root.one<boolean>("SELECT has_table_privilege('service_role',$1,'INSERT,UPDATE,DELETE')", [what]), false, what);
