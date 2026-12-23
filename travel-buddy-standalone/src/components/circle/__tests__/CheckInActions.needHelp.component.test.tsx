@@ -52,8 +52,8 @@ describe('CheckInActions — need help', () => {
   it('alerting the host calls the need-help route and says only what the server did', async () => {
     circle.postNeedHelp.mockResolvedValue({ ok: true, data: { acknowledged: true } });
     const { onHostAlerted } = await mount();
-    await lastButtons(alertSpy).find((b) => b.text === 'Alert the host')!.onPress!();
-    await new Promise((r) => setTimeout(r, 0));
+    await act(async () => {
+      lastButtons(alertSpy).find((b) => b.text === 'Alert the host')!.onPress!(); });
     expect(circle.postNeedHelp).toHaveBeenCalledWith('trip', 'trip-1');
     expect(onHostAlerted).toHaveBeenCalledTimes(1);
     const [title, body] = alertSpy.mock.calls[alertSpy.mock.calls.length - 1];
@@ -65,8 +65,8 @@ describe('CheckInActions — need help', () => {
   // Owner decision K (2026-12-18): reason-specific wording.
   const press = async () => {
     const mounted = await mount();
-    await lastButtons(alertSpy).find((b) => b.text === 'Alert the host')!.onPress!();
-    await new Promise((r) => setTimeout(r, 0));
+    await act(async () => {
+      lastButtons(alertSpy).find((b) => b.text === 'Alert the host')!.onPress!(); });
     const [title, body] = alertSpy.mock.calls[alertSpy.mock.calls.length - 1];
     return { ...mounted, title: title as string, body: body as string, buttons: lastButtons(alertSpy).map((b) => b.text) };
   };
@@ -119,8 +119,8 @@ describe('CheckInActions — need help', () => {
     circle.postNeedHelp.mockResolvedValueOnce({ ok: false, error: 'not_sent', status: 200 });
     const r = await press();
     circle.postNeedHelp.mockResolvedValue({ ok: true, data: { acknowledged: true } });
-    await lastButtons(alertSpy).find((b) => b.text === 'Try Again')!.onPress!();
-    await new Promise((res) => setTimeout(res, 0));
+    await act(async () => {
+      lastButtons(alertSpy).find((b) => b.text === 'Try Again')!.onPress!(); });
     expect(circle.postNeedHelp).toHaveBeenCalledTimes(2);
     expect(alertSpy.mock.calls[alertSpy.mock.calls.length - 1][0]).toBe('Alerting your host');
     expect(r.onHostAlerted).toHaveBeenCalledTimes(1);
