@@ -349,6 +349,19 @@ describe('an item withdrawn from one saved area', () => {
     expect(await areaCopies()).toHaveLength(1);
   }
 
+  it('retires a changed point on a partial page without treating omitted items as gone', async () => {
+    const exact = placeObject({ id: 'hidden_gem:one', kind: 'hidden_gem', title: 'Lookout',
+      geometry: { type: 'Point', coordinates: [108.201, 16.051] }, privacyClass: 'place_level' });
+    const coarse = placeObject({ ...exact, privacyClass: 'approximate',
+      geometry: { type: 'Point', coordinates: [108.2, 16.05] } });
+    await openArea(VIEW, answer([exact, OTHER]));
+    await openArea(AREA_B, answer([exact, OTHER]));
+    expect((await stored(exact.id)).filter(k => k.includes(':place_intel:'))).toHaveLength(2);
+    await openArea(VIEW, { ok: true, data: { ...answer([coarse]).data, viewport: covered, nextCursor: 'more' } });
+    expect(await offlineInB()).toEqual([OTHER.id]);
+    expect(painted.flat()).not.toContain(exact.id);
+  });
+
   it('a complete viewport still removes a withdrawn overlapping event after its own copy expired', async () => {
     await expireOriginalArea();
     await openArea(VIEW, { ok: true, data: { ...answer([]).data, viewport: covered, nextCursor: null } });

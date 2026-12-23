@@ -1057,6 +1057,8 @@ export class MapCache {
     scope: string;
     kinds: ReadonlySet<MapObjectKind>;
     answer: readonly MapObject[];
+    /** An incomplete page can replace visible details but cannot establish absence. */
+    incomplete?: boolean;
     coveredArea?: { west: number; east: number; south: number; north: number };
   }): Promise<void> {
     const prefix = cacheKey('place_intel', `account:${input.accountId}|`);
@@ -1077,19 +1079,30 @@ export class MapCache {
       // Do not retain that earlier version elsewhere or copy a new viewport's
       // distance or recommendation token into an older one.
       const visibleDetail = (o: MapObject) => {
-        const detail = { ...o };
+        const detail: Partial<MapObject> = { ...o };
+        // The server promotes an event when it starts. Neither that change
+        // nor ordinary freshness decay withdraws its location or schedule.
+        delete detail.freshness;
+        if (o.kind === 'event') {
+          delete detail.renderingPriority;
+          if (o.payload && typeof o.payload === 'object' && !Array.isArray(o.payload)) {
+            const payload = { ...o.payload };
+            Reflect.deleteProperty(payload, 'hasStarted');
+            detail.payload = payload;
+          }
+        }
         delete detail.distanceKm;
         delete detail.recommendation;
         return JSON.stringify(detail);
       };
       const present = new Map(input.answer.filter(o => input.kinds.has(o.kind))
         .map(o => [o.id, visibleDetail(o)]));
-      const gone = new Set((await load(here))?.objects
+      const gone = new Set(input.incomplete ? [] : (await load(here))?.objects
         .filter(o => input.kinds.has(o.kind) && !present.has(o.id)).map(o => o.id));
       // Once this scope has expired, it no longer supplies IDs for comparison.
       // Use the gateway's returned bounds only for fully answered layers. A
       // missing point is unsafe to show offline, even if it was just re-ranked.
-      const box = input.coveredArea;
+      const box = input.incomplete ? undefined : input.coveredArea;
       const covered = box && [box.west, box.east, box.south, box.north].every(Number.isFinite)
         && box.west >= -180 && box.east <= 180 && box.west < box.east
         && box.south >= -90 && box.north <= 90 && box.south < box.north ? box : null;

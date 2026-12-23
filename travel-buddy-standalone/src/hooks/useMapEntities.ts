@@ -894,12 +894,12 @@ export function useMapEntities(opts: {
       // shared fallback key — is what this change exists to prevent, so the
       // write is simply skipped.
       const cacheable = merged.filter(isPlaceIntelCacheSafe);
-      if (cacheScope !== null && userId && !cutShort) {
+      if (cacheScope !== null && userId) {
         const answered = enabledLayers.filter(layer => isAccessLayer(layer) && (usedGateway
           ? !unread.includes(layer)
           : settled.some(r => r.layer === layer && r.objects !== null)));
         void mapCache.forgetWithdrawnItems({
-          accountId: userId, scope: cacheScope, answer: merged, coveredArea,
+          accountId: userId, scope: cacheScope, answer: merged, coveredArea, incomplete: cutShort,
           kinds: new Set(answered.map(layer => GATEWAY_KIND_FOR_LAYER[layer])),
         }).catch(() => {});
       }
@@ -908,7 +908,7 @@ export function useMapEntities(opts: {
         : settled.some((r) => isAccessLayer(r.layer) && r.objects !== null);
       if (cacheScope !== null && cacheable.length > 0) {
         void mapCache.write('place_intel', cacheScope, cacheable).catch(() => {});
-      } else if (cacheScope !== null && accessLayersAnswered) {
+      } else if (cacheScope !== null && accessLayersAnswered && !cutShort) {
         // "Nothing here any more" is an answer too: without this, the last item
         // to be withdrawn from a viewport is the one that comes back offline.
         // A layer that could not be read is not an answer and removes nothing.

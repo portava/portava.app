@@ -763,6 +763,20 @@ const coarseGem = obj({...exactGem,geometry:point(16,108),privacyClass:'approxim
 const kept = obj({id:'event:unrelated',kind:'event'});
 const gemAnswer = (answer:MapObject[]) => ({accountId:'alice',scope:areaA,kinds:new Set<MapObjectKind>(['hidden_gem']),answer});
 
+test('an event starting does not retire its other saved copies, but a changed location does', async () => {
+  const cache = new MapCache({ storage: new MemoryStorage(), now: () => T0 });
+  const before = obj({ ...kept, renderingPriority: KIND_DEFAULT_PRIORITY.event - 5,
+    payload: { hasStarted: false, locationName: 'Hall A' } as MapObject['payload'] });
+  const started = obj({ ...kept, freshness: 'live',
+    payload: { hasStarted: true, locationName: 'Hall A' } as MapObject['payload'] });
+  const input = { accountId: 'alice', scope: areaA, kinds: new Set<MapObjectKind>(['event']) };
+  for (const scope of [areaA, areaB]) await cache.write('place_intel', scope, [before]);
+  await cache.forgetWithdrawnItems({ ...input, answer: [started] });
+  assert.deepEqual((await cache.read('place_intel', areaB))?.objects.map(o => o.id), [kept.id]);
+  await cache.forgetWithdrawnItems({ ...input, answer: [{ ...started, geometry: point(17, 108) }] });
+  assert.equal((await cache.read('place_intel', areaB))?.objects.length ?? 0, 0);
+});
+
 test('a coarser answer for the same gem retires its previous detail from every overlapping area', async () => {
   const storage = new MemoryStorage();
   const cache = new MapCache({storage,now:()=>T0});

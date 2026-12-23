@@ -5592,7 +5592,7 @@
         "artifacts/api-server/src/test/mapSearchSavedItems.test.ts": "9c07577527c9b66c139347ecb88b9b59d287e58e",
         "travel-buddy-standalone/src/features/map/search/__tests__/searchAdapter.test.ts": "9ee2613fa9230b27ca8abca052c77db5ece2b13d",
         "artifacts/api-server/src/services/intel/LocalExpertRecognition.ts": "7252ccceb62d687e0acbffcc47308674cdc9496a",
-        "travel-buddy-standalone/src/features/map/cache/__tests__/mapCache.test.ts": "35273c343b81ce9f08aceacea60a3cfe0e208a24",
+        "travel-buddy-standalone/src/features/map/cache/__tests__/mapCache.test.ts": "d91925e28325ca3eba0fab7cd0c6ecde17940ad1",
         "travel-buddy-standalone/src/components/map/MeetHereSheet.tsx": "13b2a008c4a2453a97986affcb5eef71a639b78c",
         "travel-buddy-standalone/src/components/map/__tests__/MeetHereSheet.audience.component.test.tsx": "f32bee8d1ace94c1e1ce597912388e199a19e71c",
         "travel-buddy-standalone/src/features/map/meet/meetHereModel.ts": "ae48e164156ee319bc86cee84312f472722c02a7"
