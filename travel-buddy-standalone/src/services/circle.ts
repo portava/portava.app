@@ -476,10 +476,10 @@ export async function postNeedHelp(
   contextType: 'trip' | 'event',
   contextId: string,
   note?: string | null,
+  owner = captureMessagingLogin(),
 ): Promise<ServiceResult<{ acknowledged: boolean }>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'not_configured' };
   type Answer = ServiceResult<{ acknowledged: boolean }>;
-  const owner = captureMessagingLogin();
   if (!owner) return {ok:false, error:'sign_in_unchecked'};
   const end = Date.now() + NEED_HELP_ANSWER_LIMIT_MS;
   const path = `/api/circle/contexts/${contextType}/${encodeURIComponent(contextId)}/need-help`;

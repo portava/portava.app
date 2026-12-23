@@ -20,6 +20,13 @@ jest.mock('../../../services/circle.ts', () => ({
   postCheckIn: jest.fn(),
   postNeedHelp: jest.fn(),
 }));
+jest.mock('../../../services/messagingOwnerRequest.ts', () => ({
+  ...jest.requireActual('../../../services/messagingOwnerRequest.ts'),
+  captureMessagingLogin: jest.fn(),
+}));
+const captureLogin = jest.mocked(require('../../../services/messagingOwnerRequest.ts').captureMessagingLogin);
+let current = true;
+const login = { isCurrent: () => current };
 const circle = require('../../../services/circle.ts');
 
 type Btn = { text: string; onPress?: () => void };
@@ -32,7 +39,7 @@ jest.setTimeout(20000);
 
 describe('CheckInActions — need help', () => {
   let alertSpy: jest.SpyInstance;
-  beforeEach(() => { jest.clearAllMocks(); alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {}); });
+  beforeEach(() => { jest.clearAllMocks(); current = true; captureLogin.mockReturnValue(login); alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {}); });
   afterEach(() => alertSpy.mockRestore());
 
   async function mount(isHost = false) {
@@ -54,7 +61,7 @@ describe('CheckInActions — need help', () => {
     const { onHostAlerted } = await mount();
     await act(async () => {
       lastButtons(alertSpy).find((b) => b.text === 'Alert the host')!.onPress!(); });
-    expect(circle.postNeedHelp).toHaveBeenCalledWith('trip', 'trip-1');
+    expect(circle.postNeedHelp).toHaveBeenCalledWith('trip', 'trip-1', undefined, login);
     expect(onHostAlerted).toHaveBeenCalledTimes(1);
     const [title, body] = alertSpy.mock.calls[alertSpy.mock.calls.length - 1];
     expect([title, body]).toEqual(['Alerting your host', 'We’re alerting your host. If you don’t hear from them soon, contact them directly or open Safe Return.\n\nIf you’re in immediate danger, contact local emergency services.']); // both sentences: owner, 2026-12-19
@@ -113,6 +120,42 @@ describe('CheckInActions — need help', () => {
     const r = await press();
     expect([r.title, r.buttons]).toEqual(['Alert status unknown', ['Open Safe Return', 'Close']]);
     expect(`${r.title} ${r.body}`).not.toMatch(/not sent|couldn’t send/i);
+  });
+
+  it('offers Safe Return without a send or retry when the login is unavailable', async () => {
+    captureLogin.mockReturnValueOnce(null);
+    await mount();
+    expect(lastButtons(alertSpy).map(b => b.text)).toEqual(['Open Safe Return', 'Close']);
+    expect(circle.postNeedHelp).not.toHaveBeenCalled();
+  });
+
+  it('does not submit a confirmation left open across a change of login', async () => {
+    await mount();
+    current = false;
+    captureLogin.mockReturnValue({ isCurrent: () => true });
+    await act(async () => { lastButtons(alertSpy).find(b => b.text === 'Alert the host')!.onPress!(); });
+    expect(circle.postNeedHelp).not.toHaveBeenCalled();
+  });
+
+  it('does not retry through the next login', async () => {
+    circle.postNeedHelp.mockResolvedValueOnce({ ok: false, error: 'sign_in_unchecked' });
+    await press();
+    const retry = lastButtons(alertSpy).find(b => b.text === 'Try Again')!;
+    current = false;
+    captureLogin.mockReturnValue({ isCurrent: () => true });
+    await act(async () => { retry.onPress!(); });
+    expect(circle.postNeedHelp).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['success', 'refusal', 'throw'])('drops a late %s after sign-out', async outcome => {
+    circle.postNeedHelp.mockImplementationOnce(async () => {
+      current = false;
+      if (outcome === 'throw') throw new Error('offline');
+      return outcome === 'success' ? { ok: true } : { ok: false, error: 'sign_in_unchecked' };
+    });
+    const { onHostAlerted } = await press();
+    expect(onHostAlerted).not.toHaveBeenCalled();
+    expect(alertSpy).toHaveBeenCalledTimes(1);
   });
 
   it('Try Again, where it is offered, sends the alert again', async () => {

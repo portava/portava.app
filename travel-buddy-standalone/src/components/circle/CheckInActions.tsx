@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 import { MapPin, Users, LogOut, Shield, AlertTriangle } from 'lucide-react-native';
+import { captureMessagingLogin, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { postCheckIn, postNeedHelp } from '../../services/circle.ts';
 import { color, type as t } from '../../theme/tokens.ts'; import { needHelpFailureCopy, NEED_HELP_SENT_BODY, NEED_HELP_SENT_TITLE } from './needHelpCopy.ts';
 
@@ -70,12 +71,13 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
   // says exactly what the server does: one alert to the HOST, no location, no
   // broadcast to members. A refusal is shown as a refusal, never as "sent".
   const alertPending = React.useRef(false);
-  async function alertHost() {
-    if (alertPending.current) return;
+  async function alertHost(login: MessagingOwnerRequest) {
+    if (alertPending.current || !login.isCurrent()) return;
     alertPending.current = true;
     setAlerting(true);
     try {
-      const res = await postNeedHelp(contextType, contextId);
+      const res = await postNeedHelp(contextType, contextId, undefined, login);
+      if (!login.isCurrent()) return;
       if (res.ok) {
         onHostAlerted?.();
         Alert.alert(
@@ -84,11 +86,11 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
         );
       } else {
         // Owner decision K (2026-12-18): the server's reason picks the wording (needHelpCopy.ts).
-        showNeedHelpFailure({ reason: res.error, status: res.status });
+        showNeedHelpFailure(login, { reason: res.error, status: res.status });
       }
     } catch {
       // No answer at all: the alert may or may not have been stored. "Alert status unknown".
-      showNeedHelpFailure({ reason: 'no_answer' });
+      if (login.isCurrent()) showNeedHelpFailure(login, { reason: 'no_answer' });
     } finally {
       alertPending.current = false;
       setAlerting(false);
@@ -124,22 +126,28 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
       );
       return;
     }
+    // Native dialogs may outlive the login that opened them.
+    const login = captureMessagingLogin();
+    if (!login) {
+      showNeedHelpFailure(null, { reason: 'sign_in_unchecked' });
+      return;
+    }
     Alert.alert(
       'I need help',
       `Alert the host of this ${contextType} that you need help (your location is not shared), or set up a Safe Return timer for a later check-in.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Alert the host', onPress: () => { void alertHost(); }, style: 'destructive' },
+        { text: 'Alert the host', onPress: () => { void alertHost(login); }, style: 'destructive' },
         { text: 'Open Safe Return', onPress: onNeedHelp },
       ],
     );
   }
 
   // Owner decision K: reason-specific wording, "Try Again" only where it can help, Safe Return always.
-  function showNeedHelpFailure(failure: { reason?: string | null; status?: number }) {
+  function showNeedHelpFailure(login: MessagingOwnerRequest | null, failure: { reason?: string | null; status?: number }) {
     const copy = needHelpFailureCopy(failure, contextType);
     Alert.alert(copy.title, copy.body, [
-      ...(copy.retry ? [{ text: 'Try Again', onPress: () => { void alertHost(); } }] : []),
+      ...(login && copy.retry ? [{ text: 'Try Again', onPress: () => { void alertHost(login); } }] : []),
       { text: 'Open Safe Return', onPress: onNeedHelp },
       { text: 'Close', style: 'cancel' as const },
     ]);
