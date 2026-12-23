@@ -1,4 +1,4 @@
-import { EventMenuScrollView } from '../../src/features/eventMenu/EventMenuScrollView.tsx';
+import { EventMenuScrollView } from '../../src/features/eventMenu/EventMenuScrollView.tsx'; import { showAlert } from '../../src/lib/showAlert.ts';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 import { View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, Alert, Share, Modal, RefreshControl, type LayoutChangeEvent } from 'react-native';
@@ -163,7 +163,7 @@ function TripDetailScreen() {
     if (inviteArrival.current === id || !live || !userId || !realTrip || realTrip.id !== id) return;
     inviteArrival.current = id;
     if (inviteOwner) setInviteTarget(inviteOwner);
-    else Alert.alert('Invite not available', tripWindowEnded(realTrip)
+    else showAlert('Invite not available', tripWindowEnded(realTrip)
       ? 'This trip has ended, so it no longer takes new invites.'
       : 'Only the trip owner can invite people to this trip.');
   }, [focus, id, live, userId, realTrip, inviteOwner]);
@@ -290,7 +290,7 @@ function TripDetailScreen() {
       const params = new URLSearchParams({ title: title ?? realTrip?.title ?? 'Trip Chat', threadType: 'trip', contextId: id });
       router.push(`/messages/${threadId}?${params.toString()}`);
     } else {
-      Alert.alert('Chat unavailable', res.message ?? 'Could not open the trip chat. Make sure you are an accepted trip member.');
+      showAlert('Chat unavailable', res.message ?? 'Could not open the trip chat. Make sure you are an accepted trip member.');
     }
   }
 
@@ -310,7 +310,7 @@ function TripDetailScreen() {
             if (updated) {
               checkForNewStamps(2000); void reloadTrip();
             } else {
-              Alert.alert('Error', 'Could not mark the trip as complete. Try again.');
+              showAlert('Error', 'Could not mark the trip as complete. Try again.');
             }
           },
         },
@@ -323,7 +323,7 @@ function TripDetailScreen() {
     setShareLoading(true); const tripName = realTrip.title ?? realTrip.destinationCity ?? 'a trip'; const titleSuffix = realTrip.title ? ` — ${realTrip.title}` : '';
     await settleThen(async () => { try {
       const link = await createInviteLink(id); // the button is the owner's; a failed link shares NOTHING (§79)
-      if (!link) { Alert.alert('Could not create an invite link', 'Your invite link could not be created right now, so nothing was shared. Try again.'); return; }
+      if (!link) { showAlert('Could not create an invite link', 'Your invite link could not be created right now, so nothing was shared. Try again.'); return; }
       // It used to fall back to canonicalUrl(`/trips/${id}`), silently: a page a friend cannot join a private trip through. And the travelbuddy:// link it then sent is not tappable in most chat apps and opens nothing without the app; the web link opens the app (universal link) or a page with an Open in Portava button.
       const inviteUrl = canonicalUrl(`/invite/${encodeURIComponent(link.token)}`);
       await Share.share({
@@ -333,7 +333,7 @@ function TripDetailScreen() {
         url: inviteUrl,
       });
     } catch {
-      Alert.alert('Could not share', 'Sharing is not available right now. Try again.');
+      showAlert('Could not share', 'Sharing is not available right now. Try again.');
     } }, () => {
       setShareLoading(false);
     });

@@ -1,4 +1,4 @@
-import { MemoryCollection } from './social/MemoryCollection.tsx';
+import { MemoryCollection } from './social/MemoryCollection.tsx'; import { showAlert } from '../../lib/showAlert.ts';
 import type { MemoryDetailAccess } from '../../services/memoryOwnerRequest.ts';
 import { PostReferenceCover } from '../../components/PostReferenceCard.tsx';
 import { POST_REFERENCE_MEDIA_TYPE } from '../../services/postDestinations.ts';
@@ -9,7 +9,7 @@ import { POST_REFERENCE_MEDIA_TYPE } from '../../services/postDestinations.ts';
  * states can be tested without mounting the whole trip screen.
  */
 import React, { useState, useEffect } from 'react';
-import { View, Text, Pressable, ActivityIndicator, StyleSheet, Alert } from 'react-native';
+import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { BookImage } from 'lucide-react-native';
 import { CachedImage } from '../../components/CachedImage.tsx';
@@ -68,10 +68,10 @@ function TripMemoryCard({ tripId, isOwner, ownerId, tripStatus, access }: TripMe
         setMemory(res.memory);
         router.push(`/memory/${res.memory.id}` as any);
       } else {
-        Alert.alert('Error', res.message ?? 'Could not create memory');
+        showAlert('Error', res.message ?? 'Could not create memory');
       }
     } catch {
-      if (access.isCurrent()) Alert.alert('Error', 'Could not confirm this Memory. Please try again.');
+      if (access.isCurrent()) showAlert('Error', 'Could not confirm this Memory. Please try again.');
     } finally {
       pending.current = false;
       if (access.isCurrent()) setCreating(false);

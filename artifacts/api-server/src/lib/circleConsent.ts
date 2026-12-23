@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isExcluded, readBlockExclusions } from "./exclusionSet.js";
 
 /**
  * Which of these people agreed to be in this circle.
@@ -20,11 +21,23 @@ export async function confirmedCircleMembers(
 /**
  * Who of these a chat sync may put in the circle's chat: the owner, whoever is in it already, and
  * newcomers who agreed. Nobody already there is taken out for an older membership without an invite.
+ * A block between the owner and a member, in either direction, takes that member out of the answer.
  */
 export async function maySitInCircleChat(
   sc: SupabaseClient, ownerId: string, memberIds: readonly string[], inChat: ReadonlySet<string>,
 ): Promise<{ ok: true; ids: Set<string> } | { ok: false; message: string }> {
-  const there = memberIds.filter((id) => id === ownerId || inChat.has(id));
-  const agreed = await confirmedCircleMembers(sc, ownerId, memberIds.filter((id) => !there.includes(id)));
+  const members = await notAcrossABlock(sc, ownerId, memberIds);
+  if (!members.ok) return members;
+  const there = members.ids.filter((id) => id === ownerId || inChat.has(id));
+  const agreed = await confirmedCircleMembers(sc, ownerId, members.ids.filter((id) => !there.includes(id)));
   return agreed.ok ? { ok: true, ids: new Set([...there, ...agreed.ids]) } : agreed;
+}
+
+/** Of these people, those without a block between them and the circle's owner, in either direction. The owner stays. */
+export async function notAcrossABlock(
+  sc: SupabaseClient, ownerId: string, ids: readonly string[],
+): Promise<{ ok: true; ids: string[] } | { ok: false; message: string }> {
+  const blocked = await readBlockExclusions(sc, ownerId, { among: [...new Set(ids)].filter((id) => id !== ownerId) });
+  if (!blocked.ok) return { ok: false, message: `blocks: ${blocked.reason}` };
+  return { ok: true, ids: ids.filter((id) => !isExcluded(blocked, id)) };
 }

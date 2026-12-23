@@ -50,7 +50,7 @@ function fakeClient(userIds: string[], opts: { error?: boolean } = {}) {
       const q: any = {
         select() { return q; },
         eq() { return q; },
-        is() { return q; },
+        is() { return q; }, maybeSingle: async () => ({ data: { thread_type: "trip" }, error: null }), // whose circle's chat this is (lib/circleSeat.ts): nobody's
         then(resolve: (v: any) => void) {
           if (opts.error) return resolve({ data: null, error: { message: "denied", code: "42501" } });
           return resolve({ data: userIds.map((user_id) => ({ user_id })), error: null });

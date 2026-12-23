@@ -7,7 +7,7 @@ import {
   ActivityIndicator, Alert, FlatList, Modal, Pressable,
   StyleSheet, Text, TextInput, View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { forThisAccount } from '../services/forThisAccount.ts';
 import { X, Heart, Search } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../theme/tokens.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
@@ -60,10 +60,14 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Remove', style: 'destructive', onPress: async () => {
-            await removeCloseFriend(userId);
+          text: 'Remove', style: 'destructive', onPress: forThisAccount(async () => {
+            const res = await removeCloseFriend(userId);
+            if (!res.ok) { // the row leaves only when the server removed them, as in app/close-friends.tsx
+              Alert.alert('Not removed', `${name} is still on your list and can still see your Close Friends stories. Try again.`);
+              return;
+            }
             setFriends((f) => f.filter((x) => x.userId !== userId));
-          },
+          }),
         },
       ],
     );
@@ -126,6 +130,7 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
                   {item.handle ? <Text style={s.friendHandle}>@{item.handle}</Text> : null}
                 </View>
                 <Pressable
+                  accessibilityRole="button" accessibilityLabel={`Remove ${item.name ?? item.handle ?? 'Traveler'}`}
                   onPress={() => handleRemove(item.userId, item.name ?? item.handle ?? 'Traveler')}
                   hitSlop={8}
                   style={s.removeBtn}

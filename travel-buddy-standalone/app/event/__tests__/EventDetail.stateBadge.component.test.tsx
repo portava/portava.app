@@ -209,6 +209,8 @@ jest.mock('../../../src/components/privacy/PrivateEventCard',     () => ({ Priva
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/place/PlaceInfoSection',       () => ({ PlaceInfoSection:  () => null }));
 
+import { Alert, Platform } from 'react-native';
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 import EventDetailScreen from '../[id].tsx';
 
 // ── Minimal event fixture ─────────────────────────────────────────────────────
@@ -303,4 +305,37 @@ it('separates current RSVP, available replies, dismissal and removal', async () 
   await fireEvent.press(button(opener));
   await fireEvent.press(button('Remove RSVP'));
   expect(mockLeave).toHaveBeenCalledTimes(1);
+});
+
+describe('a question still on the screen after somebody else has signed in', () => {
+  const events = jest.requireMock('../../../src/services/events');
+  let alert: jest.SpyInstance;
+  const { OS } = Platform;
+  beforeEach(() => {
+    Platform.OS = 'android'; setDiscoveryViewerFromSession('u1');
+    for (const send of [events.createEventReminder, events.deleteEventReminder, events.unsaveEvent]) send.mockReset().mockResolvedValue({ ok: true, data: { id: 'r1', remindAt: '2098-01-01T00:00:00Z' } });
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  });
+  afterEach(() => { Platform.OS = OS; alert.mockRestore(); setDiscoveryViewerFromSession(null); });
+
+  it.each([
+    ['the times of a reminder', 'Reminders', '1 day before', 'createEventReminder', []],
+    ['removing a reminder', /^Reminder/, 'Remove reminder', 'deleteEventReminder', [{ id: 'r1', sent: false, remindAt: '2098-01-01T00:00:00Z' }]],
+    ['the menu', 'Event options', 'Remove from saved', 'unsaveEvent', []],
+  ] as const)('%s: only the account that was asked can answer', async (_what, opener, choice, send, reminders) => {
+    for (const answers of ['somebody else', 'u1']) {
+      const payload = makeEventPayload('2098-01-02T00:00:00Z', '2099-01-01T00:00:00Z');
+      mockGetEvent.mockResolvedValue({ ...payload, data: { ...payload.data, isSaved: true } });
+      events.getEventReminders.mockResolvedValue({ ok: true, data: { reminders } });
+      alert.mockClear(); setDiscoveryViewerFromSession('u1');
+      const view = await render(<EventDetailScreen />);
+      await act(async () => {});
+      await fireEvent.press(opener === 'Event options' ? await view.findByRole('button', { name: opener }) : await view.findByText(opener));
+      const buttons = alert.mock.calls[0]![2] as Array<{ text: string; onPress?: () => unknown }>;
+      setDiscoveryViewerFromSession(answers);
+      await act(async () => { await buttons.find((button) => button.text === choice)!.onPress!(); });
+      expect(events[send]).toHaveBeenCalledTimes(answers === 'u1' ? 1 : 0);
+      await view.unmount();
+    }
+  });
 });

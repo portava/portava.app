@@ -191,7 +191,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireTripMember, requireUser, sendError, type ApiErrorCode } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
-import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
+import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js"; import { readFlagState } from "../lib/capability/schemaCapability.js";  // census-trust §30: eventTrustGatesRun
@@ -977,7 +977,7 @@ router.post("/events", async (req, res) => {
     if (dup === "duplicate") { sendError(res, "duplicate_event", "An event with the same host, location, and time already exists"); return; }
   }
 
-  const initialState = b.publishNow ? "open" : "draft";
+  const initialState = b.publishNow ? "open" : "draft"; const circle = await circleForEvent(sc, user.id, b.circleId); if (!circle.ok) { sendError(res, "forbidden", NOT_THE_HOSTS_CIRCLE); return; }
 
   const { data: ev, error } = await sc
     .from("events")
@@ -1000,7 +1000,7 @@ router.post("/events", async (req, res) => {
       trust_score_min:  b.trustScoreMin ?? null,
       verified_only:    b.verifiedOnly ?? false,
       visibility:       b.visibility,
-      circle_id:        b.circleId ?? null,
+      circle_id:        circle.circleId,
       trip_id:          b.tripId ?? null,
       state:            initialState,
       chat_enabled:     b.chatEnabled ?? true,
@@ -1799,10 +1799,10 @@ router.get("/events/circles", async (req, res) => {
   // Step 1 — Fetch all circle IDs the viewer belongs to (member or owner).
   // Live table is circle_memberships(user_id = circle owner, other_id = member,
   // status, created_at); a circle's id is its owner's user id.
-  const { data: memberRows, error: memberErr } = await sc
+  const { data: memberRows, error: memberErr } = await withoutBlockedMembers<any>(sc, { memberId: user.id }, sc
     .from("circle_memberships")
     .select("user_id")
-    .eq("other_id", user.id); if (memberErr) throw new EventAccessUnavailableError("circle_memberships", memberErr); // wave 5 (event reads): an unread membership listed the viewer's own circle only
+    .eq("other_id", user.id)); if (memberErr) throw new EventAccessUnavailableError("circle_memberships", memberErr); // wave 5 (event reads): an unread membership listed the viewer's own circle only
 
   // The viewer always belongs to their own circle (owner has no self-membership row).
   const circleIds = [...new Set([
@@ -2272,7 +2272,7 @@ router.post("/events/drafts/:draftId/publish", async (req, res) => {
   // Publish-time spam / content / duplicate checks (same rules as /events/:id/publish).
   // Note: rejection logging happens AFTER event insert (below) so we have a valid events.id FK.
   // The rejectedReason is stored temporarily and logged once we know whether the event was created.
-  let publishRejectedReason: { type: "content" | "ticket_url" | "duplicate"; detail: string } | null = null;
+  const circle = await circleForEvent(sc, user.id, b.circleId); if (!circle.ok) { sendError(res, "forbidden", NOT_THE_HOSTS_CIRCLE); return; } let publishRejectedReason: { type: "content" | "ticket_url" | "duplicate"; detail: string } | null = null;
   const prohibitedErr = checkProhibitedContent(b.title, b.description);
   if (prohibitedErr) { publishRejectedReason = { type: "content", detail: prohibitedErr }; }
   if (!publishRejectedReason) {
@@ -2331,7 +2331,7 @@ router.post("/events/drafts/:draftId/publish", async (req, res) => {
     trust_score_min:  b.trustScoreMin ?? null,
     verified_only:    b.verifiedOnly ?? false,
     visibility:       b.visibility,
-    circle_id:        b.circleId ?? null,
+    circle_id:        circle.circleId,
     trip_id:          b.tripId ?? null,
     state:            "open",
     chat_enabled:     b.chatEnabled ?? true,
@@ -2736,7 +2736,7 @@ router.patch("/events/:id", async (req, res) => {
   const { data: current, error: currentErr } = await sc.from("events").select("*").eq("id", id).maybeSingle(); if (currentErr) { sendError(res, "degraded_unavailable", "The event could not be read right now, so nothing was changed. Please try again."); return; } // a failed read answered 404 (wave 5)
   if (!current) { sendError(res, "not_found", "Event not found"); return; }
   if (namesAnotherPersonsFile(b.coverUrl, user.id, (current as any).cover_url, { type: "event", id })) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } if (refuseTicketUrlOnUpdate(res, b, current)) return; const visTo = b.visibility !== undefined && b.visibility !== (current as any).visibility ? b.visibility : null; const stateChanges = b.state !== undefined && b.state !== (current as any).state; const held = await refuseHostWriteUnderModeration(sc, id, { visibility: visTo !== null, stateFrom: stateChanges ? (current as any).state : null }); if (!held.ok) { sendError(res, held.code, held.message); return; } // REV-020: before the state write, so a refusal changes nothing (helper at the end of this file); so is the moderation hold (wave 5: a host un-hid a moderator-hidden event here)
-  // ── the state transition, through the one authority ───────────────────────
+  const storedCircle: string | null = (current as any).circle_id ?? null; const circle = await circleForEvent(sc, (current as any).host_id, b.circleId, { stored: storedCircle, opens: visTo === "circle" }); if (!circle.ok) { sendError(res, "forbidden", NOT_THE_HOSTS_CIRCLE); return; } // ── the state transition, through the one authority ───────────────────────
   // `started` is refused here by NAME rather than by the table: the table says
   // open|full|waitlist -> started is a structurally legal pair, but WHO may
   // perform it is the open EVENT_START_TRANSITION owner decision, and a raw
@@ -2774,7 +2774,7 @@ router.patch("/events/:id", async (req, res) => {
   if (b.trustScoreMin   !== undefined) patch.trust_score_min  = b.trustScoreMin;
   if (b.verifiedOnly    !== undefined) patch.verified_only    = b.verifiedOnly;
   if (b.visibility      !== undefined) patch.visibility       = b.visibility;
-  if (b.circleId        !== undefined) patch.circle_id        = b.circleId;
+  if (b.circleId        !== undefined || circle.circleId !== storedCircle) patch.circle_id = circle.circleId;
   if (b.tripId          !== undefined) patch.trip_id          = b.tripId;
   // `state` is DELIBERATELY absent from this raw assembly. It used to be
   // `patch.state = b.state` — an unguarded free transition (see
@@ -4567,17 +4567,17 @@ async function checkDuplicateEvent(
   return Array.isArray(data) && data.length > 0 ? "duplicate" : "ok";
 }
 
-/** Check if userId is an active member of circle circleId (accepted/active status).
+/** Check if userId is in circle circleId: its owner, or a member with no block between them and the owner.
  *  Live table is circle_memberships(user_id = circle owner, other_id = member);
  *  a circle's id is its owner's user id, so the owner is always a member. */
 async function isCircleMember(sc: any, circleId: string, userId: string): Promise<boolean> {
   if (circleId === userId) return true;
-  const { data, error } = await sc
+  const { data, error } = await withoutBlockedMembers<any>(sc, { ownerId: circleId, memberId: userId }, sc
     .from("circle_memberships")
     .select("other_id")
     .eq("user_id", circleId)
     .eq("other_id", userId)
-    .maybeSingle(); if (error) throw new EventAccessUnavailableError("circle_memberships", error); // wave 5 (event reads): was "not a member" (403)
+    .maybeSingle()); if (error) throw new EventAccessUnavailableError("circle_memberships", error); // wave 5 (event reads): was "not a member" (403)
   return !!data;
 }
 
@@ -6871,7 +6871,7 @@ router.post("/events/:id/link-circle", async (req, res) => {
     setCircleVisibility: z.boolean().optional().default(false),
   }).safeParse(req.body);
   if (!parsed.success) { sendError(res, "invalid_payload", "circleId is required"); return; }
-  const { circleId, setCircleVisibility } = parsed.data;
+  const { circleId: sentCircleId, setCircleVisibility } = parsed.data;
 
   // Only the event host can link to a circle
   const role = await getEventRole(sc, id, user.id);
@@ -6880,11 +6880,11 @@ router.post("/events/:id/link-circle", async (req, res) => {
   }
 
   // Caller must be a circle member
-  const inCircle = await isCircleMember(sc, circleId, user.id);
-  if (!inCircle) {
+  const circle = await circleForEvent(sc, user.id, sentCircleId);
+  if (!circle.ok) {
     sendError(res, "forbidden", "You must be a circle member to link this event"); return;
   }
-
+  const { circleId } = circle; // the owner's id
   const patch: Record<string, any> = { circle_id: circleId, updated_at: new Date().toISOString() };
   if (setCircleVisibility) patch.visibility = "circle";
   let lcGuard: HostVisibilityGuard | null = null; if (setCircleVisibility) { const { data: lcEv, error: lcErr } = await sc.from("events").select("visibility, updated_at").eq("id", id).maybeSingle(); if (lcErr) { sendError(res, "degraded_unavailable", "The event could not be read right now, so nothing was changed. Please try again."); return; } if (!lcEv) { sendError(res, "not_found", "Event not found"); return; } if ((lcEv as any).visibility !== "circle") { const held = await refuseHostWriteUnderModeration(sc, id, { visibility: true, stateFrom: null }); if (!held.ok) { sendError(res, held.code, held.message); return; } lcGuard = { from: (lcEv as any).visibility, updatedAt: (lcEv as any).updated_at }; } } // the moderation hold, as PATCH (wave 5)
@@ -8026,4 +8026,37 @@ function isCapacityMove(move: { from: string; to: string }): boolean {
 function isCapacityOnlyEdit(body: { state?: unknown }, patch: Record<string, unknown>): boolean {
   const sent = Object.keys(patch).filter((k) => k !== "updated_at");
   return body.state === undefined && sent.length === 1 && sent[0] === "max_attendees";
+}
+
+/** What a host reads who puts an event into a circle that is not theirs, also when they were in it before. */
+const NOT_THE_HOSTS_CIRCLE = "You can only put an event in your own circle or in one you are in. Choose another circle.";
+
+/** The owner of a row of `circles`, or null when there is no such circle. */
+async function circleOwner(sc: any, circleId: string): Promise<string | null> {
+  const { data, error } = await sc.from("circles").select("owner_id").eq("id", circleId).maybeSingle();
+  if (error) throw new EventAccessUnavailableError("circles", error);
+  return data?.owner_id ?? null;
+}
+
+/**
+ * The circle to store with an event of this host, or a refusal when they are not in it. events.circle_id holds the id of
+ * the circle's OWNER, as circle_memberships does. The app sends circles.id, which is another id, so that is looked up.
+ * An id that is no circle and a circle of others get the same refusal.
+ *
+ * `event` is the one an edit changes: `sent` is undefined when the edit names no circle, and `opens` says that it opens the
+ * event to its circle. An edit that does neither, or names the circle the event has, under either id, is not refused: a
+ * host who has left the circle, or was put out of it, must still be able to correct the event, close it and call it off.
+ */
+async function circleForEvent(
+  sc: any, hostId: string, sent: string | null | undefined, event?: { stored: string | null; opens: boolean },
+): Promise<{ ok: true; circleId: string | null } | { ok: false }> {
+  const stored = event?.stored ?? null, staysAsItIs = event?.opens === false;
+  const asked = (sent === undefined ? stored : sent)?.toLowerCase();
+  if (!asked) return { ok: true, circleId: null };
+  if (staysAsItIs && asked === stored?.toLowerCase()) return { ok: true, circleId: stored };
+  if (await isCircleMember(sc, asked, hostId)) return { ok: true, circleId: asked };
+  const ownerId = await circleOwner(sc, asked);
+  if (ownerId && await isCircleMember(sc, ownerId, hostId)) return { ok: true, circleId: ownerId };
+  if (staysAsItIs && stored && (ownerId ?? asked) === (await circleOwner(sc, stored) ?? stored)) return { ok: true, circleId: stored };
+  return { ok: false };
 }

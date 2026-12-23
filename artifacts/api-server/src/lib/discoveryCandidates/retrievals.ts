@@ -17,7 +17,7 @@
  *
  * Nothing here writes.
  */
-import type { GeneratedCandidateSource } from "./candidateSources.js";
+import type { GeneratedCandidateSource } from "./candidateSources.js"; import { withoutBlockedMembers } from "../circleMembers.js";
 
 /** Most ids one retrieval hands to materialisation. */
 export const PER_SOURCE_LIMIT = 20;
@@ -392,12 +392,12 @@ export function retrieveGraphRelated(ctx: RetrievalContext): Promise<RetrievalOu
 
 export function retrieveCircleContext(ctx: RetrievalContext): Promise<RetrievalOutcome> {
   return guarded("social_circle", async () => {
-    const mates = await rows("circle_memberships", ctx.sc
+    const mates = await rows("circle_memberships", withoutBlockedMembers<any>(ctx.sc, { ownerId: ctx.userId }, ctx.sc
       .from("circle_memberships")
       .select("other_id")
       .eq("user_id", ctx.userId)
       .order("other_id", { ascending: true })
-      .limit(IN_LIST_CAP));
+      .limit(IN_LIST_CAP)));
     const persons = uniq(mates.map((r) => r.other_id).filter((x): x is string => typeof x === "string" && x !== ctx.userId));
     if (persons.length === 0) return noInput("social_circle");
     const byPlace = await placesExperiencedBy(ctx, persons, "compass_graph_edges.circle");

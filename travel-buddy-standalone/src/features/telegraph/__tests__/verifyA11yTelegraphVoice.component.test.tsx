@@ -485,6 +485,7 @@ describe('VoiceRecorderSheet — recording is a state, and it must be heard', ()
         threadId="t1"
         onClose={() => {}}
         createRecorder={async () => ({ ok: true, recorder: rec })}
+        encrypted={false}
         upload={jest.fn(async () => new Promise(() => {})) as any}
       />,
     );

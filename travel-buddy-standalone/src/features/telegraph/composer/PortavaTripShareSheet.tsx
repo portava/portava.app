@@ -4,7 +4,7 @@ import { PortavaSheet } from '../../../components/ui/PortavaSheet.tsx';
 import { color, radius, space, type as typography } from '../../../theme/tokens.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import type { ConversationProjectionState } from '../conversation/conversationProjection.ts';
-import { loadOwnedTripChoices, shareOwnedTripReference, type OwnedTripChoice, type PortavaTripIntent } from './portavaTripPickerApi.ts';
+import { tellNotSent } from '../sharing/tellNotSent.ts'; import type { ShareAttempts } from '../sharing/shareAttempts.ts'; import { loadOwnedTripChoices, shareOwnedTripReference, type OwnedTripChoice, type PortavaTripIntent } from './portavaTripPickerApi.ts';
 
 function eligible(projection: ConversationProjectionState): boolean {
   return projection.status === 'ready' && projection.canSendMessage === true
@@ -53,8 +53,10 @@ export function usePortavaTripComposer(threadId: string | null, ownerId: string 
   return { available, open, close, sent, intent: intent?.isCurrent() ? intent : null };
 }
 
-export function PortavaTripShareSheet({ intent, onClose, onSent }: {
+export function PortavaTripShareSheet({ intent, onClose, onSent, attempts }: {
   intent: PortavaTripIntent; onClose: () => void; onSent: (intent: PortavaTripIntent) => void;
+  /** Of the open chat, so a trip shared again from a reopened picker keeps its id. */
+  attempts: ShareAttempts;
 }) {
   const [trips, setTrips] = useState<OwnedTripChoice[] | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -90,15 +92,20 @@ export function PortavaTripShareSheet({ intent, onClose, onSent }: {
     if (!selected || locked.current || uncertain || !current()) return;
     locked.current = true; setSending(true); setSendError('');
     try {
-      const result = await shareOwnedTripReference(intent, selected.id);
-      if (!current()) return;
-      if (result.ok) { onSent(intent); return; }
+      const result = await shareOwnedTripReference(intent, selected.id, attempts);
+      if (!current()) {
+        // The picker is closed, and the person believes that the trip went out.
+        if (result.state !== 'sent') tellNotSent(result, intent.threadId);
+        return;
+      }
+      if (result.state === 'sent') { onSent(intent); return; }
+      if (result.state === 'ended') return;
       setSendError(result.message);
-      setUncertain(result.reason === 'unknown');
+      setUncertain(result.state === 'unconfirmed');
     } catch {
       if (current()) {
         setUncertain(true);
-        setSendError('We could not confirm whether this trip was shared. Check the conversation before trying again.');
+        setSendError('We could not confirm it. Look in the chat before sending again.');
       }
     } finally {
       if (current()) { locked.current = false; setSending(false); }

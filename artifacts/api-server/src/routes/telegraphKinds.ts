@@ -54,7 +54,7 @@ import {
 import { isFlagEnabled } from "../lib/featureFlags.js"; import { applySharedCardTruth, sharedCardIndexText } from "../services/telegraph/sharedCardTruth.js"; // census-telegraph T448/T359 (lane w-tg-cardtruth)
 import { getServiceClient } from "../lib/supabase.js"; import { notifyNewMessage } from "../services/telegraph/messageNotifications.js"; // census-telegraph T256
 import { schemaToStamp } from "../services/telegraph/structuredSchemas.js";
-import { negotiateStoredMessageRows } from "../services/telegraph/platformReadDecorations.js";
+import { negotiateStoredMessageRows } from "../services/telegraph/platformReadDecorations.js"; import { seatErrorCode, withoutBlockedSeats } from "../lib/circleSeat.js";
 import {
   applyHistoryWindow,
   historyBoundEnabled,
@@ -83,7 +83,7 @@ const TypedMessageSchema = z.object({
 type MemberGate =
   // `viewerId` rides with `visibleFrom` — Q6's exception is (bound, viewer).
   | { ok: true; visibleFrom: string | null; viewerId: string }
-  | { ok: false; code: "forbidden" | "db_error"; message: string };
+  | { ok: false; code: "forbidden" | "db_error" | "degraded_unavailable"; message: string };
 
 /**
  * Active membership plus this member's §14.3 window, in one read whose error is
@@ -96,13 +96,13 @@ async function memberWindow(
   userId: string,
 ): Promise<MemberGate> {
   const boundOn = await historyBoundEnabled(client);
-  const { data, error } = await client
+  const { data, error } = await withoutBlockedSeats(client, { threadId, userId }, client
     .from("message_thread_members")
     .select(membershipSelect("user_id, left_at", boundOn))
     .eq("thread_id", threadId)
     .eq("user_id", userId)
-    .maybeSingle();
-  if (error) return { ok: false, code: "db_error", message: error.message ?? "membership read failed" };
+    .maybeSingle());
+  if (error) return { ok: false, code: seatErrorCode(error), message: error.message ?? "membership read failed" };
   if (!data || (data as any).left_at !== null) {
     return { ok: false, code: "forbidden", message: "Not an active member of this thread" };
   }

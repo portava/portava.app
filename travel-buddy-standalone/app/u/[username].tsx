@@ -19,7 +19,7 @@ import { PrivateProfileWall, type PrivateProfilePreview } from '../../src/compon
 import { useHighlightRingState, viewedHighlightIds } from '../../src/hooks/useHighlightRingState';
 import { useFriendStatus } from '../../src/hooks/useFriends';
 import { useMessagePermission } from '../../src/hooks/useMessaging';
-import { openDirectThread } from '../../src/services/messaging';
+import { openDirectThread } from '../../src/services/messaging'; import { chatNotOpened } from '../../src/features/telegraph/sharing/chatNotOpened.ts';
 import { useSession } from '../../src/context/SessionContext';
 import { PassportHero } from '../../src/components/PassportHero';
 import { HighlightViewer } from '../../src/components/HighlightViewer';
@@ -33,7 +33,7 @@ import { getProfileByHandle } from '../../src/services/friends';
 import { UuidHandleRedirect, isUuidParam } from '../../src/components/profile/UuidHandleRedirect';
 import { followUser } from '../../src/services/follows';
 import { blockUser, getBlockStatus, unblockUser } from '../../src/services/blocks';
-import { muteUser, unmuteUser, getMuteStatus } from '../../src/services/mutes';
+import { muteUser, unmuteUser, getMuteStatus } from '../../src/services/mutes'; import { forThisAccount } from '../../src/services/forThisAccount.ts';
 import { saveProfile, unsaveProfile, getSaveStatus } from '../../src/services/saves';
 import { submitReport, type ReportReason } from '../../src/services/reports';
 import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
@@ -119,7 +119,7 @@ function FriendButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
               {
                 text: 'Unfriend',
                 style: 'destructive',
-                onPress: () => run(remove),
+                onPress: forThisAccount(() => run(remove)),
               },
             ],
           );
@@ -203,7 +203,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
           if (res.ok && res.data?.threadId) {
             router.push(`/messages/${res.data.threadId}?threadType=direct&otherUserId=${encodeURIComponent(userId)}` as any);
           } else {
-            Alert.alert('Error', 'Could not open conversation. Please try again.');
+            Alert.alert("Couldn't start conversation", chatNotOpened(res));
           }
         }}
       >
@@ -316,7 +316,7 @@ function KebabMenu({
     setStatusLoading(true);
     Promise.all([getMuteStatus(userId), getSaveStatus(userId)])
       .then(([muteRes, saveRes]) => {
-        if (muteRes.ok && muteRes.data) setIsMuted(muteRes.data.isMuted);
+        if (muteRes.ok && muteRes.data) setIsMuted(muteRes.data.muted);
         if (saveRes.ok && saveRes.data) setIsSaved(saveRes.data.isSaved);
       })
       .catch(() => {})
@@ -333,7 +333,7 @@ function KebabMenu({
         {
           text: 'Block',
           style: 'destructive',
-          onPress: async () => {
+          onPress: forThisAccount(async () => {
             setBlocking(true);
             const res = await blockUser(userId);
             setBlocking(false);
@@ -342,7 +342,7 @@ function KebabMenu({
             } else {
               Alert.alert('Error', errorCopy(res.error, 'Could not block user'));
             }
-          },
+          }),
         },
       ],
     );
@@ -826,14 +826,14 @@ function PublicPassportScreenNative() {
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Unmute',
-          onPress: async () => {
+          onPress: forThisAccount(async () => {
             const res = await unmuteUser(profile.id);
             if (res.ok) {
               setIsMutedByMe(false);
             } else {
               Alert.alert('Error', errorCopy(res.error, 'Could not unmute user'));
             }
-          },
+          }),
         },
       ],
     );

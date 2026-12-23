@@ -13,7 +13,7 @@
 import React from 'react';
 import { Alert } from 'react-native';
 import { render, fireEvent, act } from '@testing-library/react-native';
-import { CheckInActions } from '../CheckInActions.tsx';
+import { CheckInActions } from '../CheckInActions.tsx'; import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 
 jest.mock('../../../services/circle.ts', () => ({
   ...jest.requireActual('../../../services/circle.ts'),
@@ -174,6 +174,36 @@ describe('CheckInActions — need help', () => {
     const { onHostAlerted } = await press();
     expect(onHostAlerted).not.toHaveBeenCalled();
     expect(alertSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('an alert that somebody else confirms after signing in is not sent', async () => {
+    setDiscoveryViewerFromSession('me');
+    circle.postNeedHelp.mockResolvedValue({ ok: false, error: 'not_sent', status: 200 });
+    await mount();
+    const ask = lastButtons(alertSpy).find((b) => b.text === 'Alert the host')!;
+    setDiscoveryViewerFromSession('other');
+    await ask.onPress!();
+    expect(circle.postNeedHelp).not.toHaveBeenCalled();
+    setDiscoveryViewerFromSession('me');
+    await ask.onPress!();
+    const again = lastButtons(alertSpy).find((b) => b.text === 'Try Again')!;
+    setDiscoveryViewerFromSession('other');
+    await again.onPress!();
+    expect(circle.postNeedHelp).toHaveBeenCalledTimes(1);
+    setDiscoveryViewerFromSession(null);
+  });
+
+  it.each(['refused', 'lost'])('somebody who signs in while the alert is on its way is not asked to send it again (%s)', async (how) => {
+    setDiscoveryViewerFromSession('me');
+    let finish!: () => void;
+    circle.postNeedHelp.mockReturnValue(new Promise((resolve, reject) => { finish = () => (how === 'lost' ? reject(new Error('offline')) : resolve({ ok: false, error: 'not_sent', status: 200 })); }));
+    await mount();
+    lastButtons(alertSpy).find((b) => b.text === 'Alert the host')!.onPress!();
+    alertSpy.mockClear();
+    setDiscoveryViewerFromSession('other');
+    await act(async () => { finish(); });
+    expect(alertSpy).not.toHaveBeenCalled();
+    setDiscoveryViewerFromSession(null);
   });
 
   it('Try Again, where it is offered, sends the alert again', async () => {

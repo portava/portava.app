@@ -45,7 +45,7 @@ const COMPONENTS = [
   'app/telegraph/new.tsx',
   'src/components/GroupChatScreen.tsx',
   'src/components/TelegraphInboxScreen.tsx',
-  'src/components/MessageMediaBubble.tsx',
+  'src/components/MessageMediaBubble.tsx', 'src/components/MeetupCardMessage.tsx',
   'src/components/TelegraphSystemNotice.tsx',
   'src/components/TelegraphRecommendationCard.tsx',
   'src/components/CompassCardMessage.tsx',
@@ -82,7 +82,7 @@ const ATTENTION: Readonly<Record<string, string>> = {
   'src/features/telegraph/voice/VoiceMessagePlayer.tsx': 'a voice note that could not play',
   'src/features/telegraph/messageActions/sheetStyles.ts': 'safety: the reason chosen in a report',
   'src/components/GroupChatScreen.tsx': 'safety: the reason chosen in a report',
-  'app/messages/[id].tsx': 'safety: the reason chosen in a report',
+  'app/messages/[id].tsx': 'safety: the reason chosen in a report', 'src/components/MeetupCardMessage.tsx': 'urgent change: a meetup that was cancelled',
 };
 
 const LIGHT_ONLY = /\bcolor\.(ink|mute|muteStrong|faint|haze|paper|paperRaised|deep|signal|signalDim|signalStrong|success)\b/g;

@@ -16,6 +16,7 @@ import { Alert } from 'react-native';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
 import { TripSavedPlacesSection } from '../../components/TripPage.tsx';
 import { useTripSavedPlaces } from '../useTripSavedPlaces.ts';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import type { BookmarkedPlace } from '../../services/discoveryBookmarks.ts';
 
 // ── Module mocks ─────────────────────────────────────────────────────────────
@@ -183,6 +184,22 @@ describe('TripSavedPlacesSection — handleClearAll Alert gate', () => {
     destructiveBtn!.onPress?.();
 
     expect(clearAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears nothing for somebody who signed in while the question was open', async () => {
+    const { clearAll } = setupHook();
+    setDiscoveryViewerFromSession('ana');
+    const { getByText } = await render(<TripSavedPlacesSection tripId="trip-1" />);
+    await fireEvent.press(getByText('Clear all'));
+    const buttons = alertSpy.mock.calls[0][2] as Array<{ style?: string; onPress?: () => void }>;
+    const answer = () => buttons.find((b) => b.style === 'destructive')!.onPress!();
+    setDiscoveryViewerFromSession('ben');
+    answer();
+    expect(clearAll).not.toHaveBeenCalled();
+    setDiscoveryViewerFromSession('ana');
+    answer();
+    expect(clearAll).toHaveBeenCalledTimes(1);
+    setDiscoveryViewerFromSession(null);
   });
 
   it('shows an error Alert when clearAll rejects after the user confirms', async () => {

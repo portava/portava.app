@@ -30,7 +30,7 @@
  * Targets that are not a conversation pass through untouched.
  */
 import { sendError } from "./http.js";
-import { historyBoundEnabled, visibleFromOf, withinWindow } from "../services/groupChatHistoryBound.js";
+import { historyBoundEnabled, visibleFromOf, withinWindow } from "../services/groupChatHistoryBound.js"; import { withoutBlockedSeats } from "./circleSeat.js";
 
 export type ReportTargetAccess =
   | { ok: true }
@@ -42,7 +42,7 @@ async function readMembership(sc: any, threadId: string, userId: string, boundOn
   const q = boundOn
     ? sc.from("message_thread_members").select("user_id, left_at, visible_from_at")
     : sc.from("message_thread_members").select("user_id, left_at, trip_return_from_at");
-  return q.eq("thread_id", threadId).eq("user_id", userId).maybeSingle();
+  return withoutBlockedSeats(sc, { threadId, userId }, q.eq("thread_id", threadId).eq("user_id", userId).maybeSingle() as PromiseLike<{ data: unknown; error: unknown }>);
 }
 
 /** Is `userId` an active member of `threadId`? */

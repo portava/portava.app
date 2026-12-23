@@ -24,7 +24,7 @@ import {
   type HashtagMeta, type UserPreview,
 } from '../services/hashtag.ts';
 import type { RichTextEntityType } from './RichText.tsx';
-import { errorCopy } from '../lib/errorCopy.ts';
+import { errorCopy } from '../lib/errorCopy.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -101,15 +101,15 @@ function HashtagCard({
       [
         {
           text: 'Spam',
-          onPress: () => submitReport('spam'),
+          onPress: forThisAccount(() => submitReport('spam')),
         },
         {
           text: 'Misleading',
-          onPress: () => submitReport('misleading'),
+          onPress: forThisAccount(() => submitReport('misleading')),
         },
         {
           text: 'Abusive',
-          onPress: () => submitReport('abusive'),
+          onPress: forThisAccount(() => submitReport('abusive')),
         },
         { text: 'Cancel', style: 'cancel' },
       ],

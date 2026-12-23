@@ -58,7 +58,7 @@ import {
 } from "../../domain/telegraph/commands/telegraphCommands.js";
 import { redactForWire } from "../../domain/telegraph/contracts/telegraphReasonCodes.js";
 import { isFlagEnabled } from "../../lib/featureFlags.js";
-import { schemaToStamp } from "../../services/telegraph/structuredSchemas.js";
+import { schemaToStamp } from "../../services/telegraph/structuredSchemas.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
 
 const router = Router();
 const log = rootLogger.child({ route: "telegraphCommands.kernel" });
@@ -164,12 +164,12 @@ router.post(
 
     // Membership, before any handler. A non-member must not be able to tell
     // which message ids exist by watching which refusal comes back.
-    const { data: membership, error: membershipErr } = await sc
+    const { data: membership, error: membershipErr } = await withoutBlockedSeats(sc, { threadId: conversationId, userId: user.id }, sc
       .from("message_thread_members")
       .select("user_id, left_at")
       .eq("thread_id", conversationId)
       .eq("user_id", user.id)
-      .maybeSingle();
+      .maybeSingle());
     if (membershipErr) {
       log.error({ err: membershipErr, conversationId }, "command route: membership unreadable");
       sendError(res, "degraded_unavailable", "We could not verify this conversation right now. Please try again shortly.");

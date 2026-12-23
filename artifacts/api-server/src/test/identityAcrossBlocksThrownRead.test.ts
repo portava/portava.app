@@ -256,9 +256,13 @@ for (const [label, path] of [["trip", `/trips/${TRIP}/availability`], ["circle",
     });
 
     for (const [why, fault] of FAULTS) {
-      it(`a block read that ${why}: every other member is hidden — no identity, no availability`, async () => {
+      it(label === "circle" ? `a block read that ${why}: a 503 that may be repeated, and nobody is listed` : `a block read that ${why}: every other member is hidden — no identity, no availability`, async () => {
         install(crewWorld(), fault);
         const r = await call(h.base, "GET", path, ALICE);
+        if (label === "circle") { // who is in a circle is itself unknown then (lib/circleMembers.ts): nobody is listed, not even by id
+          assert.deepEqual([r.status, r.body.error, r.body.retryable, r.body.members], [503, "degraded_unavailable", true, undefined]);
+          return;
+        }
         assert.equal(r.status, 200, JSON.stringify(r.body));
         for (const id of [BOB, CARL]) {
           const m = (r.body.members as any[]).find((x) => x.userId === id);

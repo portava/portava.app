@@ -12,7 +12,7 @@
  * so an exact coordinate can only enter a thread through a surface that asked
  * for it explicitly.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
@@ -23,7 +23,7 @@ export type TypedComposeKind = 'LOCATION' | 'LOCATION_SCOPE' | 'MEMORY_NOTE'; //
 export interface TypedComposePromptProps {
   kind: TypedComposeKind | null;
   onCancel: () => void;
-  onSubmit: (kind: SendableKind, payload: unknown) => void;
+  /** The sheet stays open, with the words in it, until this is done; false: they were not sent, so it stays. */ onSubmit: (kind: SendableKind, payload: unknown) => void | Promise<boolean>;
   /** Used as MEMORY_NOTE's authorId; the server re-derives the sender anyway. */
   authorId: string | null; /** §54 (GII-F10): the "meet at" action's structured share, PRE-FILLED — the sender still presses Send. */ initialLocation?: { label: string; placeId: string | null; precision: 'area' | 'venue' | 'exact' } | null;
 }
@@ -42,9 +42,9 @@ export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initial
 
   const [minutes, setMinutes] = useState<number>(SCOPED_LOCATION_DEFAULT_MINUTES); // T106: how long a SCOPE share runs
   const scoped = kind === 'LOCATION_SCOPE';
-  const locating = kind === 'LOCATION' || scoped;
+  const locating = kind === 'LOCATION' || scoped; const [sending, setSending] = useState(false); const turn = useRef(0); // a sheet closed meanwhile is a new turn: a late answer does not touch it
 
-  const close = () => {
+  const close = () => { turn.current += 1; setSending(false);
     setText('');
     setPrecision('area');
     setMinutes(SCOPED_LOCATION_DEFAULT_MINUTES);
@@ -53,23 +53,23 @@ export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initial
 
   const submit = () => {
     const value = text.trim();
-    if (value.length === 0) return;
+    if (value.length === 0 || sending) return; let sent: void | Promise<boolean>;
     if (scoped) {
       // §12 location_shares: purpose, precision and EXPIRY — the expiry is what makes this a share, not a pin.
-      onSubmit('LOCATION', { label: value, precision, purpose: scopedLocationPurpose(precision), expiresAt: new Date(Date.now() + minutes * 60_000).toISOString() });
+      sent = onSubmit('LOCATION', { label: value, precision, purpose: scopedLocationPurpose(precision), expiresAt: new Date(Date.now() + minutes * 60_000).toISOString() });
     } else if (kind === 'LOCATION') {
-      onSubmit('LOCATION', { label: value, precision, ...(initialLocation?.placeId && value === initialLocation.label ? { placeId: initialLocation.placeId } : {}) }); // an edited label no longer names that place, so its id is dropped
+      sent = onSubmit('LOCATION', { label: value, precision, ...(initialLocation?.placeId && value === initialLocation.label ? { placeId: initialLocation.placeId } : {}) }); // an edited label no longer names that place, so its id is dropped
     } else {
-      onSubmit('MEMORY_NOTE', {
+      sent = onSubmit('MEMORY_NOTE', {
         memoryNoteId: `note-${Date.now()}`,
         authorId: authorId ?? 'me',
         text: value,
         mediaAssetIds: [],
       });
     }
-    setText('');
-    setPrecision('area');
-    setMinutes(SCOPED_LOCATION_DEFAULT_MINUTES);
+    if (!sent) { close(); return; }
+    const mine = turn.current; setSending(true);
+    void sent.catch(() => false).then((done) => { if (turn.current !== mine) return; if (done) close(); else setSending(false); });
   };
 
   return (
@@ -81,7 +81,7 @@ export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initial
           </Text>
           <TextInput
             value={text}
-            onChangeText={setText}
+            onChangeText={setText} editable={!sending}
             placeholder={scoped ? 'Where are you? e.g. An Thuong night market' : kind === 'LOCATION' ? 'Where? e.g. An Thuong' : 'What happened?'}
             placeholderTextColor={palette.mute}
             style={styles.input}
@@ -132,8 +132,8 @@ export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initial
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Send"
-              onPress={submit}
+              accessibilityLabel="Send" accessibilityState={{ busy: sending, disabled: sending }}
+              onPress={submit} disabled={sending}
               style={styles.primary}
               testID="telegraph-typed-compose-send"
             >

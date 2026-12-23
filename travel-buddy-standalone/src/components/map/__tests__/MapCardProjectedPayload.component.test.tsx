@@ -28,6 +28,7 @@
  */
 
 import React from 'react';
+import { Alert } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { MapStoreProvider } from '../../../stores/mapStore.tsx';
 import { MapEntityCard } from '../MapCarousel.tsx';
@@ -332,5 +333,26 @@ describe('event LIVE state', () => {
     // §37: "Do not let stale claims remain visually live."
     await renderCard(eventEntity({ endsAt: '2026-08-31T23:00:00.000Z' }));
     expect(screen.queryByText('LIVE')).toBeNull();
+  });
+});
+
+// ── 5. A chat that could not be opened ────────────────────────────────────────
+
+describe('a circle member whose chat could not be opened', () => {
+  const refusal = { ok: false, data: null, errorKind: 'forbidden', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' };
+  it.each(['carousel', 'preview'])('%s: says why, in the words of the app and not of the server', async (where) => {
+    const { openDirectThread } = require('../../../services/messaging.ts');
+    const { router } = require('expo-router');
+    router.push.mockClear(); openDirectThread.mockResolvedValue(refusal);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const view = await (where === 'carousel' ? renderCard(friendEntity()) : renderPreview(friendEntity()));
+    // The preview has the action row's button and its own; both open the chat.
+    const ways = where === 'carousel' ? [view.getByLabelText(/card. Double-tap to view details/)] : view.getAllByText('Message');
+    for (const way of ways) await fireEvent.press(way);
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Could not open conversation', 'This person takes a message request before a new chat, so nothing was sent. You can send one from their profile. If you already have a chat with them, use that one.'));
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(where === 'carousel' ? 1 : 2));
+    expect(new Set(alert.mock.calls.map((call) => call[1])).size).toBe(1);
+    expect(router.push).not.toHaveBeenCalled();
+    alert.mockRestore(); openDirectThread.mockResolvedValue({ ok: false });
   });
 });

@@ -20,11 +20,13 @@
  * Run: node --import tsx/esm --test src/test/meetups.test.ts
  */
 import { jsonObject, jsonRows } from "./helpers/jsonResponse.js";
-import { describe, it, after } from "node:test";
+import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
+import { _setTestServiceClient } from "../lib/supabase.js";
+import { call, makeFakeClient as makeSharedFake, startRouter, type RouterHarness } from "./telegraphCertificationHarness.js";
 import meetupsRouter from "../routes/meetups.js";
 import planRouter from "../routes/plan.js";
 
@@ -891,5 +893,118 @@ describe("GET /api/me/meetup-invites", () => {
       assert.equal(r.body.invites[0].meetupId, MEETUP_ID);
       assert.equal(r.body.invites[0].status, "pending");
     } finally { await s.close(); }
+  });
+});
+
+// ── The same create twice ─────────────────────────────────────────────────────
+//
+// An answer that was lost leaves the person not knowing, and another try made a
+// second meetup. The app sends one clientId for one attempt; the primary key
+// turns the repetition into the meetup that is there already.
+describe("POST /api/meetups asked again under the same clientId", () => {
+  const ORG = "11111111-0000-4000-8000-000000000001";
+  const BEN = "22222222-0000-4000-8000-000000000002";
+  const TRIP = "aaaaaaaa-0000-4000-8000-00000000000a";
+  const CHAT = "7e7e7e7e-0000-4000-8000-00000000007e";
+  const ONE = "0c0c0c0c-0000-4000-8000-000000000001";
+  const TWO = "0c0c0c0c-0000-4000-8000-000000000002";
+  let harness: RouterHarness;
+  before(async () => { harness = await startRouter(meetupsRouter); });
+  after(async () => { _setTestClient(null, false); _setTestServiceClient(null as never); await harness.close(); });
+
+  /** The shared double with the three unique keys of these tables, which it does not have itself. */
+  function world(errors: Record<string, { code: string; message: string; afterOps?: number }> = {}) {
+    const c = makeSharedFake({
+      feature_flags: [], profiles: [ORG, BEN].map((id) => ({ id, handle: id.slice(0, 4), name: null, account_status: "active" })),
+      trips: [{ id: TRIP, owner_id: ORG, status: "active" }],
+      trip_members: [ORG, BEN].map((user_id) => ({ trip_id: TRIP, user_id, role: "member", status: "accepted", permissions: {} })),
+      message_threads: [{ id: CHAT, trip_id: TRIP, thread_type: "trip" }],
+      meetups: [], meetup_invites: [], messages: [], blocks: [], age_limit_audit_log: [],
+    }, { errors });
+    const from = c.from;
+    c.from = (table: string) => {
+      const q = from(table); const { insert, upsert } = q;
+      const taken = (r: any) => c._store[table]!.some((e) => (r.id && e.id === r.id)
+        || (table === "meetup_invites" && e.meetup_id === r.meetup_id && e.user_id === r.user_id));
+      q.insert = (rows: any) => {
+        if (![rows].flat().some(taken)) return insert(rows);
+        const refused: any = Promise.resolve({ data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } });
+        refused.select = () => refused; refused.single = () => refused;
+        return refused;
+      };
+      q.upsert = (rows: any, o: any) => { assert.equal(o?.ignoreDuplicates, true); return upsert([rows].flat().filter((r: any) => !taken(r))); };
+      return q;
+    };
+    _setTestClient(c as never, true);
+    _setTestServiceClient(c as never);
+    return c;
+  }
+  const create = (clientId: string | undefined, extra: object = {}, user = ORG) =>
+    call(harness.base, "POST", "/meetups", user, { title: "Sunset", visibility: "trip", tripId: TRIP, inviteeIds: [BEN], clientId, ...extra });
+  const counts = (c: ReturnType<typeof world>) => [c._store.meetups!.length, c._store.meetup_invites!.length, c._store.messages!.length];
+
+  it("answers the first meetup: one row, one invitation, one card, one entry in the age log", async () => {
+    const c = world();
+    const limit = { ageLimitEnabled: true, minAge: 18, inviteeIds: [] };
+    const first = await create(ONE, limit);
+    assert.equal(first.status, 201, JSON.stringify(first.body)); assert.equal(first.body.replayed, undefined);
+    const again = await create(ONE, limit);
+    assert.deepEqual([again.status, again.body.id, again.body.replayed, again.body.title], [200, first.body.id, true, "Sunset"]);
+    assert.deepEqual(counts(c), [1, 0, 1]); assert.equal(c._store.age_limit_audit_log!.length, 1);
+    const invited = world();
+    await create(ONE); const same = await create(ONE);
+    assert.deepEqual([same.body.inviteErrors, same.body.ineligible], [[], []]);
+    assert.deepEqual(counts(invited), [1, 1, 1]);
+  });
+
+  it("two requests at once make one", async () => {
+    const c = world();
+    const both = await Promise.all([create(ONE), create(ONE)]);
+    assert.deepEqual(both.map((r) => r.status).sort(), [200, 201]);
+    assert.equal(both[0]!.body.id, both[1]!.body.id);
+    assert.deepEqual(both.map((r) => r.body.inviteErrors), [[], []]);
+    assert.deepEqual(counts(c), [1, 1, 1]);
+    assert.equal(c._store.meetups![0].chat_message_id, c._store.messages![0].id);
+  });
+
+  it("finishes what the first request left undone when it broke off after the meetup was written", async () => {
+    const c = world();
+    const { body } = await create(ONE);
+    c._store.meetup_invites = []; c._store.messages = [];
+    c._store.meetups![0].chat_message_id = null;
+    assert.equal((await create(ONE)).body.id, body.id);
+    assert.deepEqual(counts(c), [1, 1, 1]);
+  });
+
+  it("a meetup cancelled since is answered as it is, and nobody is invited to it", async () => {
+    const c = world();
+    await create(ONE);
+    c._store.meetup_invites = []; c._store.messages = [];
+    Object.assign(c._store.meetups![0], { status: "cancelled", chat_message_id: null });
+    const again = await create(ONE);
+    assert.deepEqual([again.status, again.body.status], [200, "cancelled"]);
+    assert.deepEqual(counts(c), [1, 0, 0]);
+  });
+
+  it("CONTROL: another id, another person, another scope, and an app that sends no id each make their own", async () => {
+    const c = world();
+    const made = [await create(ONE), await create(TWO), await create(ONE, {}, BEN), await create(ONE, { tripId: undefined, visibility: "invitees" }),
+      await create(undefined), await create(undefined)];
+    assert.deepEqual(made.map((r) => r.status), Array(6).fill(201));
+    assert.equal(new Set(made.map((r) => r.body.id)).size, 6);
+    assert.equal(c._store.meetups!.length, 6);
+  });
+
+  it("a first meetup that cannot be read back is not said to be missing: 500, and still only one", async () => {
+    const c = world({ meetups: { code: "57014", message: "statement timeout", afterOps: 2 } });
+    await create(ONE); // writes the meetup, then its link to the card
+    const r = await create(ONE);
+    assert.equal(r.status, 500, JSON.stringify(r.body));
+    assert.equal(c._store.meetups!.length, 1);
+  });
+
+  it("an id that is none is refused", async () => {
+    world();
+    assert.equal((await create("same")).status, 400);
   });
 });

@@ -76,8 +76,8 @@ export async function readTripZones(tripId: string, readers: () => Promise<TripR
     getTrip(tripId).catch(() => null),
     fetchTripStructure(tripId).catch(() => null),
   ]);
-  const stages = structure?.state === 'ok' ? structure.structure.stages : structure?.state === 'off' ? [] : null;
-  return { zone: trip?.timezone ?? null, stages };
+  // 'off' also means that nothing was asked (no login at hand, or it changed meanwhile): only an answer is an answer.
+  return { zone: trip?.timezone ?? null, stages: structure?.state === 'ok' ? structure.structure.stages : null };
 }
 
 /**
@@ -109,11 +109,12 @@ export function phoneZone(): string {
  * zone when that is not known. Returns a typed result — never throws.
  *
  * The permission question can stay open for long, so `current` is asked right
- * before the entry is written: it answers the meetup as it is by then, or null
- * when this must not be written any more (reason 'changed').
+ * before the entry is written and may read the meetup again: it answers the
+ * meetup as it is by then, or null when this must not be written any more
+ * (reason 'changed').
  */
 export async function addMeetupToCalendar(
-  asked: MeetupDetail, zone?: string | null, current: () => MeetupDetail | null = () => asked,
+  asked: MeetupDetail, zone?: string | null, current: () => MeetupDetail | null | Promise<MeetupDetail | null> = () => asked,
 ): Promise<CalendarResult> {
   // Resolve platform — either the test-slot override or the real native value.
   const platform: string = _testDeps
@@ -143,7 +144,7 @@ export async function addMeetupToCalendar(
       return { ok: false, reason: 'error', message: 'No writable calendar found on this device.' };
     }
 
-    const meetup = current();
+    const meetup = await current();
     if (!meetup) return { ok: false, reason: 'changed' };
 
     // Date derivation — same rules as calendarUtils.deriveMeetupDates.

@@ -8,10 +8,12 @@
 import React from 'react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { Alert } from 'react-native';
+import { NavigationContext } from '@react-navigation/native';
 import { render, screen, act, fireEvent, cleanup } from '@testing-library/react-native';
 
 // NOTE: the real module imports the Supabase client; createMeetup is all the sheet uses.
-jest.mock('../../../services/meetups.ts', () => ({ createMeetup: jest.fn() }));
+jest.mock('../../../services/meetups.ts', () => ({ createMeetup: jest.fn(), NO_ANSWER: 'no_answer' }));
 
 // NOTE: the real hook reads native insets, which do not exist under the test renderer.
 jest.mock('react-native-safe-area-context', () => ({
@@ -23,6 +25,7 @@ jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 
 import { router } from 'expo-router';
 import { createMeetup } from '../../../services/meetups.ts';
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import type { MeetTarget } from '../../../features/map/meet/meetHereModel.ts';
 import { point, type MapObject } from '../../../types/mapObjects.ts';
 import { MeetHereSheet } from '../MeetHereSheet.tsx';
@@ -89,7 +92,8 @@ describe('what is sent', () => {
     await render(<MeetHereSheet target={tripPin('t1')} tripId="t1" onClose={onClose} />);
     expect(selected('Trip crew')).toBe(true);
     await create();
-    expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ visibility: 'trip', tripId: 't1' }));
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+    expect(mockCreate.mock.calls[0][0]).toMatchObject({ visibility: 'trip', tripId: 't1' });
     expect(onClose).toHaveBeenCalledTimes(1);
     await afterClosing();
     expect(mockPush).not.toHaveBeenCalled();
@@ -171,6 +175,260 @@ describe('what the person is told', () => {
     await afterClosing();
     expect(mockPush).not.toHaveBeenCalled();
     expect(screen.getByText('Create meeting point')).toBeTruthy();
+  });
+});
+
+// CB146: the answer used to open the meetup over whatever screen the person was on by then.
+describe('an answer that comes when the person is no longer there', () => {
+  const OK = { ok: true, data: { id: 'm1' } };
+  const REFUSED = { ok: false, data: null, message: 'You are no longer on this trip' };
+  let front = true;
+  let finish: ((v: unknown) => void)[] = [];
+  let alert: jest.SpyInstance;
+  let now = Date.now();
+  const onMap = (target: MeetTarget | null, props: Partial<React.ComponentProps<typeof MeetHereSheet>> = {}) => (
+    <NavigationContext.Provider value={{ isFocused: () => front } as never}>
+      <MeetHereSheet target={target} onClose={jest.fn()} {...props} />
+    </NavigationContext.Provider>
+  );
+  const answer = (v: unknown, call = 0) => act(async () => { finish[call](v); });
+
+  beforeEach(() => {
+    front = true;
+    finish = [];
+    jest.setSystemTime(now += 3_600_000); // a meeting point kept from the test before is over
+    mockCreate.mockImplementation(() => new Promise((r) => { finish.push(r); }));
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    setDiscoveryViewerFromSession('viewer');
+  });
+  afterEach(async () => {
+    await act(async () => { finish.forEach((f) => f(REFUSED)); }); // a request still under way would answer the next test
+    alert.mockRestore();
+    setDiscoveryViewerFromSession(null);
+  });
+
+  it('CONTROL: still on the map, it opens the meetup', async () => {
+    await render(onMap(PIN));
+    await create();
+    await answer(OK);
+    await afterClosing();
+    expect(mockPush.mock.calls).toEqual([['/meetup/m1']]);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('the map was left: nothing is opened', async () => {
+    const view = await render(onMap(PIN));
+    await create();
+    await act(async () => { view.unmount(); });
+    await answer(OK);
+    await afterClosing();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('another screen is in front of the map: nothing is opened, and the sheet does not wait there for a second press', async () => {
+    const onClose = jest.fn();
+    await render(onMap(PIN, { onClose }));
+    await create();
+    front = false;
+    await answer(OK);
+    await afterClosing();
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['goes to another screen', async () => { front = false; }],
+    ['leaves the map', async (view: any) => { await act(async () => { view.unmount(); }); }],
+  ])('the person %s while the sheet is closing: nothing is opened', async (_what, leave) => {
+    const view = await render(onMap(PIN));
+    await create();
+    await answer(OK);
+    await leave(view);
+    await afterClosing();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the map was left', async (view: any) => { await act(async () => { view.unmount(); }); }],
+    ['another screen is in front', async () => { front = false; }],
+    ['the sheet was closed', async (view: any) => { await view.rerender(onMap(null)); }],
+  ])('%s and it failed: the person is told which one and why, and no screen is opened', async (_what, leave) => {
+    const view = await render(onMap(PIN));
+    await act(async () => { fireEvent.changeText(screen.getByLabelText('Meeting title'), 'Swim'); });
+    await create();
+    await leave(view);
+    await answer(REFUSED);
+    await afterClosing();
+    expect(alert.mock.calls).toEqual([['Meeting point not created', '\u201cSwim\u201d was not created. You are no longer on this trip']]);
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('it failed while the person looks at the sheet: said there, and it can be tried again', async () => {
+    await render(onMap(PIN));
+    await create();
+    await answer(REFUSED);
+    expect(screen.getByText(REFUSED.message)).toBeTruthy();
+    expect(alert).not.toHaveBeenCalled();
+    await create();
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it('no answer at all is not said to be a failure: it may have been created', async () => {
+    const LOST = { ok: false, data: null, message: 'Network request failed', reason: 'no_answer' };
+    const view = await render(onMap(PIN));
+    await create();
+    await answer(LOST);
+    expect(screen.getByText('We don\u2019t know whether it was created. Look under Meetups before you try again.')).toBeTruthy();
+    await create();
+    await act(async () => { view.unmount(); });
+    await answer(LOST, 1);
+    expect(alert.mock.calls).toEqual([['Meeting point not confirmed', 'We don\u2019t know whether \u201cDropped pin\u201d was created. Look under Meetups before you try again.']]);
+  });
+
+  it('somebody else is signed in by then: they are not told', async () => {
+    const view = await render(onMap(PIN));
+    await create();
+    await act(async () => { view.unmount(); });
+    setDiscoveryViewerFromSession('other');
+    await answer(REFUSED);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('two presses at once make one meetup, and open it once', async () => {
+    const onClose = jest.fn();
+    await render(onMap(PIN, { onClose }));
+    const button = screen.getByLabelText('Create the meeting point');
+    await act(async () => { fireEvent.press(button); fireEvent.press(button); });
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+    await answer(OK);
+    await afterClosing();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['closed and opened again', async (view: any, sheet: any) => { await view.rerender(onMap(null)); await view.rerender(sheet); }],
+    ['on a new map', async (view: any, sheet: any) => { await act(async () => { view.unmount(); }); await render(sheet); }],
+  ])('%s on the same spot before the answer: the second press waits for the first meetup and opens that one', async (_what, reopen) => {
+    const onCreated = jest.fn();
+    const view = await render(onMap(PIN, { onCreated }));
+    await create();
+    await reopen(view, onMap({ ...PIN } as MeetTarget, { onCreated }));
+    await create();
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+    await answer(OK);
+    await afterClosing();
+    expect(mockPush.mock.calls).toEqual([['/meetup/m1']]);
+    expect(onCreated).toHaveBeenCalledTimes(1);
+  });
+
+  const CREATED = (title: string) => ['Meeting point created', `\u201c${title}\u201d was created. You find it under Meetups.`];
+
+  it.each([
+    ['the map was left', async (view: any) => { await act(async () => { view.unmount(); }); }],
+    ['another screen is in front', async () => { front = false; }],
+    ['the sheet was closed', async (view: any) => { await view.rerender(onMap(null)); }],
+  ])('%s and it was created: said once, and no screen is opened', async (_what, leave) => {
+    const view = await render(onMap(PIN));
+    await act(async () => { fireEvent.changeText(screen.getByLabelText('Meeting title'), 'Swim'); });
+    await create();
+    await leave(view);
+    await answer(OK);
+    await afterClosing();
+    expect(alert.mock.calls).toEqual([CREATED('Swim')]);
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('the person goes to another screen while the sheet is closing: said there', async () => {
+    await render(onMap(PIN));
+    await create();
+    await answer(OK);
+    front = false;
+    await afterClosing();
+    expect(alert.mock.calls).toEqual([CREATED('Dropped pin')]);
+  });
+
+  it('it was created for somebody who is not signed in any more: the next person is not told', async () => {
+    const view = await render(onMap(PIN));
+    await create();
+    await act(async () => { view.unmount(); });
+    setDiscoveryViewerFromSession('other');
+    await answer(OK);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('closed, opened again, and created before the second press: that press opens the first meetup', async () => {
+    const onCreated = jest.fn();
+    const view = await render(onMap(PIN, { onCreated }));
+    await create();
+    await view.rerender(onMap(null));
+    await view.rerender(onMap({ ...PIN } as MeetTarget, { onCreated }));
+    await answer(OK);
+    expect(alert.mock.calls).toEqual([CREATED('Dropped pin')]);
+    expect(mockPush).not.toHaveBeenCalled();
+    await create();
+    await afterClosing();
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+    expect(onCreated).toHaveBeenCalledTimes(1);
+    expect(mockPush.mock.calls).toEqual([['/meetup/m1']]);
+    expect(alert).toHaveBeenCalledTimes(1);
+  });
+
+  it('a pin at another spot has the same name and is another meeting point', async () => {
+    const view = await render(onMap(PIN));
+    await create();
+    await view.rerender(onMap(null));
+    await answer(OK);
+    await view.rerender(onMap({ ...PIN, lat: 48.2 } as MeetTarget));
+    await create();
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+    expect(mockCreate.mock.calls[1][1]).not.toBe(mockCreate.mock.calls[0][1]);
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('it is kept for two minutes only: later the same meeting point is a new one', async () => {
+    const view = await render(onMap(PIN));
+    await create();
+    await view.rerender(onMap(null));
+    await answer(OK);
+    await view.rerender(onMap({ ...PIN } as MeetTarget));
+    jest.setSystemTime(Date.now() + 2 * 60_000);
+    await create();
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it('once it was opened, the same meeting point can be made again', async () => {
+    const view = await render(onMap(PIN));
+    await create();
+    await answer(OK);
+    await afterClosing();
+    await view.rerender(onMap(null));
+    await view.rerender(onMap({ ...PIN } as MeetTarget));
+    await create();
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it('a request that is never answered does not keep the person from trying again', async () => {
+    const view = await render(onMap(PIN));
+    await create();
+    await view.rerender(onMap(null));
+    await view.rerender(onMap({ ...PIN } as MeetTarget));
+    jest.setSystemTime(Date.now() + 60_000);
+    await create();
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it('the same after a failure: said once, on the sheet, and the next press asks again', async () => {
+    const view = await render(onMap(PIN));
+    await create();
+    await view.rerender(onMap(null));
+    await view.rerender(onMap({ ...PIN } as MeetTarget));
+    await create();
+    await answer(REFUSED);
+    expect(screen.getByText(REFUSED.message)).toBeTruthy();
+    expect(alert).not.toHaveBeenCalled();
+    await create();
+    expect(mockCreate).toHaveBeenCalledTimes(2);
   });
 });
 

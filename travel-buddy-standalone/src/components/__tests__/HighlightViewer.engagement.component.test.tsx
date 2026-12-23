@@ -107,11 +107,12 @@ jest.mock('../ui/KeyboardSafeView.tsx', () => {
 
 const mockReport = jest.fn();
 const mockLike = jest.fn();
+const mockReply = jest.fn(async (..._a: unknown[]): Promise<unknown> => ({ ok: false, data: null }));
 jest.mock('../../services/highlights.ts', () => ({
   ...jest.requireActual('../../services/highlights.ts'),
   markHighlightViewed: async () => {},
   toggleHighlightLike: (...a: unknown[]) => mockLike(...a),
-  replyToHighlight: async () => ({ ok: false, data: null }),
+  replyToHighlight: (...a: unknown[]) => mockReply(...a),
   reportHighlight: (...a: unknown[]) => mockReport(...a),
   deleteHighlight: async () => ({ ok: false, data: null }),
   archiveHighlight: async () => ({ ok: false, data: null }),
@@ -120,6 +121,7 @@ jest.mock('../../services/highlights.ts', () => ({
 jest.mock('../../services/messaging.ts', () => ({
   ...jest.requireActual('../../services/messaging.ts'),
   markHighlightsViewed: async () => {},
+  getMyThreads: async () => ({ ok: true, data: { threads: [] } }),
 }));
 
 jest.mock('../../hooks/useHighlightRingState.ts', () => ({
@@ -135,6 +137,7 @@ jest.mock('../../features/highlights/lifetimeApi.ts', () => ({
 }));
 
 import { HighlightViewer } from '../HighlightViewer.tsx';
+import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import type { Highlight } from '../../services/highlights.ts';
 
 const OWNER = '11111111-1111-4111-8111-111111111111';
@@ -201,6 +204,37 @@ describe('HighlightViewer — honest engagement', () => {
     await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(2));
     expect(mockReport).toHaveBeenCalledWith(HID, 'inappropriate');
     expect(alertSpy.mock.calls[1][0]).toBe('Reported');
+  });
+
+  it('a report that somebody else answers after signing in is not sent', async () => {
+    setDiscoveryViewerFromSession(OTHER);
+    await render(<HighlightViewer visible highlights={[highlight()]} currentUserId={OTHER} onClose={() => {}} />);
+    fireEvent.press(await screen.findByTestId('highlight-report'));
+    setDiscoveryViewerFromSession('somebody-else');
+    for (const button of alertSpy.mock.calls[0][2] as AlertButton[]) button.onPress?.();
+    expect(mockReport).not.toHaveBeenCalled();
+    setDiscoveryViewerFromSession(null);
+  });
+
+  async function reply(text: string) {
+    if (!screen.queryByPlaceholderText('Send a reply…')) await fireEvent.press(await screen.findByRole('button', { name: 'Reply to this highlight' }));
+    await fireEvent.changeText(screen.getByPlaceholderText('Send a reply…'), text);
+    await fireEvent(screen.getByPlaceholderText('Send a reply…'), 'submitEditing');
+  }
+
+  it('a reply whose answer was lost is not called a failure, and stays in the field', async () => {
+    const onClose = jest.fn();
+    mockReply.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'network_unreachable', unconfirmed: true });
+    await render(<HighlightViewer visible highlights={[highlight()]} currentUserId={OTHER} onClose={onClose} />);
+    await reply('Where is this?');
+    await waitFor(() => expect(alertSpy.mock.calls.map((call) => call.slice(0, 2))).toEqual([['Not confirmed', 'We could not confirm it. Look in the chat before sending again.']]));
+    expect(screen.getByPlaceholderText('Send a reply…').props.value).toBe('Where is this?');
+    expect(onClose).not.toHaveBeenCalled();
+    mockReply.mockResolvedValueOnce({ ok: true, data: { threadId: 'chat' } });
+    await reply('Where is this?');
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(mockReply.mock.calls[1]).toEqual(mockReply.mock.calls[0]);
+    expect(mockReply.mock.calls[0]).toEqual([HID, 'Where is this?', expect.stringMatching(/^[A-Za-z0-9._:-]{8,64}$/)]);
   });
 
   it('a like that landed with an unreadable count keeps the count on screen', async () => {

@@ -165,7 +165,7 @@ import {
 } from '../../src/types/mapObjects.ts';
 import { canonicalUrl } from '../../src/constants/canonicalUrl.ts';
 import { rsvpEvent } from '../../src/services/events.ts';
-import { openDirectThread } from '../../src/services/messaging.ts';
+import { openDirectThread } from '../../src/services/messaging.ts'; import { chatNotOpened } from '../../src/features/telegraph/sharing/chatNotOpened.ts'; import { forThisAccount } from '../../src/services/forThisAccount.ts';
 import { followUser } from '../../src/services/follows.ts';
 import { blockUser } from '../../src/services/blocks.ts';
 import type { ModerationSubjectType } from '../../src/services/moderation.ts';
@@ -494,7 +494,7 @@ async function messageMapObject(obj: MapObject): Promise<void> {
   if (!userId) return;
   const res = await openDirectThread(userId);
   if (!res.ok || !res.data?.threadId) {
-    Alert.alert('Could not open conversation', 'Please try again.');
+    Alert.alert('Could not open conversation', chatNotOpened(res));
     return;
   }
   router.push(
@@ -541,12 +541,12 @@ function blockMapObject(obj: MapObject): void {
     {
       text: 'Block',
       style: 'destructive',
-      onPress: () => {
+      onPress: forThisAccount(() => {
         void (async () => {
           const res = await blockUser(userId);
           if (!res.ok) Alert.alert('Could not block', res.error ?? 'Please try again.');
         })();
-      },
+      }),
     },
   ]);
 }

@@ -103,6 +103,8 @@ jest.mock('../../src/hooks/useNavBarCollapse', () => ({ useNavBarScrollHandler: 
 jest.mock('../../src/hooks/useBottomInset', () => ({ usePlainBottomInset: () => 0 }));
 // NOTE: intentional stub — the members panel reads the API.
 jest.mock('../../src/components/circle/MyCircleMembersPanel', () => ({ MyCircleMembersPanel: () => null }));
+// NOTE: intentional stub — the joined circles are read from the API (circle.joinedCircleChat has them).
+jest.mock('../../src/components/circle/JoinedCirclesPanel', () => ({ JoinedCirclesPanel: () => null }));
 
 import CircleScreen from '../circle';
 import { BlockedIdsProvider } from '../../src/context/BlockedIdsContext';

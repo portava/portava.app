@@ -3,7 +3,7 @@
  * Shows totals, per-attendee status text, and manual override control.
  * Never shows map pins or GPS coordinates.
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react'; import { showAlert } from '../../lib/showAlert.ts';
 import {
   View, Text, Pressable, Modal, ScrollView, StyleSheet,
   ActivityIndicator, Alert,
@@ -65,7 +65,7 @@ function AttendeeRow({
               onOverridden(attendee.userId, newStatus);
               setOverrideOpen(false);
             } catch (e: any) {
-              Alert.alert('Error', e.message ?? 'Override failed');
+              showAlert('Error', e.message ?? 'Override failed');
             } finally {
               setSubmitting(false);
             }
@@ -134,7 +134,7 @@ export function HostAttendanceDashboard({ tripId, visible, onClose }: HostAttend
         setAttendees(result.attendees);
       }
     } catch (e: any) {
-      Alert.alert('Error', e.message ?? 'Could not load attendance');
+      showAlert('Error', e.message ?? 'Could not load attendance');
     } finally {
       setLoading(false);
     }

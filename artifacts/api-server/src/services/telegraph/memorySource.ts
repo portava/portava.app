@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { negotiateStoredMessageRows } from './platformReadDecorations.js';
 import { parseKindEnvelope } from './messageKinds.js';
-import { resolveShareProjections } from './shareables.js';
+import { resolveShareProjections } from './shareables.js'; import { withoutBlockedSeats } from '../../lib/circleSeat.js';
 
 /** Owner-only live reference. Publishing a Memory does not publish its private
  * chat source. Deleted/unsent, blocked, restricted and out-of-window sources
@@ -22,8 +22,8 @@ export async function readLiveMessageSource(sc: SupabaseClient, viewerId: string
   if (result.error) throw new Error('Message source unavailable');
   const msg = result.data;
   if (!msg || msg.deleted_at || msg.unsent_at || msg.ciphertext) return null;
-  const member = await sc.from('message_thread_members').select('left_at, visible_from_at, visible_from_sequence, visible_until_sequence')
-    .eq('thread_id', msg.thread_id).eq('user_id', viewerId).maybeSingle();
+  const member = await withoutBlockedSeats(sc, { threadId: msg.thread_id, userId: viewerId }, sc.from('message_thread_members').select('left_at, visible_from_at, visible_from_sequence, visible_until_sequence')
+    .eq('thread_id', msg.thread_id).eq('user_id', viewerId).maybeSingle());
   if (member.error) throw new Error('Message access unavailable');
   if (!member.data || member.data.left_at) return null;
   if (msg.sender_id !== viewerId && ((member.data.visible_from_at && msg.created_at < member.data.visible_from_at)

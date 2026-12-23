@@ -26,7 +26,7 @@ import {
 import { readPairExclusion, isExcluded } from "./exclusionSet.js";
 import { readFlagState } from "./featureFlags.js";
 import { membershipSelect, visibleFromOf, withinWindow } from "../services/groupChatHistoryBound.js";
-import { withinSequenceWindow } from "../services/telegraph/sequenceState.js";
+import { withinSequenceWindow } from "../services/telegraph/sequenceState.js"; import { withoutBlockedSeats } from "./circleSeat.js";
 
 export const MESSAGES_TABLE = "messages";
 export const THREAD_MEMBERS_TABLE = "message_thread_members";
@@ -42,12 +42,12 @@ export async function isActiveThreadMember(sc: any, threadId: string, userId: st
 ): Promise<MembershipResult> {
   if (!sc) return { ok: false, reason: "no_client" };
   try {
-    const { data, error } = await sc
+    const { data, error } = await withoutBlockedSeats<{ data: any; error: any }>(sc, { threadId, userId }, sc
       .from(THREAD_MEMBERS_TABLE)
       .select(membershipSelect(window?.sequence ? "user_id, left_at, visible_from_sequence, visible_until_sequence" : "user_id, left_at", !!window?.history))
       .eq("thread_id", threadId)
       .eq("user_id", userId)
-      .maybeSingle();
+      .maybeSingle());
     if (error) return { ok: false, reason: "error" };
     if (!data || data.user_id !== userId || data.left_at !== null) return { ok: true, member: false };
     if (!window) return { ok: true, member: true };

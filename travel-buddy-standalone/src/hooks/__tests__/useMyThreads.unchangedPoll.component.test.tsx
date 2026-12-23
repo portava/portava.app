@@ -79,3 +79,24 @@ it('never presents or saves a previous viewer’s inbox after an account switch'
   await rerender(undefined);
   expect(result.current.data).toEqual([]);
 });
+
+it('a list the server names as degraded says so, and does not replace the offline list', async () => {
+  const whole = [...T1, { id: 'circle-chat' }];
+  answer = whole;
+  const { result } = await renderHook(() => useMyThreads());
+  await act(async () => {});
+  expect(result.current.incomplete).toBe(false);
+  const saves = mockSave.mock.calls.length;
+  const poll = async () => { await act(async () => { jest.advanceTimersByTime(7_000); }); await act(async () => {}); };
+
+  mockGetMyThreads.mockResolvedValueOnce({ ok: true, data: { threads: T1, degraded: ['circle_chats'] } } as never);
+  await poll();
+  expect(result.current.data).toEqual(T1);
+  expect(result.current.incomplete).toBe(true);
+  expect(mockSave).toHaveBeenCalledTimes(saves);
+
+  answer = T1; // the same conversations, and now it is known that there are no others
+  await poll();
+  expect(result.current.incomplete).toBe(false);
+  expect(mockSave).toHaveBeenLastCalledWith(T1);
+});

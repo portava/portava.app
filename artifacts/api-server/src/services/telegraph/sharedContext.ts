@@ -45,7 +45,7 @@
  * that `admitCandidate` re-checks. That is §3.1's last bullet: a past trip the
  * viewer was removed from does not survive in the historical view.
  */
-import type { SupabaseClient } from "@supabase/supabase-js"; import { readMeetupTripPeople } from "../../lib/meetupTripAccess.js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { circleMeetupsClosedTo, readMeetupTripPeople } from "../../lib/meetupTripAccess.js";
 import { createEventAttendanceReader, readEventCancellation, type EventAttendeeIdentity } from "./eventAttendance.js"; import { actionsWhileLive } from "./actionLiveness.js";
 import {
   type SharedRelationship,
@@ -435,19 +435,19 @@ export async function resolveSharedMeetups(
 
   const { data: meetups, error: mErr } = await client
     .from("meetups")
-    .select("id, creator_id, title, starts_at, ends_at, status, updated_at, trip_id")
+    .select("id, creator_id, title, starts_at, ends_at, status, updated_at, trip_id, circle_owner_id")
     .in("id", ids);
   if (mErr) {
     problems.push({ resolver: "meetups", message: mErr.message ?? "meetups read failed" });
     return { candidates: [], problems };
   }
-  const candidates: SharedContextCandidate[] = []; const people = await readMeetupTripPeople(client, ((meetups ?? []) as Row[]).map((m) => m.trip_id as string | null), participantIds); if (!people.readable) return { candidates, problems: [...problems, { resolver: "meetups", message: "trip membership read failed" }] };
+  const candidates: SharedContextCandidate[] = []; const people = await readMeetupTripPeople(client, ((meetups ?? []) as Row[]).map((m) => m.trip_id as string | null), participantIds); if (!people.readable) return { candidates, problems: [...problems, { resolver: "meetups", message: "trip membership read failed" }] }; const closed = await circleMeetupsClosedTo(client, ((meetups ?? []) as Row[]).flatMap((m) => participantIds.map((u) => [m, u] as const))); if (!closed) return { candidates, problems: [...problems, { resolver: "meetups", message: "blocks read failed" }] };
   for (const m of (meetups ?? []) as Row[]) {
     const attending = new Set([...(byMeetup.get(m.id as string) ?? []), ...(m.status === "cancelled" ? (invitedUntilCancelled.get(m.id as string) ?? []) : [])]); // T132/T263: an invitee whose pending invite the cancel route rewrote is still told
     // The creator is a participant even without an invite row of their own.
     if (typeof m.creator_id === "string" && participantIds.includes(m.creator_id)) {
       attending.add(m.creator_id);
-    } for (const u of attending) if (!people.admits(m.trip_id as string | null, u)) attending.delete(u); // a trip's meetup is shared only with those still on the trip
+    } for (const u of attending) if (!people.admits(m.trip_id as string | null, u) || closed(m, u)) attending.delete(u); // a trip's meetup is shared only with those still on the trip
     const counterpartIds = [...attending].filter((u) => u !== viewerId);
     const viewerOnIt = attending.has(viewerId);
     candidates.push({

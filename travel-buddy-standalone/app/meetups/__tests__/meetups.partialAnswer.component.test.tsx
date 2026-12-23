@@ -83,9 +83,14 @@ jest.mock('../../../src/context/SessionContext', () => ({
 // NOTE: exhaustive for this screen — each case sets what each half answers.
 jest.mock('../../../src/services/meetups', () => ({ getMyMeetups: jest.fn() }));
 
-// ── Trips service ─────────────────────────────────────────────────────────────
-// NOTE: exhaustive for this screen — it asks the trips for their time zones only.
-jest.mock('../../../src/services/trips.ts', () => ({ listMyTrips: jest.fn() }));
+// ── Trips ─────────────────────────────────────────────────────────────────────
+const mockTrip = jest.fn();
+const mockStructure = jest.fn();
+// The real reading of a trip's zones, given its two requests here: the module loads them with import(), which Jest cannot run.
+jest.mock('../../../src/services/calendar.ts', () => {
+  const real = jest.requireActual('../../../src/services/calendar.ts');
+  return { ...real, readTripZones: (id: string) => real.readTripZones(id, async () => ({ getTrip: mockTrip, fetchTripStructure: mockStructure })) };
+});
 
 // ── usePosts constant ─────────────────────────────────────────────────────────
 // NOTE: intentional stub — only the FEED_FOCUS_TTL_MS constant is consumed.
@@ -108,10 +113,8 @@ jest.mock('../../../src/components/RsvpBar', () => ({
 
 import MeetupsScreen from '../index.tsx';
 import { getMyMeetups } from '../../../src/services/meetups';
-import { listMyTrips } from '../../../src/services/trips.ts';
 
 const mockGet = getMyMeetups as jest.Mock;
-const mockTrips = listMyTrips as jest.Mock;
 const REFUSED = { ok: false, data: null, message: 'We could not load your meetups right now' };
 const rows = (...ids: string[]) => ({
   ok: true,
@@ -126,7 +129,7 @@ function answers(upcoming: unknown, past: unknown) {
 const press = async (el: any) => { await act(async () => { fireEvent.press(el); }); };
 async function open() { await render(<MeetupsScreen />); await act(async () => {}); }
 
-afterEach(async () => { await cleanup(); jest.clearAllMocks(); mockTrips.mockReset(); });
+afterEach(async () => { await cleanup(); jest.clearAllMocks(); mockTrip.mockReset(); mockStructure.mockReset(); });
 
 describe('Meetups list — one of the two answers is refused', () => {
   it.each([
@@ -254,46 +257,133 @@ describe('Meetups list — the hour is the one the people chose', () => {
       (answer.data.meetups[0] as any).tripId = 't1';
       return answer;
     };
-    const sectionAt = async (now: string) => {
+    const sectionAt = async (now: string, answer: unknown = dinner()) => {
       clockAt(now);
       try {
-        answers(dinner(), rows());
+        answers(answer, rows());
         await open();
         return screen.getByText(/^(Upcoming|Past)$/).props.children;
       } finally { await cleanup(); jest.useRealTimers(); }
     };
+    const stage = (timezone: string, startsAt: string | null = null, endsAt: string | null = null) => ({ timezone, startsAt, endsAt });
+    const trip = (timezone: string | null, ...stages: unknown[]) => {
+      mockTrip.mockResolvedValue({ id: 't1', timezone });
+      mockStructure.mockResolvedValue({ state: 'ok', structure: { stages } });
+    };
 
     it("is past once its hour has come there, not on this phone's clock", async () => {
-      mockTrips.mockResolvedValue([{ id: 't1', timezone: 'Asia/Ho_Chi_Minh' }]);
+      trip('Asia/Ho_Chi_Minh');
       expect(await sectionAt('2031-05-10T11:59:00Z')).toBe('Upcoming');
       expect(await sectionAt('2031-05-10T12:01:00Z')).toBe('Past');
     });
 
-    it.each([
-      ['has no zone', () => Promise.resolve([{ id: 't1', timezone: null }])],
-      ['cannot be read', () => Promise.reject(new Error('offline'))],
-    ])("the trip %s: this phone's clock decides", async (_what, answer) => {
-      mockTrips.mockImplementation(answer);
-      expect(await sectionAt('2031-05-10T12:01:00Z')).toBe('Upcoming');
+    // CB147: 19:00 in Los Angeles is 02:00Z the next day; in Tokyo it is 10:00Z.
+    it('is where the stage of that day is, not where the trip has its zone', async () => {
+      trip('Asia/Tokyo', stage('Asia/Tokyo', '2031-05-01T00:00:00Z', '2031-05-08T00:00:00Z'),
+        stage('America/Los_Angeles', '2031-05-08T12:00:00Z', '2031-05-20T00:00:00Z'));
+      expect(await sectionAt('2031-05-10T18:00:00Z')).toBe('Upcoming');
+      expect(await sectionAt('2031-05-11T01:59:00Z')).toBe('Upcoming');
       expect(await sectionAt('2031-05-11T02:01:00Z')).toBe('Past');
     });
 
+    // 19:00 comes last where the clocks are twelve hours behind UTC: at 07:00Z the next day.
+    it.each([
+      ['has no zone', () => trip(null)],
+      ['has two stages at that hour', () => trip('Asia/Tokyo', stage('Asia/Tokyo', '2031-05-01T00:00:00Z', '2031-05-11T00:00:00Z'), stage('America/Los_Angeles', '2031-05-10T00:00:00Z', '2031-05-20T00:00:00Z'))],
+      ['has stages that cannot be read', () => { trip('Asia/Tokyo'); mockStructure.mockResolvedValue({ state: 'unavailable' }); }],
+      ['cannot be read', () => { mockTrip.mockRejectedValue(new Error('offline')); mockStructure.mockRejectedValue(new Error('offline')); }],
+    ])('the trip %s: past only when the hour has gone by everywhere', async (_what, set) => {
+      set();
+      expect(await sectionAt('2031-05-10T12:01:00Z')).toBe('Upcoming');
+      expect(await sectionAt('2031-05-11T06:59:00Z')).toBe('Upcoming');
+      expect(await sectionAt('2031-05-11T07:01:00Z')).toBe('Past');
+    });
+
+    it("a meetup without a trip: this phone's clock decides", async () => {
+      const alone = () => list({ Dinner: '2031-05-10T19:00:00+00:00' });
+      const day = () => { const answer = rows('Beach'); (answer.data.meetups[0] as any).approximateDate = '2031-05-10'; return answer; };
+      const at = (local: Date, minutes: number) => new Date(local.getTime() + minutes * 60_000).toISOString();
+      const [seven, midnight] = [new Date(2031, 4, 10, 19), new Date(2031, 4, 11)];
+      expect(await sectionAt(at(seven, -1), alone())).toBe('Upcoming');
+      expect(await sectionAt(at(seven, 1), alone())).toBe('Past');
+      expect(await sectionAt(at(midnight, -1), day())).toBe('Upcoming');
+      expect(await sectionAt(at(midnight, 1), day())).toBe('Past');
+      expect(mockTrip).not.toHaveBeenCalled();
+    });
+
     it('a day without an hour ends with that day there', async () => {
-      const day = rows('Beach');
-      Object.assign(day.data.meetups[0], { approximateDate: '2031-05-10', tripId: 't1' });
-      mockTrips.mockResolvedValue([{ id: 't1', timezone: 'Asia/Ho_Chi_Minh' }]);
-      clockAt('2031-05-10T18:00:00Z');
+      const day = () => {
+        const answer = rows('Beach');
+        Object.assign(answer.data.meetups[0], { approximateDate: '2031-05-10', tripId: 't1' });
+        return answer;
+      };
+      trip('Asia/Ho_Chi_Minh');
+      expect(await sectionAt('2031-05-10T16:59:00Z', day())).toBe('Upcoming');
+      expect(await sectionAt('2031-05-10T18:00:00Z', day())).toBe('Past');
+      // The trip flies east at noon: the morning is in Los Angeles, the evening in Tokyo. Which one is meant is not known.
+      trip('Asia/Tokyo', stage('America/Los_Angeles', '2031-05-01T00:00:00Z', '2031-05-10T10:00:00Z'), stage('Asia/Tokyo', '2031-05-10T12:00:00Z', '2031-05-20T00:00:00Z'));
+      expect(await sectionAt('2031-05-10T18:00:00Z', day())).toBe('Upcoming');
+      expect(await sectionAt('2031-05-11T12:01:00Z', day())).toBe('Past');
+    });
+
+    it('the list is there before the trip has answered, and moves the row when it does', async () => {
+      let finish!: (v: unknown) => void;
+      mockTrip.mockResolvedValue({ id: 't1', timezone: 'Asia/Ho_Chi_Minh' });
+      mockStructure.mockReturnValue(new Promise((r) => { finish = r; }));
+      clockAt('2031-05-10T12:01:00Z');
       try {
-        answers(day, rows());
+        answers(dinner(), rows());
         await open();
+        expect(screen.getByText('Dinner')).toBeTruthy();
+        expect(screen.getByText('Upcoming')).toBeTruthy();
+        await act(async () => { finish({ state: 'ok', structure: { stages: [] } }); });
         expect(screen.getByText('Past')).toBeTruthy();
       } finally { await cleanup(); jest.useRealTimers(); }
     });
 
+    it.each([
+      ['its stages', () => mockStructure.mockResolvedValue({ state: 'unavailable' })],
+      ['the trip itself', () => mockTrip.mockRejectedValue(new Error('offline'))],
+    ])('a refresh that cannot read %s keeps the zone that was known', async (_what, fail) => {
+      trip('Asia/Ho_Chi_Minh');
+      clockAt('2031-05-10T12:01:00Z');
+      try {
+        answers(dinner(), rows());
+        await open();
+        expect(screen.getByText('Past')).toBeTruthy();
+        fail();
+        await press(screen.getByText('Create'));
+        await press(screen.getByText('finish creating'));
+        expect(mockStructure).toHaveBeenCalledTimes(2);
+        expect(screen.getByText('Past')).toBeTruthy();
+      } finally { await cleanup(); jest.useRealTimers(); }
+    });
+
+    it('a trip is asked once, however many rows it has, and only when a zone can change the answer', async () => {
+      trip('Asia/Ho_Chi_Minh');
+      const many = list({
+        Breakfast: '2031-05-10T08:00:00+00:00', Dinner: '2031-05-10T19:00:00+00:00', Swim: '2031-05-10T20:00:00+00:00',
+        'Next week': '2031-05-17T19:00:00+00:00', 'Last week': '2031-05-03T19:00:00+00:00', 'Called off': '2031-05-10T19:00:00+00:00',
+      });
+      const tripOf: Record<string, string> = { 'Next week': 't2', 'Last week': 't3', 'Called off': 't4' };
+      many.data.meetups.forEach((m: any) => { m.tripId = tripOf[m.id] ?? 't1'; });
+      many.data.meetups[5].status = 'cancelled';
+      clockAt('2031-05-10T12:01:00Z');
+      try {
+        answers(many, rows());
+        await open();
+        expect(mockTrip.mock.calls).toEqual([['t1']]);
+        expect(mockStructure.mock.calls).toEqual([['t1']]);
+        const order = screen.getAllByText(/^(Upcoming|Past|Breakfast|Dinner|Swim|Next week|Last week|Called off)$/).map((n) => n.props.children);
+        expect(order).toEqual(['Upcoming', 'Swim', 'Next week', 'Past', 'Breakfast', 'Dinner', 'Last week', 'Called off']);
+      } finally { await cleanup(); jest.useRealTimers(); }
+    });
+
     it('no trip in the list: the trips are not asked', async () => {
-      answers(list({ Dinner: '2031-05-10T19:00:00+00:00' }), rows());
-      await open();
-      expect(mockTrips).not.toHaveBeenCalled();
+      const here = new Date(2031, 4, 10, 19).getTime() < Date.parse('2031-05-10T12:01:00Z') ? 'Past' : 'Upcoming';
+      expect(await sectionAt('2031-05-10T12:01:00Z', list({ Dinner: '2031-05-10T19:00:00+00:00' }))).toBe(here);
+      expect(mockTrip).not.toHaveBeenCalled();
+      expect(mockStructure).not.toHaveBeenCalled();
     });
   });
 });

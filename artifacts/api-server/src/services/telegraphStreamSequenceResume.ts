@@ -28,7 +28,7 @@
  */
 import { historyBoundEnabled, visibleFromOf, withinWindow } from "./groupChatHistoryBound.js";
 import { dropBlockedSenders, resumeSummary } from "./telegraphReliability.js";
-import { parseSequenceCursor } from "./telegraphMessageKernel.js";
+import { parseSequenceCursor } from "./telegraphMessageKernel.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js";
 
 export const SEQUENCE_CURSOR_HEADER = "x-telegraph-sequence-cursors";
 export const MAX_SEQUENCE_CURSORS = 50;
@@ -72,10 +72,10 @@ export async function readSequenceResume(sc: any, userId: string, cursors: Reado
   const rosterQuery = boundOn
     ? sc.from("message_thread_members").select("thread_id, visible_from_at")
     : sc.from("message_thread_members").select("thread_id, trip_return_from_at");
-  const { data: memberRows, error: memberErr } = await rosterQuery
+  const { data: memberRows, error: memberErr, leftOut } = await withoutBlockedSeats<{ data: any; error: any }>(sc, { userId, partly: true }, rosterQuery
     .eq("user_id", userId)
     .is("left_at", null)
-    .in("thread_id", named);
+    .in("thread_id", named));
   if (memberErr) return { ok: false, reason: "read_failed" };
 
   const frames: SequenceFrameRow[] = [];
@@ -104,6 +104,8 @@ export async function readSequenceResume(sc: any, userId: string, cursors: Reado
       withinWindow(r.created_at, visibleFrom, { senderId: r.sender_id, viewerId: userId }) && r.sender_id !== userId);
     frames.push(...windowed);
   }
+  // A circle's chat whose blocks cannot be read answers like a thread the budget did not reach: its own cursor, unmoved.
+  for (const tid of (leftOut ?? []).map((id) => id.toLowerCase())) if (cursors.has(tid)) threads[tid] = { nextSequence: cursors.get(tid)!, hasMore: true };
   const kept = await dropBlockedSenders(sc, userId, frames);
   if (!kept.ok) return { ok: false, reason: "blocks_unreadable" };
   return { ok: true, frames: kept.rows, threads };

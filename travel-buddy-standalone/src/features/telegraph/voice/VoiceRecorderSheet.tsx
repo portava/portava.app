@@ -46,7 +46,7 @@ import {
   meteringToAmplitude,
   recordingShouldStop,
 } from './voicePolicy.ts';
-import { uploadVoiceRecording, sendVoiceMessage } from './voiceApi.ts';
+import { uploadVoiceRecording, sendVoiceMessage } from './voiceApi.ts'; import { keptBack } from '../sharing/sendSharedCard.ts';
 import { applyPlaybackAudioMode } from '../../../services/audio/playbackAudioMode.ts';
 
 /** The slice of `expo-av`'s `Audio.Recording` this sheet uses. */
@@ -119,6 +119,8 @@ export interface VoiceRecorderSheetProps {
   /** Called after the message is written, so the thread can reload. */
   onSent?: () => void;
   replyToId?: string | null;
+  /** What the open chat was told; when it does not know, the server is asked before the recording leaves the phone. */
+  encrypted?: boolean | null;
   /** Test seams. Production passes none of these. */
   createRecorder?: RecorderFactory;
   upload?: typeof uploadVoiceRecording;
@@ -131,6 +133,7 @@ export function VoiceRecorderSheet({
   onClose,
   onSent,
   replyToId = null,
+  encrypted = null,
   createRecorder,
   upload = uploadVoiceRecording,
   send = sendVoiceMessage,
@@ -242,6 +245,12 @@ export function VoiceRecorderSheet({
     }
     setPhase('sending');
     setError(null);
+    const kept = await keptBack(threadId, encrypted);
+    if (kept) {
+      setError('message' in kept ? kept.message : null);
+      setPhase('review');
+      return;
+    }
 
     const uploaded = await upload(localUri, 'audio/mp4');
     if (!uploaded.ok) {
@@ -268,7 +277,7 @@ export function VoiceRecorderSheet({
     }
     onSent?.();
     onClose();
-  }, [localUri, upload, send, threadId, replyToId, onSent, onClose]);
+  }, [localUri, upload, send, threadId, replyToId, encrypted, onSent, onClose]);
 
   if (!visible) return null;
 

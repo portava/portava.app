@@ -42,6 +42,7 @@ jest.mock('../../../src/hooks/usePublicPassport', () => ({
   usePublicPassport: jest.fn(),
 }));
 
+const mockFriend = { status: 'none', remove: jest.fn(async () => ({ ok: true })) };
 const mockGetProfileByHandle = jest.fn();
 const mockGetPublicShowcase  = jest.fn();
 
@@ -124,14 +125,14 @@ jest.mock('../../../src/hooks/useFollow', () => ({
 // NOTE: intentionally exhaustive — calls Supabase for friend status.
 jest.mock('../../../src/hooks/useFriends', () => ({
   useFriendStatus: () => ({
-    status: 'none', loading: false,
-    send: jest.fn(), accept: jest.fn(), decline: jest.fn(), cancel: jest.fn(), remove: jest.fn(),
+    status: mockFriend.status, loading: false,
+    send: jest.fn(), accept: jest.fn(), decline: jest.fn(), cancel: jest.fn(), remove: mockFriend.remove,
   }),
 }));
 
 // NOTE: intentionally exhaustive — calls Supabase for message permission.
 jest.mock('../../../src/hooks/useMessaging', () => ({
-  useMessagePermission: () => ({ verdict: 'allowed', loading: false }),
+  useMessagePermission: () => ({ verdict: 'allowed', loading: false, isCurrent: () => true }),
 }));
 
 // NOTE: intentionally exhaustive — accesses native scroll state.
@@ -175,6 +176,7 @@ jest.mock('../../../src/components/TenKStampsBadge', () => ({ TenKStampsBadge: N
 jest.mock('../../../src/components/privacy/PrivateProfileWall', () => ({ PrivateProfileWall: Null }));
 
 import PublicPassportScreen from '../[username].tsx';
+import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 const { usePublicPassport } = jest.requireMock('../../../src/hooks/usePublicPassport.ts');
 const mockUsePublicPassport  = usePublicPassport as jest.Mock;
 
@@ -309,4 +311,63 @@ it('a block acknowledged under another screen exits only when the profile is in 
   mockNav.stack.pop();
   await setFocused(true);
   expect(mockNav.stack).toEqual(['/wall', '/search']);
+});
+
+it('a chat that could not be opened is explained in the words of the app, not of the server', async () => {
+  mockNav.stack = [HERE];
+  const { openDirectThread } = jest.requireMock('../../../src/services/messaging');
+  openDirectThread.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'forbidden', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
+  mockUsePublicPassport.mockReturnValue(hookState(profile({})));
+  await render(<PublicPassportScreen />);
+  await fireEvent.press(await screen.findByText('Message'));
+  expect(alertSpy).toHaveBeenCalledWith("Couldn't start conversation", 'This person takes a message request before a new chat, so nothing was sent. You can send one from their profile. If you already have a chat with them, use that one.');
+});
+
+describe('a question that is still open when somebody else has signed in', () => {
+  const { getMuteStatus, unmuteUser } = jest.requireMock('../../../src/services/mutes');
+  beforeEach(() => { mockNav.stack = [HERE]; mockUsePublicPassport.mockReturnValue(hookState(profile({}))); setDiscoveryViewerFromSession('me'); });
+  afterEach(() => { mockFriend.status = 'none'; getMuteStatus.mockResolvedValue({ ok: true, data: { muted: false } }); setDiscoveryViewerFromSession(null); });
+
+  const QUESTIONS = [
+    ['Block', async () => {
+      await fireEvent.press(await screen.findByRole('button', { name: 'More options' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Block user' }));
+    }, block],
+    ['Unfriend', async () => { await fireEvent.press((await screen.findAllByText('Friends')).at(-1)!); }, mockFriend.remove],
+    ['Unmute', async () => { await fireEvent.press(await screen.findByText(/^Muted/)); }, unmuteUser],
+  ] as const;
+  async function ask(button: string, open: () => Promise<void>) {
+    mockFriend.status = button === 'Unfriend' ? 'friends' : 'none';
+    getMuteStatus.mockResolvedValue({ ok: true, data: { muted: button === 'Unmute' } });
+    await render(<PublicPassportScreen />);
+    await open();
+    const buttons = alertSpy.mock.calls[0]![2] as Array<{ text: string; onPress?: () => unknown }>;
+    return () => act(async () => { await buttons.find((b) => b.text === button)!.onPress!(); });
+  }
+
+  it.each(QUESTIONS)('%s changes nothing', async (button, open, request) => {
+    block.mockResolvedValue({ ok: true });
+    const press = await ask(button, open);
+    setDiscoveryViewerFromSession('other');
+    await press();
+    expect(request).not.toHaveBeenCalled();
+    expect(mockNav.stack).toEqual([HERE]);
+  });
+
+  it.each(QUESTIONS)('CONTROL: %s from the account that was asked is sent', async (button, open, request) => {
+    block.mockResolvedValue({ ok: true });
+    await (await ask(button, open))();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('the menu offers Unmute for a muted person, as the server answers it', async () => {
+  const { getMuteStatus } = jest.requireMock('../../../src/services/mutes');
+  mockNav.stack = [HERE];
+  mockUsePublicPassport.mockReturnValue(hookState(profile({})));
+  getMuteStatus.mockResolvedValue({ ok: true, data: { userId: 'user-pub-1', muted: true, muteTypes: ['all'] } });
+  await render(<PublicPassportScreen />);
+  await fireEvent.press(await screen.findByRole('button', { name: 'More options' }));
+  expect(await screen.findByText('Unmute')).toBeTruthy();
+  getMuteStatus.mockResolvedValue({ ok: true, data: { muted: false } });
 });

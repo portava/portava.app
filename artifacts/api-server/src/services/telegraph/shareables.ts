@@ -51,7 +51,7 @@ import { canReadMemory } from "../memory/memoryReadPolicy.js"; import { readMemo
 import { sequenceStateEnabled, applySequenceWindow, withinSequenceWindow } from "./sequenceState.js";
 import { applyHistoryWindow, historyBoundEnabled, visibleFromOf } from "../groupChatHistoryBound.js";
 import { decideHighlightViewAccess } from "../../routes/highlights.js";
-import { checkEventEligibility } from "../../routes/events.js"; import { readEventViewAccess } from "../../lib/eventViewAccess.js";
+import { checkEventEligibility } from "../../routes/events.js"; import { readEventViewAccess } from "../../lib/eventViewAccess.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
 import { isFlagEnabled } from "../../lib/featureFlags.js"; import { storageImageOrNull } from "./messageTreeImages.js"; // census-telegraph T446 (B58 TM-1): on this line so no cited line moves
 import { absenceDisclosure } from "../../lib/privacy/absenceDisclosure.js"; import { actionsWhileLive } from "./actionLiveness.js"; // census-telegraph T320/T411; on this line so no cited line moves
 import { nameVisibilitySet, presentedName, resolveHandle } from "../../lib/publicIdentity.js"; import { readPairDirections } from "../../lib/exclusionSet.js"; // census-telegraph T220; on this line so no cited line moves
@@ -489,7 +489,7 @@ const loadMeetup: Loader = async (client, id, viewerId) => {
   if (error) return { state: UNAVAILABLE("unknown"), projection: null };
   if (!data) return { state: UNAVAILABLE("not_found"), projection: null };
   const r = data as Row;
-  if (r.status === "cancelled") return { state: UNAVAILABLE("deleted"), projection: null };
+  // A cancelled one is not 'deleted': whoever may open it reads that it was called off. It is not sent on any more (maySendOn).
   // The viewer's own seat on the trip decides first, then what opens the meetup to
   // them: having created it, managing it now that its creator is gone, an invite,
   // or its visibility. Every one of these reads folds with those of the page's other
@@ -508,7 +508,7 @@ const loadMeetup: Loader = async (client, id, viewerId) => {
       "MEETUP",
       id,
       (r.title as string) ?? "Meetup",
-      [r.location_name, r.starts_at].filter(Boolean).join(" · ") || null,
+      [r.status === "cancelled" ? "Cancelled" : null, r.location_name, r.starts_at].filter(Boolean).join(" · ") || null,
       null,
       (r.updated_at as string) ?? null,
     ),
@@ -1178,11 +1178,11 @@ async function ownerSharedIntoThread(
       ? "thread_id, user_id, visible_from_at, visible_from_sequence, visible_until_sequence"
       : "thread_id, user_id, trip_return_from_at, visible_from_sequence, visible_until_sequence")
     : members.select(boundOn ? "thread_id, user_id, visible_from_at" : "thread_id, user_id, trip_return_from_at");
-  const { data: membership, error: mErr } = await member
+  const { data: membership, error: mErr } = await withoutBlockedSeats(client, { threadId: conversationId, userId: viewerId }, member
     .eq("thread_id", conversationId)
     .eq("user_id", viewerId)
     .is("left_at", null)
-    .maybeSingle();
+    .maybeSingle());
   if (mErr) return "unreadable";
   if (!membership) return "not_shared";
   const visibleFrom = visibleFromOf(membership, boundOn);
@@ -1658,4 +1658,13 @@ export function parsePortavaObjectRow(row: { body?: unknown; content_ref?: unkno
   if (row.content_ref == null) return body;
   const ref = decodeObjectReference(row.content_ref);
   return body && ref && ref.objectType === body.objectType && ref.objectId === body.objectId ? body : null;
+}
+
+/**
+ * May this object still be sent to somebody: shared, forwarded, or carried into a
+ * new group? What the viewer cannot open, never. A cancelled meetup stays readable
+ * where it was shared, but is not offered to anybody new.
+ */
+export function maySendOn(objectType: TelegraphObjectType, state: TelegraphObjectState): boolean {
+  return state.available && !((objectType === "MEETUP" || objectType === "PLAN") && state.status === "cancelled");
 }

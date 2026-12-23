@@ -28,6 +28,9 @@ const originalFetch = global.fetch;
 let answers: (() => unknown)[];
 let bodies: Record<string, unknown>[];
 let alert: jest.SpyInstance;
+/** What the server says about the chat's encryption; null: it does not answer. */
+let encrypted: boolean | null;
+let asked: number;
 /** Of the chat that is open. */
 let attempts: ShareAttempts;
 
@@ -35,8 +38,13 @@ beforeEach(() => {
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   mockToken = observedOwnerAccessToken('me', 's');
   setDiscoveryViewerFromSession('me'); seedObservedOwnerSession('me', 's');
-  answers = []; bodies = []; attempts = newShareAttempts();
+  answers = []; bodies = []; attempts = newShareAttempts(); encrypted = false; asked = 0;
   global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+    if (url === 'https://api.test/api/threads/chat/capabilities') {
+      asked += 1;
+      if (encrypted === null) return lost();
+      return answer(200, { capabilities: {}, conversation: { memberCount: 2, isE2ee: encrypted, degraded: false } })();
+    }
     expect(url).toBe('https://api.test/api/threads/chat/share');
     bodies.push(JSON.parse(String(init.body)));
     return answers.shift()!();
@@ -120,4 +128,57 @@ it.each([
   answers = [result];
   await share();
   expect(said()).toEqual([words]);
+});
+
+it.each([
+  [true, ["Couldn't share", "This chat is encrypted, and this can't be shared there yet. Nothing was sent."]],
+  [null, ['Could not send', 'We could not check whether this chat is encrypted, so nothing was sent. Please try again.']],
+] as const)('asks first whether the chat is encrypted (%s), and tells the server nothing of the event', async (state, words) => {
+  encrypted = state;
+  await share();
+  expect(asked).toBe(1);
+  expect(bodies).toEqual([]);
+  expect(said()).toEqual([words]);
+  encrypted = false; answers = [stored];
+  await share();
+  expect(bodies).toHaveLength(1);
+});
+
+it('a chat that the server refuses as encrypted gets the same words, not the ones of the server', async () => {
+  answers = [answer(422, { error: 'e2ee_thread', message: 'This conversation is end-to-end encrypted; structured messages cannot be sent into it yet' })];
+  await share();
+  expect(said()).toEqual([["Couldn't share", "This chat is encrypted, and this can't be shared there yet. Nothing was sent."]]);
+});
+
+const other = () => { setDiscoveryViewerFromSession('other'); seedObservedOwnerSession('other', 't'); mockToken = observedOwnerAccessToken('other', 't'); };
+
+it('a question that somebody else answers after signing in sends nothing', async () => {
+  answers = [stored];
+  const yes = tap();
+  other();
+  yes();
+  await settle();
+  expect(asked).toBe(0);
+  expect(bodies).toEqual([]);
+  expect(said()).toEqual([]);
+});
+
+it('nor is it sent in the name of somebody who signs in while the chat is being checked', async () => {
+  answers = [stored];
+  tap()();
+  other();
+  await settle();
+  expect(asked).toBe(1);
+  expect(bodies).toEqual([]);
+  expect(said()).toEqual([]);
+});
+
+it('a share that was unsent meanwhile is not called shared, and the next one is a new message', async () => {
+  answers = [lost, answer(200, { id: 'm1', deleted: true, idempotentReplay: true }), stored];
+  await share(); await share();
+  expect(said()).toEqual([LOOK, ['Not shared', 'This was shared here before and then removed from the chat, so nothing was sent now. To send it as a new message, share it again.']]);
+  await share();
+  expect(said()).toHaveLength(2);
+  expect(bodies[1]!.clientId).toBe(bodies[0]!.clientId);
+  expect(bodies[2]!.clientId).not.toBe(bodies[0]!.clientId);
 });

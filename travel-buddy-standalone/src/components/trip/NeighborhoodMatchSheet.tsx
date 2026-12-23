@@ -15,9 +15,9 @@ import {
   StyleSheet,
   ActivityIndicator,
   TextInput,
-  Alert,
   Platform,
 } from 'react-native';
+import { showAlert } from '../../lib/showAlert.ts';
 import Slider from '@react-native-community/slider';
 import { X, MapPin, Star, AlertTriangle, Check, Map, List, Maximize2 } from 'lucide-react-native';
 import { LocationCheckMapPicker } from './LocationCheckMapPicker';
@@ -240,7 +240,7 @@ export function LocationCheckSheet({
     const latNum = parseFloat(lat);
     const lngNum = parseFloat(lng);
     if (isNaN(latNum) || isNaN(lngNum)) {
-      Alert.alert('Invalid coordinates', 'Enter valid latitude and longitude numbers.');
+      showAlert('Invalid coordinates', 'Enter valid latitude and longitude numbers.');
       return;
     }
     setLoading(true);
@@ -253,7 +253,7 @@ export function LocationCheckSheet({
     if (result) {
       setVerdict(result as unknown as LocationVerdict);
     } else {
-      Alert.alert('Check failed', 'Could not verify this location. Try again.');
+      showAlert('Check failed', 'Could not verify this location. Try again.');
     }
   }
 

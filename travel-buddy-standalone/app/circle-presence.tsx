@@ -17,8 +17,8 @@ import {
   ActivityIndicator,
   Pressable,
   RefreshControl,
-  Alert,
 } from 'react-native';
+import { showAlert } from '../src/lib/showAlert.ts';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { Settings, Radio, Users, Pause, WifiOff, AlertCircle, MapPin } from 'lucide-react-native';
 
@@ -202,7 +202,7 @@ export default function CirclePresenceScreen() {
       if (screenState === 'sharing_off') {
         router.push('/profile/edit/location' as any);
       } else if (!contextId) {
-        Alert.alert('Unavailable', "This circle's settings can't be opened right now.");
+        showAlert('Unavailable', "This circle's settings can't be opened right now.");
       } else {
         router.push({
           pathname: '/circle-context-settings' as any,
@@ -211,7 +211,7 @@ export default function CirclePresenceScreen() {
       }
     } catch (err) {
       console.error('[circle-presence] goToSettings navigation failed', err);
-      Alert.alert('Something went wrong', 'Could not open settings. Please try again.');
+      showAlert('Something went wrong', 'Could not open settings. Please try again.');
     }
   }
 

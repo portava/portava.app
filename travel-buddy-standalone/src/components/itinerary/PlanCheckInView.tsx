@@ -3,9 +3,9 @@
  * Shows location label, check-in button, distance/nearby text, and arrival status.
  * Never displays exact GPS coordinates.
  */
-import React, { useState } from 'react';
+import React, { useState } from 'react'; import { showAlert } from '../../lib/showAlert.ts';
 import {
-  View, Text, Pressable, StyleSheet, ActivityIndicator, Alert,
+  View, Text, Pressable, StyleSheet, ActivityIndicator,
 } from 'react-native';
 import { MapPin, CheckCircle2, Clock, Navigation, Info } from 'lucide-react-native';
 import { getCurrentGps } from '../../services/location.ts';
@@ -51,7 +51,7 @@ export function PlanCheckInView({
     try {
       const gps = await getCurrentGps();
       if (!gps.granted || gps.lat == null || gps.lng == null) {
-        Alert.alert(
+        showAlert(
           'Location access needed',
           gps.error === 'permission_denied'
             ? 'Please allow location access so we can verify you are at the meetup.'
@@ -66,9 +66,9 @@ export function PlanCheckInView({
         const newStatus = result.status as AttendanceStatus;
         setLocalStatus(newStatus);
         onStatusChange?.(newStatus);
-        Alert.alert('Checked in!', result.message);
+        showAlert('Checked in!', result.message);
       } else {
-        Alert.alert(
+        showAlert(
           result.reason === 'outside_radius' ? 'Not close enough' :
           result.reason === 'window_not_open' ? 'Too early' :
           result.reason === 'window_closed'   ? 'Check-in closed' :
@@ -77,7 +77,7 @@ export function PlanCheckInView({
         );
       }
     } catch (e: any) {
-      Alert.alert('Error', e.message ?? 'Check-in failed');
+      showAlert('Error', e.message ?? 'Check-in failed');
     } finally {
       setLoading(false);
     }

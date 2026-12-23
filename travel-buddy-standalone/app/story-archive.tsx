@@ -39,7 +39,7 @@ import { ArrowLeft, Archive as ArchiveIcon, RotateCcw, Trash2, Undo2 } from 'luc
 import { color, radius, space, type as t } from '../src/theme/tokens.ts';
 import { DisplayMediaImage } from '../src/components/ui/DisplayMediaImage.tsx';
 import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse.ts';
-import { deleteStory } from '../src/services/stories.ts';
+import { deleteStory } from '../src/services/stories.ts'; import { forThisAccount } from '../src/services/forThisAccount.ts';
 import {
   getStoryArchive,
   getRecoverableStories,
@@ -121,14 +121,14 @@ export default function StoryArchiveScreen() {
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Post again',
-          onPress: async () => {
+          onPress: forThisAccount(async () => {
             setBusy(story.id);
             const res = await repostStory(story.id);
             setBusy(null);
             if (!res.ok) { Alert.alert('Could not post it again', res.message); return; }
             // It is live again, so it is no longer archive content.
             setRows((list) => list.filter((r) => r.id !== story.id));
-          },
+          }),
         },
       ],
     );

@@ -42,7 +42,7 @@ jest.mock('react-native', () => {
 });
 
 import { ComposerPlusMenu } from '../composer/ComposerPlusMenu.tsx';
-import { COMPOSER_ENTRIES, availableEntryCount, composerEntry } from '../composer/composerMenu.ts';
+import { COMPOSER_ENTRIES, ENCRYPTED_CHAT_REASON, availableEntryCount, composerEntriesFor, composerEntry } from '../composer/composerMenu.ts';
 
 describe('§6.1 — the menu is §6.1s eight, with honest availability', () => {
   it('names all EIGHT of §6.1, in the spec order, and says which cannot complete', () => {
@@ -142,6 +142,22 @@ describe('§6.1 — the menu is §6.1s eight, with honest availability', () => {
     await fireEvent.press(screen.getByTestId('telegraph-composer-entry-PORTAVA'));
     expect(onSelect).not.toHaveBeenCalled();
     expect(screen.getByTestId('telegraph-composer-reason-PORTAVA')).toBeTruthy();
+  });
+
+  it('in an encrypted chat nothing can be chosen, and every entry says why', async () => {
+    const onSelect = jest.fn();
+    const onTrip = jest.fn();
+    await render(<ComposerPlusMenu visible encrypted gifsAvailable onClose={() => {}} onSelect={onSelect} portavaTrips={{ available: true, onSelect: onTrip }} />);
+    for (const { id } of COMPOSER_ENTRIES) {
+      expect(screen.getByTestId(`telegraph-composer-reason-${id}`)).toHaveTextContent(ENCRYPTED_CHAT_REASON);
+      await fireEvent.press(screen.getByTestId(`telegraph-composer-entry-${id}`));
+    }
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onTrip).not.toHaveBeenCalled();
+  });
+
+  it('an entry that never works keeps its own reason in an encrypted chat', () => {
+    expect(composerEntriesFor({ deprioritizeEntertainment: false, encrypted: true }).find((e) => e.id === 'GIF')).toEqual(composerEntry('GIF'));
   });
 
   it('renders nothing when closed', async () => {

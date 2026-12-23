@@ -33,8 +33,8 @@ import {
   Text,
   Pressable,
   StyleSheet,
-  Alert,
 } from 'react-native';
+import { showAlert } from '../lib/showAlert.ts';
 import { router } from 'expo-router';
 import { Compass, MapPin, Bookmark, CalendarPlus, ExternalLink } from 'lucide-react-native';
 import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx'; import { messageTreeMediaOrNull } from '../features/telegraph/media/messageTreeMedia.ts';
@@ -199,8 +199,8 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
       objectType: projection.objectType,
       objectId: projection.objectId,
     });
-    if (r.ok) Alert.alert('Proposed', `You suggested meeting at ${projection.title}.`);
-    else Alert.alert('Could not propose', 'That suggestion did not reach the conversation. Please try again.');
+    if (r.ok) showAlert('Proposed', `You suggested meeting at ${projection.title}.`);
+    else showAlert('Could not propose', 'That suggestion did not reach the conversation. Please try again.');
   };
 
   // The three offered actions. Kept at the indentation they had inside the
@@ -231,7 +231,7 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
           <Pressable
             style={[card.actionBtn, mine && card.actionBtnMine]}
             testID="discovery-card-save" onPress={async () => {
-              const viaTelegraph = await saveDiscoveryCardViaTelegraph(payload.withheld ? { ...payload, title: shownTitle, category } : payload); if (viaTelegraph.kind === 'saved') { Alert.alert('Saved', viaTelegraph.message); return; } if (viaTelegraph.kind !== 'fallback') { Alert.alert('Could not save', viaTelegraph.message); return; }  // census-discovery §95 (A21, §81.4 R1): a Telegraph command first; with the server's telegraph_discovery_actions_enabled off it answers feature_disabled and the real save via discovery bookmarks below runs, unchanged (no fake success alerts)
+              const viaTelegraph = await saveDiscoveryCardViaTelegraph(payload.withheld ? { ...payload, title: shownTitle, category } : payload); if (viaTelegraph.kind === 'saved') { showAlert('Saved', viaTelegraph.message); return; } if (viaTelegraph.kind !== 'fallback') { showAlert('Could not save', viaTelegraph.message); return; }  // census-discovery §95 (A21, §81.4 R1): a Telegraph command first; with the server's telegraph_discovery_actions_enabled off it answers feature_disabled and the real save via discovery bookmarks below runs, unchanged (no fake success alerts)
               try {
                 const res = await toggleSave({
                   id: payload.sourceId,
@@ -241,14 +241,14 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
                   address: payload.city ?? null,
                   savedAt: Date.now(),
                 });
-                Alert.alert(
+                showAlert(
                   res.added ? 'Saved' : 'Removed',
                   res.added
                     ? `"${shownTitle}" was added to your saved places.`
                     : `"${shownTitle}" was removed from your saved places.`,
                 );
               } catch {
-                Alert.alert('Could not save', 'Please try again.');
+                showAlert('Could not save', 'Please try again.');
               }
             }}
           >
@@ -327,7 +327,7 @@ export function DiscoveryCardMessage({ body, mine, threadId = null, messageId = 
               else if (!threadId && rawId && (mappedType === 'PLACE' || mappedType === 'HIDDEN_GEM')) {
                 router.push((mappedType === 'PLACE' ? '/place/' + rawId : '/gems/' + rawId) as Href);
               } else {
-                Alert.alert('Shared item unavailable', 'This card has no current destination.');
+                showAlert('Shared item unavailable', 'This card has no current destination.');
               }
             }}
           >

@@ -20,13 +20,13 @@
  *             failure (including an unconfigured build) as `ok: false`, so a
  *             failed read can never render as "no saved messages";
  *   empty   — the read succeeded and returned nothing;
- *   list    — newest save first. Remove calls DELETE /api/me/saved-messages/:id,
+ *   list    — newest save first; it says so when some saves could not be checked. Remove calls DELETE /api/me/saved-messages/:id,
  *             which is idempotent (`not_saved` is success) and never
  *             re-authorized, so a save you can no longer read can still be
  *             removed. A failed remove keeps the row and says so.
  */
-import React, { useCallback, useState } from 'react';
-import { View, Text, FlatList, Pressable, StyleSheet, ActivityIndicator, Alert } from 'react-native';
+import React, { useCallback, useState } from 'react'; import { showAlert } from '../../../lib/showAlert.ts';
+import { View, Text, FlatList, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Bookmark } from 'lucide-react-native';
 import { AppHeader } from '../../../components/ui/AppHeader.tsx';
@@ -61,7 +61,7 @@ export function savedErrorCopy(code: string | undefined): string {
 export function SavedMessagesScreen() {
   const [phase, setPhase] = useState<Phase>('loading');
   const [items, setItems] = useState<SavedMessageItem[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null); const [incomplete, setIncomplete] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const navBarScrollHandler = useNavBarScrollHandler();
 
@@ -70,7 +70,7 @@ export function SavedMessagesScreen() {
     setError(null);
     const r = await getSavedMessages();
     if (r.ok && r.data) {
-      setItems(r.data.saved);
+      setItems(r.data.saved); setIncomplete(!!r.data.incomplete);
       setPhase('ready');
     } else {
       setItems([]);
@@ -86,7 +86,7 @@ export function SavedMessagesScreen() {
     const r = await unsaveSavedMessage(item.messageId);
     setRemoving(null);
     if (r.ok) setItems((prev) => prev.filter((m) => m.messageId !== item.messageId));
-    else Alert.alert('Not removed', r.message ?? 'We could not remove that saved message. It is still saved.');
+    else showAlert('Not removed', r.message ?? 'We could not remove that saved message. It is still saved.');
   }, []);
 
   return (
@@ -104,7 +104,7 @@ export function SavedMessagesScreen() {
             <Text style={s.btnText}>Try again</Text>
           </Pressable>
         </View>
-      ) : items.length === 0 ? (
+      ) : items.length === 0 && !incomplete ? (
         <View style={s.center} testID="saved-messages-empty">
           <Bookmark size={32} color={color.haze} />
           <Text style={s.empty}>No saved messages</Text>
@@ -119,7 +119,7 @@ export function SavedMessagesScreen() {
           contentContainerStyle={{ padding: space.lg, gap: space.sm }}
           onScroll={navBarScrollHandler}
           scrollEventThrottle={16}
-          ListFooterComponent={<NavBarFiller />}
+          ListFooterComponent={<NavBarFiller />} ListHeaderComponent={incomplete ? <Text style={s.empty} testID="saved-messages-incomplete">Some saved messages could not be loaded. They are still saved.</Text> : null}
           testID="saved-messages-list"
           renderItem={({ item }) => (
             <View style={s.row}>

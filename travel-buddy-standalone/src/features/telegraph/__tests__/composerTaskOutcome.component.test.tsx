@@ -192,7 +192,7 @@ describe('G320 — the thread screen reports on every send path', () => {
   it('W1 text, media and typed sends report a held pick; only a bar-pre-filled location sheet reports the "meet at" field', () => {
     expect(src).toMatch(/if \(!res\?\.ok\) setSendFailed\(true\); reportThreadSend\(id, !!res\?\.ok\);/); // text
     expect(src).toMatch(/reportThreadSend\(id, res\.ok\); if \(res\.ok\) \{/); // media
-    expect(src).toMatch(/const res = await sendTypedMessage\(id, kind, payload\); if \(servedByMeetAt\) reportMeetAtSend\(res\.ok\); reportThreadSend\(id, res\.ok\);/); // typed
+    expect(src).toMatch(/const res = await sendTypedFromChat\(id, kind, payload, chatEncrypted\); const ok = res\.state === 'sent'; if \(servedByMeetAt\) reportMeetAtSend\(ok\); reportThreadSend\(id, ok\);/); // typed
     expect(src).toMatch(/const servedByMeetAt = locationDraft !== null;/);
     // locationDraft has exactly one non-null writer: the bar's pick.
     expect(src.match(/setLocationDraft\((?!null\))/g)).toEqual(['setLocationDraft(']);

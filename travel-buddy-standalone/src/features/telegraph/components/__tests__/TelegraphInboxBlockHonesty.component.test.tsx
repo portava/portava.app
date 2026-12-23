@@ -53,13 +53,13 @@ jest.mock('../../../../context/SessionContext', () => ({
 const mockDecline = jest.fn();
 const mockReloadRequests = jest.fn();
 const mockAcceptRequest = jest.fn();
-let mockInboxDenied = false;
+let mockInboxDenied = false; let mockIncomplete = false;
 const mockRequestCurrent = () => true;
 const mockThreads: { current: any[] } = { current: [] };
 // NOTE: intentional exhaustive stub — these hooks are the screen's data
 // contract and each reaches supabase + apiToken at load time.
 jest.mock('../../../../hooks/useMessaging', () => ({
-  useMyThreads: () => ({ data: mockThreads.current, loading: false, refreshing: false, error: null, reload: jest.fn(), refresh: jest.fn() }),
+  useMyThreads: () => ({ data: mockThreads.current, incomplete: mockIncomplete, loading: false, refreshing: false, error: null, reload: jest.fn(), refresh: jest.fn() }),
   useIncomingMessageRequests: () => ({
     data: [{
       requestId: 'r1',
@@ -232,4 +232,33 @@ it('does not execute a prompt from a retired request card', async () => {
     confirm?.onPress?.();
     expect(mockBlockUser).not.toHaveBeenCalled();
   } finally { alerts.mockRestore(); }
+});
+
+describe('conversations the server could not check are missing in the list', () => {
+  const NOTE = 'Some conversations could not be loaded.';
+  const row = { id: 't1', threadType: 'direct', tripId: null, circleOwnerId: null, title: null, status: 'active', lastMessageAt: null, createdAt: '2026-09-01T00:00:00.000Z', mutedAt: null, archivedAt: null,
+    otherMembers: [{ id: 'u2', handle: 'mira', name: null, avatarUrl: null }], lastMessagePreview: null, unreadCount: 0 };
+  afterEach(() => { mockThreads.current = []; mockIncomplete = false; });
+
+  it('says so above the conversations it has, and says nothing about a complete list', async () => {
+    mockThreads.current = [row];
+    mockIncomplete = true;
+    const cut = await render(<TelegraphInboxScreen />);
+    expect(cut.getByText(NOTE)).toBeTruthy();
+    expect(cut.getByText('mira')).toBeTruthy();
+    await cut.unmount();
+    mockIncomplete = false;
+    const whole = await render(<TelegraphInboxScreen />);
+    expect(whole.queryByText(NOTE)).toBeNull();
+  });
+
+  it('with no row left to show it does not say that there is no conversation', async () => {
+    const empty = await render(<TelegraphInboxScreen />);
+    expect(empty.getByText('Find people')).toBeTruthy();
+    await empty.unmount();
+    mockIncomplete = true;
+    const cut = await render(<TelegraphInboxScreen />);
+    expect(cut.getByText(NOTE)).toBeTruthy();
+    expect(cut.queryByText('Find people')).toBeNull();
+  });
 });

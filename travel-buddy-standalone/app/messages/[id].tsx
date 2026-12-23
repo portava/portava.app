@@ -14,12 +14,10 @@ import {
   ActivityIndicator,
   Alert,
   Modal,
-  AppState,
   Animated,
   Share,
   Switch,
   TextInput,
-  type AppStateStatus,
 } from 'react-native';
 import { closeThenNavigate } from '../../src/lib/deferredNavigate.ts';
 import { Avatar } from '../../src/components/ui/Avatar';
@@ -43,7 +41,7 @@ import { CallHistoryMessage } from '../../src/components/calls/CallHistoryMessag
 import { canShowThreadCallButtons, threadCallContextType } from '../../src/components/calls/callEntryGating';
 import { getBooking } from '../../src/services/rentABuddy';
 import { useThreadMessages, useLanguageSettings, useOutgoingRequestStatus } from '../../src/hooks/useMessaging';
-import { useConversationProjection } from '../../src/features/telegraph/conversation/useConversationProjection.ts'; import { ThreadNotificationSheet } from '../../src/features/telegraph/settings/ThreadNotificationSheet.tsx'; import { offersPlanControl, treatAsE2eeForEdit, showsE2eeBadge, memberCountOf } from '../../src/features/telegraph/conversation/conversationProjection.ts'; // §24 / census T295: asked of the server, not read from raw tables
+import { useConversationProjection } from '../../src/features/telegraph/conversation/useConversationProjection.ts'; import { ThreadNotificationSheet } from '../../src/features/telegraph/settings/ThreadNotificationSheet.tsx'; import { offersPlanControl, treatAsE2eeForEdit, draftMayLeavePhone, showsE2eeBadge, memberCountOf } from '../../src/features/telegraph/conversation/conversationProjection.ts'; // §24 / census T295: asked of the server, not read from raw tables
 import { useTrip } from '../../src/hooks/useBackend';
 import { useSession } from '../../src/context/SessionContext';
 import { color, space, radius, type as t, avatar, icon } from '../../src/theme/tokens';
@@ -51,10 +49,8 @@ import { TG_SPACING } from '../../src/theme/telegraphTokens'; import { useTelegr
 import { TelegraphSuggestionTray, clearTelegraphSuggestionsCache } from '../../src/components/TelegraphSuggestionTray';
 import { TelegraphSystemNotice } from '../../src/components/TelegraphSystemNotice'; import { sharedCardNoticeText } from '../../src/features/telegraph/sharing/sharedCardNotice.ts'; // census-telegraph T448: one line, so no cited line moves
 import { MeetupCreationSheet } from '../../src/components/MeetupCreationSheet';
-import { RsvpBar } from '../../src/components/RsvpBar';
+import { MeetupCard, parseMeetupCard } from '../../src/components/MeetupCardMessage';
 import { supabase } from '../../src/lib/supabase';
-import { getMeetup, rsvpMeetup } from '../../src/services/meetups';
-import type { MeetupCounts, MeetupCreator, RsvpStatus, MeetupTimeOption, AttendeePreview } from '../../src/services/meetups';
 import type { Message } from '../../src/services/messaging';
 import { deleteMessage, muteThread, leaveThread, reportThread, saveMessage } from '../../src/services/messaging';
 import { DiscoveryCardMessage } from '../../src/components/DiscoveryCardMessage';
@@ -86,7 +82,7 @@ import { primaryIdentityText } from '../../src/lib/displayIdentity.ts';
 import { useConversationHeader } from '../../src/features/telegraph/header/useConversationHeader.ts';
 import { ComposerPlusMenu } from '../../src/features/telegraph/composer/ComposerPlusMenu.tsx'; import { VoiceRecorderSheet } from '../../src/features/telegraph/voice/VoiceRecorderSheet.tsx'; // one line: census-telegraph cites this file at :253, :270, :844, :869, :1624, :1831, :1947, :1958, :2089, :2094, :2114, :2172, :2227, :2269 and :2376.
 import { TypedComposePrompt, type TypedComposeKind } from '../../src/features/telegraph/composer/TypedComposePrompt.tsx'; import { MeetAtActionBar } from '../../src/platform/input-assistance/social/MeetAtActionBar.tsx'; import type { TelegraphLocationDraft } from '../../src/platform/input-assistance/social/telegraphMeetAt.ts'; import { confirmShareObject } from '../../src/platform/input-assistance/social/confirmShareObject.ts'; import { newShareAttempts } from '../../src/features/telegraph/sharing/shareAttempts.ts'; // §54 GII-F10; G303 share_entity; one line: this file is cited by line
-import { sendTypedMessage, type SendableKind } from '../../src/features/telegraph/kinds/kindsApi.ts';
+import type { SendableKind } from '../../src/features/telegraph/kinds/kindsApi.ts'; import { sendTypedFromChat } from '../../src/features/telegraph/kinds/sendTypedFromChat.ts'; import { newMeetupIntoChat } from '../../src/features/telegraph/sharing/newMeetupIntoChat.ts';
 import { TelegraphRecommendationCard } from '../../src/components/TelegraphRecommendationCard';
 import { loadOwnedTripChoices, type PortavaTripIntent, type OwnedTripChoice } from '../../src/features/telegraph/composer/portavaTripPickerApi.ts';
 import type { TelegraphSuggestion, MeetupPrefill } from '../../src/services/telegraphChat';
@@ -123,25 +119,7 @@ import { RentABuddyThreadHeader } from '../../src/components/rentabuddy/BookingT
 import { MessageEntrance, useMessageEntranceGate } from '../../src/components/MessageEntrance';
 import { BookingMilestoneMessage } from '../../src/components/rentabuddy/BookingMilestoneMessage'; import { latestBookingTransitionKey } from '../../src/features/telegraph/booking/bookingTransition.ts'; // census-telegraph T320
 import { E2EE_VERIFICATION_UI_ENABLED, E2EE_CLAIM_UI_ENABLED } from '../../src/lib/e2ee/verificationGate';
-import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts'; import { showClock, showMeetupDay, showMeetupTime } from '../../src/lib/meetupTime.ts';
-
-/** "YYYY-MM-DD" or full ISO → "Fri Jun 27" */
-function fmtDate(isoDate: string): string {
-  const d = new Date(isoDate.length === 10 ? isoDate + 'T12:00:00' : isoDate);
-  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-}
-
-/** A meetup's stored start → "Fri Jun 27 · 7:00 PM", the hour that was chosen whatever the phone's zone (lib/meetupTime.ts) */
-function fmtDateTime(iso: string): string {
-  const datePart = showMeetupDay(iso);
-  if (!datePart) return ''; // not a date: no time row, rather than "Invalid Date"
-  const timePart = showMeetupTime(iso, 'numeric');
-  return `${datePart} · ${timePart}`;
-}
-
-const BLOCK_SHORT: Record<string, string> = {
-  morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', late: 'Late night',
-};
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 
 // ── Day label helpers ─────────────────────────────────────────────────────────
 
@@ -373,388 +351,6 @@ const makeSheetStyles = (p: TelegraphPalette) => StyleSheet.create({ // census T
   reportBtnLabel: { ...t.bodyStrong, color: color.onInk, fontWeight: '700' },
   backBtn: { paddingVertical: 10, alignItems: 'center' },
   backLabel: { ...t.body, color: p.mute },
-});
-
-/** Format a single time-poll slot as "Fri Jun 27 · 7:00 PM" (exact) or "Fri Jun 27 · Evening" (block) */
-function fmtTimeOption(opt: MeetupTimeOption): string {
-  const datePart = fmtDate(opt.proposedDate);
-  if (opt.proposedTime) {
-    // As proposed, whatever the phone's clocks do today: on the day they go
-    // forward, an hour set on today's date would be shown one hour later.
-    // (lib/meetupTime.ts)
-    const timePart = showClock(opt.proposedTime, 'numeric');
-    return `${datePart} · ${timePart}`;
-  }
-  if (opt.timeBlock) {
-    return `${datePart} · ${BLOCK_SHORT[opt.timeBlock] ?? opt.timeBlock}`;
-  }
-  return datePart;
-}
-
-// ── Meetup card ───────────────────────────────────────────────────────────────
-
-interface MeetupCardPayload {
-  type: 'meetup_card' | 'meetup_confirmed';
-  meetupId: string;
-  title: string;
-  locationName?: string;
-  timeBlock?: string;
-  approximateDate?: string;
-  plannedByName?: string;
-  isConfirmed?: boolean;
-  confirmedTime?: string;
-  creatorName?: string;
-}
-
-function parseMeetupCard(
-  body: string,
-  msg?: Pick<Message, 'msgType' | 'subtype'>,
-): MeetupCardPayload | null {
-  if (!body.startsWith('{')) return null;
-  try {
-    const obj = JSON.parse(body);
-    // Confirmation system message: subtype = 'meetup_confirmed'
-    if (msg?.msgType === 'system' && msg?.subtype === 'meetup_confirmed') {
-      if (obj.meetupId && obj.title) {
-        return {
-          type: 'meetup_confirmed',
-          meetupId: obj.meetupId,
-          title: obj.title,
-          locationName: obj.locationName,
-          creatorName: obj.creatorName,
-          confirmedTime: obj.startsAt,
-          isConfirmed: true,
-        };
-      }
-      return null;
-    }
-    // Primary: structured system message with meetup subtype (creation card)
-    if (msg?.msgType === 'system' && msg?.subtype === 'meetup') {
-      if (obj.meetupId && obj.title) return { type: 'meetup_card', ...obj } as MeetupCardPayload;
-      return null;
-    }
-    // Legacy fallback: JSON body with explicit type field
-    if (obj.type === 'meetup_card' && obj.meetupId && obj.title) return obj as MeetupCardPayload;
-  } catch { /* ignore */ }
-  return null;
-}
-
-type RsvpAction = 'going' | 'maybe' | 'declined';
-
-const RSVP_BTNS: { key: RsvpAction; label: string; emoji: string }[] = [
-  { key: 'going',    label: 'Going', emoji: '✅' },
-  { key: 'maybe',   label: 'Maybe', emoji: '🤔' },
-  { key: 'declined', label: "Can't", emoji: '❌' },
-];
-
-function CreatorAvatar({ creator }: { creator: MeetupCreator | null }) {
-  return <Avatar uri={creator?.avatarUrl} name={creator?.displayName} size={20} />;
-}
-
-const AVATAR_SIZE = 26;
-const AVATAR_OVERLAP = 8;
-
-function AttendeeAvatar({ attendee }: { attendee: AttendeePreview }) { const as = useTelegraphStyles(makeAvatarStackStyles);
-  const onPress = () => {
-    if (attendee.handle) router.push(`/u/${attendee.handle}` as any);
-  };
-  return (
-    <Pressable onPress={onPress} style={as.avatarWrap}>
-      <Avatar uri={attendee.avatarUrl} name={attendee.displayName} size={AVATAR_SIZE} style={as.avatarRing} />
-    </Pressable>
-  );
-}
-
-function AvatarStack({ attendees, totalGoing }: { attendees: AttendeePreview[]; totalGoing: number }) { const as = useTelegraphStyles(makeAvatarStackStyles);
-  if (attendees.length === 0) return null;
-  const overflow = totalGoing - attendees.length;
-  return (
-    <View style={as.row}>
-      {attendees.map((a, i) => (
-        <View key={a.id} style={[as.avatarSlot, { marginLeft: i === 0 ? 0 : -AVATAR_OVERLAP }]}>
-          <AttendeeAvatar attendee={a} />
-        </View>
-      ))}
-      {overflow > 0 && (
-        <View style={[as.overflowBadge, { marginLeft: -AVATAR_OVERLAP }]}>
-          <Text style={as.overflowText}>+{overflow}</Text>
-        </View>
-      )}
-      <Text style={as.goingLabel}>going</Text>
-    </View>
-  );
-}
-
-const makeAvatarStackStyles = (p: TelegraphPalette) => StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  avatarSlot: { zIndex: 1 },
-  avatarWrap: {},
-  // Sizing/shape come from <Avatar size>; this is the overlap ring only.
-  avatarRing: { borderWidth: 2, borderColor: p.surfaceRaised },
-  overflowBadge: { width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: AVATAR_SIZE / 2, borderWidth: 2, borderColor: p.surfaceRaised, backgroundColor: p.haze, alignItems: 'center', justifyContent: 'center', zIndex: 1 },
-  overflowText: { fontSize: 9, fontWeight: '700', color: p.mute },
-  goingLabel: { fontSize: 10, color: p.mute, fontWeight: '500', marginLeft: 2 },
-});
-
-function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine: boolean }) { const { palette, styles: mc } = useTelegraphTheme(makeMeetupStyles);
-  const { isAuthed } = useSession();
-  const [counts, setCounts] = useState<MeetupCounts | null>(null);
-  const [myRsvp, setMyRsvp] = useState<RsvpStatus | null>(null);
-  const [rsvping, setRsvping] = useState<RsvpAction | null>(null);
-  const rsvpingLockRef = useRef(false);
-  const [isCancelled, setIsCancelled] = useState(false);
-  // undefined = still loading; null = loaded but creator not found
-  const [creator, setCreator] = useState<MeetupCreator | null | undefined>(undefined);
-  // Live meetup fields used to enrich card display beyond what's in the stored payload
-  const [fetchedStartsAt, setFetchedStartsAt] = useState<string | null>(null);
-  const [fetchedApproxDate, setFetchedApproxDate] = useState<string | null>(null); const [fetchedLive, setFetchedLive] = useState<{ title: string; locationName: string | null; timeBlock: string | null } | null>(null); // census-telegraph T448: the meetup as it is NOW, read through its own authorized route
-  const [fetchedTimeOptions, setFetchedTimeOptions] = useState<MeetupTimeOption[]>([]);
-  const [goingAttendees, setGoingAttendees] = useState<AttendeePreview[]>([]);
-  const [totalGoing, setTotalGoing] = useState(0);
-
-  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
-
-  const refreshMeetup = useCallback(() => {
-    if (appStateRef.current !== 'active') return;
-    getMeetup(payload.meetupId).then((res) => {
-      if (res.ok && res.data) {
-        setCounts(res.data.counts);
-        setMyRsvp(res.data.myRsvp ?? null);
-        setIsCancelled(res.data.status === 'cancelled');
-        setCreator(res.data.creator ?? null);
-        setFetchedStartsAt(res.data.startsAt ?? null); setFetchedLive({ title: res.data.title, locationName: res.data.locationName ?? null, timeBlock: res.data.timeBlock ?? null });
-        setFetchedApproxDate(res.data.approximateDate ?? null);
-        setFetchedTimeOptions(res.data.timeOptions ?? []);
-        setGoingAttendees(res.data.goingAttendees ?? []);
-        setTotalGoing(res.data.totalGoing ?? 0);
-      }
-    });
-  }, [payload.meetupId]);
-
-  useEffect(() => {
-    // Initial load — always fetch regardless of AppState
-    getMeetup(payload.meetupId).then((res) => {
-      if (res.ok && res.data) {
-        setCounts(res.data.counts);
-        setMyRsvp(res.data.myRsvp ?? null);
-        setIsCancelled(res.data.status === 'cancelled');
-        setCreator(res.data.creator ?? null);
-        setFetchedStartsAt(res.data.startsAt ?? null); setFetchedLive({ title: res.data.title, locationName: res.data.locationName ?? null, timeBlock: res.data.timeBlock ?? null });
-        setFetchedApproxDate(res.data.approximateDate ?? null);
-        setFetchedTimeOptions(res.data.timeOptions ?? []);
-        setGoingAttendees(res.data.goingAttendees ?? []);
-        setTotalGoing(res.data.totalGoing ?? 0);
-      }
-    });
-    const sub = AppState.addEventListener('change', (next: AppStateStatus) => {
-      appStateRef.current = next;
-    });
-    const interval = setInterval(refreshMeetup, 30_000);
-    return () => {
-      sub.remove();
-      clearInterval(interval);
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [payload.meetupId, refreshMeetup]);
-
-  async function handleRsvp(status: RsvpAction) {
-    if (rsvpingLockRef.current) return;
-    rsvpingLockRef.current = true;
-    const prev = myRsvp;
-    const prevCounts = counts;
-    // Optimistic update
-    setMyRsvp(status);
-    if (counts) {
-      const next = { ...counts };
-      if (prev === 'going') next.going = Math.max(0, next.going - 1);
-      else if (prev === 'maybe') next.maybe = Math.max(0, next.maybe - 1);
-      else if (prev === 'declined') next.declined = Math.max(0, next.declined - 1);
-      else next.pending = Math.max(0, next.pending - 1);
-      if (status === 'going') next.going++;
-      else if (status === 'maybe') next.maybe++;
-      else if (status === 'declined') next.declined++;
-      setCounts(next);
-    }
-    setRsvping(status);
-    try {
-      const res = await rsvpMeetup(payload.meetupId, status);
-      if (res.ok && res.data) {
-        setMyRsvp(res.data.status);
-        setCounts(res.data.counts);
-        // Re-fetch full meetup to update going attendees after RSVP change
-        refreshMeetup();
-      } else {
-        setMyRsvp(prev);
-        setCounts(prevCounts);
-        Alert.alert('Error', res.message ?? 'Could not RSVP');
-      }
-    } finally {
-      rsvpingLockRef.current = false;
-      setRsvping(null);
-    }
-  }
-
-  const isConfirmed = payload.isConfirmed ?? false;
-  // Fallback chain for the date/time row:
-  //   confirmed  → the meetup as read: its start, else its day; until it was read, the message's confirmedTime
-  //   unconfirmed → fetchedStartsAt → earliest time-poll slot (with exact time if proposedTime set)
-  //               → the day and time of day of the meetup as read; until it was read, the message's → null
-  const [approxDateStr, timeBlock] = fetchedLive ? [fetchedApproxDate, fetchedLive.timeBlock] : [payload.approximateDate, payload.timeBlock];
-  const dateOnlyFallback = approxDateStr ? fmtDate(approxDateStr) : null;
-
-  let pendingWhen: string | null = null;
-  if (fetchedStartsAt) {
-    pendingWhen = fmtDateTime(fetchedStartsAt);
-  } else if (fetchedTimeOptions.length > 0) {
-    const sorted = [...fetchedTimeOptions].sort((a, b) =>
-      (a.proposedDate + (a.proposedTime ?? '')).localeCompare(b.proposedDate + (b.proposedTime ?? ''))
-    );
-    const firstLabel = fmtTimeOption(sorted[0]);
-    pendingWhen = sorted.length > 1 ? `${firstLabel} +${sorted.length - 1} more` : firstLabel;
-  } else if (approxDateStr) {
-    pendingWhen = `${fmtDate(approxDateStr)}${timeBlock ? ` · ${BLOCK_SHORT[timeBlock] ?? timeBlock}` : ''}`;
-  }
-
-  const when = isConfirmed
-    ? (fetchedLive
-        ? (fetchedStartsAt ? fmtDateTime(fetchedStartsAt) : fetchedApproxDate ? fmtDate(fetchedApproxDate) : null)
-        : payload.confirmedTime
-          ? fmtDateTime(payload.confirmedTime)
-          : dateOnlyFallback)
-    : pendingWhen;
-  const showRsvpButtons = isAuthed && !isCancelled;
-  const openMeetup = () => router.push(`/meetup/${payload.meetupId}` as any);
-
-  return (
-    <Pressable
-      style={[mc.card, mine && mc.cardMine, isConfirmed && mc.cardConfirmed]}
-      accessible={false} onPress={openMeetup}
-    >
-      <View style={mc.row}>
-        <View style={[mc.icon, isConfirmed && mc.iconConfirmed]}>
-          {isConfirmed
-            ? <CheckCircle size={14} color={palette.success} />
-            : <CalendarClock size={14} color={palette.operational} />}
-        </View>
-        <Text style={[mc.label, isConfirmed && mc.labelConfirmed]}>
-          {isConfirmed ? 'Confirmed' : 'Meetup'}
-        </Text>
-        {!isConfirmed && (
-          <View style={mc.pendingBadge}>
-            <Text style={mc.pendingBadgeText}>Voting in progress</Text>
-          </View>
-        )}
-      </View>
-
-      {/* Creator row — shown once getMeetup() resolves */}
-      {creator !== undefined ? (
-        <Pressable
-          style={mc.creatorRow} accessibilityRole="button"
-          onPress={() => { if (creator?.handle) router.push(`/u/${creator.handle}` as any); }}
-          disabled={!creator?.handle}
-        >
-          <CreatorAvatar creator={creator} />
-          <Text style={mc.creatorText} numberOfLines={1}>
-            {creator?.displayName ?? 'Someone'} planned a meetup
-          </Text>
-        </Pressable>
-      ) : null}
-
-      <Pressable accessibilityRole="button" onPress={openMeetup}>
-        <Text style={[mc.title, mine && mc.titleMine]} numberOfLines={2}>{fetchedLive?.title ?? payload.title}</Text>
-      </Pressable>
-      {goingAttendees.length > 0 && (
-        <AvatarStack attendees={goingAttendees} totalGoing={counts?.going ?? totalGoing} />
-      )}
-      {(fetchedLive ? fetchedLive.locationName : payload.locationName) ? (
-        <View style={mc.metaRow}>
-          <Text style={mc.meta} numberOfLines={1}>📍 {fetchedLive ? fetchedLive.locationName : payload.locationName}</Text>
-        </View>
-      ) : null}
-      {when ? (
-        <View style={mc.metaRow}>
-          <Text style={[mc.meta, isConfirmed && mc.metaConfirmed]}>
-            {isConfirmed ? '✅' : '🗓'} {when}
-          </Text>
-        </View>
-      ) : null}
-      {counts ? (
-        <RsvpBar
-          style={mc.rsvpBar}
-          going={counts.going}
-          maybe={counts.maybe}
-          pending={counts.pending}
-          total={counts.going + counts.maybe + counts.pending}
-        />
-      ) : null}
-
-      {showRsvpButtons ? (
-        <View style={mc.rsvpRow}>
-          {RSVP_BTNS.map((opt) => {
-            const isActive = myRsvp === opt.key;
-            const isBusy = rsvping === opt.key;
-            return (
-              <Pressable
-                key={opt.key}
-                style={[mc.rsvpBtn, isActive && mc.rsvpBtnActive]}
-                accessibilityRole="button" accessibilityLabel={opt.label}
-                accessibilityState={{ selected: isActive, busy: isBusy }}
-                onPress={() => handleRsvp(opt.key)}
-                disabled={rsvping !== null}
-              >
-                {isBusy
-                  ? <ActivityIndicator size="small" color={isActive ? palette.operationalOn : palette.operational} style={{ width: 14, height: 14 }} />
-                  : <Text style={mc.rsvpEmoji}>{opt.emoji}</Text>
-                }
-                <Text style={[mc.rsvpLabel, isActive && mc.rsvpLabelActive]}>{opt.label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : isConfirmed ? (
-        <View style={mc.footer}>
-          <Text style={[mc.see, mine && mc.seeMine]}>Tap to view details</Text>
-          <ArrowRight size={12} color={mine ? palette.mute : palette.success} />
-        </View>
-      ) : (
-        <View style={mc.footer}>
-          <Text style={[mc.see, mine && mc.seeMine]}>Tap to view meetup</Text>
-          <ArrowRight size={12} color={mine ? palette.mute : palette.operational} />
-        </View>
-      )}
-    </Pressable>
-  );
-}
-
-const makeMeetupStyles = (p: TelegraphPalette) => StyleSheet.create({ // census T123/T124: the scheme's colours; a meetup is ordinary emphasis (teal)
-  card: { borderRadius: radius.md, borderWidth: 1, borderColor: p.haze, backgroundColor: p.surfaceRaised, padding: space.md, gap: space.sm, minWidth: 200, maxWidth: 280 },
-  cardMine: { backgroundColor: p.operational + '22', borderColor: p.operational + '55' },
-  cardConfirmed: { borderColor: p.success + '55', backgroundColor: p.success + '0A' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  icon: { width: icon.s22, height: icon.s22, borderRadius: icon.s22 / 2, backgroundColor: p.scheme === 'dark' ? '#1B3442' : '#E0F2FE', alignItems: 'center', justifyContent: 'center' },
-  iconConfirmed: { backgroundColor: p.success + '22' },
-  label: { ...t.small, color: p.mute, fontWeight: '700', fontSize: 10, letterSpacing: 0.5, textTransform: 'uppercase' },
-  labelConfirmed: { color: p.success },
-  pendingBadge: { marginLeft: 'auto', backgroundColor: p.scheme === 'dark' ? '#3D3416' : '#FFF3CD', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1 },
-  pendingBadgeText: { fontSize: 9, fontWeight: '600', color: p.scheme === 'dark' ? '#E8C766' : '#856404', letterSpacing: 0.3 },
-  title: { ...t.bodyStrong, color: p.recvText, fontWeight: '700' },
-  titleMine: { color: p.recvText },
-  metaRow: { flexDirection: 'row', alignItems: 'center' },
-  rsvpBar: { marginTop: 2 },
-  meta: { ...t.small, color: p.mute, fontSize: 11 },
-  metaConfirmed: { color: p.success, fontWeight: '600' },
-  plannedBy: { ...t.small, color: p.faint, fontSize: 10, fontStyle: 'italic' },
-  creatorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  creatorText: { ...t.small, color: p.mute, fontSize: 11, flex: 1 },
-  footer: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  see: { ...t.small, color: p.operational, fontSize: 11 },
-  seeMine: { color: p.operational },
-  rsvpRow: { flexDirection: 'row', gap: 5, marginTop: 6 },
-  rsvpBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3, paddingVertical: 5, paddingHorizontal: 4, borderRadius: radius.pill, borderWidth: 1, borderColor: p.haze, backgroundColor: p.surface, minWidth: 0 },
-  rsvpBtnActive: { backgroundColor: p.operational, borderColor: p.operational },
-  rsvpEmoji: { fontSize: 11 },
-  rsvpLabel: { ...t.small, fontWeight: '700', color: p.recvText, fontSize: 10 },
-  rsvpLabelActive: { color: p.operationalOn },
 });
 
 // ── Message bubble ────────────────────────────────────────────────────────────
@@ -1285,7 +881,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const { id, muted } = params;
   const insets = useSafeAreaInsets();
   const telegraphHeader = useConversationHeader(id);
-  const activeRoute = useRef(false); const [eventShares] = useState(newShareAttempts); // CB122: a repeated share of an event keeps its id while this chat is open
+  const activeRoute = useRef(false); const [eventShares] = useState(newShareAttempts); // CB122: a repeated share of an event or a trip keeps its id while this chat is open
   useFocusEffect(useCallback(() => {
     activeRoute.current = true;
     return () => { activeRoute.current = false; };
@@ -1319,7 +915,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   const tripComposer = usePortavaTripComposer(id ?? null, userId ?? null, conversationProjection, () => { void reload(); });
   useFocusEffect(useCallback(() => tripComposer.close, [tripComposer.close]));
   const isAcceptedMember = offersPlanControl(conversationProjection);
-  const isE2ee = showsE2eeBadge(conversationProjection); // the lock badge: only an affirmative server answer draws it (still behind E2EE_CLAIM_UI_ENABLED)
+  const chatEncrypted = conversationProjection.status === 'ready' ? conversationProjection.isE2ee : null; const isE2ee = showsE2eeBadge(conversationProjection); // the lock badge: only an affirmative server answer draws it (still behind E2EE_CLAIM_UI_ENABLED)
   const [isCircleMember, setIsCircleMember] = useState<boolean | null>(null);
   const [plannedByName, setPlannedByName] = useState<string | undefined>(undefined);
   const [blockingUser, setBlockingUser] = useState(false);
@@ -2156,7 +1752,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
       {/* Telegraph §2.2's optional coordination panel / §9's coordination
           mode. Renders only while the thread is actually coordinating, or
           while a decision or commitment is unresolved. */}
-      {id ? <CoordinationPanel threadId={id} viewerId={userId ?? null} onOpenRecap={threadRecap.available ? () => setShowRecap(true) : undefined} onShareLocation={() => setTypedCompose('LOCATION_SCOPE')} refreshKey={messages[messages.length - 1]?.id ?? null} onDrawnIdsChange={setPanelDrawnIds} /> : null}{id ? <SemanticLayersStrip threadId={id} viewerId={userId ?? null} messages={messages} refreshKey={messages[messages.length - 1]?.id ?? null} dataSaver={!dataSaver.mayLoad('mediaPreview')} onLayeredIdsChange={setLayeredIds} panelDrawnIds={panelDrawnIds} /> : null}
+      {id ? <CoordinationPanel threadId={id} viewerId={userId ?? null} onOpenRecap={threadRecap.available ? () => setShowRecap(true) : undefined} onShareLocation={() => setTypedCompose('LOCATION_SCOPE')} refreshKey={messages[messages.length - 1]?.id ?? null} onDrawnIdsChange={setPanelDrawnIds} mayPostNotice={draftMayLeavePhone(conversationProjection)} /> : null}{id ? <SemanticLayersStrip threadId={id} viewerId={userId ?? null} messages={messages} refreshKey={messages[messages.length - 1]?.id ?? null} dataSaver={!dataSaver.mayLoad('mediaPreview')} onLayeredIdsChange={setLayeredIds} panelDrawnIds={panelDrawnIds} /> : null}
 
       <ThreadSharePlaybackContext.Provider value={sharedPlayback.playback}>
       <FlatList
@@ -2459,7 +2055,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           own availability and its own reason — an entry that cannot complete
           in this tree is shown DISABLED rather than hidden. */}
       <ComposerPlusMenu
-        gifsAvailable={gifProviderKey()!==null}
+        gifsAvailable={gifProviderKey()!==null} encrypted={isE2ee}
         visible={showPlusMenu} deprioritizeEntertainment={safetyQuiet} // §15.2: GIF is put away while safety mode is raised
         portavaTrips={{ available: tripComposer.available, onSelect: () => {
           setShowPlusMenu(false);
@@ -2479,33 +2075,33 @@ function ThreadContent({ params, userId, sessionRevision }: {
       />
 
       {tripComposer.intent ? <PortavaTripShareSheet key={tripComposer.intent.generation}
-        intent={tripComposer.intent} onClose={tripComposer.close} onSent={tripComposer.sent} /> : null}
+        intent={tripComposer.intent} onClose={tripComposer.close} onSent={tripComposer.sent} attempts={eventShares} /> : null}
 
       {/* §6.2 VOICE. Mounted beside the + menu because it IS a composer
           affordance; it writes through its own route (see voiceApi.ts). */}
       <VoiceRecorderSheet
         visible={showVoiceRecorder}
         threadId={id ?? ''}
-        replyToId={replyingTo?.id ?? null}
+        replyToId={replyingTo?.id ?? null} encrypted={chatEncrypted}
         onClose={() => setShowVoiceRecorder(false)}
         onSent={() => { setReplyingTo(null); void reload(); }}
       />
 
-      <GifPickerSheet visible={showGifPicker&&!safetyQuiet} threadId={id??''} onClose={()=>setShowGifPicker(false)} onSent={()=>void reload()}/>
+      <GifPickerSheet visible={showGifPicker&&!safetyQuiet} threadId={id??''} encrypted={chatEncrypted} onClose={()=>setShowGifPicker(false)} onSent={()=>void reload()}/>
 
       <TypedComposePrompt
         kind={typedCompose} initialLocation={locationDraft}
         authorId={userId ?? null}
         onCancel={() => { setTypedCompose(null); setLocationDraft(null); }}
         onSubmit={async (kind: SendableKind, payload: unknown) => {
-          setTypedCompose(null); setLocationDraft(null); const servedByMeetAt = locationDraft !== null; // §45 G320: only the "meet at" bar pre-fills this sheet
-          if (!id) return;
-          const res = await sendTypedMessage(id, kind, payload); if (servedByMeetAt) reportMeetAtSend(res.ok); reportThreadSend(id, res.ok); // §45 G320 (no-op without consent)
-          if (!res.ok) {
-            Alert.alert('Could not send', res.message ?? 'Please try again.');
-            return;
-          }
-          await reload();
+          const servedByMeetAt = locationDraft !== null; // §45 G320: only the "meet at" bar pre-fills this sheet
+          if (!id) return true;
+          const res = await sendTypedFromChat(id, kind, payload, chatEncrypted); const ok = res.state === 'sent'; if (servedByMeetAt) reportMeetAtSend(ok); reportThreadSend(id, ok); // §45 G320 (no-op without consent)
+          // One without a confirmation may be in the chat already.
+          if (res.state === 'sent' || res.state === 'unconfirmed') void reload();
+          if (res.state === 'sent') return true;
+          tellNotSent(res, id);
+          return res.state === 'ended'; // false: the sheet stays open and keeps the words
         }}
       />
 
@@ -2534,7 +2130,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         }}
       />
 
-      <MeetAtActionBar draft={input} onPick={(d) => { setLocationDraft(d); setTypedCompose('LOCATION'); }} onShareObject={id ? (o, label) => confirmShareObject(id, o, label, eventShares) : undefined} /><View style={[styles.compose, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+      <MeetAtActionBar draft={input} allowed={draftMayLeavePhone(conversationProjection)} onPick={(d) => { setLocationDraft(d); setTypedCompose('LOCATION'); }} onShareObject={id ? (o, label) => confirmShareObject(id, o, label, eventShares) : undefined} /><View style={[styles.compose, { paddingBottom: Math.max(insets.bottom, 8) }]}>
         {/* Media attachment button */}
         <Pressable
           style={styles.composeIconBtn}
@@ -2583,7 +2179,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           returnKeyType="send"
           editable={!sending && !isWaitingForReply}
           multiline
-          surface="message"
+          surface="message" mayAskServer={draftMayLeavePhone(conversationProjection)}
           onSuggestionsChange={(items, isLoading, trigger) => {
             setMentionSuggestions(items);
             setMentionLoading(isLoading);
@@ -2626,7 +2222,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
             if (isScoped) {
               reload();
             } else {
-              send(JSON.stringify({
+              const card = JSON.stringify({
                 type: 'meetup_card',
                 meetupId: meetup.id,
                 title: meetup.title,
@@ -2634,7 +2230,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
                 approximateDate: meetup.approximateDate ?? undefined,
                 timeBlock: meetup.timeBlock ?? undefined,
                 plannedByName,
-              }), { msgType: 'system', subtype: 'meetup' });
+              }); if (draftMayLeavePhone(conversationProjection)) void send(card, { msgType: 'system', subtype: 'meetup' }); else void newMeetupIntoChat(id, card, meetup, { encrypted: chatEncrypted, chatOpen: () => activeRoute.current }).then(() => reload());
             }
           }}
         />
@@ -2745,7 +2341,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
               description: card.description,
               imageUrl:    card.imageUrl,
             });
-            const sent = await sendSharedCard(id, payload, { msgType: 'system', subtype: 'compass_card' }, { chatOpen: () => activeRoute.current, encrypted: conversationProjection.status === 'ready' ? conversationProjection.isE2ee : null, encryptedText: () => encryptedShareText(compassShareRef(card), card.title ?? '') }); if (sent.state !== 'sent') tellNotSent(sent, id);
+            const sent = await sendSharedCard(id, payload, { msgType: 'system', subtype: 'compass_card' }, { chatOpen: () => activeRoute.current, encrypted: chatEncrypted, encryptedText: () => encryptedShareText(compassShareRef(card), card.title ?? '') }); if (sent.state !== 'sent') tellNotSent(sent, id);
             reload();
           }}
         />

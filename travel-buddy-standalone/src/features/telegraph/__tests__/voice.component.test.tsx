@@ -357,6 +357,7 @@ describe('VoiceRecorderSheet — the ceiling is the RECORDERs, and the send is a
         onSent={onSent}
         createRecorder={async () => ({ ok: true, recorder: rec })}
         upload={uploadOk as any}
+        encrypted={false}
         send={send as any}
       />,
     );
@@ -389,6 +390,7 @@ describe('VoiceRecorderSheet — the ceiling is the RECORDERs, and the send is a
         onClose={() => {}}
         createRecorder={async () => ({ ok: true, recorder: rec })}
         upload={uploadOk as any}
+        encrypted={false}
         send={jest.fn() as any}
       />,
     );
@@ -410,6 +412,7 @@ describe('VoiceRecorderSheet — the ceiling is the RECORDERs, and the send is a
         onClose={() => {}}
         createRecorder={async () => ({ ok: true, recorder: rec })}
         upload={uploadOk as any}
+        encrypted={false}
         send={send as any}
       />,
     );
@@ -430,6 +433,7 @@ describe('VoiceRecorderSheet — the ceiling is the RECORDERs, and the send is a
         onClose={() => {}}
         createRecorder={async () => ({ ok: false, reason: 'permission' })}
         upload={uploadOk as any}
+        encrypted={false}
         send={jest.fn() as any}
       />,
     );
@@ -449,6 +453,7 @@ describe('VoiceRecorderSheet — the ceiling is the RECORDERs, and the send is a
         onClose={() => {}}
         createRecorder={async () => ({ ok: true, recorder: rec })}
         upload={uploadOk as any}
+        encrypted={false}
         send={send as any}
       />,
     );
@@ -458,6 +463,26 @@ describe('VoiceRecorderSheet — the ceiling is the RECORDERs, and the send is a
     await act(async () => { fireEvent.press(screen.getByTestId('telegraph-voice-send')); });
     // The server's own sentence is shown, and the Send button is still there.
     expect(screen.getByTestId('telegraph-voice-recorder-error')).toHaveTextContent(/2989/);
+    expect(screen.getByTestId('telegraph-voice-send')).toBeTruthy();
+  });
+
+  it.each([
+    ['an encrypted chat', true, /This chat is encrypted/],
+    ['a chat that could not be checked', null, /could not check whether this chat is encrypted/],
+  ])('%s: the recording does not leave the phone and stays in review', async (_name, encrypted, why) => {
+    const rec = fakeRecorder();
+    const send = jest.fn();
+    await render(
+      <VoiceRecorderSheet visible threadId="t1" onClose={() => {}} encrypted={encrypted}
+        createRecorder={async () => ({ ok: true, recorder: rec })} upload={uploadOk as any} send={send as any} />,
+    );
+    await act(async () => { fireEvent.press(screen.getByTestId('telegraph-voice-record')); });
+    await act(async () => { rec.emit({ durationMillis: 5000, metering: -20 }); });
+    await act(async () => { fireEvent.press(screen.getByTestId('telegraph-voice-stop')); });
+    await act(async () => { fireEvent.press(screen.getByTestId('telegraph-voice-send')); });
+    expect(uploadOk).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByTestId('telegraph-voice-recorder-error')).toHaveTextContent(why);
     expect(screen.getByTestId('telegraph-voice-send')).toBeTruthy();
   });
 });

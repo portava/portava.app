@@ -25,7 +25,7 @@ import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
 import { saveCommunityPlace, reportCommunityPlace, getPlaceLiveStatusCached } from '../services/discovery.ts';
 import { placeLiveAnchorOf } from '../features/discovery/placeLiveAnchor.ts';
 import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
-import { removeSaved } from '../services/discoveryBookmarks.ts';
+import { removeSaved } from '../services/discoveryBookmarks.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
 import type { PlaceReportReason, PlaceLiveStatus } from '../services/discovery.ts';
 import { PlaceQuickActions } from './PlaceQuickActions.tsx';
 import { communityBylineText } from '../features/discovery/communityByline.ts';
@@ -143,7 +143,7 @@ function showReportSheet(placeId: string, onDone?: () => void) {
     [
       ...REPORT_REASONS.map(({ label, value }) => ({
         text: label,
-        onPress: async () => {
+        onPress: forThisAccount(async () => {
           const result = await reportCommunityPlace(placeId, value);
           Alert.alert(
             result.ok ? 'Reported' : 'Could not report',
@@ -152,7 +152,7 @@ function showReportSheet(placeId: string, onDone?: () => void) {
               : 'Please try again later.',
           );
           if (result.ok) onDone?.();
-        },
+        }),
       })),
       { text: 'Cancel', style: 'cancel' as const },
     ],

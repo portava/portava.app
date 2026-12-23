@@ -1,4 +1,4 @@
-import { compassPlaceRoute } from '../hooks/compass/useCompassCards.ts';
+import { compassPlaceRoute } from '../hooks/compass/useCompassCards.ts'; import { showAlert } from '../lib/showAlert.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
 import React, { useState, useEffect, useCallback, useRef, Component, type ErrorInfo, type ReactNode } from 'react';
 import { View, Text, Image, Pressable, ScrollView, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 import { Avatar } from './ui/Avatar.tsx';
@@ -335,11 +335,11 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
         {
           text: 'Clear all',
           style: 'destructive',
-          onPress: () => {
+          onPress: forThisAccount(() => {
             clearAll().catch(() => {
-              Alert.alert('Something went wrong', "Couldn't clear your saved places. Please try again.");
+              showAlert('Something went wrong', "Couldn't clear your saved places. Please try again.");
             });
-          },
+          }),
         },
       ],
     );
@@ -408,7 +408,7 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
                 hitSlop={8}
                 onPress={() => {
                   remove(place).catch(() => {
-                    Alert.alert('Something went wrong', "Couldn't remove this place. Please try again.");
+                    showAlert('Something went wrong', "Couldn't remove this place. Please try again.");
                   });
                 }}
                 accessibilityLabel={`Remove ${place.name} from saved places`}
@@ -765,7 +765,7 @@ function BriefItemCard({ item, tripId }: { item: CompassRecommendation; tripId?:
       });
       setAdded(true);
     } catch {
-      Alert.alert('Could not add', 'Try again in a moment.');
+      showAlert('Could not add', 'Try again in a moment.');
     } finally {
       setAdding(false);
     }

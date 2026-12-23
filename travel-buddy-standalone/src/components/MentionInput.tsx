@@ -81,7 +81,7 @@ export interface MentionInputProps extends Omit<TextInputProps, 'value' | 'onCha
   initialTags?: TagSpan[];
   /** Fired whenever the confirmed tag spans in the draft change. */
   onTagsChange?: (tags: TagSpan[]) => void;
-  surface?: MentionSurface;
+  surface?: MentionSurface; /** False: no suggestions, so the word being typed stays on the phone (an encrypted chat, or one not known yet). */ mayAskServer?: boolean;
   /** Override default hashtag cap for this surface. */
   hashtagCap?: number;
 }
@@ -117,7 +117,7 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
       onSuggestionsChange,
       initialTags,
       onTagsChange,
-      surface = 'post',
+      surface = 'post', mayAskServer = true,
       hashtagCap,
       onBlur,
       ...rest
@@ -226,7 +226,7 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
       const edit = mentionEdit(value, text, cursorRef.current);
       const cursor = edit.end + edit.delta;
       cursorRef.current = cursor;
-      const trigger = detectTrigger(text, cursor);
+      const trigger = mayAskServer ? detectTrigger(text, cursor) : null;
       activeTriggerRef.current = trigger;
 
       const reconciled = editedMentions(insertedTagsRef.current, text, edit);
@@ -257,6 +257,15 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
       onSuggestionsChange?.([], false, null);
       onBlur?.(e);
     }
+
+    // A request that was waiting or on its way when asking stopped being allowed.
+    useEffect(() => {
+      if (mayAskServer || !activeTriggerRef.current) return;
+      activeTriggerRef.current = null;
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      abortRef.current?.abort();
+      onSuggestionsChange?.([], false, null);
+    }, [mayAskServer]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ── Cleanup on unmount ─────────────────────────────────────────────────────
 

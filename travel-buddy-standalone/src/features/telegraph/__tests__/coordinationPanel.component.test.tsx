@@ -317,6 +317,12 @@ describe('§30A.5 — the announcement, given a producer', () => {
     });
   }
 
+  it('is not offered where the words would reach the server unencrypted, and the panel stays', async () => {
+    await render(<CoordinationPanel threadId="t1" initialResponse={response()} mayPostNotice={false} />);
+    expect(screen.getByTestId('telegraph-coordination-panel')).toBeTruthy();
+    expect(screen.queryByTestId('telegraph-announcement-open')).toBeNull();
+  });
+
   it('posts an ANNOUNCEMENT that asks to be acknowledged', async () => {
     // Before this control existed the ANNOUNCEMENT kind had a schema, a route,
     // a renderer, an acknowledgement projection — and NO WAY TO SEND ONE from

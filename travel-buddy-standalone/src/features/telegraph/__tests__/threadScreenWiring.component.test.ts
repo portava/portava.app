@@ -125,3 +125,17 @@ describe('visible chat activity wiring', () => {
     expect(group).toMatch(/<PortavaObjectMessage[\s\S]{0,400}<MessageMetadata/);
   });
 });
+
+describe('an encrypted chat: what the message bar hands on (each behaviour has its own suite)', () => {
+  it('the + menu, the voice and GIF sheets, the typed sheets and the announcement know what the chat is', () => {
+    expect(dm).toContain('gifsAvailable={gifProviderKey()!==null} encrypted={isE2ee}');
+    expect(dm).toMatch(/<VoiceRecorderSheet[^>]*encrypted=\{chatEncrypted\}/);
+    expect(dm).toMatch(/<GifPickerSheet[^>]*encrypted=\{chatEncrypted\}/);
+    expect(dm).toContain('await sendTypedFromChat(id, kind, payload, chatEncrypted)');
+    expect(dm).not.toMatch(/sendTypedMessage\(/);
+    expect(dm).toContain('mayPostNotice={draftMayLeavePhone(conversationProjection)}');
+  });
+  it('a meetup card goes out as a card only in a chat known not to be encrypted', () => {
+    expect(dm).toMatch(/if \(draftMayLeavePhone\(conversationProjection\)\) void send\(card, [^;]*; else void newMeetupIntoChat\(id, card, meetup, \{ encrypted: chatEncrypted,/);
+  });
+});

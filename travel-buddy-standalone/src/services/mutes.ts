@@ -26,7 +26,7 @@ export interface MutedUser {
 
 export interface MuteStatus {
   userId: string;
-  isMuted: boolean;
+  muted: boolean;
   muteTypes: string[];
 }
 

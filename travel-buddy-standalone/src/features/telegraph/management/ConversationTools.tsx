@@ -34,7 +34,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
     if (!forwardRequests.current.has(key)) forwardRequests.current.set(key, 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const n = Math.floor(Math.random() * 16); return (c === 'x' ? n : (n & 3) | 8).toString(16); }));
     return forwardRequests.current.get(key)!;
   };
-  const [threads, setThreads] = useState<ThreadSummary[]>([]);
+  const [threads, setThreads] = useState<ThreadSummary[]>([]); const [someMissing, setSomeMissing] = useState(false); // the server left conversations out
   const [controls, setControls] = useState<ThreadControlState | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -65,7 +65,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
     ]);
     if (!owner.isCurrent()) return;
     if (!list.ok || !list.data) setError(list.message ?? 'Conversations could not be loaded. Try again.');
-    else setThreads(list.data.threads);
+    else { setThreads(list.data.threads); setSomeMissing(!!list.data.degraded?.length); }
     if (settings) {
       if (!settings.ok || !settings.data) setError(settings.message ?? 'Group settings are unavailable. Try again.');
       else { setControls(settings.data); setSlowMode(String(settings.data.controls.slowModeSeconds)); }
@@ -76,7 +76,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
     const owner = captureMessagingOwnerRequest();
     ownerRef.current = owner;
     setFocused(true);
-    setThreads([]); setControls(null); setSelected([]); setCarried([]); setNotice(null); setBusy(false); busyRef.current = false;
+    setThreads([]); setSomeMissing(false); setControls(null); setSelected([]); setCarried([]); setNotice(null); setBusy(false); busyRef.current = false;
     void load();
     return () => { setFocused(false); owner?.invalidate(); if (ownerRef.current === owner) ownerRef.current = null; };
   }, [userId, load]));
@@ -126,6 +126,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 24 }]}>
       {loading ? <ActivityIndicator accessibilityLabel="Loading conversation" color={p.operational} /> : null}
       {error ? <View accessibilityRole="alert"><Text style={[s.body, text]}>{error}</Text>{button('Reload', () => void load())}</View> : null}
+      {!loading && someMissing && (mode === 'forward' || (mode !== 'permission' && !currentThread)) ? <View><Text accessibilityRole="alert" style={[s.body, text]}>Some conversations could not be loaded.</Text>{!error && button('Reload', () => void load())}</View> : null}
       {notice ? <Text accessibilityLiveRegion="polite" style={[s.body, text]}>{notice}</Text> : null}
       {!loading && mode === 'add' && <>
         <Text style={[s.body, secondary]}>Create a new group with the people in this chat. Your direct conversation and its messages stay private.</Text>
@@ -146,7 +147,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
       {!loading && mode === 'forward' && <>
         <Text style={[s.body, secondary]}>Choose a conversation. The original message’s forwarding and access rules still apply.</Text>
         {threads.filter((thread) => thread.id !== threadId && !thread.archivedAt && !thread.isE2ee && thread.threadType !== 'rent_buddy_booking').map((thread) => button(thread.title ?? (thread.otherMembers.map((member) => member.name || member.handle).join(', ') || 'Conversation'), () => void run((owner) => forwardThreadMessage(thread.id, messageId ?? '', owner, forwardRequestId(thread.id)), (receipt) => confirmForward(thread, receipt)), !messageId, thread.id))}
-        {!error && threads.filter((thread) => thread.id !== threadId && !thread.archivedAt && !thread.isE2ee && thread.threadType !== 'rent_buddy_booking').length === 0 && <Text style={secondary}>No eligible conversations. Start a chat first.</Text>}
+        {!error && !someMissing && threads.filter((thread) => thread.id !== threadId && !thread.archivedAt && !thread.isE2ee && thread.threadType !== 'rent_buddy_booking').length === 0 && <Text style={secondary}>No eligible conversations. Start a chat first.</Text>}
       </>}
       {!loading && mode === 'permission' && <>
         <Text style={[s.body, secondary]}>Choose how this message may be forwarded. These settings do not grant access to a private source.</Text>

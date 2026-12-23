@@ -13,7 +13,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { readFlagState } from "../../lib/featureFlags.js";
+import { readFlagState } from "../../lib/featureFlags.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
 import {
   levelFromColumn,
   levelToColumn,
@@ -72,7 +72,7 @@ export async function readThreadNotificationStates(
       ? sc.from("message_thread_members").select("user_id, muted_at, notification_level, muted_until")
       : sc.from("message_thread_members").select("user_id, muted_at");
     const asked = base.eq("thread_id", threadId).in("user_id", [...userIds]);
-    const { data, error } = await (who === "active" ? asked.is("left_at", null) : asked.not("left_at", "is", null));
+    const { data, error } = await (who === "active" ? withoutBlockedSeats(sc, { threadId }, asked.is("left_at", null)) : asked.not("left_at", "is", null));
     if (error || !Array.isArray(data)) return { ok: false };
     const requestedUsers = new Set(userIds);
     const states = new Map<string, ThreadNotificationState>();

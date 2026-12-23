@@ -23,10 +23,10 @@
  *   onCreated     — callback after successful creation + time-slot posting
  *   onDismiss     — close the sheet
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react'; import { showAlert } from '../lib/showAlert.ts';
 import {
   View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator,
-  ScrollView, Alert,
+  ScrollView,
 } from 'react-native';
 import { Avatar } from './ui/Avatar.tsx';
 import {
@@ -37,7 +37,7 @@ import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { DatePickerField } from './DateTimePickerField';
 import {
-  createMeetup, addTimeOption, getFrequentInvitees,
+  NO_ANSWER, createMeetup, addTimeOption, getFrequentInvitees,
   type MeetupSummary, type TimeBlock, type MeetupVisibility, type FrequentInvitee,
 } from '../services/meetups.ts';
 import {
@@ -355,7 +355,7 @@ export function MeetupCreationSheet({
 
     if (!res.ok || !res.data) {
       setSaving(false);
-      setError(res.message ?? 'Could not create meetup');
+      setError(res.reason === NO_ANSWER ? 'We don\u2019t know whether it was created. Look under Meetups before you try again.' : res.message ?? 'Could not create meetup');
       return;
     }
 
@@ -366,7 +366,7 @@ export function MeetupCreationSheet({
       const person = invitable.find((u) => u.id === id);
       return person && (person.name || (person.handle ? `@${person.handle}` : null));
     });
-    if (notInvited) Alert.alert('Not everyone was invited', notInvited);
+    if (notInvited) showAlert('Not everyone was invited', notInvited);
 
     // Post each valid time slot; collect any failures
     if (proposeMode && validSlots.length > 0) {

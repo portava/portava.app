@@ -31,7 +31,7 @@ import type { LocationChipVariant } from './LocationChip.tsx';
 import { ReportSheet } from './ReportSheet.tsx';
 import { SaveButton } from './SaveButton.tsx';
 import { deletePost } from '../services/postEngagement.ts';
-import { hidePost } from '../services/posts.ts';
+import { hidePost } from '../services/posts.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
 import { primaryIdentityText } from '../lib/displayIdentity.ts';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { OfficialBadge } from './OfficialBadge.tsx';
@@ -142,14 +142,14 @@ function AuthorRow({
         { text: 'Report', onPress: () => setReportOpen(true) },
         {
           text: 'Hide from feed',
-          onPress: async () => {
+          onPress: forThisAccount(async () => {
             onHide?.(); // optimistic dismiss
             const ok = await hidePost(item.id);
             if (!ok) {
               onUnhide?.(); // restore card
               Alert.alert('Error', 'Could not hide this post. Please try again.');
             }
-          },
+          }),
         },
         { text: 'Cancel', style: 'cancel' },
       ]);

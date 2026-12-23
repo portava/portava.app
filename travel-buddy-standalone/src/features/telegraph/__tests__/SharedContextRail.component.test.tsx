@@ -212,4 +212,17 @@ describe('SharedContextRail', () => {
     fireEvent.press(screen.getByTestId('telegraph-rail-card-n'));
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ objectId: 'n' }));
   });
+
+  it('a cancelled meetup is Cancelled, not Upcoming, on the card and to a screen reader', async () => {
+    const r = response({
+      sharedContext: { conversationId: 'thread-1', generatedAt: 'x', now: [], unresolved: [], past: [],
+        upcoming: [item('off', 'UPCOMING', { title: 'Dinner', status: 'cancelled', availableActions: [] }), item('on', 'TODAY', { title: 'Beach' })] },
+      railMode: 'COMPACT_UPCOMING',
+    });
+    await render(<SharedContextRail threadId="thread-1" initialResponse={r} />);
+    expect(screen.getByRole('button', { name: 'Cancelled: Dinner' })).toBeTruthy();
+    expect(screen.getByText('Cancelled')).toBeTruthy();
+    expect(screen.queryByText('Upcoming')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Today: Beach' })).toBeTruthy();
+  });
 });

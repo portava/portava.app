@@ -181,3 +181,38 @@ function directPairRefusal(error: { code?: string; message?: string } | null | u
   if (/\bone_direct_conversation_per_pair\b/.test(error.message ?? '')) return 'taken';
   return null;
 }
+
+/**
+ * The conversation two people already have, when only the other person's
+ * direct-message setting stands in the way. That setting is about new chats: the
+ * send route does not ask about it, so both can still write in the old one.
+ *
+ * Null keeps the refusal: for a block, a restriction on the caller, an ended
+ * account or a private profile, when somebody has left the chat, and when any of
+ * it cannot be read. Reads only. Nothing is created and nobody is put back.
+ *
+ * One rule for every door that opens a chat with a person: open-thread and the
+ * reply to a Highlight.
+ */
+export async function chatDespiteMessageSetting(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>, log: DedupeLogger,
+  perms: Awaited<ReturnType<typeof import('../interactionPermissions.js').resolveInteractionPermissions>>, viewerId: string, otherId: string,
+): Promise<string | null> {
+  // The engine answers a block, an ended account and a private profile before it
+  // reads the setting, with canViewProfile false. canMention is false only for a suspended caller.
+  if (!perms.canViewProfile || !perms.canMention || perms.safetyWarnings.includes('viewer_messaging_restricted')) return null;
+  try {
+    const found = await findDirectThreadBetween(sc, viewerId, otherId, log);
+    if ('undecided' in found || !found.threadId) return null;
+    const { data, error } = await sc.from('message_thread_members').select('user_id, left_at').eq('thread_id', found.threadId).limit(3);
+    if (error) {
+      log.error({ err: error, threadId: found.threadId }, 'existing chat: cannot read who is still in it; the refusal stands');
+      return null;
+    }
+    const present = (id: string) => (data ?? []).some((row) => row.user_id === id && row.left_at == null);
+    return present(viewerId) && present(otherId) ? found.threadId : null;
+  } catch (err) {
+    log.error({ err }, 'existing chat: the lookup failed; the refusal stands');
+    return null;
+  }
+}

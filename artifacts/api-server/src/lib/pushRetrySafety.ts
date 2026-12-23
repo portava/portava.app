@@ -7,7 +7,7 @@
  * worker then puts the row back without sending and without using an attempt.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger } from "./logger.js";
+import { logger } from "./logger.js"; import { withoutBlockedSeats } from "./circleSeat.js";
 
 /** A read that failed before anything was sent. The row goes back without using up an attempt. */
 export class RetryCheckUnreadable extends Error {}
@@ -86,8 +86,8 @@ export const THREAD_HELP_REQUEST_EVENT = "telegraph.sos";
  */
 export async function leftTheConversation(db: SupabaseClient, notice: RetryNotice): Promise<string | null> {
   if (notice.source_type !== THREAD_SAFETY_SOURCE || !notice.source_id) return null;
-  const { data, error } = await db.from("message_thread_members").select("user_id, archived_at")
-    .eq("thread_id", notice.source_id).eq("user_id", notice.user_id).is("left_at", null);
+  const { data, error } = await withoutBlockedSeats(db, { threadId: notice.source_id, userId: notice.user_id }, db.from("message_thread_members").select("user_id, archived_at")
+    .eq("thread_id", notice.source_id).eq("user_id", notice.user_id).is("left_at", null));
   if (error || !Array.isArray(data)) throw new RetryCheckUnreadable("push retry: conversation membership unreadable");
   if (data.length === 0) return LEFT_CONVERSATION;
   const archived = (data as Array<{ archived_at?: unknown }>).some((row) => row?.archived_at != null);

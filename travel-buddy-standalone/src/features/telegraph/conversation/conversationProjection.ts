@@ -70,6 +70,15 @@ export function treatAsE2eeForEdit(state: ConversationProjectionState): boolean 
   return !(state.status === 'ready' && state.isE2ee === false);
 }
 
+/**
+ * For suggestions about a message that is still being written ("meet at …", @, #):
+ * they send its words to the server before Send, so only in a chat known not to
+ * be encrypted.
+ */
+export function draftMayLeavePhone(state: ConversationProjectionState): boolean {
+  return !treatAsE2eeForEdit(state);
+}
+
 /** For the "encrypted" badge: only an affirmative answer draws it. */
 export function showsE2eeBadge(state: ConversationProjectionState): boolean {
   return state.status === 'ready' && state.isE2ee === true;

@@ -95,3 +95,18 @@ it('never prints a structured envelope, and names encrypted and media saves', as
   expect(savedPreview(ITEM('b', null) as never)).toMatch(/Encrypted/);
   expect(savedPreview(ITEM('c', null, { mediaUrl: 'x', mediaType: 'image' }) as never)).toBe('Photo');
 });
+
+it('says that some saves are missing when the server could not check them, also with no row left', async () => {
+  const NOTE = 'Some saved messages could not be loaded. They are still saved.';
+  for (const saved of [[ITEM('m-1', 'one')], []]) {
+    mockGetSaved.mockResolvedValueOnce({ ok: true, data: { saved, incomplete: true } });
+    const view = await render(<SavedMessagesScreen />);
+    await waitFor(() => expect(view.getByText(NOTE)).toBeTruthy());
+    expect(view.queryByTestId('saved-messages-empty')).toBeNull();
+    await view.unmount();
+  }
+  mockGetSaved.mockResolvedValueOnce({ ok: true, data: { saved: [ITEM('m-1', 'one')] } });
+  await render(<SavedMessagesScreen />);
+  await waitFor(() => expect(screen.getByText('one')).toBeTruthy());
+  expect(screen.queryByText(NOTE)).toBeNull();
+});

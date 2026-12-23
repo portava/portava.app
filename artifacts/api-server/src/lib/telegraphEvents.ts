@@ -26,7 +26,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "./logger"; import { readBlockExclusions } from "./exclusionSet.js"; // census-telegraph §51 (P-T6): presence never crosses a block
-import { strategyForAudience } from "../domain/telegraph/policies/transportClass.js";
+import { strategyForAudience } from "../domain/telegraph/policies/transportClass.js"; import { withoutBlockedSeats } from "./circleSeat.js";
 
 export type TelegraphEventType =
   | "thread.updated"
@@ -634,11 +634,11 @@ export async function publishToThread(
   options: { excludeUserId?: string } = {},
 ): Promise<PublishOutcome> { // census-telegraph T154: the outbox drainer must know an unreadable audience from a delivered event; every `void` caller is unaffected
   try {
-    const { data, error } = await sc
+    const { data, error } = await withoutBlockedSeats(sc, { threadId }, sc
       .from("message_thread_members")
       .select("user_id")
       .eq("thread_id", threadId)
-      .is("left_at", null);
+      .is("left_at", null));
 
     // supabase-js RESOLVES on a database error. Unchecked, `data` is null, the
     // audience is empty, and the function returns through the "nobody to tell"

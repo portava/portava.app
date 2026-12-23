@@ -72,7 +72,7 @@ import { decideThreadNotification, type NotificationCause } from "../../domain/t
 import { NO_THREAD_CHOICE, readThreadNotificationStates } from "./threadNotificationState.js";
 import { projectSafetyMode, type SafetyInputRow, type SafetyModeProjection } from "./safetyMode.js";
 import { ABSENT_PARTNER, absentBookingPartner } from "./absentBookingPartner.js"; import { actorLabel, coordinationActOf, notifyCoordinationAct } from "./coordinationNotifications.js";
-import type { CreateNotificationInput, NotificationRow } from "../notifications/NotificationService.js";
+import type { CreateNotificationInput, NotificationRow } from "../notifications/NotificationService.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
 import { causalEventIdOf } from "../notifications/NotificationDeduplicationService.js"; import { isNeedHelpQuickState, notifySafetySignal, safetySignalOfRow, type SafetyNotifyOutcome } from "./safetyNotifications.js"; // wave 5 safety lane
 
 export const MESSAGE_NOTIFICATION_EVENT = "telegraph.message" as const;
@@ -189,11 +189,11 @@ async function tellMembers(
   const policy = forced ?? kindPolicyOf(input); if (policy === null) return { status: "skipped", reason: "not_a_person_message" };
 
   // 1. The other active members. Never the sender.
-  const { data: roster, error: rosterErr } = await sc
+  const { data: roster, error: rosterErr } = await withoutBlockedSeats(sc, { threadId }, sc
     .from("message_thread_members")
     .select("user_id")
     .eq("thread_id", threadId)
-    .is("left_at", null);
+    .is("left_at", null));
   if (rosterErr || !Array.isArray(roster)) return { status: "refused", stage: "roster" };
   const others = [...new Set((roster as Array<{ user_id: unknown }>).map((r) => String(r.user_id ?? "")).filter((id) => id.length > 0 && id !== senderId))]; if (others.length === 0) return tellAbsentBookingPartner(sc, input, policy, opts);
 

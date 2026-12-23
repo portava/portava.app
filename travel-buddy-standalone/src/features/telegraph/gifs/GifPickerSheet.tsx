@@ -6,11 +6,12 @@ import {useMediaSurfaceActivity} from '../../../hooks/useMediaSurfaceActivity.ts
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
 import {useTelegraphPalette} from '../theme/telegraphTheme.ts';
 import {sendTypedMessage} from '../kinds/kindsApi.ts';
+import {keptBack} from '../sharing/sendSharedCard.ts';
 import {gifProviderKey,searchGifs,type GifPage,type GifItem} from './giphyApi.ts';
 import {GiphyAttribution} from './GiphyAttribution.tsx';
-interface Props {visible:boolean;threadId:string;onClose:()=>void;onSent:()=>void}
+interface Props {visible:boolean;threadId:string;/** What the open chat was told; when it does not know, the server is asked before the GIF is sent. */encrypted?:boolean|null;onClose:()=>void;onSent:()=>void}
 export function GifPickerSheet(props:Props){const scope=usePrivateSurfaceKey();return props.visible?<OwnedPicker key={`${scope}:${props.threadId}`} {...props}/>:null;}
-function OwnedPicker({visible,threadId,onClose,onSent}:Props){
+function OwnedPicker({visible,threadId,encrypted,onClose,onSent}:Props){
  const p=useTelegraphPalette(),owner=useMemo(()=>captureMessagingOwnerRequest(),[]),controller=useRef<AbortController|null>(null),locked=useRef(false),alive=useRef(true);
  const [query,setQuery]=useState(''),[page,setPage]=useState<GifPage|null>(null),[selection,setSelection]=useState<GifItem|null>(null),[busy,setBusy]=useState(false),[sending,setSending]=useState(false),[error,setError]=useState(''),[searched,setSearched]=useState<string|null>(null);
  const activity=useMediaSurfaceActivity(()=>{controller.current?.abort();setPage(null);setSelection(null);setBusy(false);setSending(false);locked.current=false;});
@@ -24,6 +25,9 @@ function OwnedPicker({visible,threadId,onClose,onSent}:Props){
  }
  async function send(){
   if(!selection||!current()||locked.current)return;locked.current=true;setSending(true);setError('');
+  const kept=await keptBack(threadId,encrypted);
+  if(!current())return;
+  if(kept){locked.current=false;setSending(false);if('message' in kept)setError(kept.message);return;}
   const result=await sendTypedMessage(threadId,'GIF',{provider:'giphy',providerId:selection.id});
   if(!current())return;locked.current=false;setSending(false);
   if(result.ok){onSent();onClose();}else setError('The GIF could not be sent. Try again.');

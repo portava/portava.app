@@ -44,10 +44,10 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import type { MapEntity, MapEntityType } from '../../types/mapTypes.ts';
 import type { ModerationSubjectType } from '../../services/moderation.ts';
 import { openInMaps } from '../../lib/openInMaps.ts';
-import { openDirectThread } from '../../services/messaging.ts';
+import { openDirectThread } from '../../services/messaging.ts'; import { chatNotOpened } from '../../features/telegraph/sharing/chatNotOpened.ts';
 import { rsvpEvent } from '../../services/events.ts';
 import { useFollow } from '../../hooks/useFollow.ts';
-import { useBlockUser } from '../../hooks/useBlockUser.ts';
+import { useBlockUser } from '../../hooks/useBlockUser.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
 import { usePlanPicker } from '../PlanPickerController.tsx';
 import { useOptionalMapStore } from '../../stores/mapStore.tsx';
 import { TripWishlistPicker } from '../discovery/TripWishlistPicker.tsx';
@@ -448,7 +448,7 @@ function ActionRowInner({
         `/messages/${res.data.threadId}?threadType=direct&otherUserId=${encodeURIComponent(userId)}` as any,
       );
     } else {
-      Alert.alert('Could not open conversation', 'Please try again.');
+      Alert.alert('Could not open conversation', chatNotOpened(res));
     }
   }, [userId, onBeforeNavigate]);
 
@@ -509,7 +509,7 @@ function ActionRowInner({
       {
         text: 'Block',
         style: 'destructive',
-        onPress: () => { doBlock(userId); },
+        onPress: forThisAccount(() => { doBlock(userId); }),
       },
     ]);
   }, [userId, doBlock]);

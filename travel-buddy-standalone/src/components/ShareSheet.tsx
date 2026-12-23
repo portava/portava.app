@@ -15,7 +15,7 @@
  * The parent (PostEngagementBar) calls recordShare(postId, target) via
  * onShareSuccess so the correct target is always persisted.
  */
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'; import { showAlert } from '../lib/showAlert.ts';
 import {
   View,
   Text,
@@ -53,7 +53,7 @@ import { color, space, radius, shadow, avatar, icon } from '../theme/tokens.ts';
 import { PortavaSheet } from './ui/PortavaSheet.tsx';
 import { Avatar } from './ui/Avatar.tsx';
 import { SectionHeader } from './ui/SectionHeader.tsx';
-import { getMyThreads, openDirectThread } from '../services/messaging.ts';
+import { getMyThreads, openDirectThread } from '../services/messaging.ts'; import { ChatsNotLoaded } from './ChatsNotLoaded.tsx';
 import type { ThreadSummary } from '../services/messaging.ts';
 import { chatIsEncrypted, sendSharedCard, sendSharedReference, CHAT_NOT_CHECKED, type SharedCardSend } from '../features/telegraph/sharing/sendSharedCard.ts';
 import { capturePostShare } from '../services/posts.ts';
@@ -111,7 +111,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   const [mode, setMode] = useState<'menu' | 'picker' | 'memory' | 'highlight'>('menu');
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [loadingThreads, setLoadingThreads] = useState(false);
-  const [threadsFailed, setThreadsFailed] = useState(false);
+  const [threadsFailed, setThreadsFailed] = useState(false); const [someMissing, setSomeMissing] = useState(false); // the server left chats out
   const threadLoadVersion = useRef(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [caption, setCaption] = useState('');
@@ -166,7 +166,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
   }
 
   function shareUnavailable() {
-    Alert.alert(UNAVAILABLE.title, UNAVAILABLE.message);
+    showAlert(UNAVAILABLE.title, UNAVAILABLE.message);
   }
 
   function resetSearch() {
@@ -239,7 +239,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     const version = ++pickerVersionRef.current;
     resetSearch();
     setMode('picker');
-    setThreads([]);
+    setThreads([]); setSomeMissing(false);
     void loadThreads(version);
   }
 
@@ -252,8 +252,8 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
     try {
       const res = await getMyThreads();
       if (!isCurrentHydration()) return;
-      if (res.ok && res.data && Array.isArray(res.data.threads)) setThreads(res.data.threads);
-      else setThreadsFailed(true);
+      const listed = res.ok && Array.isArray(res.data?.threads) ? res.data.threads : null; if (!listed) { setThreadsFailed(true); return; }
+      setThreads(listed); setSomeMissing(!!res.data?.degraded?.length); setSelectedId((id) => (listed.some((thread) => thread.id === id) ? id : null));
     } catch {
       if (isCurrentHydration()) setThreadsFailed(true);
     } finally {
@@ -305,7 +305,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
   /** Search and Back are locked during a send, so while the sheet is open nothing the person did explains the stop: a mute elsewhere, or a sign-in that could not be renewed. */
   function stoppedBeforeSending() {
-    if (opening.stillHere()) Alert.alert('Could not send', 'Nothing was sent. Please try again.');
+    if (opening.stillHere()) showAlert('Could not send', 'Nothing was sent. Please try again.');
   }
 
   async function sendToChat(threadId: string, knownEncryption: boolean | undefined, source: ReturnType<typeof prepareShare>): Promise<SharedCardSend> {
@@ -341,7 +341,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       const threadRes = await openDirectThread(user.id);
       if (!isCurrentAction() || !source.current()) { stoppedBeforeSending(); return; }
       if (!threadRes.ok || !threadRes.data) {
-        Alert.alert('Could not send', chatNotOpened(threadRes, { inList: hasListedChat(threads, user.id) }));
+        showAlert('Could not send', chatNotOpened(threadRes, { inList: hasListedChat(threads, user.id) }));
         return;
       }
       const threadId = threadRes.data.threadId;
@@ -350,11 +350,11 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       if (here && msgRes.state === 'sent') {
         onShareSuccess?.('dm');
         closeOpening();
-        Alert.alert('Sent!', linkOnly ? 'Link shared to your chat.' : 'Post shared to your chat.');
+        showAlert('Sent!', linkOnly ? 'Link shared to your chat.' : 'Post shared to your chat.');
       } else if (here && msgRes.state === 'waiting') closeOpening();
       if (msgRes.state !== 'sent') tellNotSent(msgRes, threadId); // also after the sheet was closed
     } catch {
-      if (opening.stillHere()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.stillHere()) showAlert('Could not send', 'Something went wrong. Please try again.');
     } finally {
       if (endSend()) {
         sendingRef.current = false;
@@ -380,7 +380,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
         });
         if (source.current() && result.action === Share.sharedAction) onShareSuccess?.('external');
       } catch {
-        if (source.current()) Alert.alert('Could not open sharing', 'Please try again, or use Copy Link.');
+        if (source.current()) showAlert('Could not open sharing', 'Please try again, or use Copy Link.');
       }
     };
     // UIKit cannot present a second controller while this sheet is dismissing.
@@ -429,10 +429,10 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       if (Platform.OS === 'android') {
         ToastAndroid.show('Link copied', ToastAndroid.SHORT);
       } else {
-        Alert.alert('Copied', linkOnly ? 'Link copied to clipboard.' : 'Post link copied to clipboard.');
+        showAlert('Copied', linkOnly ? 'Link copied to clipboard.' : 'Post link copied to clipboard.');
       }
     } catch (_) {
-      if (source.current()) Alert.alert('Error', 'Could not copy link. Please try again.');
+      if (source.current()) showAlert('Error', 'Could not copy link. Please try again.');
     }
   }
 
@@ -450,11 +450,11 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       if (here && res.state === 'sent') {
         onShareSuccess?.(targetForThread(thread.threadType));
         closeOpening();
-        Alert.alert('Sent!', linkOnly ? 'Link shared to your chat.' : 'Post shared to your chat.');
+        showAlert('Sent!', linkOnly ? 'Link shared to your chat.' : 'Post shared to your chat.');
       } else if (here && res.state === 'waiting') closeOpening();
       if (res.state !== 'sent') tellNotSent(res, selectedId); // also after the sheet was closed
     } catch {
-      if (opening.stillHere()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.stillHere()) showAlert('Could not send', 'Something went wrong. Please try again.');
     } finally {
       if (endSend()) {
         sendingRef.current = false;
@@ -492,7 +492,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                     if (mounted.current && isCurrentDiscoveryScope(scope)) router.push(`/memory/${result.memoryId}` as never);
                   } },
                 ]);
-              } else Alert.alert('Saved', `Added to your ${destination}.`);
+              } else showAlert('Saved', `Added to your ${destination}.`);
             };
             if (Platform.OS === 'ios') nativeSharePending.current = confirm;
             handleClose();
@@ -590,7 +590,8 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
             <Text style={s.chooseLabel}>CHOOSE A CHAT OR PERSON</Text>
 
-            {threadsFailed && (
+            {someMissing && !loadingThreads && <ChatsNotLoaded onRetry={() => { void loadThreads(); }} />}
+            {threadsFailed && !someMissing && (
               <View style={s.loadingRow}>
                 <Text style={s.emptyLabel}>Couldn't load your chats.</Text>
                 <Pressable onPress={() => { void loadThreads(); }} accessibilityRole="button" accessibilityLabel="Retry loading chats" hitSlop={8}>
@@ -663,7 +664,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
 
               if (!isSearchActive) {
                 if (filteredThreads.length === 0) {
-                  if (threadsFailed) return null;
+                  if (threadsFailed || someMissing) return null;
                   return (
                     <View style={s.loadingRow}>
                       <MessageCircle size={24} color={color.faint} />
@@ -696,7 +697,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                 return (
                   <View style={s.loadingRow}>
                     <MessageCircle size={24} color={color.faint} />
-                    <Text style={s.emptyLabel}>No people or chats found for "{threadSearch.trim()}".</Text>
+                    <Text style={s.emptyLabel}>{someMissing || threadsFailed ? `No people found for "${threadSearch.trim()}". Not all of your chats could be searched.` : `No people or chats found for "${threadSearch.trim()}".`}</Text>
                     <Text style={s.emptyLabel}>Try another name or @username. Your own account is not included.</Text>
                   </View>
                 );

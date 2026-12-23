@@ -10,7 +10,7 @@ import { ErrorState } from '../src/components/ui/ErrorState';
 import { Avatar } from '../src/components/ui/Avatar';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 import { getMuteList, unmuteUser } from '../src/services/mutes';
-import type { MutedUser } from '../src/services/mutes';
+import type { MutedUser } from '../src/services/mutes'; import { forThisAccount } from '../src/services/forThisAccount.ts';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
 
@@ -46,7 +46,7 @@ export default function MutedUsersScreen() {
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Unmute',
-          onPress: async () => {
+          onPress: forThisAccount(async () => {
             setUnmuting(user.id);
             const res = await unmuteUser(user.id);
             setUnmuting(null);
@@ -55,7 +55,7 @@ export default function MutedUsersScreen() {
             } else {
               Alert.alert('Error', res.error ?? 'Could not unmute user');
             }
-          },
+          }),
         },
       ],
     );

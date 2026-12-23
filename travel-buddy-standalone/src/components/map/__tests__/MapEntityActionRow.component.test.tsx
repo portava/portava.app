@@ -104,6 +104,7 @@ import { useFollow } from '../../../hooks/useFollow.ts';
 import { useBlockUser } from '../../../hooks/useBlockUser.ts';
 import { openInMaps } from '../../../lib/openInMaps.ts';
 import { openDirectThread } from '../../../services/messaging.ts';
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import type { MapEntity } from '../../../types/mapTypes.ts';
 import {
   buddyEntity,
@@ -347,6 +348,20 @@ describe('MapEntityActionRow', () => {
     expect(doBlock).toHaveBeenCalledWith('user-1');
   });
 
+  it('does not block for somebody who signed in while the question was open', async () => {
+    const doBlock = jest.fn().mockResolvedValue(true);
+    (useBlockUser as jest.Mock).mockReturnValue({ doBlock, doUnblock: jest.fn(), loading: false, error: null });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    alert.mockClear();
+    setDiscoveryViewerFromSession('me');
+    await render(<MapEntityActionRow entity={makeFriendEntity()} />);
+    fireEvent.press(screen.getByTestId('map-action-block'));
+    setDiscoveryViewerFromSession('other');
+    alert.mock.calls[0]![2]!.find((b) => b.text === 'Block')!.onPress!();
+    setDiscoveryViewerFromSession(null);
+    expect(doBlock).not.toHaveBeenCalled();
+  });
+
   it('calls openInMaps with entity lat/lng when Directions is tapped', async () => {
     // Read off the entity rather than hard-coded: the coordinates come from the
     // projector via the DTO, and a literal here would just re-assert the fixture.
@@ -362,6 +377,15 @@ describe('MapEntityActionRow', () => {
     await waitFor(() => {
       expect(openDirectThread).toHaveBeenCalledWith('user-1');
     });
+  });
+
+  it('explains a chat that could not be opened in the words of the app, not of the server', async () => {
+    (openDirectThread as jest.Mock).mockResolvedValueOnce({ ok: false, data: null, errorKind: 'forbidden', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<MapEntityActionRow entity={makeFriendEntity()} />);
+    fireEvent.press(screen.getByTestId('map-action-message'));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Could not open conversation', 'This person takes a message request before a new chat, so nothing was sent. You can send one from their profile. If you already have a chat with them, use that one.'));
+    alert.mockRestore();
   });
 
   // ── Join → Going flip ───────────────────────────────────────────────────────

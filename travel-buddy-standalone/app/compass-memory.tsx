@@ -22,7 +22,7 @@ import {
   View, Text, ScrollView, StyleSheet, Alert, Pressable,
   ActivityIndicator, Share,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { forThisAccount } from '../src/services/forThisAccount.ts';
 import { router, useFocusEffect } from 'expo-router';
 import {
   ArrowLeft, Brain, EyeOff, ThumbsDown, Check, XCircle, Trash2,
@@ -144,7 +144,7 @@ export default function CompassMemoryScreen() {
         {
           text: 'Reset',
           style: 'destructive',
-          onPress: async () => {
+          onPress: forThisAccount(async () => {
             if (resetting) return;
             setResetting(true);
             const r = await postMemoryReset();
@@ -160,7 +160,7 @@ export default function CompassMemoryScreen() {
                 ? `Reset — cleared ${n} ${n === 1 ? 'memory' : 'memories'}`
                 : 'Reset — nothing to clear',
             );
-          },
+          }),
         },
       ],
     );

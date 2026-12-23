@@ -19,7 +19,7 @@ import { Router } from "express";
 import { sendError, optionalUserFromToken } from "../lib/http";
 import { getServiceClient } from "../lib/supabase";
 import { resolveMediaForPosts } from "../lib/postMediaResolve.js";
-import { nameVisibilitySet } from "../lib/publicIdentity"; import { fetchBlockedSet } from "../lib/blocks.js"; import { profilePostTiers } from "../lib/profilePostTiers.js";
+import { nameVisibilitySet } from "../lib/publicIdentity"; import { fetchBlockedSet } from "../lib/blocks.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { profilePostTiers } from "../lib/profilePostTiers.js";
 import {
   resolveProfileVisibility,
   extractBearerToken,
@@ -520,10 +520,10 @@ router.get("/users/:username/circles", async (req, res) => {
     return;
   }
 
-  const rows = data ?? []; const blockedOwners = viewerId ? await fetchBlockedSet(sc, viewerId) : new Set<string>(); if (!blockedOwners) { sendError(res, "degraded_unavailable", "Block list could not be read"); return; }
+  const rows = data ?? []; const blockedOwners = viewerId ? await fetchBlockedSet(sc, viewerId) : new Set<string>(); if (!blockedOwners) { sendError(res, "degraded_unavailable", "Block list could not be read"); return; } const standing = await withoutBlockedMembers<any>(sc, { memberId: target.id }, Promise.resolve({ data: rows.slice(0, limit), error: null })); if (standing.error) { sendError(res, "degraded_unavailable", "Block list could not be read"); return; }
   // Universal display-name rule: circle owners show @handle unless opted in.
   const allowedOwnerNames = await nameVisibilitySet(sc, rows.map((r: any) => r.user_id));
-  const items = rows.slice(0, limit).filter((r: any) => !blockedOwners.has(r.user_id as string)).map((r: any) => {
+  const items = (standing.data as any[]).filter((r: any) => !blockedOwners.has(r.user_id as string)).map((r: any) => {
     const owner = r.owner ?? {};
     const nameOk = r.user_id === viewerId || allowedOwnerNames.has(r.user_id as string);
     return {

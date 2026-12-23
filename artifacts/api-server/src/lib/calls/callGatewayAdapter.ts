@@ -22,7 +22,7 @@ import { readEventViewAccess } from "../eventViewAccess";
 import { isTerminal } from "./callStateMachine";
 import type { CallStatus } from "./callTypes";
 import { CALL_CONFIG } from "./callTypes"; import { readPairExclusion, isExcluded } from "../exclusionSet"; // census-telegraph T220
-import type { CallContextGateway, CallPreferences } from "./callPermissionEngine";
+import type { CallContextGateway, CallPreferences } from "./callPermissionEngine"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
 
 export const DEFAULT_CALL_PREFERENCES: CallPreferences & { incomingCallNotifications: boolean } = {
   whoCanCall: "people_i_message",
@@ -115,11 +115,11 @@ export async function getFullCallPreferences(
 export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
   return {
     async getThreadParticipants(threadId) {
-      const { data, error } = await sc
+      const { data, error } = await withoutBlockedSeats(sc, { threadId }, sc
         .from("message_thread_members")
         .select("user_id")
         .eq("thread_id", threadId)
-        .is("left_at", null);
+        .is("left_at", null));
       if (error || !data || data.length === 0) return null;
       return (data as any[]).map((r) => r.user_id as string);
     },

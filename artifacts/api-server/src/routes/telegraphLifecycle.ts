@@ -76,7 +76,7 @@ import {
   withinWindow,
 } from "../services/groupChatHistoryBound.js";
 
-import { sequenceStateEnabled, acknowledgeMessage } from '../services/telegraph/sequenceState.js';
+import { sequenceStateEnabled, acknowledgeMessage } from '../services/telegraph/sequenceState.js'; import { circleSeatRefusal, seatErrorCode, withoutBlockedSeats } from '../lib/circleSeat.js';
 
 const log = rootLogger.child({ route: "telegraphLifecycle" });
 const router = Router();
@@ -98,13 +98,13 @@ type Gate =
 /** Active membership plus this member's §14.3 window, error observed. */
 async function memberGate(client: any, threadId: string, userId: string): Promise<Gate> {
   const boundOn = await historyBoundEnabled(client);
-  const { data, error } = await client
+  const { data, error } = await withoutBlockedSeats(client, { threadId, userId }, client
     .from("message_thread_members")
     .select(membershipSelect("user_id, left_at", boundOn))
     .eq("thread_id", threadId)
     .eq("user_id", userId)
-    .maybeSingle();
-  if (error) return { ok: false, code: "db_error", message: "Could not verify thread membership" };
+    .maybeSingle());
+  if (error) return { ok: false, code: seatErrorCode(error), message: "Could not verify thread membership" };
   if (!data || (data as any).left_at !== null) {
     return { ok: false, code: "forbidden", message: "Not an active member of this thread" };
   }
@@ -250,7 +250,7 @@ router.post('/threads/:threadId/delivered', asyncHandler(async (req: any, res: a
   const threadId = req.params.threadId;
   const messageId = req.body?.upToMessageId;
   if (!UUID.test(threadId) || typeof messageId !== 'string' || !UUID.test(messageId)) { sendError(res, 'invalid_payload', 'Invalid message id'); return; }
-  const result = await acknowledgeMessage(auth.client, threadId, auth.user.id, messageId, 'delivered');
+  const refusal = await circleSeatRefusal(auth.client, threadId, auth.user.id); if (refusal) { sendError(res, refusal === 'blocked' ? 'not_found' : 'degraded_unavailable', 'Could not record message delivery'); return; } const result = await acknowledgeMessage(auth.client, threadId, auth.user.id, messageId, 'delivered');
   if (!result.ok) { sendError(res, result.code, 'Could not record message delivery'); return; }
   res.status(200).json({ ...result.data, threadId });
 }));

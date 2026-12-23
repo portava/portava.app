@@ -161,7 +161,14 @@ describe("CB89 — the same share twice is one message", () => {
     const r = await share({ clientId: KEY });
     assert.equal(r.status, 200);
     assert.equal(r.body.id, "msg-1");
+    assert.equal(r.body.deleted, true, "the app must not call this shared: the chat does not hold it");
     assert.equal(db.messages!.length, 1);
+  });
+
+  it("CONTROL: a repeated share that is still in the chat does not claim to be removed", async () => {
+    store();
+    await share({ clientId: KEY });
+    assert.equal("deleted" in (await share({ clientId: KEY })).body, false);
   });
 
   it("a store that cannot be read refuses, and does not write a possible second copy", async () => {

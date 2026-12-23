@@ -15,7 +15,7 @@
  * Anyone in a block relation with the viewer is not listed (blocks context),
  * matching every other people list in the app.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react'; import { showAlert } from '../../lib/showAlert.ts';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator, Alert } from 'react-native';
 import { router } from 'expo-router';
 import { UserMinus, UserPlus, Users, Check } from 'lucide-react-native';
@@ -25,7 +25,7 @@ import {
 } from '../../services/friends.ts';
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
 import { Avatar } from '../ui/Avatar.tsx';
-import { primaryIdentityText } from '../../lib/displayIdentity.ts';
+import { primaryIdentityText } from '../../lib/displayIdentity.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 
 type Load<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ok'; data: T };
@@ -94,7 +94,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
       `Remove ${label} from your trusted circle? They lose access to your circle-only posts, events and the circle chat. They are not notified.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Remove', style: 'destructive', onPress: () => { void doRemove(user); } },
+        { text: 'Remove', style: 'destructive', onPress: forThisAccount(() => { void doRemove(user); }) },
       ],
     );
   }
@@ -116,7 +116,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
       void loadMembers();
       return;
     }
-    Alert.alert('Could not remove', res.message ?? 'They are still in your circle. Please try again.');
+    showAlert('Could not remove', res.message ?? 'They are still in your circle. Please try again.');
   }
 
   async function invite(user: FriendRow) {
@@ -127,7 +127,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
     if (res.ok) {
       setInvited((prev) => new Set(prev).add(user.id));
     } else {
-      Alert.alert('Invite not sent', res.message ?? 'Please try again.');
+      showAlert('Invite not sent', res.message ?? 'Please try again.');
     }
   }
 

@@ -3,7 +3,7 @@
  * Only renders when plan_geofence_enabled feature flag is on.
  * Gated: shows nothing until featureEnabled=true from the API.
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react'; import { showAlert } from '../../lib/showAlert.ts';
 import {
   View, Text, Pressable, Modal, ScrollView, Switch,
   Alert, StyleSheet, TextInput,
@@ -158,10 +158,10 @@ export function GeofenceSettingsSheet({
             setRevealing(true);
             try {
               await revealExactLocation(tripId);
-              Alert.alert('Location revealed', 'Accepted members can now see the exact meetup details.');
+              showAlert('Location revealed', 'Accepted members can now see the exact meetup details.');
               onSaved();
             } catch (e: any) {
-              Alert.alert('Error', e.message ?? 'Could not reveal location');
+              showAlert('Error', e.message ?? 'Could not reveal location');
             } finally {
               setRevealing(false);
             }

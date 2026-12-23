@@ -42,7 +42,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, SendHorizonal, Trash2, CornerDownRight, Flag, Pencil } from 'lucide-react-native';
 import { StampIcon } from './stamps/StampIcon.tsx';
 import { ReportSheet } from './ReportSheet.tsx';
-import { blockUser } from '../services/blocks.ts'; import { errorCopy } from '../lib/errorCopy.ts';
+import { blockUser } from '../services/blocks.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
 import { ProfilePreviewCard } from './ProfilePreviewCard.tsx'; import { avatarImageUri } from '../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
 import { color, space, radius, shadow, avatar } from '../theme/tokens.ts';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
@@ -468,17 +468,17 @@ function CommentItem({
     if (isOwner) return;
     const authorName = primaryIdentityText({ name: comment.author.name, handle: comment.author.handle });
     Alert.alert('Comment options', undefined, [
-      { text: 'Report', onPress: () => reportComment(comment.author.id, authorName, comment.id) },
+      { text: 'Report', onPress: forThisAccount(() => reportComment(comment.author.id, authorName, comment.id)) },
       {
         text: 'Block author', style: 'destructive',
-        onPress: () => Alert.alert(
+        onPress: forThisAccount(() => Alert.alert(
           `Block ${authorName}?`,
           "They won't be able to see your content.",
           [
             { text: 'Cancel', style: 'cancel' },
-            { text: 'Block', style: 'destructive', onPress: () => blockUser(comment.author.id).catch(() => null).then((res) => { if (!res?.ok) Alert.alert('Could not block', errorCopy(res?.error, 'Nothing was changed. Please try again.')); }) }, // a block that failed must not look like one
+            { text: 'Block', style: 'destructive', onPress: forThisAccount(() => blockUser(comment.author.id).catch(() => null).then((res) => { if (!res?.ok) Alert.alert('Could not block', errorCopy(res?.error, 'Nothing was changed. Please try again.')); })) }, // a block that failed must not look like one
           ],
-        ),
+        )),
       },
       { text: 'Cancel', style: 'cancel' },
     ]);

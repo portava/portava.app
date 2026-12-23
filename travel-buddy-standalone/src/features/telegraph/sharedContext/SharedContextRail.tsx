@@ -30,7 +30,7 @@ import { useReducedMotionSetting } from '../../wall/hooks/useReducedMotionSettin
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useSession } from '../../../context/SessionContext.tsx';
 import { onAuthChange } from '../../../services/auth.ts';
-import { useTelegraphPalette, statusLabelFor, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { useTelegraphPalette, statusLabelFor, type TelegraphPalette } from '../theme/telegraphTheme.ts'; import { isCancelledItem } from './railBehavior.ts';
 import { fetchSharedContext } from './api.ts';
 import {
   detectCriticalChanges,
@@ -308,7 +308,7 @@ function RailCard({
   styles: ReturnType<typeof makeStyles>;
   onPress: () => void;
 }) {
-  const bandWord = statusLabelFor(item.orderBand);
+  const cancelled = isCancelledItem(item); const bandWord = cancelled ? 'Cancelled' : statusLabelFor(item.orderBand);
   const attendance = eventAttendanceLabel(item);
   return (
     <Pressable
@@ -320,7 +320,7 @@ function RailCard({
       testID={`telegraph-rail-card-${item.objectId}`}
     >
       {/* §11.3: the band is a WORD first; the rule beside it only reinforces it. */}
-      <View style={[styles.bandRule, { backgroundColor: palette.operational }]} />
+      <View style={[styles.bandRule, { backgroundColor: cancelled ? palette.mute : palette.operational }]} />
       <Text style={styles.bandWord}>{bandWord}</Text>
       <Text style={styles.cardTitle} numberOfLines={expanded ? 2 : 1}>
         {item.title}

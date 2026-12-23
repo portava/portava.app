@@ -22,14 +22,15 @@ import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
 import { Router } from "express";
 import { requireUser, sendError } from "../lib/http";
 import { normalizedFriendshipPair, isUuid } from "../lib/friendDecisions";
-import { getServiceClient } from "../lib/supabase"; import { requireCircleChatSync } from "../lib/chatSync.js";
-import { getAgeEligibilityReason } from "../lib/ageEligibility";
+import { getServiceClient } from "../lib/supabase"; import { syncCircleChatSoon } from "../lib/chatSync.js";
 import {
-  gateAgeFrom,
-  AGE_NOT_VERIFIED_ADULT_MESSAGE,
-  AGE_CHECK_UNAVAILABLE_MESSAGE,
-} from "../lib/gateAge.js";
-import { readVerifiedAgeSignal } from "../lib/travelerVerification.js";
+  // One function for both accept routes and one for the cancel and both declines
+  // (the others are in routes/friends.ts). The age limit of a circle, which was
+  // asked for here only, is part of the first: lib/circleAge.ts.
+  acceptCircleInvite,
+  closeCircleInvite,
+  sendCircleRefusal,
+} from "../lib/circleStanding.js";
 import { resolveInteractionPermissions } from "../services/interactionPermissions.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity";
 import {
@@ -124,6 +125,12 @@ async function visibleTripRequests(sc: SupabaseClient, viewer: string,
   };
 }
 
+/** The circle invitations without a block, in either direction, between the viewer and the other person. Null when unread. */
+async function circleInvitesAcrossNoBlock<T>(sc: SupabaseClient, viewer: string, invites: T[], other: (invite: T) => string): Promise<T[] | null> {
+  const blocks = await readBlockExclusions(sc, viewer, {among: [...new Set(invites.map(other))]});
+  return blocks.ok ? invites.filter(invite => !isExcluded(blocks,other(invite))) : null;
+}
+
 /* =============================================================================
  * GET /me/requests
  * =============================================================================
@@ -182,12 +189,18 @@ router.get("/me/requests", async (req, res) => {
   const visible = await visibleTripRequests(sc,user.id,tripHistory.filter(isPendingTripInvite),outgoing);
   if (!visible) { sendError(res,"degraded_unavailable","Could not check trip invitations."); return; }
 
+  const [circleIn, circleOut] = await Promise.all([
+    circleInvitesAcrossNoBlock(sc,user.id,ciIn,r => r.owner_id),
+    circleInvitesAcrossNoBlock(sc,user.id,ciOut,r => r.recipient_id),
+  ]);
+  if (!circleIn || !circleOut) { sendError(res,"degraded_unavailable","Could not check circle invitations."); return; }
+
   // ── 4. Batch-fetch all actor profiles ─────────────────────────────────────
   const actorIds = [
     ...(frIn ?? []).map((r: any) => r.requester_id),
     ...(frOut ?? []).map((r: any) => r.recipient_id),
-    ...(ciIn ?? []).map((r: any) => r.owner_id),
-    ...(ciOut ?? []).map((r: any) => r.recipient_id),
+    ...circleIn.map(r => r.owner_id),
+    ...circleOut.map(r => r.recipient_id),
     ...visible.received.map(r => r.trip.owner_id),           // trip owners (for incoming)
     ...visible.sent.map(r => r.user_id), // invitees (for outgoing)
   ];
@@ -202,7 +215,7 @@ router.get("/me/requests", async (req, res) => {
       actor: profileToActor(profileMap[r.requester_id]), targetName: null, createdAt: r.created_at,
     });
   }
-  for (const r of (ciIn ?? [])) {
+  for (const r of circleIn) {
     items.push({
       id: r.id, type: "circle_invite", direction: "incoming", status: r.status,
       actor: profileToActor(profileMap[r.owner_id]), targetName: null, createdAt: r.created_at,
@@ -222,7 +235,7 @@ router.get("/me/requests", async (req, res) => {
       actor: profileToActor(profileMap[r.recipient_id]), targetName: null, createdAt: r.created_at,
     });
   }
-  for (const r of (ciOut ?? [])) {
+  for (const r of circleOut) {
     items.push({
       id: r.id, type: "circle_invite", direction: "outgoing", status: r.status,
       actor: profileToActor(profileMap[r.recipient_id]), targetName: null, createdAt: r.created_at,
@@ -255,7 +268,7 @@ router.get("/me/requests/count", async (req, res) => {
 
   const [{ data: frRows, error: frRowsErr }, { data: ciRows, error: ciRowsErr }, { data: tiRows, error: tiRowsErr }, { data: miRows, error: miRowsErr }] = await Promise.all([
     sc.from("friend_requests").select("id").eq("recipient_id", user.id).eq("status", "pending"),
-    sc.from("circle_invites").select("id").eq("recipient_id", user.id).eq("status", "pending"),
+    sc.from("circle_invites").select("id, owner_id").eq("recipient_id", user.id).eq("status", "pending"),
     sc.from("trip_members").select("trip_id, created_at, role, status").eq("user_id", user.id).eq("role", "invited"),
     sc.from("meetup_invites").select("meetup_id").eq("user_id", user.id).eq("status", "pending"),
   ]);
@@ -263,9 +276,11 @@ router.get("/me/requests/count", async (req, res) => {
   if (frRowsErr || ciRowsErr || tiRowsErr || miRowsErr || !frRows || !ciRows || !tiRows || !miRows) {
     sendError(res,"degraded_unavailable","Could not count requests."); return;
   }
-  const [visible, meetupInvites] = await Promise.all([visibleTripRequests(sc,user.id,tiRows.filter(isPendingTripInvite)), invitesStillAdmitting(sc, miRows, user.id)]);
+  const [visible, meetupInvites, circleInvites] = await Promise.all([visibleTripRequests(sc,user.id,tiRows.filter(isPendingTripInvite)), invitesStillAdmitting(sc, miRows, user.id),
+    circleInvitesAcrossNoBlock(sc,user.id,ciRows,r => r.owner_id)]);
+  if (!circleInvites) { sendError(res,"degraded_unavailable","Could not check circle invitations."); return; }
   if (!visible || !meetupInvites) { sendError(res,"degraded_unavailable",visible ? "Could not check meetup invitations." : "Could not check trip invitations."); return; }
-  const count = frRows.length + ciRows.length + visible.received.length + meetupInvites.length;
+  const count = frRows.length + circleInvites.length + visible.received.length + meetupInvites.length;
   res.status(200).json({ count });
 });
 
@@ -424,7 +439,8 @@ router.post("/me/requests/friend_request/:id/cancel", async (req, res) => {
 
 /* =============================================================================
  * POST /me/requests/circle_invite/:id/accept
- * Only the recipient may accept.  Creates circle_memberships row.
+ * Only the recipient may accept.  Creates circle_memberships row (lib/circleStanding.ts,
+ * the same writes as POST /circle-invites/:inviteId/accept).
  * =============================================================================
  */
 router.post("/me/requests/circle_invite/:id/accept", async (req, res) => {
@@ -434,146 +450,24 @@ router.post("/me/requests/circle_invite/:id/accept", async (req, res) => {
   const { id } = req.params;
   if (!isUuid(id)) { sendError(res, "invalid_payload", "Invalid invite id"); return; }
 
-  const { data: inv } = await sc.from("circle_invites")
+  const { data: inv, error: invErr } = await sc.from("circle_invites")
     .select("id, owner_id, recipient_id, status").eq("id", id).maybeSingle();
+  if (invErr) {
+    req.log.error({ err: invErr, inviteId: id }, "circle invite accept: invite read failed — refusing to report 'not found'");
+    sendError(res, "degraded_unavailable", "We could not look up that circle invite right now. Please try again shortly.");
+    return;
+  }
   if (!inv) { sendError(res, "not_found", "Circle invite not found"); return; }
-  if (inv.status !== "pending") { sendError(res, "invalid_payload", `Invite is already ${inv.status}`); return; }
   if (inv.recipient_id !== user.id) { sendError(res, "forbidden", "Only the recipient may accept this invite"); return; }
 
-  // ── Age eligibility check — the circle owner's age settings ──────────────
-  //
-  // "This circle has no age limit" is the PERMISSIVE answer, and this route
-  // used to reach it by two paths that had not read anything:
-  //
-  //   `if (serviceClient)` with no else — a boot-order or configuration problem
-  //     meant no client, the whole gate was SKIPPED, and the invite was accepted
-  //     as though the owner had set no limit. Silently.
-  //   an unbound `.error` — supabase-js RESOLVES on a database error, so an
-  //     unreadable `circle_age_settings` bound `data: null`, fell through
-  //     `ageSettings?.age_limit_enabled` and accepted the invite the same way.
-  //
-  // A row that is genuinely ABSENT and a row that could not be READ are
-  // opposite facts here: the first means the owner set no limit, the second
-  // means we do not know whether they did. This is the same defect, and the
-  // same fix, as GET /circle-age-settings/:ownerId in routes/circleAgeSettings.ts
-  // (commit 04dcbde5) — which is the read this path is the write side of. Both
-  // now refuse with a retryable 503 rather than joining someone to another
-  // user's trusted circle on a guess.
-  //
-  // NOTE ON COVERAGE, so it is not implied where it does not exist: the
-  // `!serviceClient` branch is verified BY INSPECTION ONLY. `getServiceClient()`
-  // answers from the environment, so `_setTestServiceClient(null)` does not
-  // produce a null client — a test built that way gets a real client pointed at
-  // an unreachable host and passes off the read-error branch instead. See the
-  // same note in commit 04dcbde5.
   const serviceClient = getServiceClient();
-  if (!serviceClient) {
-    req.log.error(
-      { inviteId: id, ownerId: inv.owner_id },
-      "circle invite accept: no service client — refusing rather than skipping the age gate",
-    );
-    sendError(res, "degraded_unavailable", "Age settings are temporarily unavailable");
+  const refused = await acceptCircleInvite(sc, serviceClient, inv, req.log);
+  if (refused) {
+    req.log.error({ err: "err" in refused ? refused.err : undefined, inviteId: id, code: refused.code }, "circle invite accept: not accepted");
+    sendCircleRefusal(res, refused);
     return;
   }
-  {
-    // The verified-age signal joins the SAME Promise.all rather than starting a
-    // second round trip: this gate's cost goes from two parallel reads to
-    // three, not from one sequential read to two. The profiles read stays here
-    // (rather than moving inside resolveGateAge) precisely because this block
-    // already binds and reports its `.error` separately, and folding it into
-    // the seam would have thrown that distinction away.
-    const [ageSettingsRes, profileRes, ageSignal] = await Promise.all([
-      serviceClient
-        .from("circle_age_settings")
-        .select("age_limit_enabled, min_age, max_age")
-        .eq("owner_id", inv.owner_id)
-        .maybeSingle(),
-      serviceClient
-        .from("profiles")
-        .select("date_of_birth")
-        .eq("id", user.id)
-        .maybeSingle(),
-      readVerifiedAgeSignal(serviceClient, user.id),
-    ]);
-
-    if (ageSettingsRes.error) {
-      req.log.error(
-        { err: ageSettingsRes.error, inviteId: id, ownerId: inv.owner_id },
-        "circle invite accept: circle_age_settings read failed — refusing rather than accepting as 'no age limit'",
-      );
-      sendError(res, "degraded_unavailable", "Age settings are temporarily unavailable");
-      return;
-    }
-    if (profileRes.error) {
-      // Direction was ALREADY fail-closed here (a null DOB makes
-      // getAgeEligibilityReason return eligible:false), but the 403 it produced
-      // told the acceptor "your profile needs a date of birth" — a statement
-      // about their profile, made from a read of it that failed. A retryable
-      // 503 refuses just as firmly and does not say something untrue.
-      req.log.error(
-        { err: profileRes.error, inviteId: id, userId: user.id },
-        "circle invite accept: profile read failed — refusing without claiming the acceptor has no date of birth",
-      );
-      sendError(res, "degraded_unavailable", "Age settings are temporarily unavailable");
-      return;
-    }
-
-    // A SUCCESSFUL read that found no row: the owner has set no age limit.
-    const ageSettings = ageSettingsRes.data as any;
-    if (ageSettings?.age_limit_enabled) {
-      const dob = (profileRes.data as any)?.date_of_birth ?? null;
-      // THROUGH THE SEAM (lib/gateAge.ts). A circle is a trusted social graph
-      // an owner curates by age; a provider result contradicting the typed
-      // birthday has to reach this decision or the age setting means nothing
-      // for exactly the users it was set to exclude.
-      const gateAge = gateAgeFrom(dob, ageSignal);
-      if (gateAge.state === "unreadable") {
-        req.log.error(
-          { inviteId: id, userId: user.id },
-          "circle invite accept: age could not be resolved — refusing without claiming anything about the acceptor",
-        );
-        sendError(res, "degraded_unavailable", AGE_CHECK_UNAVAILABLE_MESSAGE);
-        return;
-      }
-      const eligibility = gateAge.state === "verified_minor"
-        ? { eligible: false, reason: "not_verified_adult", publicMessage: AGE_NOT_VERIFIED_ADULT_MESSAGE }
-        : getAgeEligibilityReason(gateAge.dateOfBirth, true, ageSettings.min_age, ageSettings.max_age);
-      if (!eligibility.eligible) {
-        // Write audit log (best-effort)
-        void (async () => {
-          const { error: auditError } = await serviceClient.from("age_limit_audit_log").insert({
-            actor_user_id: user.id,
-            target_type:   "circle",
-            target_id:     inv.owner_id,
-            action:        "circle_invite_accept_blocked",
-            reason:        eligibility.reason,
-          });
-          if (auditError) req.log.warn({ err: auditError }, "age limit audit insert failed (best-effort)");
-        })();
-        res.status(403).json({
-          error: "age_not_eligible",
-          reason: eligibility.reason,
-          message: eligibility.publicMessage,
-        });
-        return;
-      }
-    }
-  }
-
-  const now = new Date().toISOString();
-  const { error: ciAcceptErr } = await sc.from("circle_invites").update({ status: "accepted", responded_at: now }).eq("id", id);
-  if (ciAcceptErr) {
-    req.log.error({ err: ciAcceptErr }, "circle invite accept update failed");
-    sendError(res, "db_error", ciAcceptErr.message);
-    return;
-  }
-  const { error: cmUpsertErr } = await sc.from("circle_memberships").upsert({ user_id: inv.owner_id, other_id: user.id, created_at: now });
-  if (cmUpsertErr) {
-    req.log.error({ err: cmUpsertErr }, "circle membership upsert failed after invite accept");
-    sendError(res, "db_error", cmUpsertErr.message);
-    return;
-  }
-  requireCircleChatSync(inv.owner_id, getServiceClient() ?? sc).catch((e) => req.log.error({ err: e }, "syncCircleChatMembers failed")); // as POST /circle-invites/:inviteId/accept: without it the new member waited for somebody else's sync
+  void syncCircleChatSoon(inv.owner_id, serviceClient ?? sc, req.log);
   res.status(200).json({ status: "accepted", ownerId: inv.owner_id });
 });
 
@@ -589,17 +483,20 @@ router.post("/me/requests/circle_invite/:id/cancel", async (req, res) => {
   const { id } = req.params;
   if (!isUuid(id)) { sendError(res, "invalid_payload", "Invalid invite id"); return; }
 
-  const { data: inv } = await sc.from("circle_invites")
-    .select("id, owner_id, status").eq("id", id).maybeSingle();
+  const { data: inv, error: invErr } = await sc.from("circle_invites")
+    .select("id, owner_id, recipient_id, status").eq("id", id).maybeSingle();
+  if (invErr) {
+    req.log.error({ err: invErr, inviteId: id }, "circle invite cancel: invite read failed — refusing to report 'not found'");
+    sendError(res, "degraded_unavailable", "We could not look up that circle invite right now. Please try again shortly.");
+    return;
+  }
   if (!inv) { sendError(res, "not_found", "Circle invite not found"); return; }
-  if (inv.status !== "pending") { sendError(res, "invalid_payload", `Invite is already ${inv.status}`); return; }
   if (inv.owner_id !== user.id) { sendError(res, "forbidden", "Only the invite owner may cancel this invite"); return; }
 
-  const now = new Date().toISOString();
-  const { error: ciCancelErr } = await sc.from("circle_invites").update({ status: "cancelled", updated_at: now }).eq("id", id);
-  if (ciCancelErr) {
-    req.log.error({ err: ciCancelErr }, "circle invite cancel update failed");
-    sendError(res, "db_error", ciCancelErr.message);
+  const refused = await closeCircleInvite(sc, inv, "cancelled");
+  if (refused) {
+    req.log.error({ err: refused.err, inviteId: id, code: refused.code }, "circle invite cancel: not cancelled");
+    sendCircleRefusal(res, refused);
     return;
   }
   res.status(200).json({ status: "cancelled" });
@@ -617,35 +514,33 @@ router.post("/me/requests/circle_invite/:id/decline", async (req, res) => {
   const { id } = req.params;
   if (!isUuid(id)) { sendError(res, "invalid_payload", "Invalid invite id"); return; }
 
-  const { data: inv } = await sc.from("circle_invites")
-    .select("id, recipient_id, status").eq("id", id).maybeSingle();
+  const { data: inv, error: invErr } = await sc.from("circle_invites")
+    .select("id, owner_id, recipient_id, status").eq("id", id).maybeSingle();
+  if (invErr) {
+    req.log.error({ err: invErr, inviteId: id }, "circle invite decline: invite read failed — refusing to report 'not found'");
+    sendError(res, "degraded_unavailable", "We could not look up that circle invite right now. Please try again shortly.");
+    return;
+  }
   if (!inv) { sendError(res, "not_found", "Circle invite not found"); return; }
-  if (inv.status !== "pending") { sendError(res, "invalid_payload", `Invite is already ${inv.status}`); return; }
   if (inv.recipient_id !== user.id) { sendError(res, "forbidden", "Only the recipient may decline this invite"); return; }
-  const nowMs = Date.now();
 
-  const now = new Date(nowMs).toISOString();
-  const { error: ciDeclineErr } = await sc.from("circle_invites").update({ status: "declined", responded_at: now }).eq("id", id);
-  if (ciDeclineErr) {
-    req.log.error({ err: ciDeclineErr }, "circle invite decline update failed");
-    sendError(res, "db_error", ciDeclineErr.message);
+  const refused = await closeCircleInvite(sc, inv, "declined");
+  if (refused) {
+    req.log.error({ err: refused.err, inviteId: id, code: refused.code }, "circle invite decline: not declined");
+    sendCircleRefusal(res, refused);
     return;
   }
 
   // Anti-retaliation cooldown: invite owner cannot re-invite for 48 hours after a decline
-  const ciCooldownExpiry = new Date(nowMs + 48 * 60 * 60 * 1000).toISOString();
   const ciPermSc = getServiceClient();
   if (ciPermSc) {
-    const { data: ciInvFull } = await ciPermSc.from("circle_invites")
-      .select("owner_id").eq("id", id).maybeSingle();
-    if (ciInvFull?.owner_id) {
-      await ciPermSc.from("user_interaction_cooldowns").upsert({
-        user_id:        ciInvFull.owner_id,
-        target_user_id: user.id,
-        cooldown_type:  "circle_invite",
-        expires_at:     ciCooldownExpiry,
-      }, { onConflict: "user_id,target_user_id,cooldown_type" }).then(undefined, () => {});
-    }
+    const { error: ciCooldownErr } = await ciPermSc.from("user_interaction_cooldowns").upsert({
+      user_id:        inv.owner_id,
+      target_user_id: user.id,
+      cooldown_type:  "circle_invite",
+      expires_at:     new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
+    }, { onConflict: "user_id,target_user_id,cooldown_type" });
+    if (ciCooldownErr) req.log.warn({ err: ciCooldownErr, inviteId: id }, "circle invite decline: the 48 h cooldown was not written");
   }
 
   res.status(200).json({ status: "declined" });

@@ -25,7 +25,7 @@ import {
 } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar, icon } from '../../src/theme/tokens';
 import { useSession } from '../../src/context/SessionContext';
-import { joinRoutePlan, leaveRoutePlan, requestRoundTripFare, acceptRoutePlan, completeRoutePlan } from '../../src/services/routePlan';
+import { joinRoutePlan, leaveRoutePlan, requestRoundTripFare, acceptRoutePlan, completeRoutePlan } from '../../src/services/routePlan'; import { forThisAccount } from '../../src/services/forThisAccount.ts';
 import { postCompassAsk, type CompassQuickAction } from '../../src/services/compass';
 import { useRoutePlan } from '../../src/hooks/useRoutePlan'; import { useAccountKey } from '../../src/hooks/useAccountKey';
 import { RouteMinimapView } from '../../src/components/RouteMinimapView';
@@ -254,7 +254,7 @@ function ActiveRoute() {
       {
         text: 'Leave',
         style: 'destructive',
-        onPress: async () => {
+        onPress: forThisAccount(async () => {
           setMembershipLoading(true);
           try {
             await leaveRoutePlan(id);
@@ -264,7 +264,7 @@ function ActiveRoute() {
           } finally {
             setMembershipLoading(false);
           }
-        },
+        }),
       },
     ]);
   }, [id, refreshMembers]);

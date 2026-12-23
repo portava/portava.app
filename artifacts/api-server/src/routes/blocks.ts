@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type Request, type Response } from "express"; import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireUser, sendError } from "../lib/http";
 import { publishToUsers, terminateUserConnections } from "../lib/telegraphEvents";
 import { getServiceClient } from "../lib/supabase.js";
@@ -7,7 +7,7 @@ import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEng
 import { invalidateCompassHomeCache } from "./compassHome.js";
 import { resolveInteractionPermissions } from "../services/interactionPermissions.js";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js";
-import { _clearMediaAccessCache } from "../lib/mediaAccess.js"; import { readAllByIdKeyset } from "../lib/keysetRead.js"; // census-media §57: on this line, so no cited line moves
+import { _clearMediaAccessCache } from "../lib/mediaAccess.js"; import { endCircleStanding, endCircleStandingSoon } from "../lib/circleStanding.js"; import { readPairDirections } from "../lib/exclusionSet.js"; import { readAllByIdKeyset } from "../lib/keysetRead.js"; // census-media §57: on this line, so no cited line moves
 
 const router = Router();
 
@@ -58,8 +58,8 @@ router.post("/users/:userId/block", async (req, res) => {
   // PostgrestBuilder; awaiting one RESOLVES with `{ error }` on failure rather
   // than rejecting, so `Promise.all([...]).catch(...)` caught nothing and every
   // failure was dropped in silence. What those statements remove is the
-  // blocked person's remaining reach: their follow edge onto the blocker's
-  // posts, an open friend request, a pending message request. A failure there
+  // blocked person's remaining reach: their follow edge onto the blocker's posts,
+  // an open friend request, a pending message request, the trusted circle. A failure there
   // leaves that reach INTACT while the response says `{ blocked: true }`.
   //
   // The block row itself is written first and separately, and it is what
@@ -76,13 +76,13 @@ router.post("/users/:userId/block", async (req, res) => {
   const nowMs = Date.now();
   const now = new Date(nowMs).toISOString();
   const cleanupSteps: Array<[string, PromiseLike<{ error: unknown }>]> = [
-    // Follow edges (both directions)
+    ["circle_own",     endCircleStanding(client, user.id, target)], // CB111: invitation, membership and open chat row, in each other's trusted circle
     ["follow_out", client.from("user_follows").delete().eq("follower_id", user.id).eq("following_id", target)],
     ["follow_in",  client.from("user_follows").delete().eq("follower_id", target).eq("following_id", user.id)],
     // Pending friend requests (both directions) — uses correct column names
     ["friend_requests", client.from("friend_requests").delete()
       .or(`and(requester_id.eq.${user.id},recipient_id.eq.${target}),and(requester_id.eq.${target},recipient_id.eq.${user.id})`)],
-    // Active friendship row
+    ["circle_theirs",  endCircleStanding(client, target, user.id)],
     ["friendship", client.from("user_friendships").delete()
       .or(`and(user_a.eq.${user.id},user_b.eq.${target}),and(user_a.eq.${target},user_b.eq.${user.id})`)],
     // Cancel pending message requests (both directions) — prevents post-block inbox spam
@@ -155,7 +155,7 @@ router.post("/users/:userId/block", async (req, res) => {
     cleanup: residual.length === 0 ? { complete: true } : { complete: false, residual },
   });
 
-  // Realtime: let the blocker's other sessions refresh (threads/follow state
+  if (residual.includes("circle_own")) void endCircleStandingSoon(client, user.id, target, req.log); if (residual.includes("circle_theirs")) void endCircleStandingSoon(client, target, user.id, req.log); // Realtime: let the blocker's other sessions refresh (threads/follow state
   // may have changed). Not sent to the blocked user.
   void publishToUsers([user.id], {
     type: "user.blocked",
@@ -210,8 +210,8 @@ router.delete("/users/:userId/block", async (req, res) => {
     sendError(res, "db_error", "Permission check failed", { exposeDetail: true });
     return;
   }
-
-  const { error } = await client
+  const block = await blockToRemove(req, res, client, user.id, target); if (block === "refused") return; // clears the circles before the block goes, not after it
+  const { error } = block === "none" ? { error: null } : await client // a block that is placed after that look stays
     .from("blocks")
     .delete()
     .eq("blocker_id", user.id)
@@ -358,3 +358,19 @@ router.get("/users/:userId/block-status", async (req, res) => {
 });
 
 export default router;
+
+/**
+ * Before a block is removed: a circle membership that was left when it began would put the two back into each other's
+ * circle. If the circles cannot be cleared the answer is "try again" and the block stays; every write may be repeated.
+ * Without a block of this person there is nothing to remove, and a membership of the two is a rightful one: "none".
+ */
+async function blockToRemove(req: Request, res: Response, client: SupabaseClient, userId: string, otherId: string): Promise<"ready" | "none" | "refused"> {
+  const pair = await readPairDirections(client, userId, otherId);
+  if (pair.ok && !pair.aBlockedB) return "none";
+  const cleared = !pair.ok ? [{ error: pair.reason }] : [await endCircleStanding(client, userId, otherId), await endCircleStanding(client, otherId, userId)];
+  const left = cleared.find((c) => c.error);
+  if (!left) return "ready";
+  req.log.error({ err: left.error, blockerId: userId, blockedId: otherId }, "unblock refused: the block could not be read, or a circle membership of the two not ended");
+  sendError(res, "degraded_unavailable", "We could not unblock this person right now. Please try again shortly.");
+  return "refused";
+}

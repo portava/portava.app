@@ -51,7 +51,7 @@ import {
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
 import { MapEntityActionRow } from './MapEntityActionRow.tsx';
 import type { DiscoveryPlace } from '../../services/discovery.ts';
-import { openDirectThread } from '../../services/messaging.ts';
+import { openDirectThread } from '../../services/messaging.ts'; import { chatNotOpened } from '../../features/telegraph/sharing/chatNotOpened.ts';
 import {
   buddyCardPayload,
   eventCardPayload,
@@ -403,7 +403,7 @@ function FriendCard({ obj, onClose }: { obj: MapObject; onClose: () => void }) {
               // Defer past the sheet's close animation — see closeThenNavigate for why.
               setTimeout(() => router.push(`/messages/${res.data!.threadId}?threadType=direct&otherUserId=${encodeURIComponent(p.userId)}` as any), 320);
             } else {
-              Alert.alert('Could not open conversation', 'Please try again.');
+              Alert.alert('Could not open conversation', chatNotOpened(res));
             }
           }}
         >

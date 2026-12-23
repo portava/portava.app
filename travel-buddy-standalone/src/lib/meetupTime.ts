@@ -91,25 +91,31 @@ export function meetupMoment(value: string | null | undefined, zone?: string | n
   return at === null ? meetupWallDate(value) : new Date(at);
 }
 
+const HOUR = 3_600_000;
+
 export interface StageHours { timezone: string; startsAt: string | null; endsAt: string | null; state?: string | null }
 
 /**
  * The zone a trip's meetup is in: that of the stage the trip is in at that hour,
  * else the trip's own. Null when neither is known, when stages in different
- * zones both cover the hour (a day of travel), and when a stage without a start
- * or an end may cover it and would put the meetup at another moment.
+ * zones both cover the hour (a day of travel), when a stage without a start or an
+ * end may cover it and would put the meetup at another moment, and when a stage
+ * may cover it whose zone this phone cannot use.
  */
 export function meetupZone(startsAt: string | null | undefined, tripZone: string | null | undefined, stages: readonly StageHours[] = []): string | null {
   const w = readWall(startsAt);
   if (!w) return null;
+  const written = Date.parse(`${meetupWallTime(startsAt)}Z`);
   const zones = new Set<string>();
   const perhaps = new Set<number>(); // the moments of stages that may cover the hour: a start or an end is missing
   for (const s of stages) {
+    if (s.state === 'cancelled') continue;
     const zone = usableZone(s.timezone);
-    const at = zone && s.state !== 'cancelled' ? momentIn(zone, w) : null;
-    if (!zone || at === null) continue;
+    const at = zone ? momentIn(zone, w) : null;
     const [from, to] = [s.startsAt, s.endsAt].map((t) => (t ? Date.parse(t) : NaN));
-    if (at < from || at > to) continue; // never true for a missing one
+    // In an unknown zone the hour lies between where the day begins first (UTC+14) and last (UTC-12).
+    if ((at ?? written + 12 * HOUR) < from || (at ?? written - 14 * HOUR) > to) continue; // never true for a missing one
+    if (!zone || at === null) return null;
     if (Number.isNaN(from) || Number.isNaN(to)) perhaps.add(at);
     else zones.add(zone);
   }

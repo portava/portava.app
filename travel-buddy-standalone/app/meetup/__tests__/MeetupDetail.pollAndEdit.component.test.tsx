@@ -96,13 +96,16 @@ jest.mock('../../../src/components/meetups/MeetupInviteMoreCard.tsx', () => {
   return { MeetupInviteMoreCard: ({ onInvited }: any) => <Text onPress={() => { void onInvited(); }}>run poll</Text> };
 });
 
-import { getMeetup, rsvpMeetup, updateMeetup, voteTimeOption } from '../../../src/services/meetups';
+import { cancelMeetup, confirmTime, getMeetup, rsvpMeetup, updateMeetup, voteTimeOption } from '../../../src/services/meetups';
 import { addMeetupToCalendar, readMeetupZone } from '../../../src/services/calendar';
+import { router } from 'expo-router';
 import MeetupScreen from '../[id].tsx';
 
 const mockGet = getMeetup as jest.Mock;
 const mockRsvp = rsvpMeetup as jest.Mock;
 const mockVote = voteTimeOption as jest.Mock;
+const mockConfirm = confirmTime as jest.Mock;
+const mockCancel = cancelMeetup as jest.Mock;
 const mockUpdate = updateMeetup as jest.Mock;
 const mockAddToCalendar = addMeetupToCalendar as jest.Mock;
 const mockZone = readMeetupZone as jest.Mock;
@@ -144,7 +147,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  for (const mock of [mockGet, mockRsvp, mockVote, mockUpdate, mockAddToCalendar, mockZone]) mock.mockReset();
+  for (const mock of [mockGet, mockRsvp, mockVote, mockConfirm, mockCancel, mockUpdate, mockAddToCalendar, mockZone]) mock.mockReset();
   alert.mockRestore();
   if (realState) Object.defineProperty(AppState, 'currentState', realState);
 });
@@ -462,7 +465,7 @@ describe('Add to Calendar', () => {
     beforeEach(() => {
       written = [];
       mockAddToCalendar.mockImplementation(async (_m, _zone, current) => {
-        const now = current();
+        const now = await current();
         if (!now) return { ok: false, reason: 'changed' };
         written.push(now.startsAt);
         return { ok: true, eventId: 'e' };
@@ -496,16 +499,78 @@ describe('Add to Calendar', () => {
       expect(screen.getByText('Added ✓')).toBeTruthy();
     });
 
-    it("while the phone asks for permission: the old hour is not written, the new one is", async () => {
-      mockZone.mockResolvedValue(ZONE);
-      const permission = deferred<void>();
-      const service = mockAddToCalendar.getMockImplementation()!;
-      mockAddToCalendar.mockImplementationOnce(async (...args) => { await permission.promise; return service(...args); });
-      await open(held);
-      await add();
-      await pollFinds(later);
-      await act(async () => { permission.resolve(); });
-      expect(written).toEqual([later.startsAt]);
+    describe('while the phone asks for permission, when the app is inactive and its polls rest', () => {
+      /** Opens the meetup, taps Add, and leaves the phone's question open; `allow` answers it. */
+      async function untilPermission() {
+        const listen = AppState.addEventListener as jest.Mock; // react-native's own jest mock
+        listen.mockClear();
+        mockZone.mockResolvedValue(ZONE);
+        const permission = deferred<void>();
+        const service = mockAddToCalendar.getMockImplementation()!;
+        mockAddToCalendar.mockImplementationOnce(async (...args) => { await permission.promise; return service(...args); });
+        await open(held);
+        await add();
+        await act(async () => { for (const [, tell] of listen.mock.calls) tell('inactive'); });
+        mockGet.mockClear();
+        await poll();
+        expect(mockGet).not.toHaveBeenCalled(); // CONTROL: the poll does not run now
+        // The screen draws again only after the entry was written, as it can on a phone.
+        return () => act(async () => { permission.resolve(); await new Promise((r) => setTimeout(r, 0)); });
+      }
+
+      it('moved: the old hour is not written, the new one is', async () => {
+        const allow = await untilPermission();
+        mockGet.mockResolvedValue(answer(later));
+        await allow();
+        expect(written).toEqual([later.startsAt]);
+        expect(screen.getAllByText(/0?8:00/).length).toBeGreaterThan(0);
+        expect(alert).not.toHaveBeenCalled();
+      });
+
+      it('cancelled: nothing is written, and the person is told', async () => {
+        const allow = await untilPermission();
+        mockGet.mockResolvedValue(answer({ ...held, status: 'cancelled' }));
+        await allow();
+        expect(written).toEqual([]);
+        expect(alert.mock.calls).toEqual([['Not added to your calendar', 'This meetup was cancelled.']]);
+        expect(screen.getByText('CANCELLED')).toBeTruthy();
+      });
+
+      it('unchanged: it is written without another word', async () => {
+        const allow = await untilPermission();
+        await allow();
+        expect(mockGet).toHaveBeenCalledTimes(1);
+        expect(written).toEqual([held.startsAt]);
+        expect(alert).not.toHaveBeenCalled();
+      });
+
+      it('it cannot be read: the hour on the screen is written, and the person is told that it was not checked', async () => {
+        const allow = await untilPermission();
+        mockGet.mockResolvedValue({ ok: false, data: null, message: 'Network error' });
+        await allow();
+        expect(written).toEqual([held.startsAt]);
+        expect(alert.mock.calls).toEqual([['Added, but not checked', expect.stringMatching(/couldn't check.*10 · 0?7:00/)]]);
+      });
+
+      it('an answer older than an RSVP that finished meanwhile is read again, not shown', async () => {
+        const allow = await untilPermission();
+        const first = deferred<unknown>();
+        mockGet.mockReturnValueOnce(first.promise).mockResolvedValue(answer({ ...later, myRsvp: 'going' }));
+        await allow();
+        mockRsvp.mockResolvedValue({ ok: true, data: { status: 'going', meetupId: 'm1', counts: { going: 1, maybe: 0, declined: 0, pending: 0 } } });
+        await press(screen.getByLabelText('Going'));
+        await act(async () => { first.resolve(answer(held)); });
+        expect(screen.getByLabelText('Going').props.accessibilityState).toMatchObject({ selected: true });
+        expect(written).toEqual([later.startsAt]);
+      });
+
+      it('the screen was left: nothing is written or asked', async () => {
+        const allow = await untilPermission();
+        await cleanup();
+        await allow();
+        expect(written).toEqual([]);
+        expect(alert).not.toHaveBeenCalled();
+      });
     });
 
     it.each([
@@ -531,6 +596,46 @@ describe('Add to Calendar', () => {
       expect(written).toEqual(['2031-05-10T19:00:00Z']);
     });
 
+    describe('when a read before the entry never gets an answer', () => {
+      afterEach(() => jest.useRealTimers());
+      const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+
+      it('the meetup: after a few seconds the entry is written once with the "not checked" notice, and a late answer changes nothing', async () => {
+        mockZone.mockResolvedValue(ZONE);
+        await open(held);
+        const late = deferred<unknown>();
+        mockGet.mockClear().mockReturnValue(late.promise);
+        jest.useFakeTimers();
+        await add();
+        await wait(1_000);
+        expect(written).toEqual([]); // CONTROL: it does wait for an answer
+        await wait(9_000);
+        expect(written).toEqual([held.startsAt]);
+        expect(alert.mock.calls).toEqual([['Added, but not checked', expect.stringMatching(/couldn't check.*10 · 0?7:00/)]]);
+        expect(screen.getByText('Added ✓')).toBeTruthy();
+        await act(async () => { late.resolve(answer({ ...later, title: 'Moved' })); });
+        await wait(60_000);
+        expect(screen.queryByText(/0?8:00/)).toBeNull();
+        expect(screen.queryByText('Moved')).toBeNull();
+        expect(mockGet).toHaveBeenCalledTimes(1);
+        expect(written).toEqual([held.startsAt]);
+        expect(alert).toHaveBeenCalledTimes(1);
+      });
+
+      it('its zone: the person is asked as for a zone that is not known, and a late zone changes nothing', async () => {
+        const zone = deferred<string | null>();
+        mockZone.mockReturnValue(zone.promise);
+        await open(held);
+        jest.useFakeTimers();
+        await add();
+        await wait(10_000);
+        expect(alert.mock.calls.map(([title]) => title)).toEqual(['Time zone not known']);
+        await act(async () => { zone.resolve(ZONE); });
+        expect(mockAddToCalendar).not.toHaveBeenCalled();
+        expect(screen.getByText('Add to Calendar')).toBeTruthy(); // not busy: it can be asked again
+      });
+    });
+
     it('the screen was left: no question over another screen, and nothing is added', async () => {
       const zone = deferred<string | null>();
       mockZone.mockReturnValueOnce(zone.promise);
@@ -541,5 +646,78 @@ describe('Add to Calendar', () => {
       expect(alert).not.toHaveBeenCalled();
       expect(mockAddToCalendar).not.toHaveBeenCalled();
     });
+  });
+});
+
+// Alert.alert is an empty function in react-native-web: what is asked and told there must be the browser's own.
+describe('on web', () => {
+  let os: { restore: () => void };
+  const real = { alert: window.alert, confirm: window.confirm };
+  const says = jest.fn();
+  const asks = jest.fn();
+  beforeEach(() => {
+    os = jest.replaceProperty(Platform, 'OS', 'web');
+    says.mockReset();
+    asks.mockReset();
+    Object.assign(window, { alert: says, confirm: asks });
+  });
+  afterEach(() => { Object.assign(window, real); os.restore(); expect(alert).not.toHaveBeenCalled(); });
+
+  const poll2 = { timeOptions: [option('o1', 0), option('o2', 0)] };
+  const refused = { ok: false, data: null, message: 'Not today' };
+
+  it('a refused vote and a refused RSVP are told', async () => {
+    await open(poll2);
+    mockVote.mockResolvedValue(refused);
+    await press(screen.getAllByLabelText(/^Vote yes/)[0]);
+    mockRsvp.mockResolvedValue(refused);
+    await press(screen.getByLabelText('Going'));
+    expect(says.mock.calls).toEqual([['Error\nNot today'], ['Cannot join\nNot today']]);
+  });
+
+  it('an age refusal is told, and its next step is taken on OK only', async () => {
+    await open();
+    mockRsvp.mockResolvedValue({ ...refused, reason: 'not_verified_adult' });
+    await press(screen.getByLabelText('Going'));
+    expect(says.mock.calls).toEqual([[expect.stringMatching(/^Age requirement\n/)]]);
+    mockRsvp.mockResolvedValue({ ...refused, reason: 'dob_missing' });
+    asks.mockReturnValueOnce(false).mockReturnValueOnce(true);
+    await press(screen.getByLabelText('Going'));
+    expect(asks.mock.calls[0][0]).toMatch(/OK: Go to profile\nCancel: Not now$/);
+    expect(router.push).not.toHaveBeenCalled();
+    await press(screen.getByLabelText('Going'));
+    expect((router.push as jest.Mock).mock.calls).toEqual([['/profile/edit']]);
+  });
+
+  it.each([true, false])('Confirm time asks, and does it only on OK: %s', async (yes) => {
+    await open({ timeOptions: [option('o1', 0)] });
+    asks.mockReturnValue(yes);
+    mockConfirm.mockResolvedValue({ ok: true, data: null });
+    await press(screen.getByText('Confirm time'));
+    expect(asks.mock.calls).toEqual([[expect.stringMatching(/^Confirm time\?\n.*notify all attendees\.\n\nOK: Confirm\nCancel: Cancel$/)]]);
+    expect(mockConfirm.mock.calls).toEqual(yes ? [['m1', 'o1']] : []);
+    expect(says.mock.calls).toEqual(yes ? [['Confirmed!\nThe meetup time has been set.']] : []);
+  });
+
+  it.each([true, false])('Cancel meetup asks, says which button does what, and does it only on OK: %s', async (yes) => {
+    await open();
+    asks.mockReturnValue(yes);
+    mockCancel.mockResolvedValue(refused);
+    await press(screen.getByText('Cancel'));
+    expect(asks.mock.calls).toEqual([[expect.stringMatching(/OK: Cancel meetup\nCancel: Keep$/)]]);
+    expect(mockCancel.mock.calls).toEqual(yes ? [['m1']] : []);
+    expect(says.mock.calls).toEqual(yes ? [['Error\nNot today']] : []);
+  });
+
+  it('an unreadable meetup and a refused save are told', async () => {
+    await open();
+    await press(screen.getByText('Edit'));
+    await type('Where?', 'My Bar');
+    mockGet.mockResolvedValue(refused);
+    await press(screen.getByLabelText('Save'));
+    mockGet.mockResolvedValue(answer());
+    mockUpdate.mockResolvedValue(refused);
+    await press(screen.getByLabelText('Save'));
+    expect(says.mock.calls).toEqual([['Error\nNot today'], ['Error\nNot today']]);
   });
 });

@@ -49,7 +49,7 @@ import {
 import { redactForWire } from "../../domain/telegraph/contracts/telegraphReasonCodes.js";
 import { resolveConversationCapabilities } from "../../domain/telegraph/policies/conversationCapabilityPolicy.js";
 import { readConversationFacts } from "./conversationFacts.js"; import { assembleContextKernel } from "../../services/telegraph/contextKernel.js"; import { contextKernelForWire } from "../../services/telegraph/contextKernelPolicy.js"; import { checkRateLimit } from "../../lib/rateLimit.js"; import { quantiseNow } from "../../routes/nearbyReachable.js"; // census-telegraph T439: §30A.19 Context Kernel (route at file foot)
-import { transportClassFor } from "../../domain/telegraph/policies/transportClass.js";
+import { transportClassFor } from "../../domain/telegraph/policies/transportClass.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
 
 const router = Router();
 const log = rootLogger.child({ route: "telegraphCapabilities" });
@@ -131,12 +131,12 @@ router.get(
  * other reason this route sends.
  */
 async function undisclosedAnswerFor(sc: any, threadId: string, viewerId: string): Promise<Record<string, unknown> | null> {
-  const { data, error } = await sc
+  const { data, error } = await withoutBlockedSeats(sc, { threadId, userId: viewerId }, sc
     .from("message_thread_members")
     .select("user_id")
     .eq("thread_id", threadId)
     .eq("user_id", viewerId)
-    .maybeSingle();
+    .maybeSingle());
   if (!error && data) return null; const unreadable = Boolean(error);
   if (unreadable) log.warn({ threadId, viewerId }, "capabilities: the viewer's membership row could not be read — answering degraded, thread unread");
   return undisclosedBody(threadId, unreadable); } function undisclosedBody(threadId: string, unreadable: boolean): Record<string, unknown> { // the stranger's body — also a BLOCKED member's (wave 5 parity), so the two cannot drift

@@ -1,8 +1,8 @@
-import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForUser, onDiscoveryScopeChange } from '../../src/services/discoveryViewerScope.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForUser, onDiscoveryScopeChange } from '../../src/services/discoveryViewerScope.ts'; import { showAlert } from '../../src/lib/showAlert.ts';
 import React, { useEffect, useState, useCallback, useRef, useSyncExternalStore } from 'react';
 import {
   View, Text, Pressable, ActivityIndicator,
-  StyleSheet, Alert, ScrollView,
+  StyleSheet, ScrollView,
 } from 'react-native';
 import { CachedImage } from '../../src/components/CachedImage';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -125,7 +125,7 @@ function InviteContent({ token, userId, configured, loading }: {
         setScreen({ kind: 'gone', message: action.message });
         break;
       case 'alert':
-        Alert.alert(action.title, action.message);
+        showAlert(action.title, action.message);
         break;
     }
   }

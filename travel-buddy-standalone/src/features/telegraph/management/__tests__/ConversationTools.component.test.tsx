@@ -228,3 +228,41 @@ it('keeps archived, encrypted, source and Buddy booking conversations out of the
   await waitFor(() => expect(screen.getByText('Destination')).toBeTruthy());
   for (const hidden of ['Archived row', 'Encrypted row', 'Buddy row', 'Original']) expect(screen.queryByText(hidden)).toBeNull();
 });
+describe('conversations the server could not check are missing', () => {
+  const NOTE = 'Some conversations could not be loaded.';
+  const NONE = 'No eligible conversations. Start a chat first.';
+  const list = (rows: unknown[], degraded?: string[]) => ({ ok: true, data: { threads: rows, ...(degraded ? { degraded } : {}) } }) as any;
+  const forward = () => render(<ConversationTools threadId="source" messageId="message" mode="forward" />);
+  it('shows the ones that came and says so until a complete answer', async () => {
+    const target = { ...thread, id: 'target', title: 'Destination' };
+    jest.mocked(api.getMyThreads).mockResolvedValueOnce(list([thread, target], ['circle_chats'])).mockResolvedValue(list([thread, target, { ...thread, id: 'crew', title: 'Crew' }]));
+    await forward();
+    expect(await screen.findByText('Destination')).toBeTruthy();
+    expect(screen.getByRole('alert', { name: NOTE })).toBeTruthy();
+    await fireEvent.press(screen.getByText('Reload'));
+    expect(await screen.findByText('Crew')).toBeTruthy();
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+  it('does not say that there is none when only rows it hides came', async () => {
+    const hidden = [thread, { ...thread, id: 'old', archivedAt: '2026-01-01' }];
+    jest.mocked(api.getMyThreads).mockResolvedValue(list(hidden, ['circle_chats']));
+    const cut = await forward();
+    expect(await screen.findByText(NOTE)).toBeTruthy();
+    expect(screen.queryByText(NONE)).toBeNull();
+    await cut.unmount();
+    jest.mocked(api.getMyThreads).mockResolvedValue(list(hidden));
+    await forward();
+    expect(await screen.findByText(NONE)).toBeTruthy();
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+  it('in the settings of a group says so only when that group is the missing one', async () => {
+    jest.mocked(api.getMyThreads).mockResolvedValue(list([], ['circle_chats']));
+    const cut = await render(<ConversationTools threadId="source" mode="manage" />);
+    expect(await screen.findByText(NOTE)).toBeTruthy();
+    await cut.unmount();
+    jest.mocked(api.getMyThreads).mockResolvedValue(list([thread], ['circle_chats']));
+    await render(<ConversationTools threadId="source" mode="manage" />);
+    expect(await screen.findByText('Peer')).toBeTruthy();
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+});

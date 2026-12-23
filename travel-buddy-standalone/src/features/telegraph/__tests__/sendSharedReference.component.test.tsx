@@ -136,3 +136,15 @@ it('CONTROL: another note, and another opening of the sheet, are another share',
   await send(3);
   expect(new Set(bodies.map((body) => body.clientId)).size).toBe(3);
 });
+
+it('a share that was unsent before its repetition arrived is not called sent', async () => {
+  answers = [lost, answer(200, { id: 'm1', deleted: true, idempotentReplay: true }), stored];
+  await open();
+  await send(1); await send(2);
+  expect(said()[1]).toEqual(['Not shared', 'This was shared here before and then removed from the chat, so nothing was sent now. To send it as a new message, share it again.']);
+  expect(onClose).not.toHaveBeenCalled();
+  await send(3);
+  expect(said()[2]![0]).toBe('Sent!');
+  expect(bodies[1]!.clientId).toBe(bodies[0]!.clientId);
+  expect(bodies[2]!.clientId).not.toBe(bodies[0]!.clientId);
+});

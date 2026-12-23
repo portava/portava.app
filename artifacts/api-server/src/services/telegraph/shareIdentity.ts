@@ -28,6 +28,8 @@ export interface StoredShareAnswer {
   subtype: string | null;
   share: ShareBody;
   idempotentReplay: true;
+  /** Deleted or unsent since: the chat does not hold it any more. An older app does not know this field. */
+  deleted?: true;
 }
 
 export type EarlierShare =
@@ -61,7 +63,7 @@ export async function findEarlierShare(
     kind: "found",
     answer: {
       id: row.id, threadId: row.thread_id, senderId: row.sender_id, createdAt: row.created_at,
-      msgType: row.msg_type, subtype: row.subtype, share: row.deleted_at ? input.sent : JSON.parse(row.body!) as ShareBody, idempotentReplay: true,
+      msgType: row.msg_type, subtype: row.subtype, share: row.deleted_at ? input.sent : JSON.parse(row.body!) as ShareBody, idempotentReplay: true, ...(row.deleted_at ? { deleted: true as const } : {}),
     },
   };
 }

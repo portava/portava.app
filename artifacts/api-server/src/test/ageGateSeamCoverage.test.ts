@@ -253,7 +253,7 @@ describe("age-gate seam coverage — a new gate cannot read a date of birth arou
     // whole content of KNOWN_UNROUTED, and a revert of either has to fail
     // something louder than an entry quietly reappearing in a ledger.
     const WIRED = [
-      "routes/meetups.ts", "routes/requests.ts", "routes/events.ts",
+      "routes/meetups.ts", "lib/circleAge.ts" /* both routes that accept a circle invitation, once in routes/requests.ts only */, "routes/events.ts",
       "routes/mediaFeed.ts", "routes/discovery.ts", "routes/profile.ts",
       "services/media/MediaProjectionService.ts",
       "compass/CompassTools.ts", "compass/CompassSocialEngine.ts",

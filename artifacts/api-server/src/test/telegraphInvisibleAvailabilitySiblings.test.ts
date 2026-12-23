@@ -192,6 +192,7 @@ for (const [label, path] of [["trip", `/trips/${TRIP}/availability`], ["circle",
 
     it("CARL blocked ALICE: no identity and no availability (P-T6)", async () => {
       const { m, wire } = await list(path);
+      if (label === "circle") { assert.ok(!wire.includes(CARL), "across a block with its owner he is not in the circle at all (lib/circleMembers.ts)"); return; }
       assert.equal(m(CARL).handle, null);
       assert.equal(m(CARL).avatarUrl, null);
       assert.equal(m(CARL).quickStatus, null);
@@ -202,7 +203,13 @@ for (const [label, path] of [["trip", `/trips/${TRIP}/availability`], ["circle",
 
     it("an unreadable consent read withholds every other member's availability; an unreadable block read every other identity", async () => {
       const prefsDown = await list(path, { errors: { location_preferences: { message: "timeout" } } });
-      for (const id of [BOB, CARL, DANA]) assert.equal(prefsDown.m(id).quickStatus, null, id);
+      for (const id of label === "circle" ? [BOB, DANA] : [BOB, CARL, DANA]) assert.equal(prefsDown.m(id).quickStatus, null, id);
+      if (label === "circle") { // who is in the circle is itself unknown then: try again, and nobody is listed
+        _setTestClient(makeFakeClient(crewWorld(), { errors: { blocks: { message: "timeout" } } }), true);
+        const r = await call(h.base, "GET", path, ALICE);
+        assert.deepEqual([r.status, (r.body as any).error, (r.body as any).members], [503, "degraded_unavailable", undefined]);
+        return;
+      }
       const blocksDown = await list(path, { errors: { blocks: { message: "timeout" } } });
       for (const id of [BOB, CARL, DANA]) assert.equal(blocksDown.m(id).handle, null, id);
       assert.equal(blocksDown.m(ALICE).handle, ALICE.slice(0, 4), "the viewer is never withheld from herself");

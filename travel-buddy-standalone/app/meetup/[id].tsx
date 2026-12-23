@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator,
-  StyleSheet, Alert, TextInput, Platform,
+  StyleSheet, TextInput, Platform,
   AppState, type AppStateStatus, Modal, Linking, Animated, Switch,
 } from 'react-native';
 import { Avatar } from '../../src/components/ui/Avatar';
@@ -30,6 +30,7 @@ import { RichText } from '../../src/components/RichText';
 import { color, space, radius, type as t, shadow, avatar } from '../../src/theme/tokens';
 import { addMeetupToCalendar, phoneZone, readMeetupZone } from '../../src/services/calendar';
 import { ageRefusalPresentation } from '../../src/lib/ageRefusal';
+import { showAlert } from '../../src/lib/showAlert.ts'; import { answerWithin } from '../../src/lib/answerWithin.ts'; const CALENDAR_READ_MS = 5_000; // somebody waits for the entry: a request can hang for minutes
 import {
   DATE_NEEDED, afterShowing, changedParts, meetupEditForm, meetupPatch, needsDate, overwrittenParts,
   type MeetupEditForm, type MeetupEditPart,
@@ -284,8 +285,7 @@ export default function MeetupScreen() {
     const parts = changedParts(opened, form);
     if (parts.length === 0) { setEditing(false); return; }
     if (needsDate(form)) { // the hint under the time says it too
-      if (Platform.OS === 'web') window.alert?.(DATE_NEEDED); // Alert.alert is empty in react-native-web
-      else Alert.alert('Choose a date', DATE_NEEDED);
+      showAlert('Choose a date', DATE_NEEDED);
       return;
     }
 
@@ -293,7 +293,7 @@ export default function MeetupScreen() {
     const now = await getMeetup(id);
     if (!now.ok || !now.data) {
       setActioning(null);
-      Alert.alert('Error', now.message ?? 'Could not save changes');
+      showAlert('Error', now.message ?? 'Could not save changes');
       return;
     }
     const current = now.data;
@@ -304,13 +304,8 @@ export default function MeetupScreen() {
     if (overwritten.length > 0) {
       setActioning(null);
       openedForm.current = afterShowing(opened, currentForm, overwritten);
-      const title = 'Changed while you were editing';
       const says = `This meetup now says:\n${overwritten.map((p) => describePart(current, p)).join('\n')}`;
-      if (Platform.OS === 'web') { // Alert.alert is empty in react-native-web
-        if (typeof window !== 'undefined' && window.confirm(`${title}\n${says}\nSave yours instead?`)) await handleSaveEdit();
-        return;
-      }
-      Alert.alert(title, says, [
+      showAlert('Changed while you were editing', says, [
         { text: 'Keep editing', style: 'cancel' },
         { text: 'Save mine', onPress: () => { void handleSaveEdit(); } },
       ]);
@@ -326,7 +321,7 @@ export default function MeetupScreen() {
       setMeetup((prev) => prev ? { ...prev, ...patch, ...res.data } : prev);
       setEditing(false);
     } else {
-      Alert.alert('Error', res.message ?? 'Could not save changes');
+      showAlert('Error', res.message ?? 'Could not save changes');
     }
   }
 
@@ -380,7 +375,7 @@ export default function MeetupScreen() {
       setMeetup((prev) => prev ? { ...prev, myRsvp: res.data!.status, counts: res.data!.counts } : prev);
     } else if (age) {
       const action = age.action;
-      Alert.alert(
+      showAlert(
         age.title,
         age.body,
         action
@@ -391,7 +386,7 @@ export default function MeetupScreen() {
           : undefined,
       );
     } else {
-      Alert.alert('Cannot join', res.message ?? 'Could not RSVP');
+      showAlert('Cannot join', res.message ?? 'Could not RSVP');
     }
     setActioning(null);
   }
@@ -412,14 +407,14 @@ export default function MeetupScreen() {
         };
       });
     } else {
-      Alert.alert('Error', res.message ?? 'Could not record vote');
+      showAlert('Error', res.message ?? 'Could not record vote');
     }
     setActioning(null);
   }
 
   async function handleConfirmTime(optionId: string) {
     if (!id || actioning) return;
-    Alert.alert('Confirm time?', 'This will mark the meetup as confirmed and notify all attendees.', [
+    showAlert('Confirm time?', 'This will mark the meetup as confirmed and notify all attendees.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Confirm', style: 'default',
@@ -428,9 +423,9 @@ export default function MeetupScreen() {
           const res = await confirmTime(id, optionId);
           if (res.ok) {
             await load();
-            Alert.alert('Confirmed!', 'The meetup time has been set.');
+            showAlert('Confirmed!', 'The meetup time has been set.');
           } else {
-            Alert.alert('Error', res.message ?? 'Could not confirm time');
+            showAlert('Error', res.message ?? 'Could not confirm time');
           }
           setActioning(null);
         },
@@ -453,38 +448,60 @@ export default function MeetupScreen() {
     if (!m || visit.current !== here) { setCalendarActioning(false); return; }
     if (m.status !== 'confirmed' || !m.startsAt) {
       setCalendarActioning(false);
-      Alert.alert('Not added to your calendar', m.status === 'cancelled' ? 'This meetup was cancelled.' : 'This meetup no longer has a confirmed time.');
+      showAlert('Not added to your calendar', m.status === 'cancelled' ? 'This meetup was cancelled.' : 'This meetup no longer has a confirmed time.');
       return;
     }
     setCalendarActioning(true); // the meetup carries no zone; its trip may, and reading it takes a moment
-    const zone = await readMeetupZone(m);
+    const zone = await answerWithin(CALENDAR_READ_MS, () => readMeetupZone(m), null);
     if (!stillHolds(m, here)) return prepareCalendarEntry(here, true);
     if (zone) return addToCalendar(m, zone, here);
 
     setCalendarActioning(false);
     const now = again ? `This meetup is now on ${showMeetupDayTime(m.startsAt)}. ` : '';
-    Alert.alert('Time zone not known', `${now}We don't know the time zone of this meetup. The entry will use this phone's current one (${phoneZone()}), so its hour will be wrong if the meetup is in another time zone.`, [
+    showAlert('Time zone not known', `${now}We don't know the time zone of this meetup. The entry will use this phone's current one (${phoneZone()}), so its hour will be wrong if the meetup is in another time zone.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Add anyway', onPress: () => { void (stillHolds(m, here) ? addToCalendar(m, null, here) : prepareCalendarEntry(here, true)); } },
     ]);
   }
 
+  /**
+   * Reads the meetup now and shows it; false when that failed. The quiet poll
+   * rests while the phone's own question is open, so only this sees a change made then. An answer after `signal` ended changes nothing.
+   */
+  async function readNow(m: MeetupDetail, here: number, signal: AbortSignal): Promise<boolean> {
+    const startedAt = (revision.current += 1); // drops a poll that is under way
+    const res = await getMeetup(m.id);
+    if (signal.aborted || !res.ok || !res.data || visit.current !== here) return false;
+    if (revision.current !== startedAt) return readNow(m, here, signal); // something else changed it meanwhile: this answer may be older
+    revision.current += 1;
+    shown.current = { ...shown.current, meetup: res.data }; // asked again before the next render
+    setMeetup(res.data);
+    return true;
+  }
+
   async function addToCalendar(m: MeetupDetail, zone: string | null, here: number): Promise<void> {
     setCalendarActioning(true);
     setCalendarZone(zone);
-    const result = await addMeetupToCalendar(m, zone, () => (stillHolds(m, here) ? shown.current.meetup : null));
+    let unread = false;
+    const result = await addMeetupToCalendar(m, zone, async () => {
+      unread = !(await answerWithin(CALENDAR_READ_MS, (signal) => readNow(m, here, signal), false));
+      return stillHolds(m, here) ? shown.current.meetup : null;
+    });
     if (!result.ok && result.reason === 'changed') return prepareCalendarEntry(here, true);
     setCalendarActioning(false);
     if (result.ok) {
       if (shown.current.id !== id) return; // another meetup is on this screen by now
       setCalendarAdded(true);
       showToast();
+      if (unread && visit.current === here) {
+        showAlert('Added, but not checked', `We couldn't check whether this meetup changed just now. Your calendar has it on ${showMeetupDayTime(m.startsAt)}.`);
+      }
     } else if (visit.current !== here) {
       return;
     } else if (result.reason === 'denied') {
       setShowCalendarDenied(true);
     } else {
-      Alert.alert('Calendar error', result.message ?? 'Could not add event to calendar.');
+      showAlert('Calendar error', result.message ?? 'Could not add event to calendar.');
     }
   }
 
@@ -501,7 +518,7 @@ export default function MeetupScreen() {
 
   async function handleCancel() {
     if (!id || actioning) return;
-    Alert.alert('Cancel meetup?', 'All invitees will see this meetup as cancelled.', [
+    showAlert('Cancel meetup?', 'All invitees will see this meetup as cancelled.', [
       { text: 'Keep', style: 'cancel' },
       {
         text: 'Cancel meetup', style: 'destructive',
@@ -510,7 +527,7 @@ export default function MeetupScreen() {
           const res = await cancelMeetup(id);
           setActioning(null);
           if (res.ok) { router.back(); }
-          else Alert.alert('Error', res.message ?? 'Could not cancel meetup');
+          else showAlert('Error', res.message ?? 'Could not cancel meetup');
         },
       },
     ]);

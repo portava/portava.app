@@ -217,7 +217,7 @@ export function useMyThreads() {
   const [visibleScope, setVisibleScope] = useState(scope);
   const [data, setData] = useState<ThreadSummary[]>([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const [refreshing, setRefreshing] = useState(false); const [incomplete, setIncomplete] = useState(false); // the server could not check some conversations and left them out
   const [error, setError] = useState<string | null>(null);
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
   // True once the first network response has been applied; prevents snapshot
@@ -228,7 +228,7 @@ export function useMyThreads() {
   useEffect(() => {
     setData([]);
     setVisibleScope(scope);
-    setRefreshing(false);
+    setRefreshing(false); setIncomplete(false);
     setError(null);
     setLoading(!!userId);
     mountedAtRef.current = Date.now();
@@ -258,13 +258,13 @@ export function useMyThreads() {
     if (inbox.current !== scope || request <= scope.applied) return;
     if (res.ok && res.data) {
       const threads = res.data.threads ?? [];
-      const signature = JSON.stringify(threads);
+      const missing = !!res.data.degraded?.length; const signature = JSON.stringify(missing ? [threads, 'incomplete'] : threads);
       scope.applied = request;
       networkFetchedRef.current = true;
       if (mode !== 'poll' || scope.signature !== signature) {
         scope.signature = signature;
-        setData(threads);
-        saveSnapshot(offlineInbox(threads));
+        setData(threads); setIncomplete(missing);
+        if (!missing) saveSnapshot(offlineInbox(threads)); // a list with conversations missing does not replace the offline one
       } else if (!pending.current) return;
       setError(null);
     } else if (isAccessLoss(res) || res.errorKind === 'unauthenticated') {
@@ -272,7 +272,7 @@ export function useMyThreads() {
       networkFetchedRef.current = true;
       scope.signature = '';
       clearRef.current();
-      setData([]);
+      setData([]); setIncomplete(false);
       setError('Inbox unavailable.');
     } else if (mode !== 'poll') {
       scope.signature = '';
@@ -316,7 +316,7 @@ export function useMyThreads() {
     return unsub;
   }, [silentPoll]);
 
-  return { data: visibleScope === scope && userId ? data : [], loading, refreshing, error, reload, refresh };
+  return { data: visibleScope === scope && userId ? data : [], incomplete: visibleScope === scope && !!userId && incomplete, loading, refreshing, error, reload, refresh };
 }
 
 // ── Thread chat (with message polling) ────────────────────────────────────────

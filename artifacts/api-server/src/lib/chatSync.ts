@@ -324,9 +324,9 @@ export async function syncCircleChatMembers(
  * the chat now, and for somebody who accepted a NEW invitation after the row was closed. A return is a new interval: it
  * starts a new `joined_at`, and the database moves `visible_from_at` (2400, 2966). Open rows keep both.
  *
- * A removal can run between any two statements here. So the circle is read again after the writes, and who is no longer
- * in it is closed. A removal that deletes the membership only after that read closes the row itself afterwards
- * (closeCircleChatSeat in routes/friends.ts).
+ * Nobody sits here across a block with the owner. A removal or a block can run between any two statements, so the circle
+ * and the blocks are read again after the writes, and who no longer belongs is closed. A removal or a block that comes
+ * after that read closes the row itself (closeCircleChatSeat; routes/friends.ts, lib/circleStanding.ts).
  */
 export async function settleCircleSeats(
   sc: SupabaseClient, circleOwnerId: string, threadId: string, memberIds: readonly string[], openedBy: string | null,
@@ -375,8 +375,8 @@ export async function settleCircleSeats(
   const { data: inChat, error: inChatErr } = await seats().select('user_id, joined_at').eq('thread_id', threadId).is('left_at', null);
   if (inChatErr) return failed('active-member read from message_thread_members', inChatErr);
   const { data: circle, error: circleErr } = await sc.from('circle_memberships').select('other_id').eq('user_id', circleOwnerId);
-  if (circleErr) return failed('second member read from circle_memberships', circleErr);
-  const belongs = new Set<string>([circleOwnerId, ...((circle ?? []) as any[]).map((r) => r.other_id as string)]);
+  const inCircle = circleErr ? null : await notAcrossABlock(sc, circleOwnerId, [circleOwnerId, ...((circle ?? []) as any[]).map((r) => r.other_id as string)]);
+  if (!inCircle?.ok) return failed('second member read from circle_memberships', circleErr ?? { message: inCircle!.message }); const belongs = new Set(inCircle!.ids);
   for (const m of ((inChat ?? []) as any[]).filter((r) => !belongs.has(r.user_id))) {
     const { error } = await seats().update({ left_at: new Date().toISOString() })
       .eq('thread_id', threadId).eq('user_id', m.user_id).eq('joined_at', m.joined_at).is('left_at', null);
@@ -421,13 +421,38 @@ export function withTripOwner<T extends { user_id: string; role: "admin" | "memb
   const rest = accepted.filter((r) => r.user_id !== ownerId);
   return [{ user_id: ownerId, role: "admin" as const }, ...rest];
 }
-import { maySitInCircleChat } from './circleConsent.js';
+import { maySitInCircleChat, notAcrossABlock } from './circleConsent.js';
 
 /** For a caller that does not wait: a sync that did not happen rejects, so that `.catch` sees it as well. */
 export async function requireCircleChatSync(circleOwnerId: string, sc: SupabaseClient): Promise<string> {
   const threadId = await syncCircleChatMembers(circleOwnerId, sc);
   if (!threadId) throw new Error(`circle chat ${circleOwnerId} was not synced`);
   return threadId;
+}
+
+/** The waits before the second, third and fourth attempt. */
+const CIRCLE_SYNC_WAITS_MS = [500, 2_000, 8_000];
+
+/**
+ * After an acceptance: the sync, repeated a few times when it fails. Nobody else would repeat it, and without it the new
+ * member has no chat. Never rejects, and the answer to the person does not wait for it. Each failure is logged.
+ */
+export async function syncCircleChatSoon(
+  circleOwnerId: string, sc: SupabaseClient, log: { error: (fields: object, message: string) => void }, waits: readonly number[] = CIRCLE_SYNC_WAITS_MS,
+): Promise<void> {
+  await repeatUntilDone(() => requireCircleChatSync(circleOwnerId, sc), waits,
+    (err, attempt, attempts) => log.error({ err, circleOwnerId, attempt, attempts }, "syncCircleChatMembers failed"));
+}
+
+/** Runs `work` until it does not throw, with these waits between the attempts; `waitFirst`: also before the first one. */
+export async function repeatUntilDone(
+  work: () => Promise<unknown>, waits: readonly number[], failed: (err: unknown, attempt: number, attempts: number) => void, waitFirst = false,
+): Promise<void> {
+  const pauses = waitFirst ? [...waits] : [0, ...waits];
+  for (const [i, ms] of pauses.entries()) {
+    if (ms > 0) await new Promise<void>((done) => { setTimeout(done, ms).unref(); }); // a waiting attempt does not hold a stopping server
+    try { await work(); return; } catch (err) { failed(err, i + 1, pauses.length); }
+  }
 }
 
 /**

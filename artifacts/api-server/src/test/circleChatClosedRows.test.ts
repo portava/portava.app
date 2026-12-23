@@ -259,7 +259,8 @@ for (const [name, sync] of circleSyncs) {
       for (let at = 0; at < total; at += 1) {
         const w = make();
         const done = await w.during(() => sync(w.sc), undefined, at);
-        if (done !== null) assert.equal(done, total, "only the owner's name may be missing: the chat has a title already");
+        // The last three belong to the announcement, which is not part of the sync: the chat's members, whose circle it is, the blocks. It ends at the one that has no answer.
+        if (done !== null) assert.equal(done, at < total - 3 ? total : at + 1, "only the owner's name may be missing: the chat has a title already");
         assert.equal(w.row(CAM)!.left_at, LEFT, `statement ${at}`);
         assert.equal(await sync(w.sc), "chat");
         assert.deepEqual([w.open(DAN), w.open(BEN)], [true, false], `the next sync completes it (statement ${at})`);

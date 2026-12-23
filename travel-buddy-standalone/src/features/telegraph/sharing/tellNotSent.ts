@@ -1,4 +1,4 @@
-import { Alert } from 'react-native';
+import { showAlert } from '../../../lib/showAlert.ts';
 import { router } from 'expo-router';
 import { closeThenNavigate } from '../../../lib/deferredNavigate.ts';
 import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
@@ -12,9 +12,9 @@ import type { SharedCardSend } from './sendSharedCard.ts';
  */
 export function tellNotSent(sent: Exclude<SharedCardSend, { state: 'sent' }>, threadId: string, leave?: () => void): void {
   if (sent.state === 'ended') return;
-  if (sent.state !== 'waiting' || sent.chatOpen) { Alert.alert(sent.title, sent.message); return; }
+  if (sent.state !== 'waiting' || sent.chatOpen) { showAlert(sent.title, sent.message); return; }
   const account = currentAccountKey();
-  Alert.alert(sent.title, sent.message, [
+  showAlert(sent.title, sent.message, [
     { text: 'Not now', style: 'cancel' },
     // The question can still be on the screen after another person has signed in.
     { text: 'Open chat', onPress: () => {

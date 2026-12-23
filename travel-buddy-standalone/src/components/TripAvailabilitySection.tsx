@@ -13,10 +13,10 @@
  * Own-row cells are tappable — opens an inline toggle sheet (free/busy/clear).
  * Optimistic update is applied immediately; reverted on API error.
  */
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useState } from 'react'; import { showAlert } from '../lib/showAlert.ts';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator,
-  Modal, Alert, Platform,
+  Modal, Platform,
 } from 'react-native';
 import { router } from 'expo-router';
 import { usePrivateSurfaceKey, usePrivateFocusEffect } from '../hooks/usePrivateSurfaceKey.ts';
@@ -221,7 +221,7 @@ function TripAvailability({
     const result = await patchTripOpenDays(tripId, newOpenDays, {owner,signal:controller.signal});
     if (controller.signal.aborted || !owner.isCurrent()) return;
     if (!result.ok) {
-      Alert.alert('Could not confirm the update', 'Checking the saved availability again.');
+      showAlert('Could not confirm the update', 'Checking the saved availability again.');
       await load();
     }
     if (controller.signal.aborted || !owner.isCurrent()) return;

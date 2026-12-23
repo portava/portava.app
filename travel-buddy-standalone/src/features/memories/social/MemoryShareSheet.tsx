@@ -11,21 +11,21 @@
  * 3. "Share link" appears only for a PUBLIC Memory: a link outside Portava
  *    opens nothing for a private one, so offering it would be a false promise.
  */
-import { detailSession, type MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
+import { detailSession, type MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts'; import { showAlert } from '../../../lib/showAlert.ts';
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Link as LinkIcon } from 'lucide-react-native';
 import { PortavaSheet } from '../../../components/ui/PortavaSheet.tsx';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { prepareMemoryShare, type MemoryShareReference } from '../../../services/memorySocial.ts';
-import { getMyThreads, type ThreadSummary } from '../../../services/messaging.ts';
+import { getMyThreads, type ThreadSummary } from '../../../services/messaging.ts'; import { ChatsNotLoaded } from '../../../components/ChatsNotLoaded.tsx';
 import { CHAT_NOT_CHECKED, chatIsEncrypted, sendSharedCard, sendSharedReference } from '../../telegraph/sharing/sendSharedCard.ts'; import { tellNotSent } from '../../telegraph/sharing/tellNotSent.ts'; import { listedEncryption } from '../../telegraph/sharing/listedEncryption.ts'; import { accountShareAttempts } from '../../telegraph/sharing/shareAttempts.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
 import { canonicalUrl } from '../../../constants/canonicalUrl.ts';
 
 type Phase =
   | { kind: 'loading' }
   | { kind: 'refused'; message: string }
-  | { kind: 'ready'; share: MemoryShareReference; threads: ThreadSummary[] | null; threadsError: string | null };
+  | { kind: 'ready'; share: MemoryShareReference; threads: ThreadSummary[] | null; threadsError: string | null; someMissing?: boolean };
 
 function threadLabel(th: ThreadSummary): string {
   if (th.title) return th.title;
@@ -62,6 +62,7 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
   };
   const load = useCallback(async () => {
     if (!showing.current || sending.current || !access.isCurrent()) return;
+    const before = current.current;
     current.current = null;
     controller.current?.abort();
     const next = new AbortController();
@@ -79,6 +80,8 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
       return;
     }
     let ready: Phase = { kind: 'ready', share: gate.share, threads: null, threadsError: 'Your chats could not be loaded.' };
+    // Another try that fails takes the chats that came before not away.
+    if (before?.kind === 'ready' && before.threads?.length) ready = { ...before, share: gate.share, someMissing: true };
     try {
       const owner = detailSession(session);
       const result = await getMyThreads({ ...owner, isCurrent: () => session.isCurrent() && owner.isCurrent() });
@@ -86,7 +89,7 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
       const threads = result.ok && result.data?.threads;
       if (Array.isArray(threads) && threads.every(thread => typeof thread?.id === 'string' && thread.id.trim()
         && Array.isArray(thread.otherMembers)) && new Set(threads.map(thread => thread.id)).size === threads.length) {
-        ready = { kind: 'ready', share: gate.share, threads, threadsError: null };
+        ready = { kind: 'ready', share: gate.share, threads, threadsError: null, someMissing: !!result.data?.degraded?.length };
       }
     } catch {
       // A valid public link can be rechecked independently of the chat list.
@@ -103,7 +106,7 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
     void load();
     return () => {
       access.signal.removeEventListener('abort', retire);
-      retire();
+      retire(); current.current = null; // the chats of one login are never carried to another
     };
   }, [load, retire, access]);
 
@@ -116,7 +119,7 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
     const account = currentAccountKey();
     /** Nothing has left the phone. That is said unless the person took the share back, or is no longer the one using the phone. */
     const stoppedBeforeSending = () => {
-      if (thread && !dismissed.current && currentAccountKey() === account) Alert.alert('Could not send', 'Nothing was sent. Please try again.');
+      if (thread && !dismissed.current && currentAccountKey() === account) showAlert('Could not send', 'Nothing was sent. Please try again.');
     };
     try {
       // A previously public Memory may have been narrowed while the sheet was open.
@@ -137,19 +140,19 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
       const encrypted = await chatIsEncrypted(thread.id, listedEncryption(thread));
       if (!session.isCurrent()) { stoppedBeforeSending(); return; }
       if (encrypted === null) {
-        Alert.alert(CHAT_NOT_CHECKED.title, CHAT_NOT_CHECKED.message);
+        showAlert(CHAT_NOT_CHECKED.title, CHAT_NOT_CHECKED.message);
         return;
       }
       if (encrypted) {
         if (!gate.share.public) {
-          Alert.alert("Couldn't share", 'This chat is encrypted. Only a public memory can be shared there, as a link. Nothing was sent.');
+          showAlert("Couldn't share", 'This chat is encrypted. Only a public memory can be shared there, as a link. Nothing was sent.');
           return;
         }
         const link = [note.trim(), canonicalUrl(gate.share.deepLink)].filter(Boolean).join('\n');
         const sent = await sendSharedCard(thread.id, link, {}, { encrypted });
         if (session.isCurrent() && (sent.state === 'sent' || sent.state === 'waiting')) close();
         if (sent.state !== 'sent') tellNotSent(sent, thread.id); // also after the sheet was closed
-        else if (!dismissed.current) Alert.alert('Shared', `Memory link shared to ${threadLabel(thread)}.`);
+        else if (!dismissed.current) showAlert('Shared', `Memory link shared to ${threadLabel(thread)}.`);
         return;
       }
       detailSession(session); // throws when the login is not the one this sheet was opened with
@@ -159,9 +162,9 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
       if (session.isCurrent()) close();
       if (sent.state === 'unconfirmed') tellNotSent({ ...sent, title: 'Sharing unconfirmed', message: 'Check the chat before trying again.' }, thread.id);
       else if (sent.state !== 'sent') tellNotSent(sent, thread.id);
-      else if (!dismissed.current) Alert.alert('Shared', `Memory shared to ${threadLabel(thread)}.`);
+      else if (!dismissed.current) showAlert('Shared', `Memory shared to ${threadLabel(thread)}.`);
     } catch {
-      if (session.isCurrent()) Alert.alert('Could not open sharing', 'Please try again.');
+      if (session.isCurrent()) showAlert('Could not open sharing', 'Please try again.');
     } finally {
       sending.current = false;
       if (session.isCurrent()) setSendingTo(null);
@@ -199,12 +202,13 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
           />
           <Text style={s.section}>Send in a chat</Text>
           <Text style={s.caption}>People in the chat see it only if they are allowed to see this memory.</Text>
+          {phase.someMissing && <ChatsNotLoaded onRetry={() => { void load(); }} />}
           {phase.threads === null ? (
             <View>
               <Text style={s.body}>{phase.threadsError}</Text>
               <Pressable onPress={load} style={s.retry} accessibilityRole="button"><Text style={s.retryText}>Try again</Text></Pressable>
             </View>
-          ) : phase.threads.length === 0 ? (
+          ) : phase.threads.length === 0 ? phase.someMissing ? null : (
             <Text style={s.body}>You have no chats yet.</Text>
           ) : (
             <FlatList

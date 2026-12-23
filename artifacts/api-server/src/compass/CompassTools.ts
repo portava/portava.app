@@ -45,7 +45,7 @@ import { tripProposalDate } from "./CompassTripActionGate.js";
 import type { CompassItem, CompassProfile } from "./types.js";
 import { stripCoordinateFields, wrapUgc, buildStructuredCompassContext } from "./CompassStructuredContext.js";
 import { proposalContractPayload } from "../domain/trips/contracts/TripProposalContract.js";
-import { checkCompassActionRestriction, compassRestrictionToolInfo } from "./CompassRestrictionGate.js";
+import { checkCompassActionRestriction, compassRestrictionToolInfo } from "./CompassRestrictionGate.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
 import { isAcceptedTripMember, canEditPlan, TripAccessUnavailableError } from "../lib/http.js";
 import { buildTripCompassProjection } from "../domain/trips/projections/TripCompassProjection.js";
 import { buildTripCompassRosterProjection } from "../domain/trips/projections/TripCompassRosterProjection.js";
@@ -2086,7 +2086,7 @@ async function toolTravelCompatibility(
   };
 }
 
-/** Resolve the member user-ids of a group: a named Circle or the current trip. */
+const circlesUnread = (err: { code?: string }) => ({ error: err.code === "degraded_unavailable" ? "Group block state could not be read, so no group recommendation was made." : "The user's circles could not be read right now. Try again shortly." }); /** Resolve the member user-ids of a group: a named Circle or the current trip. */
 async function resolveGroupMemberIds(
   sc: SupabaseClient,
   userId: string,
@@ -2094,16 +2094,16 @@ async function resolveGroupMemberIds(
 ): Promise<{ memberIds: string[]; groupLabel: string; circleOwnerId: string | null } | { error: string }> {
   if (circleName) {
     // Circles the user owns, or belongs to (circle_memberships: user_id = owner).
-    const [{ data: owned }, { data: memberships }] = await Promise.all([
+    const [{ data: owned, error: ownedErr }, { data: memberships, error: membershipsErr }] = await Promise.all([
       sc.from("circles").select("id, name, owner_id").eq("owner_id", userId).limit(25),
-      sc.from("circle_memberships").select("user_id, status").eq("other_id", userId).limit(25),
-    ]);
+      withoutBlockedMembers(sc, { memberId: userId }, sc.from("circle_memberships").select("user_id, status").eq("other_id", userId).limit(25)),
+    ]); if (ownedErr || membershipsErr) return circlesUnread((ownedErr ?? membershipsErr)!);
     const joinedOwnerIds = ((memberships ?? []) as any[])
       .filter((m) => (m.status ?? "accepted") === "accepted")
       .map((m) => m.user_id as string);
     let joined: any[] = [];
     if (joinedOwnerIds.length > 0) {
-      const { data } = await sc.from("circles").select("id, name, owner_id").in("owner_id", joinedOwnerIds).limit(25);
+      const { data, error } = await sc.from("circles").select("id, name, owner_id").in("owner_id", joinedOwnerIds).limit(25); if (error) return circlesUnread(error);
       joined = (data ?? []) as any[];
     }
     const wanted = circleName.trim().toLowerCase();
@@ -2115,11 +2115,11 @@ async function resolveGroupMemberIds(
     if (!circle) return { error: "The user is not a member of a circle by that name." };
 
     const ownerId = String(circle.owner_id);
-    const { data: members } = await sc
+    const { data: members, error: membersErr } = await withoutBlockedMembers(sc, { ownerId }, sc
       .from("circle_memberships")
       .select("other_id, status")
       .eq("user_id", ownerId)
-      .limit(100);
+      .limit(100)); if (membersErr) return circlesUnread(membersErr);
     const ids = new Set<string>([ownerId, userId]);
     for (const m of (members ?? []) as any[]) {
       if ((m.status ?? "accepted") === "accepted") ids.add(String(m.other_id));

@@ -18,10 +18,13 @@ export interface ShareAttempt {
 export interface ShareAttempts {
   of(threadId: string, objectType: string, objectId: string, note: string | null): ShareAttempt;
   confirm(attempt: ShareAttempt): void;
+  /** This share is over without a message in the chat: the next one is a new share. */
+  end(attempt: ShareAttempt): void;
 }
 
 export function newShareAttempts(): ShareAttempts {
   const tries = new Map<string, ShareAttempt>();
+  const end = (attempt: ShareAttempt) => { for (const [key, known] of tries) if (known === attempt) tries.delete(key); };
   return {
     of(...share) {
       const key = JSON.stringify(share);
@@ -33,8 +36,9 @@ export function newShareAttempts(): ShareAttempts {
     },
     confirm(attempt) {
       attempt.confirmed = true;
-      for (const [key, known] of tries) if (known === attempt) tries.delete(key);
+      end(attempt);
     },
+    end,
   };
 }
 

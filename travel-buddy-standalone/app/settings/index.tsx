@@ -1,7 +1,7 @@
 import { ANONYMOUS_VIEWER, currentDiscoveryScope } from '../../src/services/discoveryViewerScope.ts';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { fetchOwnedApi } from '../../src/services/ownedApiRequest.ts';
-import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts'; import { forThisAccount } from '../../src/services/forThisAccount.ts';
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, ScrollView, Pressable, Switch, StyleSheet, TextInput, Alert, ActivityIndicator } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
@@ -234,10 +234,10 @@ function ViewerSettings() {
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Reset', style: 'destructive',
-          onPress: async () => {
+          onPress: forThisAccount(async () => {
             await resetLearnedPreferences();
             Alert.alert('Done', 'Learned preferences have been reset.');
-          },
+          }),
         },
       ],
     );

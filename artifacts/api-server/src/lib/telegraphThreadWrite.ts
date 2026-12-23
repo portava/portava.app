@@ -32,7 +32,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"; import { sendLimite
 import { getServiceClient } from "./supabase.js"; import { checkSendRateLimit, SEND_LIMITS, SEND_WINDOW_MS } from "../domain/telegraph/policies/sendRateLimit.js";
 import { isKillSwitchEngaged } from "./featureFlags.js"; import { checkRateLimit } from "./rateLimit.js";
 import { isBlockedBetween } from "./blockGuard.js"; import { sendError } from "./http.js"; import { readRetainedAccess, RETAINED_ACCESS_UNCHECKABLE_MESSAGE } from "./tripRetainedRecordGuard.js"; import { RETAINED_RECORD_ONLY_MESSAGE } from "./tripTrustGate.js";
-import { decideRestrictedSend, readRestrictionSendFacts, RESTRICTION_SEND_SCOPE, RESTRICTION_UNKNOWN_MESSAGE } from "../domain/telegraph/policies/restrictionSendPolicy.js"; import { decideGroupSendInThread, type GroupSendShape } from "../domain/telegraph/policies/groupControlsPolicy.js"; import { getRestrictionState } from "../services/trust/TrustRestrictionService.js"; import type { TelegraphReason } from "../domain/telegraph/contracts/telegraphReasonCodes.js";
+import { decideRestrictedSend, readRestrictionSendFacts, RESTRICTION_SEND_SCOPE, RESTRICTION_UNKNOWN_MESSAGE } from "../domain/telegraph/policies/restrictionSendPolicy.js"; import { decideGroupSendInThread, type GroupSendShape } from "../domain/telegraph/policies/groupControlsPolicy.js"; import { getRestrictionState } from "../services/trust/TrustRestrictionService.js"; import type { TelegraphReason } from "../domain/telegraph/contracts/telegraphReasonCodes.js"; import { withoutBlockedSeats } from "./circleSeat.js";
 
 export type ThreadWriteRefusal =
   | "feature_disabled"
@@ -113,13 +113,13 @@ export async function guardTelegraphThreadWrite(
     return { ok: false, code: "feature_disabled", message: "Messaging is temporarily disabled" };
   }
 
-  const { data: membership, error: mErr } = await client
+  const { data: membership, error: mErr } = await withoutBlockedSeats(client, { threadId, userId }, client
     .from("message_thread_members")
     .select("user_id, left_at")
     .eq("thread_id", threadId)
     .eq("user_id", userId)
     .is("left_at", null)
-    .maybeSingle();
+    .maybeSingle());
   if (mErr) {
     return {
       ok: false,
@@ -129,12 +129,12 @@ export async function guardTelegraphThreadWrite(
   }
   if (!membership) return { ok: false, code: "forbidden", message: "Not a member of this thread" };
 
-  const { data: others, error: oErr } = await client
+  const { data: others, error: oErr } = await withoutBlockedSeats(client, { threadId }, client
     .from("message_thread_members")
     .select("user_id")
     .eq("thread_id", threadId)
     .is("left_at", null)
-    .neq("user_id", userId);
+    .neq("user_id", userId));
   if (oErr) {
     return {
       ok: false,

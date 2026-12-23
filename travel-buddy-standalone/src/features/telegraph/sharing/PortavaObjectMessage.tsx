@@ -88,7 +88,7 @@ export function PortavaObjectMessage({ body, mine, threadId, messageId }: Portav
       style={[styles.wrap, { width }, mine ? styles.wrapMine : null]}
       testID="telegraph-portava-object-card"
       accessibilityRole="button"
-      accessibilityLabel={`${prettyType(parsed.objectType)}: ${title}`}
+      accessibilityLabel={`${revocation.resolved?.status === 'cancelled' ? 'Cancelled: ' : ''}${prettyType(parsed.objectType)}: ${title}`}
       disabled={!deepLink}
       onPress={() => {
         if (deepLink) router.push(deepLink as any);

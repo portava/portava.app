@@ -16,8 +16,8 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
-  Alert,
 } from 'react-native';
+import { showAlert } from '../lib/showAlert.ts';
 import { Avatar } from './ui/Avatar.tsx';
 import {
   X,
@@ -31,7 +31,7 @@ import {
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { color, space, radius, type as t, avatar, icon } from '../theme/tokens.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
-import { getMyThreads, openDirectThread } from '../services/messaging.ts';
+import { getMyThreads, openDirectThread } from '../services/messaging.ts'; import { ChatsNotLoaded } from './ChatsNotLoaded.tsx';
 import type { ThreadSummary } from '../services/messaging.ts';
 import { sendSharedCard } from '../features/telegraph/sharing/sendSharedCard.ts'; import { tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts'; import { encryptedShareText } from '../features/telegraph/sharing/encryptedShareText.ts'; import { chatShareRef } from '../features/telegraph/sharing/shareApi.ts'; import { useShareOpening } from '../features/telegraph/sharing/useShareOpening.ts';
 import { chatNotOpened, hasListedChat } from '../features/telegraph/sharing/chatNotOpened.ts'; import { listedEncryption } from '../features/telegraph/sharing/listedEncryption.ts';
@@ -127,7 +127,7 @@ function UserResultRow({
 
 export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
-  const [loadingThreads, setLoadingThreads] = useState(false);
+  const [loadingThreads, setLoadingThreads] = useState(false); const [missing, setMissing] = useState<'some' | 'all' | null>(null); const threadLoads = useRef(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [caption, setCaption] = useState('');
   const [sending, setSending] = useState(false);
@@ -174,8 +174,6 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
   }
 
   useLayoutEffect(() => {
-    let active = true;
-    const isCurrentHydration = () => active && isCurrent();
     currentContext.current = context;
     context.active = visible;
     // Only Discovery changed while a share is on its way: the sheet waits for the answer with its choice intact.
@@ -186,23 +184,31 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
     } else {
       resetSearch();
       setCaption('');
-      setThreads([]);
+      setThreads([]); setMissing(null);
       setLoadingThreads(visible);
     }
-    if (visible) {
-      getMyThreads()
-        .then((res) => {
-          if (isCurrentHydration() && res.ok && res.data) setThreads(res.data.threads.slice(0, 15));
-        })
-        .catch(() => {})
-        .finally(() => { if (isCurrentHydration()) setLoadingThreads(false); });
-    }
+    if (visible) void loadThreads();
     return () => {
-      active = false;
+      threadLoads.current++;
       context.active = false;
       scheduler.cancel();
     };
   }, [context]);
+
+  async function loadThreads() {
+    const request = ++threadLoads.current;
+    const isCurrentLoad = () => isCurrent() && request === threadLoads.current;
+    const res = await getMyThreads().catch(() => null);
+    if (!isCurrentLoad()) return;
+    if (res?.ok && Array.isArray(res.data?.threads)) {
+      const listed = res.data.threads.slice(0, 15);
+      setThreads(listed);
+      setMissing(res.data.degraded?.length ? 'some' : null);
+      // The chats that came back can push the chosen one off the list.
+      setSelectedId((id) => (listed.some((thread) => thread.id === id) ? id : null));
+    } else setMissing((was) => was ?? 'all');
+    setLoadingThreads(false);
+  }
 
   function handleSearchChange(text: string) {
     // A new search would unlock Send while the first message is still on its way.
@@ -259,11 +265,11 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
     try {
       const threadRes = await openDirectThread(user.id);
       if (!isCurrentAction()) {
-        if (opening.stillHere()) Alert.alert('Could not send', 'Nothing was sent. Please try again.');
+        if (opening.stillHere()) showAlert('Could not send', 'Nothing was sent. Please try again.');
         return;
       }
       if (!threadRes.ok || !threadRes.data) {
-        Alert.alert('Could not send', chatNotOpened(threadRes, { inList: hasListedChat(threads, user.id) }));
+        showAlert('Could not send', chatNotOpened(threadRes, { inList: hasListedChat(threads, user.id) }));
         return;
       }
       const threadId = threadRes.data.threadId;
@@ -282,9 +288,9 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
       const here = opening.stillHere();
       if (here && (sent.state === 'sent' || sent.state === 'waiting')) closeOpening();
       if (sent.state !== 'sent') tellNotSent(sent, threadId); // also after the sheet was closed
-      else if (here) Alert.alert('Sent!', 'Discovery place shared to your chat.');
+      else if (here) showAlert('Sent!', 'Discovery place shared to your chat.');
     } catch {
-      if (opening.stillHere()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.stillHere()) showAlert('Could not send', 'Something went wrong. Please try again.');
     } finally {
       if (endSend()) {
         sendingRef.current = false;
@@ -330,9 +336,9 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
       const here = opening.stillHere();
       if (here && (sent.state === 'sent' || sent.state === 'waiting')) closeOpening();
       if (sent.state !== 'sent') tellNotSent(sent, selectedId); // also after the sheet was closed
-      else if (here) Alert.alert('Sent!', 'Discovery place shared to your chat.');
+      else if (here) showAlert('Sent!', 'Discovery place shared to your chat.');
     } catch {
-      if (opening.stillHere()) Alert.alert('Could not send', 'Something went wrong. Please try again.');
+      if (opening.stillHere()) showAlert('Could not send', 'Something went wrong. Please try again.');
     } finally {
       if (endSend()) {
         sendingRef.current = false;
@@ -429,12 +435,13 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
           </Pressable>
         )}
 
+        {missing && !loadingThreads && <ChatsNotLoaded text={missing === 'all' && !threads.length ? 'Your chats could not be loaded.' : undefined} onRetry={() => { setLoadingThreads(true); void loadThreads(); }} />}
         {loadingThreads ? (
           <View style={s.loadingRow}>
             <ActivityIndicator size="small" color={color.signal} />
           </View>
         ) : !isSearchActive ? (
-          filteredThreads.length === 0 ? (
+          filteredThreads.length === 0 ? missing ? null : (
             <View style={s.loadingRow}>
               <MessageCircle size={24} color={color.faint} />
               <Text style={s.emptyLabel}>No existing chats yet.</Text>
@@ -457,7 +464,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         ) : filteredThreads.length === 0 && !searchingUsers && !userSearchFailed && userResults.length === 0 ? (
           <View style={s.loadingRow}>
             <MessageCircle size={24} color={color.faint} />
-            <Text style={s.emptyLabel}>No results for "{threadSearch}".</Text>
+            <Text style={s.emptyLabel}>{missing ? `No people found for "${threadSearch}". Not all of your chats could be searched.` : `No results for "${threadSearch}".`}</Text>
           </View>
         ) : (
           // Search active — threads first, then People section below

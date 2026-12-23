@@ -477,10 +477,10 @@ export function cancelMessageRequest(requestId: string) {
 
 // ── Threads ───────────────────────────────────────────────────────────────────
 
-export async function getMyThreads(owner?: MessagingOwnerRequest): Promise<MsgResult<{ threads: ThreadSummary[] }>> {
+export async function getMyThreads(owner?: MessagingOwnerRequest): Promise<MsgResult<{ threads: ThreadSummary[]; /** names what the server could not check: conversations are missing in `threads` */ degraded?: string[] }>> {
   const reader = owner ?? captureMessagingOwnerRequest();
   if (!reader?.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
-  const result = await apiGet<{ threads: ThreadSummary[] }>('/api/me/threads', reader, undefined, telegraphIndexHeaders());
+  const result = await apiGet<{ threads: ThreadSummary[]; degraded?: string[] }>('/api/me/threads', reader, undefined, telegraphIndexHeaders());
   if (!reader.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
   if (!result.ok || !result.data?.threads) return result;
   return { ...result, data: { ...result.data, threads: result.data.threads.map(safeInboxRow) } };
@@ -1074,11 +1074,11 @@ async function telegraphCall<T>(method: 'GET' | 'PATCH' | 'DELETE', path: string
 }
 
 /** GET /api/me/saved-messages — every item re-authorized by the server at read time. */
-export async function getSavedMessages(limit = 100): Promise<TelegraphCallResult<{ saved: SavedMessageItem[] }>> {
-  const r = await telegraphCall<{ saved?: SavedMessageItem[] }>('GET', `/api/me/saved-messages?limit=${limit}`);
+export async function getSavedMessages(limit = 100): Promise<TelegraphCallResult<{ saved: SavedMessageItem[]; /** some saves could not be checked and are missing */ incomplete?: true }>> {
+  const r = await telegraphCall<{ saved?: SavedMessageItem[]; degraded?: string[] }>('GET', `/api/me/saved-messages?limit=${limit}`);
   if (!r.ok || !r.data) return { ...r, data: null };
   if (!Array.isArray(r.data.saved)) return { ok: false, data: null, code: 'bad_response' };
-  return { ok: true, data: { saved: r.data.saved } };
+  return { ok: true, data: { saved: r.data.saved, ...(r.data.degraded?.length ? { incomplete: true as const } : {}) } };
 }
 
 /** DELETE /api/me/saved-messages/:messageId — idempotent: `not_saved` is success. */
@@ -1181,8 +1181,8 @@ export function moderateThreadMember(threadId: string, userId: string, action: '
 
 
 export async function postOutboxEntry(entry: OutboxEntry, owner: MessagingOwnerRequest, signal?: AbortSignal): Promise<MsgResult<Message>> {
-  try {
-    const response = await fetchOwnedApi(`/api/threads/${encodeURIComponent(entry.threadId)}/messages`, { owner, signal, method: 'POST', body: entry.payload });
+  try { const { replyToBody: _quote, replyToSenderName: _quoted, ...body } = entry.payload; // what a reply quotes is drawn on this phone alone: an encrypted chat's words must not go along. Taken out here, so entries stored by an older app are covered too
+    const response = await fetchOwnedApi(`/api/threads/${encodeURIComponent(entry.threadId)}/messages`, { owner, signal, method: 'POST', body });
     const data = await response.json();
     if (!owner.isCurrent()) return { ok: false, data: null, errorKind: 'unauthenticated' };
     return response.ok ? { ok: true, data } : mapApiError(response.status, data, response.headers?.get('Retry-After') ?? null);

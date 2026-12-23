@@ -55,7 +55,7 @@ import { nameVisibleFor, presentedName } from "../../lib/publicIdentity.js";
 import { decideThreadNotification } from "../../domain/telegraph/policies/threadNotificationPolicy.js";
 import { NO_THREAD_CHOICE, readThreadNotificationStates } from "./threadNotificationState.js";
 import type { CreateNotificationInput, NotificationRow } from "../notifications/NotificationService.js";
-import { causalEventIdOf } from "../notifications/NotificationDeduplicationService.js";
+import { causalEventIdOf } from "../notifications/NotificationDeduplicationService.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
 
 export const COORDINATION_NOTIFICATION_EVENT = "telegraph.coordination" as const;
 export const COORDINATION_NOTIFICATION_SOURCE = "telegraph_coordination" as const;
@@ -141,12 +141,12 @@ async function tellMembers(
   const { threadId, actorId, act, messageId, nowMs } = input;
 
   // 1. The other active members.
-  const { data: roster, error: rosterErr } = await sc
+  const { data: roster, error: rosterErr } = await withoutBlockedSeats(sc, { threadId }, sc
     .from("message_thread_members")
     .select("user_id")
     .eq("thread_id", threadId)
     .is("left_at", null)
-    .neq("user_id", actorId);
+    .neq("user_id", actorId));
   if (rosterErr || !Array.isArray(roster)) return { status: "refused", stage: "roster" };
   const others = [...new Set((roster as Array<{ user_id: unknown }>).map((r) => String(r.user_id)).filter((id) => id.length > 0 && id !== actorId))];
   if (others.length === 0) return { status: "notified", notified: [], withheld: [] };

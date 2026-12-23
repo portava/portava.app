@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState } from 'react'; import { showAlert } from '../../lib/showAlert.ts';
 import { View, Text, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 import { Avatar } from '../ui/Avatar.tsx';
 import { MessageCircle, MoreHorizontal } from 'lucide-react-native';
@@ -6,8 +6,8 @@ import { VerifiedStamp } from '../ui/VerifiedStamp.tsx';
 import { router } from 'expo-router';
 import type { CircleMember } from '../../services/circle.ts';
 import { blockUser } from '../../services/blocks.ts';
-import { reportContent } from '../../services/reports.ts';
-import { openDirectThread } from '../../services/messaging.ts';
+import { reportContent } from '../../services/reports.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
+import { openDirectThread } from '../../services/messaging.ts'; import { chatNotOpened } from '../../features/telegraph/sharing/chatNotOpened.ts';
 import { color, radius, type as t, dot } from '../../theme/tokens.ts';
 import { errorCopy } from '../../lib/errorCopy.ts';
 
@@ -68,10 +68,10 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
         });
         router.push(`/messages/${res.data.threadId}?${params.toString()}` as any);
       } else {
-        Alert.alert('Cannot open chat', res.message ?? 'Something went wrong. Please try again.');
+        showAlert('Cannot open chat', chatNotOpened(res));
       }
     } catch {
-      Alert.alert('Cannot open chat', 'Network error. Please try again.');
+      showAlert('Cannot open chat', 'Network error. Please try again.');
     } finally {
       setMessaging(false);
     }
@@ -86,16 +86,16 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
         {
           text: 'Block',
           style: 'destructive',
-          onPress: async () => {
+          onPress: forThisAccount(async () => {
             const fallback = 'Check your blocked accounts before trying again.';
             try {
               const result = await blockUser(member.userId);
               if (result.ok) setHidden(true);
-              else Alert.alert('Block not confirmed', errorCopy(result.error, fallback));
+              else showAlert('Block not confirmed', errorCopy(result.error, fallback));
             } catch {
-              Alert.alert('Block not confirmed', fallback);
+              showAlert('Block not confirmed', fallback);
             }
-          },
+          }),
         },
       ],
     );
@@ -108,9 +108,9 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
       reason_code: reason,
     });
     if (res.ok) {
-      Alert.alert('Report sent', 'Thanks — our safety team will review it.');
+      showAlert('Report sent', 'Thanks — our safety team will review it.');
     } else {
-      Alert.alert('Could not send report', errorCopy(res.error, 'Please try again.'));
+      showAlert('Could not send report', errorCopy(res.error, 'Please try again.'));
     }
   }
 
@@ -120,17 +120,17 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
       { text: 'Hide from my Circle', onPress: () => setHidden(true) },
       {
         text: 'Report',
-        onPress: () => {
+        onPress: forThisAccount(() => {
           // Inline reason picker → real moderation report (no /report route exists).
           Alert.alert('Report this traveler', 'Why are you reporting them?', [
-            { text: 'Harassment', onPress: () => submitUserReport('harassment') },
-            { text: 'Spam', onPress: () => submitUserReport('spam') },
-            { text: 'Something else', onPress: () => submitUserReport('other') },
+            { text: 'Harassment', onPress: forThisAccount(() => submitUserReport('harassment')) },
+            { text: 'Spam', onPress: forThisAccount(() => submitUserReport('spam')) },
+            { text: 'Something else', onPress: forThisAccount(() => submitUserReport('other')) },
             { text: 'Cancel', style: 'cancel' },
           ]);
-        },
+        }),
       },
-      { text: 'Block', style: 'destructive', onPress: handleBlock },
+      { text: 'Block', style: 'destructive', onPress: forThisAccount(handleBlock) },
       { text: 'Cancel', style: 'cancel' },
     ]);
   }
@@ -176,7 +176,7 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
       {!isViewerRow && (
         <View style={s.actions}>
           {member.canMessage && (
-            <Pressable style={s.actionBtn} onPress={handleMessage} disabled={messaging} hitSlop={8}>
+            <Pressable style={s.actionBtn} accessibilityRole="button" accessibilityLabel={`Message ${member.displayName || member.username}`} onPress={handleMessage} disabled={messaging} hitSlop={8}>
               {messaging
                 ? <ActivityIndicator size="small" color={color.signal} />
                 : <MessageCircle size={18} color={color.signal} />}

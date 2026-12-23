@@ -87,7 +87,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"; import { ORIGINAL_E
 
 import { isExcluded, readBlockExclusions, type ExclusionSet } from "../../lib/exclusionSet.js";
 import { actorLabel } from "./coordinationNotifications.js"; import { projectSafetyMode, readSafetySignals, type SafetyInputRow } from "./safetyMode.js"; // the re-drive's "is it still open?" (file foot)
-import type { CreateNotificationInput, NotificationCreateRefusal, NotificationRow } from "../notifications/NotificationService.js";
+import type { CreateNotificationInput, NotificationCreateRefusal, NotificationRow } from "../notifications/NotificationService.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
 import { causalEventIdOf } from "../notifications/NotificationDeduplicationService.js"; import { dedupeWindowFor } from "../../domain/telegraph/policies/attentionLadder.js"; // `deduped` (file foot)
 
 /** P0. The name carries `sos` on purpose: it is what NotificationRouter's Compass map reads as emergency_safety. */
@@ -204,7 +204,7 @@ async function tellConversation(
 
   // 1. The other active members (and who archived it: same read, same snapshot). Never the sender. Retried; unknown names nobody.
   const roster = await retried(delays, async () => {
-    const { data, error } = await sc.from("message_thread_members").select("user_id, archived_at").eq("thread_id", threadId).is("left_at", null);
+    const { data, error } = await withoutBlockedSeats(sc, { threadId }, sc.from("message_thread_members").select("user_id, archived_at").eq("thread_id", threadId).is("left_at", null));
     return error || !Array.isArray(data) ? null : (data as Array<{ user_id: unknown; archived_at?: unknown }>);
   });
   if (roster.value === null) {
@@ -472,7 +472,7 @@ async function redriveOnce(sc: SupabaseClient, messageId: string, opts: { deps?:
 
   // 2. The members NOW, never the sender. A member who left since is not told; nor, for a help request, one who has
   //    archived it (owner ruling, below); nor anyone whose membership began after the message (the door could not have told them).
-  const { data: roster, error: rErr } = await sc.from("message_thread_members").select("user_id, joined_at, visible_from_at, archived_at").eq("thread_id", threadId).is("left_at", null);
+  const { data: roster, error: rErr } = await withoutBlockedSeats(sc, { threadId }, sc.from("message_thread_members").select("user_id, joined_at, visible_from_at, archived_at").eq("thread_id", threadId).is("left_at", null));
   if (rErr || !Array.isArray(roster)) return retry("roster");
   const archived = archivedRecipients(roster as Array<{ user_id?: unknown; archived_at?: unknown }>, senderId, signal);
   withheld.push(...archivedWithheld(archived)); // archived NOW: an archive made during the window is honoured

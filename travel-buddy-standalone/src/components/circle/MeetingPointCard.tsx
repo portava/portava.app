@@ -5,11 +5,11 @@ import {
   Pressable,
   StyleSheet,
   Linking,
-  Alert,
   TextInput,
   Modal,
   ActivityIndicator,
 } from 'react-native';
+import { showAlert } from '../../lib/showAlert.ts';
 import { KeyboardSafeView } from '../ui/KeyboardSafeView.tsx';
 import { MapPin, ExternalLink, Edit2, X, Check, Search } from 'lucide-react-native';
 import type { MeetingPoint } from '../../services/circle.ts';
@@ -89,7 +89,7 @@ export function MeetingPointCard({
       url = `https://maps.google.com/?q=${encodeURIComponent(query)}`;
     }
     Linking.openURL(url).catch(() =>
-      Alert.alert('Could not open maps', 'Please open your maps app manually.'),
+      showAlert('Could not open maps', 'Please open your maps app manually.'),
     );
   }
 
@@ -110,13 +110,13 @@ export function MeetingPointCard({
         onUpdate({ ...res.data, lat: editState.lat, lng: editState.lng });
         setEditOpen(false);
       } else if (res.status === 403) {
-        Alert.alert('Not allowed', 'Only the host can update the meeting point.');
+        showAlert('Not allowed', 'Only the host can update the meeting point.');
         setEditOpen(false);
       } else {
-        Alert.alert('Could not save', 'Please try again.');
+        showAlert('Could not save', 'Please try again.');
       }
     } catch {
-      Alert.alert('Could not save', 'Network error. Please try again.');
+      showAlert('Could not save', 'Network error. Please try again.');
     } finally {
       setSaving(false);
     }

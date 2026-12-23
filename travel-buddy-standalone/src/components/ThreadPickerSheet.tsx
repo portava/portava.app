@@ -5,11 +5,11 @@
  * nobody knows. This lists their chats (GET /api/me/threads, the list the
  * post ShareSheet uses) and answers the chosen thread's id.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { X } from 'lucide-react-native';
 import { getMyThreads, type ThreadSummary } from '../services/messaging.ts';
-import { color, radius, space, type as t } from '../theme/tokens.ts';
+import { color, radius, space, type as t } from '../theme/tokens.ts'; import { ChatsNotLoaded } from './ChatsNotLoaded.tsx';
 
 interface Props {
   visible: boolean;
@@ -30,24 +30,25 @@ export function threadPickerLabel(thread: ThreadSummary): { name: string; kind: 
 
 export function ThreadPickerSheet({ visible, title, onCancel, onPick }: Props) {
   const [threads, setThreads] = useState<ThreadSummary[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState(false); const [someMissing, setSomeMissing] = useState(false); const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!visible) return;
     let alive = true;
-    setThreads(null);
-    setFailed(false);
     getMyThreads().then((res) => {
       if (!alive) return;
       if (res.ok && res.data) {
         setThreads((res.data.threads ?? []).filter((th) => !th.archivedAt && th.threadType !== 'rent_buddy_booking'));
+        setSomeMissing(!!res.data.degraded?.length); setFailed(false);
       } else {
         setFailed(true);
-        setThreads([]);
+        setThreads((shown) => shown ?? []); // another try that fails takes nothing away
       }
     });
     return () => { alive = false; };
-  }, [visible]);
+  }, [visible, attempt]);
+  // Opened anew, it starts from nothing. Before the read above, whose answer comes later.
+  useLayoutEffect(() => { if (visible) { setThreads(null); setFailed(false); setSomeMissing(false); } }, [visible]);
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
@@ -59,12 +60,13 @@ export function ThreadPickerSheet({ visible, title, onCancel, onPick }: Props) {
               <X size={20} color={color.ink} />
             </Pressable>
           </View>
+          {(failed || someMissing) && (
+            <ChatsNotLoaded text={failed && !threads?.length ? 'Your chats could not be loaded. Check your connection and try again.' : undefined} onRetry={() => { if (!threads?.length) setThreads(null); setAttempt((n) => n + 1); }} />
+          )}
           {threads === null ? (
             <ActivityIndicator color={color.signal} style={{ marginVertical: space.xl }} />
-          ) : threads.length === 0 ? (
-            <Text style={s.empty}>
-              {failed ? 'Your chats could not be loaded. Check your connection and try again.' : 'You have no chats yet. Start one from Messages, then share here.'}
-            </Text>
+          ) : threads.length === 0 ? failed || someMissing ? null : (
+            <Text style={s.empty}>You have no chats yet. Start one from Messages, then share here.</Text>
           ) : (
             <FlatList
               data={threads}

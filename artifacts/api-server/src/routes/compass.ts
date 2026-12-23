@@ -192,7 +192,7 @@ import { resolveViewer as resolveMediaViewer } from "../services/media/MediaProj
 import { checkCompassActionRestriction, sendCompassRestrictionRefusal } from "../compass/CompassRestrictionGate.js";
 import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { acceptedTripRows } from "../compass/CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection, buildTripCompassTripsByOwnersProjection, buildTripCompassTripSummaryProjection } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { buildTripCompassTripMemberIdsProjection } from "../domain/trips/projections/TripCompassMembershipProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; // D-65 duplicate guard: lane C's one rule for every add-to-plan door; census-compass CT-02: Compass reads Trips through its typed projections (these imports are on this line so no cited line moves)
 
-import { publishSurfaceConsent, readSurfaceConsent } from "../lib/masterRanking/publish.js";
+import { publishSurfaceConsent, readSurfaceConsent } from "../lib/masterRanking/publish.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js";
 const router = Router();
 router.get('/compass/trips/:tripId/trail-reviews/:request', readCompassTrailReview);
 router.get("/compass/settings/event-menu/:surface/consent", readSurfaceConsent);
@@ -5129,14 +5129,14 @@ router.get("/compass/telegraph", async (req, res) => {
   const { threadId } = parsed.data;
 
   // Verify caller is an active member of the thread
-  const { data: membership } = await sc
+  const { data: membership, error: membershipErr } = await withoutBlockedSeats(sc, { threadId, userId: user.id }, sc
     .from("message_thread_members")
     .select("user_id")
     .eq("thread_id", threadId)
     .eq("user_id", user.id)
     .is("left_at", null)
-    .maybeSingle();
-
+    .maybeSingle());
+  if (membershipErr) { sendError(res, "degraded_unavailable", "We could not check this conversation right now. Please try again shortly."); return; }
   if (!membership) {
     sendError(res, "forbidden", "Not a member of this thread");
     return;

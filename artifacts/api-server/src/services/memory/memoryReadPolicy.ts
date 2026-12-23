@@ -33,7 +33,7 @@
  *
  * `routes/memories.ts` imports every symbol here and re-derives none of them.
  */
-import { logger } from "../../lib/logger.js"; import { isBlockedBetween } from "../../lib/blockGuard.js"; import { readBlockExclusions } from "../../lib/exclusionSet.js";
+import { logger } from "../../lib/logger.js"; import { withoutBlockedMembers } from "../../lib/circleMembers.js"; import { isBlockedBetween } from "../../lib/blockGuard.js"; import { readBlockExclusions } from "../../lib/exclusionSet.js";
 
 // ── Visibility helpers ─────────────────────────────────────────────────────────
 
@@ -205,12 +205,12 @@ async function readMemoryRelationship(
   }
 
   if (vis === "circle_only") {
-    const { data, error } = await sc
+    const { data, error } = await withoutBlockedMembers<any>(sc, { ownerId: memory.owner_id as string, memberId: viewerId }, sc
       .from("circle_memberships")
       .select("other_id")
       .eq("user_id", memory.owner_id)
       .eq("other_id", viewerId)
-      .maybeSingle();
+      .maybeSingle());
     if (error) return denyUnreadable("circle_memberships", error);
     return Boolean(data);
   }

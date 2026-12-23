@@ -1,8 +1,10 @@
 import React from 'react';
-import { Pressable, Text } from 'react-native';
+import { Alert, Pressable, Text } from 'react-native';
 import { render, fireEvent, waitFor, act } from '@testing-library/react-native';
 import { PortavaTripShareSheet, usePortavaTripComposer } from '../composer/PortavaTripShareSheet.tsx';
-import { loadOwnedTripChoices, shareOwnedTripReference, type TripShareResult, type TripChoicesResult } from '../composer/portavaTripPickerApi.ts';
+import { loadOwnedTripChoices, shareOwnedTripReference, type TripChoicesResult } from '../composer/portavaTripPickerApi.ts';
+import { newShareAttempts } from '../sharing/shareAttempts.ts';
+import type { SharedCardSend } from '../sharing/sendSharedCard.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import type { ConversationProjectionState } from '../conversation/conversationProjection.ts';
 
@@ -32,6 +34,8 @@ const load = jest.mocked(loadOwnedTripChoices);
 const share = jest.mocked(shareOwnedTripReference);
 const capture = jest.mocked(captureMessagingOwnerRequest);
 const sent = jest.fn();
+const attempts = newShareAttempts();
+let alert: jest.SpyInstance;
 let epoch = 0;
 
 function Harness({ ownerId = OWNER, threadId = THREAD, projection = healthy }: {
@@ -40,7 +44,7 @@ function Harness({ ownerId = OWNER, threadId = THREAD, projection = healthy }: {
   const picker = usePortavaTripComposer(threadId, ownerId, projection, sent);
   return <>
     <Pressable onPress={picker.open} disabled={!picker.available} accessibilityRole="button"><Text>Open</Text></Pressable>
-    {picker.intent ? <PortavaTripShareSheet key={picker.intent.generation} intent={picker.intent} onClose={picker.close} onSent={picker.sent} /> : null}
+    {picker.intent ? <PortavaTripShareSheet key={picker.intent.generation} intent={picker.intent} onClose={picker.close} onSent={picker.sent} attempts={attempts} /> : null}
   </>;
 }
 
@@ -51,6 +55,7 @@ function deferred<Value>() {
 }
 
 beforeEach(() => {
+  alert = jest.spyOn(Alert, 'alert').mockReset().mockImplementation(() => undefined);
   epoch = 0; sent.mockReset(); capture.mockReset();
   capture.mockImplementation(() => {
     const capturedEpoch = epoch;
@@ -58,7 +63,7 @@ beforeEach(() => {
     return { ownerId: OWNER, sessionId: `session-${capturedEpoch}`, isCurrent: () => valid && epoch === capturedEpoch, invalidate: () => { valid = false; } };
   });
   load.mockReset().mockResolvedValue({ ok: true, trips: [{ id: TRIP, title: 'Private trip' }, { id: 'trip-two', title: 'Second trip' }] });
-  share.mockReset().mockResolvedValue({ ok: true, messageId: 'message-one' });
+  share.mockReset().mockResolvedValue({ state: 'sent' });
 });
 
 async function open() {
@@ -77,7 +82,7 @@ it('requires selection and explicit confirmation; warns sharing does not grant a
   expect(view.getByText('Share “Private trip” in this conversation?')).toBeTruthy();
   await fireEvent.press(view.getByTestId('portava-trip-confirm'));
   await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
-  expect(share).toHaveBeenCalledWith(expect.objectContaining({ threadId: THREAD, owner: expect.objectContaining({ ownerId: OWNER }) }), TRIP);
+  expect(share).toHaveBeenCalledWith(expect.objectContaining({ threadId: THREAD, owner: expect.objectContaining({ ownerId: OWNER }) }), TRIP, attempts);
   expect(view.queryByTestId('portava-trip-picker')).toBeNull();
 });
 
@@ -92,19 +97,19 @@ it('cancel writes nothing and reopening has no old selection', async () => {
 });
 
 it('does not duplicate a pending send', async () => {
-  const pending = deferred<TripShareResult>(); share.mockReturnValue(pending.promise);
+  const pending = deferred<SharedCardSend>(); share.mockReturnValue(pending.promise);
   const view = await open();
   await fireEvent.press(view.getByTestId(`portava-trip-choice-${TRIP}`));
   await fireEvent.press(view.getByTestId('portava-trip-confirm'));
   await fireEvent.press(view.getByTestId('portava-trip-confirm'));
   expect(share).toHaveBeenCalledTimes(1);
-  await act(async () => pending.resolve({ ok: true, messageId: 'message-one' }));
+  await act(async () => pending.resolve({ state: 'sent' }));
   expect(sent).toHaveBeenCalledTimes(1);
 });
 
-it.each(['refused', 'unknown', 'throw'] as const)('retains the selected trip on %s and never auto-retries', async outcome => {
+it.each(['refused', 'unconfirmed', 'throw'] as const)('retains the selected trip on %s and never auto-retries', async outcome => {
   if (outcome === 'throw') share.mockRejectedValue(new Error('lost response'));
-  else share.mockResolvedValue({ ok: false, reason: outcome, message: outcome === 'refused' ? 'You cannot share this object' : 'Check the conversation before trying again.' });
+  else share.mockResolvedValue({ state: outcome, title: 'Title', message: outcome === 'refused' ? 'You cannot share this object' : 'Check the conversation before trying again.' });
   const view = await open();
   await fireEvent.press(view.getByTestId(`portava-trip-choice-${TRIP}`));
   await fireEvent.press(view.getByTestId('portava-trip-confirm'));
@@ -136,7 +141,7 @@ it('shows actual empty without offering a write', async () => {
 });
 
 it.each(['account', 'signout', 'thread', 'degraded', 'encrypted', 'session', 'close', 'unmount'] as const)('discards pending send completion after %s', async change => {
-  const pending = deferred<TripShareResult>(); share.mockReturnValue(pending.promise);
+  const pending = deferred<SharedCardSend>(); share.mockReturnValue(pending.promise);
   const view = await open();
   await fireEvent.press(view.getByTestId(`portava-trip-choice-${TRIP}`));
   await fireEvent.press(view.getByTestId('portava-trip-confirm'));
@@ -150,12 +155,43 @@ it.each(['account', 'signout', 'thread', 'degraded', 'encrypted', 'session', 'cl
   if (change === 'close') await fireEvent.press(view.getByText('Close'));
   if (change === 'unmount') await view.unmount();
   expect(scope.isCurrent()).toBe(false);
-  await act(async () => pending.resolve({ ok: true, messageId: 'old-message' }));
+  await act(async () => pending.resolve({ state: 'sent' }));
+  expect(sent).not.toHaveBeenCalled();
+  expect(alert).not.toHaveBeenCalled(); // it arrived, so there is nothing to correct
+});
+
+it.each(['close', 'thread', 'unmount'] as const)('a trip that was not shared is told once after %s', async change => {
+  const pending = deferred<SharedCardSend>(); share.mockReturnValue(pending.promise);
+  const view = await open();
+  await fireEvent.press(view.getByTestId(`portava-trip-choice-${TRIP}`));
+  await fireEvent.press(view.getByTestId('portava-trip-confirm'));
+  if (change === 'close') await fireEvent.press(view.getByText('Close'));
+  if (change === 'thread') await view.rerender(<Harness threadId="thread-two" />);
+  if (change === 'unmount') await view.unmount();
+  await act(async () => pending.resolve({ state: 'refused', title: 'Could not send', message: 'You cannot share this object' }));
+  expect(alert.mock.calls).toEqual([['Could not send', 'You cannot share this object']]);
   expect(sent).not.toHaveBeenCalled();
 });
 
+it('nothing is told to somebody who signed in meanwhile, nor twice while the picker is open', async () => {
+  const pending = deferred<SharedCardSend>(); share.mockReturnValueOnce(pending.promise);
+  const view = await open();
+  await fireEvent.press(view.getByTestId(`portava-trip-choice-${TRIP}`));
+  await fireEvent.press(view.getByTestId('portava-trip-confirm'));
+  await view.rerender(<Harness ownerId="owner-two" />);
+  await act(async () => pending.resolve({ state: 'ended' }));
+  expect(alert).not.toHaveBeenCalled();
+  await view.rerender(<Harness />);
+  share.mockResolvedValue({ state: 'refused', title: 'Could not send', message: 'You cannot share this object' });
+  await fireEvent.press(view.getByText('Open'));
+  await fireEvent.press(await view.findByTestId(`portava-trip-choice-${TRIP}`));
+  await fireEvent.press(view.getByTestId('portava-trip-confirm'));
+  await view.findByText('You cannot share this object');
+  expect(alert).not.toHaveBeenCalled();
+});
+
 it('late old send cannot close a reopened picker or overwrite its choice', async () => {
-  const pending = deferred<TripShareResult>(); share.mockReturnValue(pending.promise);
+  const pending = deferred<SharedCardSend>(); share.mockReturnValue(pending.promise);
   const view = await open();
   await fireEvent.press(view.getByTestId(`portava-trip-choice-${TRIP}`));
   await fireEvent.press(view.getByTestId('portava-trip-confirm'));
@@ -163,7 +199,7 @@ it('late old send cannot close a reopened picker or overwrite its choice', async
   await fireEvent.press(view.getByText('Open'));
   await view.findByText('Second trip');
   await fireEvent.press(view.getByTestId('portava-trip-choice-trip-two'));
-  await act(async () => pending.resolve({ ok: false, reason: 'unknown', message: 'Old error' }));
+  await act(async () => pending.resolve({ state: 'unconfirmed', title: 'Not confirmed', message: 'Old error' }));
   expect(view.getByText('Share “Second trip” in this conversation?')).toBeTruthy();
   expect(view.queryByText('Old error')).toBeNull();
   expect(sent).not.toHaveBeenCalled();

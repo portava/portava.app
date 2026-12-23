@@ -3,6 +3,7 @@ import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { supabase } from '../../../lib/supabase.ts';
 import { captureMessagingOwnerRequest, disposeMessagingOwnerObserver, initializeMessagingOwnerObserver } from '../../../services/messagingOwnerRequest.ts';
 import { setDiscoveryViewerFromSession, _resetDiscoveryViewerScopeForTests } from '../../../services/discoveryViewerScope.ts';
+import { newShareAttempts, type ShareAttempts } from '../sharing/shareAttempts.ts';
 import { loadOwnedTripChoices, shareOwnedTripReference, type PortavaTripIntent } from '../composer/portavaTripPickerApi.ts';
 
 jest.mock('@supabase/supabase-js', () => {
@@ -29,6 +30,10 @@ const originalAtob = global.atob;
 const originalBase = process.env.EXPO_PUBLIC_API_BASE_URL;
 let authSession: Session | null;
 let controller: AbortController;
+/** Of the open chat. */
+let attempts: ShareAttempts;
+const UNCONFIRMED = { state: 'unconfirmed', title: 'Not confirmed', message: 'We could not confirm it. Look in the chat before sending again.' };
+const sentIds = () => fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).clientId);
 
 function session(ownerId = OWNER, sessionId = 'session-one', version = 'initial'): Session {
   return {
@@ -77,7 +82,7 @@ beforeEach(() => {
   auth.getSession.mockReset().mockImplementation(async () => ({ data: { session: authSession } }));
   auth.refreshSession.mockReset().mockImplementation(async () => ({ data: { session: authSession } }));
   initializeMessagingOwnerObserver(); emit('INITIAL_SESSION', authSession);
-  controller = new AbortController();
+  controller = new AbortController(); attempts = newShareAttempts();
   global.fetch = fetchMock;
   fetchMock.mockReset().mockResolvedValue(response(success(), 201));
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.example.invalid';
@@ -101,11 +106,11 @@ it('reads only owned choices and strips all private metadata from picker state',
 });
 
 it('sends exactly a canonical reference with the original owner token', async () => {
-  expect(await shareOwnedTripReference(intent(), TRIP)).toEqual({ ok: true, messageId: MESSAGE });
+  expect(await shareOwnedTripReference(intent(), TRIP, attempts)).toEqual({ state: 'sent' });
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(fetchMock.mock.calls[0][0]).toBe(`https://api.example.invalid/api/threads/${THREAD}/share`);
   const init = fetchMock.mock.calls[0][1];
-  expect(JSON.parse(String(init?.body))).toEqual({ objectType: 'TRIP', objectId: TRIP, caption: null });
+  expect(JSON.parse(String(init?.body))).toEqual({ objectType: 'TRIP', objectId: TRIP, caption: null, clientId: expect.stringMatching(/^[A-Za-z0-9._:-]{8,64}$/) });
   expect(init?.headers).toEqual({ Authorization: `Bearer ${authSession?.access_token}`, 'Content-Type': 'application/json' });
 });
 
@@ -116,13 +121,13 @@ it.each([null, {}, { trips: null }, { trips: [null] }, { trips: [{ ownerId: OWNE
 
 it.each([400, 403, 409, 429])('preserves an explicit server refusal %s without retrying', async status => {
   fetchMock.mockResolvedValue(response({ message: 'You cannot share this object' }, status));
-  expect(await shareOwnedTripReference(intent(), TRIP)).toEqual({ ok: false, reason: 'refused', message: 'You cannot share this object' });
+  expect(await shareOwnedTripReference(intent(), TRIP, attempts)).toEqual({ state: 'refused', title: 'Could not send', message: 'You cannot share this object' });
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
 it.each([null, {}, { ...success(), threadId: 'wrong' }, { ...success(), senderId: OTHER }, { ...success(), share: { ...success().share, objectId: 'wrong' } }])('does not confirm a malformed/mismatched receipt: %p', async data => {
   fetchMock.mockResolvedValue(response(data));
-  expect(await shareOwnedTripReference(intent(), TRIP)).toMatchObject({ ok: false, reason: 'unknown' });
+  expect(await shareOwnedTripReference(intent(), TRIP, attempts)).toEqual(UNCONFIRMED);
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
@@ -130,36 +135,80 @@ it.each(['503', 'throw', 'json'])('marks an ambiguous send %s unknown, never aut
   if (failure === '503') fetchMock.mockResolvedValue(response({}, 503));
   else if (failure === 'throw') fetchMock.mockRejectedValue(new Error('network'));
   else fetchMock.mockResolvedValue({ ...response(null, 201), json: async () => { throw new Error('parse'); } });
-  expect(await shareOwnedTripReference(intent(), TRIP)).toMatchObject({ ok: false, reason: 'unknown' });
+  expect(await shareOwnedTripReference(intent(), TRIP, attempts)).toEqual(UNCONFIRMED);
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
-it.each(['read', 'share'] as const)('stops %s when close/thread switch invalidates during token await', async operation => {
+it('stops read when close/thread switch invalidates during token await', async () => {
   const pending = deferred<{ data: { session: Session | null } }>();
   auth.getSession.mockReturnValue(pending.promise);
-  const scope = intent();
-  const result = operation === 'read' ? loadOwnedTripChoices(scope) : shareOwnedTripReference(scope, TRIP);
+  const result = loadOwnedTripChoices(intent());
   controller.abort(); pending.resolve({ data: { session: authSession } });
   expect(await result).toMatchObject({ ok: false, reason: 'stale' });
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
+it('a confirmed share goes on when the picker closes, and says what became of it', async () => {
+  const pending = deferred<{ data: { session: Session | null } }>();
+  auth.getSession.mockReturnValue(pending.promise);
+  const scope = intent();
+  const result = shareOwnedTripReference(scope, TRIP, attempts);
+  controller.abort(); scope.owner.invalidate(); pending.resolve({ data: { session: authSession } });
+  expect(await result).toEqual({ state: 'sent' });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it('CONTROL: a picker that is closed already shares nothing', async () => {
+  const scope = intent();
+  controller.abort();
+  expect(await shareOwnedTripReference(scope, TRIP, attempts)).toEqual({ state: 'ended' });
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('a repetition after a lost answer carries the same id; a share after a confirmed one is new', async () => {
+  fetchMock.mockRejectedValueOnce(new Error('network'));
+  expect(await shareOwnedTripReference(intent(), TRIP, attempts)).toEqual(UNCONFIRMED);
+  expect(await shareOwnedTripReference(intent(), TRIP, attempts)).toEqual({ state: 'sent' });
+  expect(await shareOwnedTripReference(intent(), TRIP, attempts)).toEqual({ state: 'sent' });
+  const [first, second, third] = sentIds();
+  expect(second).toBe(first);
+  expect(third).not.toBe(first);
+});
+
+it('a picker that was opened again does not send the same trip while it is on its way', async () => {
+  const pending = deferred<Response>();
+  fetchMock.mockReturnValueOnce(pending.promise);
+  const first = shareOwnedTripReference(intent(), TRIP, attempts);
+  await reached(fetchMock);
+  expect(await shareOwnedTripReference(intent(), TRIP, attempts)).toMatchObject({ state: 'refused', title: 'Still sending' });
+  pending.resolve(response(success(), 201));
+  expect(await first).toEqual({ state: 'sent' });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it('a trip that was unsent before its repetition arrived is not called shared', async () => {
+  fetchMock.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(response({ ...success(), deleted: true, idempotentReplay: true }));
+  await shareOwnedTripReference(intent(), TRIP, attempts);
+  expect(await shareOwnedTripReference(intent(), TRIP, attempts)).toMatchObject({ state: 'refused', title: 'Not shared' });
+});
+
 it.each(['account', 'session', 'signout'] as const)('stops original intent after %s changes during auth await', async change => {
   const pending = deferred<{ data: { session: Session | null } }>();
   auth.getSession.mockReturnValue(pending.promise);
-  const result = shareOwnedTripReference(intent(), TRIP);
+  const result = shareOwnedTripReference(intent(), TRIP, attempts);
   if (change === 'account') { setDiscoveryViewerFromSession(OTHER); emit('SIGNED_IN', session(OTHER)); }
   if (change === 'session') emit('SIGNED_IN', session(OWNER, 'replacement'));
   if (change === 'signout') emit('SIGNED_OUT', null);
   pending.resolve({ data: { session: authSession } });
-  expect(await result).toMatchObject({ ok: false, reason: 'stale' });
+  // The same person on a new session is told; nobody else is.
+  expect((await result).state).toBe(change === 'account' ? 'ended' : 'failed');
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
 it('allows TOKEN_REFRESHED within the same owner/session', async () => {
   const scope = intent();
   emit('TOKEN_REFRESHED', session(OWNER, 'session-one', 'refreshed'));
-  expect(await shareOwnedTripReference(scope, TRIP)).toMatchObject({ ok: true });
+  expect(await shareOwnedTripReference(scope, TRIP, attempts)).toEqual({ state: 'sent' });
 });
 
 it('does not lazily bind an intent before observer initialization', () => {
@@ -170,7 +219,7 @@ it('does not lazily bind an intent before observer initialization', () => {
 
 it('rejects failed auth and sends no request', async () => {
   auth.getSession.mockRejectedValue(new Error('auth'));
-  expect(await shareOwnedTripReference(intent(), TRIP)).toMatchObject({ ok: false, reason: 'stale' });
+  expect(await shareOwnedTripReference(intent(), TRIP, attempts)).toMatchObject({ state: 'failed' });
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
@@ -179,10 +228,11 @@ it.each(['read', 'share'] as const)('discards %s JSON arriving after replacement
   const json = jest.fn(() => pending.promise);
   fetchMock.mockResolvedValue({ ok: true, status: 200, json } as unknown as Response);
   const scope = intent();
-  const result = operation === 'read' ? loadOwnedTripChoices(scope) : shareOwnedTripReference(scope, TRIP);
+  const result = operation === 'read' ? loadOwnedTripChoices(scope) : shareOwnedTripReference(scope, TRIP, attempts);
   await reached(json);
   emit('SIGNED_IN', session(OWNER, 'new-session'));
   pending.resolve(operation === 'read' ? { trips: [] } : success());
-  expect(await result).toMatchObject({ ok: false, reason: 'stale' });
+  if (operation === 'read') expect(await result).toMatchObject({ ok: false, reason: 'stale' });
+  else expect(await result).toEqual(UNCONFIRMED); // it went out, and the same person is still here
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });

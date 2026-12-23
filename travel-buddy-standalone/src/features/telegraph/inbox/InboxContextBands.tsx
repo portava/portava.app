@@ -40,7 +40,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
-import { INBOX_BANDS_REFRESH_MS, deriveInboxBands, fetchInboxBandsRaw, type InboxBandsData, type InboxBandsRaw } from './inboxBandsApi.ts';
+import { INBOX_BANDS_REFRESH_MS, deriveInboxBands, fetchInboxBandsRaw, fetchPlanZones, type InboxBandsData, type InboxBandsRaw, type PlanZones } from './inboxBandsApi.ts'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts';
 
 export interface InboxContextBandsProps {
   /** Opens a conversation (NOW, UPCOMING). */
@@ -89,7 +89,7 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
   const styles = useMemo(() => makeStyles(palette), [palette]);
   // What the server answered, kept so every render can re-decide the bands
   // against its own clock (re-verification R4).
-  const [raw, setRaw] = useState<InboxBandsRaw | null>(null);
+  const [raw, setRaw] = useState<InboxBandsRaw | null>(null); const [zones, setZones] = useState<PlanZones>(new Map());
   // The inbox is a tab and stays mounted: re-read the clock on every render and
   // tick once a minute, so an expired "Free now · until …", a session that is no
   // longer NOW and a plan that has started do not stay on screen (verifier F5,
@@ -106,7 +106,7 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
     let cancelled = false;
     const read = async () => {
       const r = await fetchInboxBandsRaw();
-      if (!cancelled) setRaw(r);
+      if (cancelled) return; setRaw(r); /* the bands do not wait for the zones of the trips */ const z = await fetchPlanZones(r, Date.now()); if (!cancelled && z.size > 0) setZones((known) => new Map([...known, ...z]));
     };
     void read();
     // Re-ask on a bounded interval, so what began after mount reaches the tab.
@@ -115,7 +115,7 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
   }, [initialData]);
 
   const now = nowMs ?? Date.now();
-  const data = initialData ?? (raw ? deriveInboxBands(raw, now) : null);
+  const data = initialData ?? (raw ? deriveInboxBands(raw, now, zones) : null);
   if (!data) return null;
   const status = statusLine(data.status, now);
   const nearby = data.nearby && data.nearby.enabled && data.nearby.count > 0 ? data.nearby : null;
@@ -176,7 +176,7 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
         <View testID="telegraph-band-upcoming">
           <Text style={styles.label}>UPCOMING</Text>
           {upcoming.slice(0, 3).map((m) => {
-            const when = timeWord(m.startsAt, now);
+            const when = m.startsAt ? timeWord(m.startsAt, now) : showMeetupDayTime(m.chosen); // no moment: the day and hour that were chosen
             return (
               <Pressable
                 key={m.id}

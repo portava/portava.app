@@ -43,7 +43,7 @@ import {
   type CompassTravelerResult,
 } from '../../services/compass.ts';
 import { confirmedFollowStatus, followUser } from '../../services/follows.ts';
-import { reportContent } from '../../services/reports.ts';
+import { reportContent } from '../../services/reports.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
 import { blockUser } from '../../services/blocks.ts';
 
 interface Props {
@@ -188,24 +188,24 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
       [
         {
           text: 'Report',
-          onPress: () => {
+          onPress: forThisAccount(() => {
             Alert.alert(
               'Report this traveler',
               'Why are you reporting this person?',
               [
-                { text: 'Spam',          onPress: () => submitReport('spam') },
-                { text: 'Harassment',    onPress: () => submitReport('harassment') },
-                { text: 'Impersonation', onPress: () => submitReport('impersonation') },
-                { text: 'Other',         onPress: () => submitReport('other') },
+                { text: 'Spam',          onPress: forThisAccount(() => submitReport('spam')) },
+                { text: 'Harassment',    onPress: forThisAccount(() => submitReport('harassment')) },
+                { text: 'Impersonation', onPress: forThisAccount(() => submitReport('impersonation')) },
+                { text: 'Other',         onPress: forThisAccount(() => submitReport('other')) },
                 { text: 'Cancel', style: 'cancel' as const },
               ],
             );
-          },
+          }),
         },
         {
           text: 'Block',
           style: 'destructive' as const,
-          onPress: () => {
+          onPress: forThisAccount(() => {
             Alert.alert(
               `Block ${displayName}?`,
               'They will not be able to see your profile or contact you.',
@@ -213,15 +213,15 @@ function TravelerCard({ item }: { item: CompassTravelerResult }) {
                 {
                   text: 'Block',
                   style: 'destructive' as const,
-                  onPress: async () => {
+                  onPress: forThisAccount(async () => {
                     const res = await blockUser(d.userId);
                     if (res.ok) setHidden(true);
-                  },
+                  }),
                 },
                 { text: 'Cancel', style: 'cancel' as const },
               ],
             );
-          },
+          }),
         },
         { text: 'Cancel', style: 'cancel' as const },
       ],

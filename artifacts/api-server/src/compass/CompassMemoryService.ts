@@ -25,7 +25,7 @@ import { providerModel } from "../lib/providerVersions.js";
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getOpenAI } from "../lib/openai.js"; import { logger } from "../lib/logger.js";
-import { wrapUgc } from "./CompassStructuredContext.js";
+import { wrapUgc } from "./CompassStructuredContext.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
 
 export const MEMORY_PROMPT_BUDGET_CHARS  = 1_200;
 export const MAX_MEMORY_CONTENT_CHARS    = 280;
@@ -102,12 +102,12 @@ async function circleMembership(
   circleOwnerId: string,
 ): Promise<CircleMembership | null> {
   if (userId === circleOwnerId) return { since: null };
-  const { data, error } = await sc
+  const { data, error } = await withoutBlockedMembers(sc, { ownerId: circleOwnerId, memberId: userId }, sc
     .from("circle_memberships")
     .select("other_id, created_at")
     .eq("user_id", circleOwnerId)
     .eq("other_id", userId)
-    .limit(1);
+    .limit(1));
   const edge = !error && Array.isArray(data) && data.find(row => row.other_id === userId);
   return edge ? { since: edge.created_at ?? null } : null;
 }

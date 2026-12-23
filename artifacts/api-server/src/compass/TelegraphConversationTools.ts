@@ -64,7 +64,7 @@ import {
   visibleFromOf,
   withinWindow,
 } from "../services/groupChatHistoryBound.js";
-import { projectPublicWindows, windowRelationshipFromEdges, type ViewerRelationship } from "../services/passport/OpenToPlansService.js"; import { canMessage } from "../lib/messagingPermissions.js"; import { openMeetupsInPages } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js";
+import { projectPublicWindows, windowRelationshipFromEdges, type ViewerRelationship } from "../services/passport/OpenToPlansService.js"; import { canMessage } from "../lib/messagingPermissions.js"; import { openMeetupsInPages } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js";
 
 const log = rootLogger.child({ mod: "telegraphCompassTools" });
 
@@ -153,14 +153,14 @@ export async function gateConversation(
   // file's own refuse-on-unreadable posture.
   const boundOn = await historyBoundEnabled(sc);
 
-  const { data: mine, error: mineErr } = await sc
+  const { data: mine, error: mineErr } = await withoutBlockedSeats(sc, { threadId: conversationId, userId }, sc
     .from("message_thread_members")
     // Conditional, so a build carrying this code never names a column a
     // database that has not run 2400 would reject with 42703.
     .select(membershipSelect("user_id, left_at, last_read_at", boundOn))
     .eq("thread_id", conversationId)
     .eq("user_id", userId)
-    .maybeSingle();
+    .maybeSingle());
   if (mineErr) {
     log.warn({ err: mineErr, conversationId }, "telegraph tool gate: membership unreadable");
     return refuse("membership_unavailable", true);

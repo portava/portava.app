@@ -3888,7 +3888,7 @@ import { planPostMediaUploads, moderatedUploadKeys, uploadSummary, insertUploadR
 
 
 import { commentTypingStore, publishCommentTyping } from '../lib/commentTyping.js';
-import { readBlockExclusions } from '../lib/exclusionSet.js';
+import { readBlockExclusions } from '../lib/exclusionSet.js'; import { withoutBlockedMembers } from '../lib/circleMembers.js';
 /** Typing hints share the post's current audience and expire without a stored activity history. */
 const handleCommentTyping = async (req: Request, res: Response) => {
   // Order by arrival, not by completion of asynchronous authorization reads.
@@ -3953,7 +3953,7 @@ async function commentTypingEligible(sc: SupabaseClient, post: { author_id: stri
     return error || !Array.isArray(data) ? null : data.length > 0;
   }
   if (setting === 'circle') {
-    const { data, error } = await sc.from('circle_memberships').select('other_id').eq('user_id', post.author_id).eq('other_id', userId).maybeSingle();
+    const { data, error } = await withoutBlockedMembers(sc, { ownerId: post.author_id, memberId: userId }, sc.from('circle_memberships').select('other_id').eq('user_id', post.author_id).eq('other_id', userId).maybeSingle());
     return error ? null : Boolean(data);
   }
   if (setting === 'trip_crew') {

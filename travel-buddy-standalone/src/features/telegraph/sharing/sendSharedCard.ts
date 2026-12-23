@@ -17,10 +17,10 @@ export type SharedCardSend =
   | { state: 'refused' | 'failed' | 'unconfirmed'; title: string; message: string };
 
 const FAILED = { state: 'failed', title: 'Could not send', message: 'Something went wrong. Please try again.' } as const;
-const UNCONFIRMED = { state: 'unconfirmed', title: 'Not confirmed', message: 'We could not confirm it. Look in the chat before sending again.' } as const;
+export const UNCONFIRMED = { state: 'unconfirmed', title: 'Not confirmed', message: 'We could not confirm it. Look in the chat before sending again.' } as const;
 /** Nothing may leave the phone before it is known whether the chat is encrypted. */
 export const CHAT_NOT_CHECKED = { ...FAILED, message: 'We could not check whether this chat is encrypted, so nothing was sent. Please try again.' } as const;
-const NOT_IN_ENCRYPTED = { state: 'refused', title: CARD_REFUSED_TITLE, message: "This chat is encrypted, and this can't be shared there yet. Nothing was sent." } as const;
+export const NOT_IN_ENCRYPTED = { state: 'refused', title: CARD_REFUSED_TITLE, message: "This chat is encrypted, and this can't be shared there yet. Nothing was sent." } as const; /** The person unsent it, or it was taken out of the chat, before this repetition. */ const REMOVED = { state: 'refused', title: 'Not shared', message: 'This was shared here before and then removed from the chat, so nothing was sent now. To send it as a new message, share it again.' } as const;
 
 /** Only the open chat sends a waiting card, so the words name the cause and that condition, and no more. */
 function waitingCard(result: MsgResult<unknown>, chatOpen: boolean): SharedCardSend {
@@ -70,7 +70,7 @@ interface SendOptions {
 export async function sendSharedCard(
   threadId: string, body: string,
   /** Empty for plain text, such as a link. */
-  kind: { msgType: 'system'; subtype: 'discovery_card' | 'compass_card' | 'post_card' } | { msgType?: undefined },
+  kind: { msgType: 'system'; subtype: 'discovery_card' | 'compass_card' | 'post_card' | 'meetup' } | { msgType?: undefined },
   { chatOpen = false, encrypted, encryptedText }: SendOptions = {},
 ): Promise<SharedCardSend> {
   const account = currentAccountKey();
@@ -119,10 +119,22 @@ export async function sendSharedReference(
   const owner = captureObservedOwnerSnapshot({ loginOnly: true });
   const attempt = attempts.of(threadId, objectType, objectId, note);
   const sent = await shareObjectIntoThread(threadId, objectType, objectId, note, { ...(owner ? { owner } : {}), clientId: attempt.clientId });
-  if (sent.ok) attempts.confirm(attempt); if (currentAccountKey() !== account) return { state: 'ended' };
-  if (sent.ok) return { state: 'sent' };
+  if (sent.ok) attempts.confirm(attempt); else if (sent.removed) attempts.end(attempt); if (currentAccountKey() !== account) return { state: 'ended' };
+  if (sent.ok) return { state: 'sent' }; if (sent.removed) return REMOVED;
   // A refused repetition says nothing about the first try, whose answer was lost.
   if (sent.unconfirmed) attempt.unconfirmed = true;
-  if (attempt.unconfirmed) return UNCONFIRMED;
+  if (attempt.unconfirmed) return UNCONFIRMED; if (sent.error === 'e2ee_thread') return NOT_IN_ENCRYPTED;
   return sent.message ? { state: 'refused', title: 'Could not send', message: sent.message } : FAILED;
+}
+
+/**
+ * Asked before words, a recording or a file go to the server as they are: it
+ * refuses them in an encrypted chat only after it has received them. Null: they
+ * may go. `known` is what the open chat was told; without that the server is asked.
+ */
+export async function keptBack(threadId: string, known?: boolean | null): Promise<{ state: 'ended' } | typeof CHAT_NOT_CHECKED | typeof NOT_IN_ENCRYPTED | null> {
+  const account = currentAccountKey();
+  const encrypted = await chatIsEncrypted(threadId, known);
+  if (currentAccountKey() !== account) return { state: 'ended' };
+  return encrypted === null ? CHAT_NOT_CHECKED : encrypted ? NOT_IN_ENCRYPTED : null;
 }

@@ -36,7 +36,7 @@ import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { readFlagState } from "../lib/featureFlags.js";
 import { readTelegraphRelationship } from "../services/telegraph/telegraphRelationship.js";
-import { formGroupFromDirect, MAX_ADDED_PEOPLE, MAX_CARRY_FORWARD, MAX_GROUP_TITLE } from "../services/telegraph/groupFormation.js";
+import { formGroupFromDirect, MAX_ADDED_PEOPLE, MAX_CARRY_FORWARD, MAX_GROUP_TITLE } from "../services/telegraph/groupFormation.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js";
 import {
   AUDIENCE_POLICIES,
   GROUP_CONTROLLED_THREAD_TYPES,
@@ -141,13 +141,13 @@ async function controlGate(req: any, res: any, needHost: boolean): Promise<Contr
     sendError(res, "feature_disabled", "Group controls are not available yet");
     return { ok: false };
   }
-  const { data: mem, error: memErr } = await client
+  const { data: mem, error: memErr } = await withoutBlockedSeats(client, { threadId, userId: user.id }, client
     .from("message_thread_members")
     .select("user_id, left_at")
     .eq("thread_id", threadId)
     .eq("user_id", user.id)
     .is("left_at", null)
-    .maybeSingle();
+    .maybeSingle());
   if (memErr) {
     sendError(res, "degraded_unavailable", "We could not verify this conversation right now. Please try again shortly.");
     return { ok: false };

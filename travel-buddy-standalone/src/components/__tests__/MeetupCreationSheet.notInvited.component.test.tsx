@@ -4,7 +4,7 @@
  * The server left chosen people out and answered 201; the sheet closed as if everybody had been invited.
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 
 // NOTE: the real module imports the Supabase client; these three calls are all the sheet makes of it.
@@ -63,3 +63,14 @@ it('says that no invitation was sent when the check failed, without the server\'
 
 it.each([['everybody was invited', { inviteErrors: [], ineligible: [], ageIneligible: [] }], ['an older server does not say', {}]])(
   'is quiet when %s', async (_when, answer) => { expect(await told(answer)).toEqual([]); });
+
+it('is told on web too, where Alert.alert is an empty function', async () => {
+  const os = jest.replaceProperty(Platform, 'OS', 'web');
+  const real = window.alert;
+  const says = jest.fn();
+  Object.assign(window, { alert: says });
+  try {
+    expect(await told({ inviteErrors: [], ineligible: ['dana'], ageIneligible: [] })).toEqual([]);
+    expect(says.mock.calls).toEqual([['Not everyone was invited\nYour meetup was created, but Dana could not be invited to it.']]);
+  } finally { Object.assign(window, { alert: real }); os.restore(); }
+});

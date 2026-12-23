@@ -33,7 +33,7 @@ import {
   X,
   ShieldCheck,
 } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
 import { SafetyNumberScreen } from '../screens/SafetyNumberScreen.tsx';
 import { ReportSheet } from './ReportSheet.tsx';
 import { E2EE_VERIFICATION_UI_ENABLED } from '../lib/e2ee/verificationGate.ts';
@@ -103,7 +103,7 @@ export function ThreadSafetySheet({
       "They won't be able to message you or see your profile.",
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Block', style: 'destructive', onPress: onBlock },
+        { text: 'Block', style: 'destructive', onPress: forThisAccount(onBlock) },
       ],
     );
   }
@@ -115,7 +115,7 @@ export function ThreadSafetySheet({
       'You will no longer have access to this chat.',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Leave', style: 'destructive', onPress: onLeave },
+        { text: 'Leave', style: 'destructive', onPress: forThisAccount(onLeave) },
       ],
     );
   }
@@ -127,7 +127,7 @@ export function ThreadSafetySheet({
       'This conversation will be removed from your inbox. This only affects your view.',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: onDeleteForMe },
+        { text: 'Delete', style: 'destructive', onPress: forThisAccount(onDeleteForMe) },
       ],
     );
   }
@@ -227,7 +227,7 @@ export function ThreadSafetySheet({
                 { text: 'Cancel', style: 'cancel' },
                 {
                   text: 'Report', style: 'destructive',
-                  onPress: () => onReport('Inappropriate conversation').catch(() => {}),
+                  onPress: forThisAccount(() => onReport('Inappropriate conversation').catch(() => {})),
                 },
               ]);
             }

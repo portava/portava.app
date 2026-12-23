@@ -1051,12 +1051,21 @@ describe("T366 hardening, round 3 — the verifier's three shapes (verification 
     }
     it("PIN — Circle opens a thread and feeds its social list to CircleUserRow", () => {
       const src = stripComments(readFileSync(join(CLIENT,"app/circle.tsx"),"utf8"));
-      const open = src.slice(src.indexOf("async function handleOpenCircleChat()"),src.indexOf("const freeCount"));
+      const open = src.slice(src.indexOf("async function openChatOf("),src.indexOf("const freeCount"));
       assert.match(open,/const \{ threadId, title \} = res\.data/);
-      assert.match(open,/router\.push\(\x60\/messages\/\$\{threadId\}/);
+      assert.match(open,/router\.push\(\x60\/messages\/\$\{threadId\}/); assert.equal((src.match(/openCircleChat\(/g) ?? []).length, 1);
       assert.doesNotMatch(open,/setFollowing|setFollowers|createMemory|addMemoryItem|saveMessageAsMemoryDraft/);
       assert.match(src,/const list = tab === 'circle' \? following : followers/);
       assert.match(src,/list\.map\(\(u\) => \(\s*<CircleUserRow key=\{u\.id\} u=\{u\}/);
+    });
+    it("PIN — the highlight viewer uses its reply's answer for the state, the chat id and the sentence only", () => {
+      const src = stripComments(readFileSync(join(CLIENT, "src/components/HighlightViewer.tsx"), "utf8"));
+      assert.equal((src.match(/sendHighlightReply\(/g) ?? []).length, 1);
+      const reply = src.slice(src.indexOf("async function handleReply()"), src.indexOf("function handleReport()"));
+      assert.match(reply, /const r = await sendHighlightReply\(current\.id, current\.ownerId, replyText\.trim\(\)\);/);
+      assert.deepEqual([...new Set([...reply.matchAll(/\br\b(?:\.(\w+))?/g)].map((m) => m[1]).filter(Boolean))].sort(), ["message", "state", "threadId", "title"]);
+      assert.equal((reply.match(/\br\b(?!\.)/g) ?? []).length, 1, "the answer as a whole is handed on");
+      assert.match(src, /archiveHighlight\(id\)/); assert.match(src, /unarchiveHighlight\(id\)/);
     });
     it("PIN — the thread screen's LongPressActionSheet creates ONE message's private draft, only on its own press", () => {
       const src = stripComments(readFileSync(join(CLIENT, "app/messages/[id].tsx"), "utf8"));
@@ -1497,7 +1506,7 @@ describe("T366 wave 5 correction — a history read consumed only as a yes/no (R
     assert.ok(body.some((p) => p.startsWith("selects ")), JSON.stringify(body));
     const second = problemsIn(mutate(DECIDE, (u) => u.replace("): Promise<boolean> {", '): Promise<boolean> {\n  const { data: tr } = await sc.from("message_translations").select("message_id").limit(1);')));
     assert.ok(second.some((p) => p.startsWith("reads message_translations,messages")), JSON.stringify(second));
-    const none = problemsIn(mutate(DECIDE, (u) => u.replace('.from("messages")', '.from("trips")')));
+    const none = problemsIn(mutate(DECIDE, (u) => u.replaceAll('.from("messages")', '.from("trips")')));
     assert.ok(none.includes("no longer reads conversation history — remove the entry"), JSON.stringify(none));
   });
 
@@ -1552,7 +1561,8 @@ describe("T366 wave 5 correction — PIN for the reviewed composerTaskOutcome mo
     for (const args of calls) {
       assert.equal(args.length, 2, `reportThreadSend(${args.join(", ")}): the thread screen hands it more than (id, ok)`);
       assert.equal(args[0], "id");
-      assert.match(args[1]!, /^!*res\??\.ok$/, `reportThreadSend's second argument is not the send result: ${args[1]}`);
+      if (args[1] === "ok") assert.match(thread, /const res = await sendTypedFromChat\([^;]*\); const ok = res\.state === 'sent';/); // one yes or no of the send
+      else assert.match(args[1]!, /^!*res\??\.ok$/, `reportThreadSend's second argument is not the send result: ${args[1]}`);
     }
     const mod = stripComments(readFileSync(join(CLIENT, "src/features/telegraph/composer/composerTaskOutcome.ts"), "utf8"));
     const units = codeUnits(mod);

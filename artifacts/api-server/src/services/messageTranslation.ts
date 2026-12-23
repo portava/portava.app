@@ -31,7 +31,7 @@ import { messageKernelEnabled, applyLifecycleExclusion } from './telegraphMessag
 // `isStructuredEnvelopeBody` for why the guard is invariant-based rather than
 // kind-based.
 import { KIND_ENVELOPE_VERSION } from './telegraph/messageKinds.js';
-import { historyBoundEnabled, visibleFromOf, withinWindow } from './groupChatHistoryBound.js';
+import { historyBoundEnabled, visibleFromOf, withinWindow } from './groupChatHistoryBound.js'; import { withoutBlockedSeats } from '../lib/circleSeat.js';
 
 // ── Types shared with routes ───────────────────────────────────────────────────
 
@@ -568,8 +568,8 @@ async function readTranslationRecipient(
       ? 'thread_id, user_id, left_at, visible_from_at, visible_from_sequence, visible_until_sequence'
       : 'thread_id, user_id, left_at, trip_return_from_at, visible_from_sequence, visible_until_sequence')
     : members.select(boundOn ? 'thread_id, user_id, left_at, visible_from_at' : 'thread_id, user_id, left_at, trip_return_from_at');
-  const { data: membership, error: membershipError } = await membershipQuery
-    .eq('thread_id', source.threadId).eq('user_id', userId).maybeSingle();
+  const { data: membership, error: membershipError } = await withoutBlockedSeats(sc, { threadId: source.threadId, userId }, membershipQuery
+    .eq('thread_id', source.threadId).eq('user_id', userId).maybeSingle());
   if (membershipError) throw new Error('retranslate_membership_fetch_failed');
   if (!membership || membership.thread_id !== source.threadId || membership.user_id !== userId
     || membership.left_at !== null) return null;

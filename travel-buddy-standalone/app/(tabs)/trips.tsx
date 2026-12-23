@@ -1,4 +1,4 @@
-import { useTripWindowClock } from '../../src/hooks/useTripWindowClock.ts';
+import { useTripWindowClock } from '../../src/hooks/useTripWindowClock.ts'; import { showAlert } from '../../src/lib/showAlert.ts';
 import { tripWindowEnded } from '../../src/lib/tripCalendar.ts';
 import React, { useState, useCallback } from 'react';
 import Animated from 'react-native-reanimated';
@@ -86,7 +86,7 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
   async function handle(action: 'accept' | 'decline') {
     if (!current() || submitting.current) return;
     if (!invite.invitationRevision) {
-      Alert.alert('Refresh invitations', 'Pull down to refresh before responding.');
+      showAlert('Refresh invitations', 'Pull down to refresh before responding.');
       return;
     }
     submitting.current = true;
@@ -110,7 +110,7 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
         setBusy(null);
       } else {
         const msg = (e as { message?: string } | null)?.message;
-        Alert.alert('Error', msg ?? 'Something went wrong. Please try again.');
+        showAlert('Error', msg ?? 'Something went wrong. Please try again.');
         setBusy(null);
       }
     }
@@ -336,7 +336,7 @@ function TripsScreen() {
         if (Platform.OS === 'web' && typeof window !== 'undefined') {
           window.alert(`Could not add event\n\n${msg}`);
         } else {
-          Alert.alert('Could not add event', msg);
+          showAlert('Could not add event', msg);
         }
       }
     } finally {

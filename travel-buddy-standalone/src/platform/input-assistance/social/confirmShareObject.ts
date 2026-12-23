@@ -6,14 +6,14 @@
  * recipient at read time (§5.3). What became of it is said, never swallowed: a
  * lost answer is not called a failure, and the next try carries the same id (CB122).
  */
-import { Alert } from 'react-native';
-import { sendSharedReference } from '../../../features/telegraph/sharing/sendSharedCard.ts';
+import { showAlert } from '../../../lib/showAlert.ts';
+import { chatIsEncrypted, sendSharedReference, CHAT_NOT_CHECKED, NOT_IN_ENCRYPTED } from '../../../features/telegraph/sharing/sendSharedCard.ts'; import { forThisAccount } from '../../../services/forThisAccount.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
 import type { ShareAttempts } from '../../../features/telegraph/sharing/shareAttempts.ts';
 import type { MeetAtSharedObject } from './telegraphMeetAt.ts';
 
-export interface ConfirmShareDeps { alert: typeof Alert.alert; send: typeof sendSharedReference }
+export interface ConfirmShareDeps { alert: typeof showAlert; send: typeof sendSharedReference; encrypted: typeof chatIsEncrypted }
 
-const DEFAULT_DEPS: ConfirmShareDeps = { alert: (...a) => Alert.alert(...a), send: sendSharedReference };
+const DEFAULT_DEPS: ConfirmShareDeps = { alert: showAlert, send: sendSharedReference, encrypted: chatIsEncrypted };
 
 /** The chip label without its "Share Event: " prefix — what the sender is asked about. */
 export function sharedObjectName(label: string): string {
@@ -28,7 +28,16 @@ export function confirmShareObject(threadId: string, object: MeetAtSharedObject,
   const share = async () => {
     if (attempt.sending || attempt.confirmed) return;
     attempt.sending = true;
+    const account = currentAccountKey();
     try {
+      // Asked now, not when the chip was drawn: the server would refuse the item in an encrypted chat, but only after it was told of it.
+      const encrypted = await deps.encrypted(threadId);
+      if (currentAccountKey() !== account) return;
+      if (encrypted !== false) {
+        const why = encrypted === null ? CHAT_NOT_CHECKED : NOT_IN_ENCRYPTED;
+        deps.alert(why.title, why.message);
+        return;
+      }
       const sent = await deps.send(threadId, object, null, attempts);
       if ('title' in sent) deps.alert(sent.title, sent.message);
     } finally {
@@ -37,6 +46,6 @@ export function confirmShareObject(threadId: string, object: MeetAtSharedObject,
   };
   deps.alert('Share this event?', `${name} will be shared in this chat. Each person sees only what they are allowed to see.`, [
     { text: 'Cancel', style: 'cancel' },
-    { text: 'Share', onPress: () => { void share(); } },
+    { text: 'Share', onPress: forThisAccount(share) },
   ]);
 }

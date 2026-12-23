@@ -51,7 +51,7 @@ import { TripMembersSheet } from './TripMembersSheet.tsx';
 import type { Message } from '../services/messaging.ts';
 import { deleteMessage, saveMessage, sendMediaMessage, muteThread, reportMessage, type MessageReportReasonCode } from '../services/messaging.ts'; import { ThreadActionSheets } from '../features/telegraph/messageActions/ThreadActionSheets.tsx'; import { canEditMessage, canViewEditHistory } from '../features/telegraph/messageActions/messageActionRules.ts'; // WP-08, one line: census cites this file by line
 import { useMessageMediaPicker } from '../hooks/useMessageMediaPicker.ts';
-import { MessageMediaBubble } from './MessageMediaBubble.tsx';
+import { MessageMediaBubble } from './MessageMediaBubble.tsx'; import { MeetupCard, parseMeetupCard } from './MeetupCardMessage.tsx';
 import { type ReasonCode } from '../services/reports.ts'; // the reason list below; the report itself goes to the Telegraph route (WP-08 TM-TEL-D4)
 import { getTripMembers, getCircleMembers, type FriendUser } from '../services/friends.ts';
 import * as Haptics from 'expo-haptics';
@@ -781,6 +781,21 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
                   threadId={thread?.id ?? null}
                   messageId={m.id}
                 />
+                <MessageMetadata createdAt={m.createdAt} editedAt={m.editedAt} status={mine ? readState.statusFor(m) : null} isGroup />
+                </View>
+              </MessageEntrance>
+            );
+          }
+          // A meetup, proposed or confirmed: the card of the direct chat
+          const meetup = m.deleted ? null : parseMeetupCard(m.body ?? '', m);
+          if (meetup) {
+            return (
+              <MessageEntrance
+                animate={shouldAnimateMessage(m.clientId ?? m.id, m.createdAt)}
+                style={[styles.bubbleRow, mine && styles.bubbleRowMine]}
+              >
+                <View style={{ flexShrink: 1 }}>
+                <MeetupCard payload={meetup} mine={mine} />
                 <MessageMetadata createdAt={m.createdAt} editedAt={m.editedAt} status={mine ? readState.statusFor(m) : null} isGroup />
                 </View>
               </MessageEntrance>

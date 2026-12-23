@@ -293,3 +293,6 @@ export function withCancellations(
   }
   return out;
 }
+
+/** The band of a cancelled object is only where its date would put it: whoever names the band says Cancelled instead. */
+export const isCancelledItem = (item: { status?: string }): boolean => (item.status ?? '').toLowerCase() === 'cancelled';

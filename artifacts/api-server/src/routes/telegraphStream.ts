@@ -64,7 +64,7 @@ import {
   withinWindow,
 } from "../services/groupChatHistoryBound.js";
 import { readSequenceResume, parseSequenceCursors, SEQUENCE_CURSOR_HEADER, type SequenceResume } from "../services/telegraphStreamSequenceResume.js"; // census-telegraph T233 (§71)
-import { sequenceResumeEnabled, dropBlockedSenders } from "../services/telegraphReliability.js";
+import { sequenceResumeEnabled, dropBlockedSenders } from "../services/telegraphReliability.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js";
 
 const router = Router();
 
@@ -167,10 +167,10 @@ async function readResume(
   const rosterQuery = boundOn
     ? sc.from("message_thread_members").select("thread_id, visible_from_at")
     : sc.from("message_thread_members").select("thread_id, trip_return_from_at");
-  const { data: memberRows, error: memberErr } = await rosterQuery
+  const { data: memberRows, error: memberErr } = await withoutBlockedSeats<{ data: any; error: any }>(sc, { userId }, rosterQuery
     .eq("user_id", userId)
     .is("left_at", null)
-    .limit(MAX_RESUME_THREADS + 1);
+    .limit(MAX_RESUME_THREADS + 1));
 
   if (memberErr) {
     log.error(
@@ -506,13 +506,13 @@ router.post("/threads/:threadId/typing", async (req, res) => {
   // non-member and this route answered "Not a member of this thread" — a claim
   // about the caller's own membership that no read supports, and a 403 the
   // client will not retry.
-  const { data: membership, error: membershipErr } = await client
+  const { data: membership, error: membershipErr } = await withoutBlockedSeats(client, { threadId, userId: user.id }, client
     .from("message_thread_members")
     .select("user_id")
     .eq("thread_id", threadId)
     .eq("user_id", user.id)
     .is("left_at", null)
-    .maybeSingle();
+    .maybeSingle());
 
   if (membershipErr) {
     log.error(

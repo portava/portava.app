@@ -32,7 +32,7 @@ import { Router } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isAcceptedTripMember, requireUser, sendError } from "../lib/http.js";
 import { asyncHandler } from "../lib/asyncHandler.js"; import { availabilityWithheldOwners } from "../services/telegraph/availabilityInvisibility.js"; // §4.3: invisible mode withholds the header's availability
-import { logger as rootLogger } from "../lib/logger.js"; import { readBlockExclusions } from "../lib/exclusionSet.js";
+import { logger as rootLogger } from "../lib/logger.js"; import { readBlockExclusions } from "../lib/exclusionSet.js"; import { seatErrorCode, withoutBlockedSeats } from "../lib/circleSeat.js";
 import {
   buildSharedContextProjection,
   railModeFor,
@@ -67,7 +67,7 @@ type LoadResult =
   | { ok: true; ctx: ThreadContext }
   | {
       ok: false;
-      code: "not_found" | "forbidden" | "db_error";
+      code: "not_found" | "forbidden" | "db_error" | "degraded_unavailable";
       message: string;
     };
 
@@ -81,16 +81,16 @@ async function loadThreadContext(
   threadId: string,
   viewerId: string,
 ): Promise<LoadResult> {
-  const { data: membership, error: mErr } = await client
+  const { data: membership, error: mErr } = await withoutBlockedSeats(client, { threadId, userId: viewerId }, client
     .from("message_thread_members")
     .select("user_id, left_at")
     .eq("thread_id", threadId)
     .eq("user_id", viewerId)
-    .maybeSingle();
+    .maybeSingle());
   if (mErr)
     return {
       ok: false,
-      code: "db_error",
+      code: seatErrorCode(mErr),
       message: mErr.message ?? "membership read failed",
     };
   if (!membership || (membership as any).left_at !== null) {

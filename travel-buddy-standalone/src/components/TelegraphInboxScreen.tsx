@@ -1,4 +1,4 @@
-import { InboxFollowingHighlights } from '../features/telegraph/inbox/InboxFollowingHighlights.tsx';
+import { InboxFollowingHighlights } from '../features/telegraph/inbox/InboxFollowingHighlights.tsx'; import { showAlert } from '../lib/showAlert.ts';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, FlatList, Image, Pressable, StyleSheet,
@@ -367,7 +367,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
   const insets = useSafeAreaInsets();
   const bottomInset = useBottomInset();
   const { isAuthed, userId } = useSession();
-  const { data: threads, loading, refreshing, error, reload, refresh } = useMyThreads();
+  const { data: threads, incomplete, loading, refreshing, error, reload, refresh } = useMyThreads();
   const { markFirstContent, epoch } = useScreenTiming('Telegraph');
   const {
     data: requests,
@@ -569,7 +569,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
                 </Pressable>
               );
             })}
-          </ScrollView>
+          </ScrollView>{incomplete && !error && filter !== 'requests' ? <Text accessibilityRole="alert" testID="telegraph-inbox-incomplete" style={[s.emptyBody, s.failedText]}>Some conversations could not be loaded.</Text> : null}
         </>
       )}
     </View>
@@ -639,13 +639,13 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
         ListEmptyComponent={
           error ? (
             <View style={s.center}>
-              <Text style={[s.emptyBody, { color: '#B33' }]}>{error}</Text>
+              <Text style={[s.emptyBody, s.failedText]}>{error}</Text>
             </View>
           ) : loading ? (
             <View style={{ paddingTop: space.sm }}>
               {[0, 1, 2, 3, 4, 5].map((i) => <SkeletonRow key={i} />)}
             </View>
-          ) : (
+          ) : incomplete ? null : (
             <EmptyState filter={filter} />
           )
         }
@@ -764,7 +764,7 @@ function RequestCard({
             setBlocking(true);
             const blocked = await blockUser(request.sender!.id); // a block that failed must not look like one
             if (!guard.active || !current()) return;
-            if (blocked.ok) await onDecline(); else Alert.alert('Could not block', blockFailedCopy(blocked.error)); // decline only once blocked
+            if (blocked.ok) await onDecline(); else showAlert('Could not block', blockFailedCopy(blocked.error)); // decline only once blocked
             setBlocking(false);
           },
         },
@@ -787,9 +787,9 @@ function RequestCard({
     if (res.ok) {
       setShowReportNote(false);
       setReportNote('');
-      Alert.alert('Report submitted', 'Thank you — our team will review this request.');
+      showAlert('Report submitted', 'Thank you — our team will review this request.');
     } else {
-      Alert.alert('Error', errorCopy(res.error, 'Could not submit report'));
+      showAlert('Error', errorCopy(res.error, 'Could not submit report'));
     }
   }
 
@@ -1133,7 +1133,7 @@ function RequestsPane({
             const res = await onAccept(item.requestId);
             if (!active.current || !isCurrent()) return;
             if (!res.ok || !res.data?.threadId) {
-              Alert.alert('Acceptance not confirmed', 'Check the latest requests and conversations before trying again.');
+              showAlert('Acceptance not confirmed', 'Check the latest requests and conversations before trying again.');
               return;
             }
             if (res.data.threadId) {
@@ -1148,7 +1148,7 @@ function RequestsPane({
           }}
           onDecline={async () => {
             const res = await onDecline(item.requestId);
-            if (!res.ok && active.current && isCurrent()) Alert.alert('Decline not confirmed', 'Check the latest requests before trying again.');
+            if (!res.ok && active.current && isCurrent()) showAlert('Decline not confirmed', 'Check the latest requests before trying again.');
           }}
         />
       )}
@@ -1354,7 +1354,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
     marginBottom: space.sm,
   },
   emptyTitle: { ...t.bodyStrong, color: p.recvText, textAlign: 'center' },
-  emptyBody: { ...t.body, color: p.mute, textAlign: 'center', lineHeight: 20 },
+  emptyBody: { ...t.body, color: p.mute, textAlign: 'center', lineHeight: 20 }, failedText: { color: '#B33' },
   emptyActions: { gap: space.sm, marginTop: space.sm, width: '100%' },
   emptyBtn: {
     flexDirection: 'row',

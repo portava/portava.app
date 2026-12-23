@@ -79,9 +79,9 @@ const UNREAD = { ok: false, data: null, message: 'offline' };
 const TIME_LINE = /^(✅|🗓) ./u;
 const when = () => screen.getByText(TIME_LINE).props.children.join('');
 
-async function thread(subtype: 'meetup' | 'meetup_confirmed', body: Record<string, unknown>) {
+async function thread(subtype: 'meetup' | 'meetup_confirmed' | 'meetup_cancelled', body: Record<string, unknown>, served: Record<string, unknown> = {}) {
   mockMessages.push({ id: 'msg', senderId: 'other', threadId: 'thread', createdAt: '2026-01-05T15:00:00Z', msgType: 'system', subtype,
-    body: JSON.stringify({ meetupId: 'm1', title: 'Dinner', ...body }) });
+    body: JSON.stringify({ meetupId: 'm1', title: 'Dinner', ...body }), ...served });
   await render(<TelegraphThread />);
   await act(async () => {});
 }
@@ -167,6 +167,87 @@ describe('an unconfirmed card', () => {
     mockGet.mockResolvedValue(UNREAD);
     await thread('meetup', evening);
     expect(when()).toMatch(/10 · Evening$/);
+  });
+});
+
+// CB148: the cancellation used to take only the answer buttons away.
+describe('a cancelled meetup', () => {
+  const at = { startsAt: '2031-05-10T19:00:00+00:00' };
+  const cancelled = stored({ ...at, status: 'cancelled' });
+  const told = () => {
+    expect(screen.getByText('Cancelled')).toBeTruthy();
+    for (const gone of ['Confirmed', 'Meetup', 'Voting in progress', 'Going']) expect(screen.queryByText(gone)).toBeNull();
+    // The title is the button a screen reader stops at, so it says it too.
+    expect(screen.getByRole('button', { name: 'Cancelled: Dinner' })).toBeTruthy();
+    expect(when()).toMatch(/^🗓 .*10.* (7:00|19:00)/u);
+  };
+
+  it.each([
+    ['confirmed', 'meetup_confirmed'], ['proposed', 'meetup'],
+  ] as const)('the %s card says so, without a check mark', async (_what, subtype) => {
+    mockGet.mockResolvedValue(cancelled);
+    await thread(subtype, at);
+    told();
+  });
+
+  it.each([
+    ['confirmed', 'meetup_confirmed', 'Confirmed', at], ['active', 'meetup', 'Voting in progress', at],
+  ] as const)('cancelled while the chat is open: a card that said %s changes, and stays so when a later read fails', async (status, subtype, before, body) => {
+    mockGet.mockResolvedValue(stored({ ...at, status }));
+    await thread(subtype, body);
+    expect(screen.getByText(before)).toBeTruthy();
+    expect(screen.queryByText('Cancelled')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Dinner' })).toBeTruthy();
+    mockGet.mockResolvedValue(cancelled);
+    await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+    told();
+    mockGet.mockResolvedValue(UNREAD);
+    await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+    told();
+  });
+
+  // The server serves a sentence as the body, for apps that would draw "Confirmed" from anything else, and the card beside it.
+  const said = 'The meetup “Dinner” was cancelled.';
+  const card = (over: Record<string, unknown> = {}) => ({ kind: 'meetup_card', state: 'live', objectType: 'MEETUP', objectId: 'm1', status: 'cancelled',
+    projection: { title: 'Dinner', subtitle: 'Cancelled' }, actions: [], deepLink: '/meetup/m1', ...over });
+
+  it.each([
+    ['confirmed', 'meetup_confirmed'], ['proposed', 'meetup'],
+  ] as const)('the %s card is drawn from what the server served beside its sentence', async (_what, subtype) => {
+    mockGet.mockResolvedValue(cancelled);
+    await thread(subtype, {}, { body: said, card: card() });
+    told();
+    expect(screen.queryByText(said)).toBeNull();
+  });
+
+  it('is cancelled from the start, also while the meetup cannot be read', async () => {
+    mockGet.mockResolvedValue(UNREAD);
+    await thread('meetup_confirmed', {}, { body: said, card: card() });
+    expect(screen.getByText('Cancelled')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cancelled: Dinner' })).toBeTruthy();
+    expect(screen.queryByText('Going')).toBeNull();
+  });
+
+  it('the notice of the cancellation stays a line of its own', async () => {
+    await thread('meetup_cancelled', {}, { body: said, card: card() });
+    expect(screen.getByText(said)).toBeTruthy();
+    expect(screen.queryByText('Cancelled')).toBeNull();
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
+  it('one that may not be opened any more shows nothing of the meetup', async () => {
+    await thread('meetup_confirmed', {}, { body: 'This content isn’t available to you', card: { kind: 'meetup_card', state: 'withheld' } });
+    expect(screen.queryByText('Cancelled')).toBeNull();
+    expect(screen.queryByText(/Dinner/)).toBeNull();
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
+  it('a confirmed one without an hour keeps its day, not an option that was voted on', async () => {
+    mockGet.mockResolvedValue(stored({ status: 'cancelled', approximateDate: '2031-05-12', timeOptions: [
+      { id: 'o1', proposedDate: '2031-05-20', proposedTime: null, timeBlock: null, label: null, confirmed: false, votes: { yes: 0, maybe: 0, no: 0, myVote: null } },
+    ] }));
+    await thread('meetup_confirmed', at);
+    expect(when()).toMatch(/12$/);
   });
 });
 

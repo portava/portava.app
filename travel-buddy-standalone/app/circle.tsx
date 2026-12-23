@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { View, Text, ScrollView, Image, Pressable, StyleSheet, ActivityIndicator, RefreshControl, Alert, TextInput } from 'react-native';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'; import { showAlert } from '../src/lib/showAlert.ts';
+import { View, Text, ScrollView, Image, Pressable, StyleSheet, ActivityIndicator, RefreshControl, TextInput } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { MessageCircle, CalendarClock, ChevronDown, ChevronUp, Compass, Shield, UserPlus } from 'lucide-react-native';
 import { localDateKey } from '../src/utils/localDate';
@@ -26,7 +26,7 @@ import { UserNameButton } from '../src/components/interaction/UserNameButton';
 import { UserOverflowMenu } from '../src/components/interaction/UserOverflowMenu'; import { MenuFocusList, MenuFocusHost } from '../src/components/interaction/MenuFocusScope.tsx';
 import { useBlockedIds } from '../src/context/BlockedIdsContext';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { usePlainBottomInset } from '../src/hooks/useBottomInset'; import { MyCircleMembersPanel } from '../src/components/circle/MyCircleMembersPanel';
+import { usePlainBottomInset } from '../src/hooks/useBottomInset'; import { MyCircleMembersPanel } from '../src/components/circle/MyCircleMembersPanel'; import { JoinedCirclesPanel } from '../src/components/circle/JoinedCirclesPanel';
 
 
 function CircleUserRow({
@@ -161,7 +161,8 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
   const [listFailed, setListFailed] = useState({ circle: false, followers: false }); // a failed read, not an empty list
   const [loading, setLoading]       = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [chatLoading, setChatLoading] = useState(false);
+  const [openingChatOf, setOpeningChatOf] = useState<string | null>(null); // a circle is named by its owner's id
+  const chatLoading = openingChatOf !== null;
   const [avMembers,   setAvMembers]   = useState<MemberAvailability[]>([]);
   const [avExpanded,  setAvExpanded]  = useState(false);
   const [meetupDate,  setMeetupDate]  = useState<string | null>(null);
@@ -228,9 +229,9 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
     setAgeSaving(false);
     if (res.ok && res.data) {
       setAgeSettings(res.data);
-      Alert.alert('Saved', 'Your circle age settings have been updated.');
+      showAlert('Saved', 'Your circle age settings have been updated.');
     } else {
-      Alert.alert('Error', res.message ?? 'Could not save age settings');
+      showAlert('Error', res.message ?? 'Could not save age settings');
     }
   }
 
@@ -243,20 +244,21 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
 
   const list = tab === 'circle' ? following : followers;
 
-  async function handleOpenCircleChat() {
-    if (!scope.isCurrent() || !userId || chatLoading) return;
-    setChatLoading(true);
-    const res = await openCircleChat(userId);
+  async function openChatOf(circleOwnerId: string, fallbackTitle: string) {
+    if (!scope.isCurrent() || chatLoading) return;
+    setOpeningChatOf(circleOwnerId);
+    const res = await openCircleChat(circleOwnerId);
     if (!scope.isCurrent()) return;
-    setChatLoading(false);
+    setOpeningChatOf(null);
     if (res.ok && res.data) {
       const { threadId, title } = res.data;
-      const params = new URLSearchParams({ title: title ?? 'My Circle', threadType: 'circle', contextId: userId ?? '' });
+      const params = new URLSearchParams({ title: title ?? fallbackTitle, threadType: 'circle', contextId: circleOwnerId });
       router.push(`/messages/${threadId}?${params.toString()}`);
     } else {
-      Alert.alert('Chat unavailable', res.message ?? 'Could not open your circle chat.');
+      showAlert('Chat unavailable', res.message ?? (circleOwnerId === userId ? 'Could not open your circle chat.' : 'Could not open this circle chat.'));
     }
   }
+  const handleOpenCircleChat = () => { if (userId) void openChatOf(userId, 'My Circle'); };
 
   const freeCount = avMembers.filter((m) => m.quickStatus?.status === 'free_now').length;
 
@@ -344,7 +346,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
             onPress={handleOpenCircleChat}
             disabled={chatLoading}
           >
-            {chatLoading
+            {chatLoading && openingChatOf === userId
               ? <ActivityIndicator size="small" color={color.onInk} />
               : <MessageCircle size={16} color={color.onInk} />
             }
@@ -355,6 +357,9 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
 
         {/* TM-social PLAT-F11 — trusted-circle membership: who holds circle access, invite, remove */}
         {tab === 'circle' && live && userId && !tripId && <MyCircleMembersPanel ownerId={userId} />}
+        {tab === 'circle' && live && userId && !tripId && (
+          <JoinedCirclesPanel viewerId={userId} opening={openingChatOf} onOpenChat={(ownerId, title) => { void openChatOf(ownerId, title); }} />
+        )}
 
         {/* Circle age settings — only shown in circle tab for the logged-in owner */}
         {tab === 'circle' && live && (

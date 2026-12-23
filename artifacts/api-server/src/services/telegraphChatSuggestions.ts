@@ -17,7 +17,7 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger } from "../lib/logger.js";
+import { logger } from "../lib/logger.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
 import type { IntentResult } from "./telegraphIntent.js";
 import { buildTripTelegraphProjection } from "../domain/trips/projections/TripTelegraphProjection.js";
 import {
@@ -208,12 +208,12 @@ export async function resolvePrivacyVerdict(
     if (userId === circleOwnerId) {
       canUseCircleContext = true;
     } else {
-      const { data: cm } = await client
+      const { data: cm, error: cmErr } = await withoutBlockedMembers(client, { ownerId: circleOwnerId, memberId: userId }, client
         .from("circle_memberships")
         .select("other_id")
         .eq("user_id", circleOwnerId)
         .eq("other_id", userId)
-        .maybeSingle();
+        .maybeSingle()); if (cmErr) logger.warn({ err: cmErr, userId, threadId }, "telegraphChatSuggestions: circle membership unreadable — withholding, not refusing");
       canUseCircleContext = Boolean(cm);
     }
   }

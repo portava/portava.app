@@ -1,4 +1,4 @@
-import { historyRowChanged } from '../features/telegraph/sharing/historyVisibility.ts';
+import { historyRowChanged } from '../features/telegraph/sharing/historyVisibility.ts'; import { showAlert } from '../lib/showAlert.ts';
 import { useConversationTyping } from '../features/telegraph/lifecycle/useConversationTyping.ts';
 /**
  * useGroupChat — fetch and send messages in trip or circle group threads.
@@ -10,7 +10,7 @@ import { useConversationTyping } from '../features/telegraph/lifecycle/useConver
  * otherwise shows original_body. No-op until Task #7 populates translation rows.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, AppState } from 'react-native';
+import { AppState } from 'react-native';
 import { useThreadOutbox } from '../features/telegraph/outbox/useThreadOutbox.ts';
 import { mergePendingMessages, recoverPendingMessages, withoutPendingMessages } from '../features/telegraph/outbox/pendingMessages.ts'; import { takeBackIfRefused } from '../features/telegraph/outbox/refusedCard.ts';
 import {
@@ -408,7 +408,7 @@ export function useGroupChat(
         prev.map((m) => (m.id === messageId ? { ...m, deleted: true, body: null } : m)),
       );
     } else {
-      Alert.alert('Could not delete message', res.message ?? 'Please try again.');
+      showAlert('Could not delete message', res.message ?? 'Please try again.');
     }
   }, [canAct]);
 

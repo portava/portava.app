@@ -17,7 +17,7 @@
  *  - creator_id always set from JWT
  *  - Visibility enforcement on every GET
  */
-import { Router, type Request, type Response } from "express";
+import { createHash } from "node:crypto"; import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { requireUser, isAcceptedTripMember, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { refuseRetainedTripWrite } from "../lib/tripRetainedRecordGuard.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
@@ -36,7 +36,7 @@ import {
   AGE_CHECK_UNAVAILABLE_MESSAGE,
 } from "../lib/gateAge.js";
 import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js";
-import { truncateDisplayName } from "../lib/displayName.js"; import { isExcluded, readBlockExclusions, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { meetupEntry, readMeetupTripPeople, type MeetupTripPeople } from "../lib/meetupTripAccess.js";
+import { truncateDisplayName } from "../lib/displayName.js"; import { circleMeetupsClosedTo, meetupEntry, peopleOfCircleMeetup, readMeetupTripPeople, type MeetupTripPeople } from "../lib/meetupTripAccess.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js"; import { isExcluded, readBlockExclusions, sendExclusionsUnavailable } from "../lib/exclusionSet.js";
 
 const router = Router();
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -54,7 +54,7 @@ type MeetupAccess = { ok: true; meetup: any; people: MeetupTripPeople } | { ok: 
 
 const MEETUP_UNREADABLE = "We could not open this meetup right now. Please try again shortly.";
 const MEETUP_NEEDS_TRIP = "Choose the trip this meetup is for, so the people on it can see it."; const MEETUP_ANSWER_NOT_SAVED = "We could not save your answer right now. Please try again shortly.";
-const MEETUP_LIST_UNREADABLE = "We could not load your meetups right now. Please try again shortly.";
+const MEETUP_LIST_UNREADABLE = "We could not load your meetups right now. Please try again shortly."; const CIRCLE_UNREADABLE = "We could not check this circle right now, so the meetup was not created. Please try again shortly.";
 
 /** A read that failed says "try again"; only a finding says "not found". */
 function refuseMeetupAccess(res: Response, access: { unread?: true }): void {
@@ -65,7 +65,7 @@ function refuseMeetupAccess(res: Response, access: { unread?: true }): void {
 /**
  * May this person use this meetup, and who is on its trip? The rule itself is
  * lib/meetupTripAccess.ts's meetupEntry, which the card in a chat asks too. The
- * whole roster is read here, because every caller also counts answers with it.
+ * whole roster, or a circle owner's blocks, is read here: every caller also counts answers with it.
  */
 async function canAccessMeetup(
   client: any,
@@ -79,7 +79,7 @@ async function canAccessMeetup(
     .maybeSingle();
 
   if (meetupErr) return { ok: false, unread: true }; if (!meetup) return { ok: false };
-  const people = await readMeetupTripPeople(client, [(meetup as any).trip_id]); if (!people.readable) return { ok: false, unread: true };
+  const people = await peopleOfCircleMeetup(client, meetup, await readMeetupTripPeople(client, [(meetup as any).trip_id])); if (!people.readable) return { ok: false, unread: true };
   const entry = await meetupEntry(client, meetup, userId, people); // one rule for this route, the RSVP, the vote and the chat card
   return entry === "open" ? { ok: true, meetup, people } : entry === "unread" ? { ok: false, unread: true } : { ok: false };
 }
@@ -114,7 +114,7 @@ async function meetupsOnTripsLedBy(
 // ── POST /api/meetups ─────────────────────────────────────────────────────────
 
 const CreateMeetupSchema = z.object({
-  title:        z.string().min(1).max(200),
+  title:        z.string().min(1).max(200), clientId: z.string().regex(UUID).optional(), // one per attempt of the app: the same one again answers the same meetup (onceId)
   description:  z.string().max(1000).optional(),
   locationName: z.string().max(300).optional(),
   approximateDate: z.string().optional(), // YYYY-MM-DD
@@ -161,13 +161,13 @@ router.post("/meetups", async (req, res) => {
   if (b.circleOwnerId) {
     const isOwner = user.id === b.circleOwnerId;
     if (!isOwner) {
-      const { data: mem } = await client
+      const { data: mem, error: memErr } = await withoutBlockedMembers<any>(client, { ownerId: b.circleOwnerId, memberId: user.id }, client
         .from("circle_memberships")
         .select("other_id")
         .eq("user_id", b.circleOwnerId)
         .eq("other_id", user.id)
-        .maybeSingle();
-      if (!mem) { sendError(res, "forbidden", "Must be circle member to create a circle meetup"); return; }
+        .maybeSingle());
+      if (memErr) { req.log.error({ err: memErr }, "create meetup: circle membership unreadable"); sendError(res, "degraded_unavailable", CIRCLE_UNREADABLE); return; } if (!mem) { sendError(res, "forbidden", "Must be circle member to create a circle meetup"); return; }
     }
   }
 
@@ -181,10 +181,10 @@ router.post("/meetups", async (req, res) => {
     }
   }
 
-  const { data: meetup, error } = await client
+  const ownId = b.clientId ? onceId("meetup", user.id, b.clientId, b.tripId, b.circleOwnerId) : null; const { data: created, error } = await client
     .from("meetups")
     .insert({
-      creator_id:        user.id,
+      creator_id:        user.id, ...(ownId ? { id: ownId } : {}),
       title:             b.title,
       description:       b.description ?? null,
       location_name:     b.locationName ?? null,
@@ -202,8 +202,8 @@ router.post("/meetups", async (req, res) => {
     .select("*")
     .single();
 
-  if (error) { req.log.error({ err: error }, "create meetup"); sendError(res, "db_error", error.message); return; }
-
+  const first = error?.code === "23505" && ownId ? await client.from("meetups").select("*").eq("id", ownId).eq("creator_id", user.id).maybeSingle() : null; const meetup = created ?? first?.data; const again = !!first?.data; const closed = again && (meetup as any).status === "cancelled"; // a repetition finishes what the first request may have left undone, except on a meetup cancelled since
+  if (!meetup) { req.log.error({ err: first?.error ?? error }, "create meetup"); sendError(res, "db_error", error?.message ?? "create meetup"); return; }
   const meetupId = (meetup as any).id;
 
   // Bulk-invite: same scope eligibility AND (census-trust §31) the same AGE pre-check as /invites —
@@ -212,8 +212,8 @@ router.post("/meetups", async (req, res) => {
   const inviteErrors: string[] = [];
   const ageIneligible: string[] = [];
   let ineligible: string[] = [];
-  if (b.inviteeIds && b.inviteeIds.length > 0) {
-    const scope = await splitByInviteScope(client, meetup as any, b.inviteeIds.filter((id) => id !== user.id));
+  if (!closed && b.inviteeIds && b.inviteeIds.length > 0) {
+    const scope = await splitByInviteScope(client, meetup as any, user.id, b.inviteeIds.filter((id) => id !== user.id));
     if (!scope) inviteErrors.push(INVITE_SCOPE_UNREADABLE);
     ineligible = scope?.ineligible ?? [];
     let candidateIds = scope?.eligible ?? [];
@@ -226,9 +226,9 @@ router.post("/meetups", async (req, res) => {
     }
     const inviteRows = candidateIds.map((uid) => ({ meetup_id: meetupId, user_id: uid }));
     if (inviteRows.length > 0) {
-      const { error: iErr } = await client
-        .from("meetup_invites")
-        .insert(inviteRows);
+      const { error: iErr } = await (ownId // the first request may be writing the same rows at this moment
+        ? client.from("meetup_invites").upsert(inviteRows, { onConflict: "meetup_id,user_id", ignoreDuplicates: true })
+        : client.from("meetup_invites").insert(inviteRows));
       if (iErr) inviteErrors.push(iErr.message);
       else {
         await createMeetupInboxItems(client, meetupId, (meetup as any).title, inviteRows.map((r) => r.user_id), user.id);
@@ -237,16 +237,16 @@ router.post("/meetups", async (req, res) => {
   }
 
   // Post the card to the trip's or circle's chat, also when nobody could be invited: nothing posts it later.
-  if (b.tripId || b.circleOwnerId) {
+  if ((b.tripId || b.circleOwnerId) && !closed) {
     await postMeetupSystemMessage(client, meetupId, (meetup as any).title, b.tripId ?? null, b.circleOwnerId ?? null, user.id, {
       locationName: b.locationName ?? null,
       approximateDate: b.approximateDate ?? null,
       timeBlock: b.timeBlock ?? null,
-    });
+    }, ownId ? onceId("meetup-card", ownId) : null);
   }
 
   // Audit log: age limit set on creation (fire-and-forget)
-  if (b.ageLimitEnabled) {
+  if (b.ageLimitEnabled && !again) {
     const auditSc = getServiceClient();
     if (auditSc) {
       void (async () => {
@@ -263,7 +263,7 @@ router.post("/meetups", async (req, res) => {
     }
   }
 
-  res.status(201).json({ ...(meetup as any), inviteErrors, ineligible, ageIneligible });
+  res.status(again ? 200 : 201).json({ ...(meetup as any), inviteErrors, ineligible, ageIneligible, ...(again ? { replayed: true } : {}) });
 });
 
 // ── GET /api/meetups/:meetupId ────────────────────────────────────────────────
@@ -559,7 +559,7 @@ router.post("/meetups/:meetupId/invites", async (req, res) => {
   const askedIds = parsed.data.userIds.filter((id) => id !== user.id);
   if (askedIds.length === 0) { res.json({ invited: [], skipped: [], ineligible: [] }); return; }
 
-  const scope = await splitByInviteScope(client, meetup as any, askedIds);
+  const scope = await splitByInviteScope(client, meetup as any, user.id, askedIds);
   if (!scope) { sendError(res, "degraded_unavailable", INVITE_SCOPE_UNREADABLE); return; }
   const { eligible: candidateIds, ineligible } = scope;
 
@@ -879,7 +879,7 @@ router.post("/meetups/:meetupId/confirm-time", async (req, res) => {
     meetupId,
     (meetup as any).title as string,
     user.id,
-    startsAt, (updated as any)?.starts_at, (meetup as any).trip_id as string | null, // T397: the STORED start is the causal id's version
+    startsAt, (updated as any)?.starts_at, meetup as any, // T397: the STORED start is the causal id's version
   ).catch((err) => req.log.warn({ err }, "confirm-time notification dispatch"));
 
   res.json({ startsAt, status: "confirmed", meetupId, meetup: toCamelMeetup(updated) });
@@ -924,18 +924,18 @@ async function notifyMeetupTimeConfirmed(
   meetupId: string,
   meetupTitle: string,
   confirmerId: string,
-  startsAt: string, storedStartsAt: unknown, tripId: string | null,
+  startsAt: string, storedStartsAt: unknown, meetup: { trip_id: string | null; circle_owner_id: string | null; creator_id: string | null },
 ): Promise<void> {
-  const sc = getServiceClient();
+  const sc = getServiceClient(), tripId = meetup.trip_id;
   if (!sc) return;
 
-  // RSVPs to notify: Going + Maybe, excluding the confirmer themselves and anyone no longer on the meetup's trip.
+  // RSVPs to notify: Going + Maybe, excluding the confirmer themselves and anyone the meetup is no longer open to (its trip left, a block with its circle's owner).
   const [{ data: invites, error: invitesErr }, people] = await Promise.all([sc
     .from("meetup_invites")
     .select("user_id, status")
     .eq("meetup_id", meetupId)
-    .in("status", ["going", "maybe"]), readMeetupTripPeople(sc, [tripId])]);
-  if (invitesErr || !people.readable) throw invitesErr ?? new Error("trip roster unreadable: nobody notified"); // the caller logs it
+    .in("status", ["going", "maybe"]), readMeetupTripPeople(sc, [tripId]).then((on) => peopleOfCircleMeetup(sc, meetup, on))]);
+  if (invitesErr || !people.readable) throw invitesErr ?? new Error("who the meetup is open to is unreadable: nobody notified"); // the caller logs it
   const recipientIds = Array.from(
     new Set(
       (invites ?? [])
@@ -1004,9 +1004,9 @@ async function postCancelSystemMessage(
       .from("message_threads").select("id").eq("trip_id", tripId).eq("thread_type", "trip").maybeSingle();
     threadId = (thread as any)?.id ?? null;
   } else if (circleOwnerId) {
-    const { data: thread } = await client
+    const chat = await client
       .from("message_threads").select("id").eq("circle_owner_id", circleOwnerId).eq("thread_type", "circle").maybeSingle();
-    threadId = (thread as any)?.id ?? null;
+    threadId = await circleChatOpenTo(client, chat, creatorId);
   }
   if (!threadId) return;
 
@@ -1066,13 +1066,13 @@ async function postConfirmTimeSystemMessage(
       .maybeSingle();
     threadId = (thread as any)?.id ?? null;
   } else if (circleOwnerId) {
-    const { data: thread } = await client
+    const chat = await client
       .from("message_threads")
       .select("id")
       .eq("circle_owner_id", circleOwnerId)
       .eq("thread_type", "circle")
       .maybeSingle();
-    threadId = (thread as any)?.id ?? null;
+    threadId = await circleChatOpenTo(client, chat, creatorId);
   }
   if (!threadId) return;
 
@@ -1127,7 +1127,7 @@ async function postMeetupSystemMessage(
     locationName?: string | null;
     approximateDate?: string | null;
     timeBlock?: string | null;
-  } = {},
+  } = {}, cardId: string | null = null, // set for a create that may be repeated: one card, whichever request writes it
 ): Promise<void> {
   // Resolve the chat thread
   let threadId: string | null = null;
@@ -1140,13 +1140,13 @@ async function postMeetupSystemMessage(
       .maybeSingle();
     threadId = (thread as any)?.id ?? null;
   } else if (circleOwnerId) {
-    const { data: thread } = await client
+    const chat = await client
       .from("message_threads")
       .select("id")
       .eq("circle_owner_id", circleOwnerId)
       .eq("thread_type", "circle")
       .maybeSingle();
-    threadId = (thread as any)?.id ?? null;
+    threadId = await circleChatOpenTo(client, chat, creatorId);
   }
 
   if (!threadId) return;
@@ -1173,12 +1173,12 @@ async function postMeetupSystemMessage(
     ...(plannedByName          ? { plannedByName }                         : {}),
   });
 
-  const { data: msg } = await client
+  const { data: written, error: cardErr } = await client
     .from("messages")
-    .insert({ thread_id: threadId, sender_id: creatorId, body, msg_type: "system", subtype: "meetup" })
+    .insert({ thread_id: threadId, sender_id: creatorId, body, msg_type: "system", subtype: "meetup", ...(cardId ? { id: cardId } : {}) })
     .select("id")
-    .single();
-
+    .single(); const msg = written ?? (cardId && cardErr?.code === "23505" ? { id: cardId } : null);
+  if (cardErr && !msg) console.warn("meetup chat card was not posted:", cardErr.message ?? cardErr);
   if (msg) {
     const { error: linkErr } = await client
       .from("meetups")
@@ -1241,7 +1241,7 @@ router.get("/me/meetups", async (req, res) => {
   if (!led) { sendError(res, "degraded_unavailable", MEETUP_LIST_UNREADABLE); return; }
   if (mErr) { req.log.error({ err: mErr }, "get me/meetups"); sendError(res, "db_error", mErr.message); return; }
 
-  const people = await readMeetupTripPeople(client, [...(meetups ?? []), ...led].map((m: any) => m.trip_id)); if (!people.readable) { sendError(res, "degraded_unavailable", MEETUP_LIST_UNREADABLE); return; } const meetupList = withTakenOver((meetups ?? []).filter((m: any) => people.admits(m.trip_id, user.id)), led.filter((m) => people.manages(m, user.id)));
+  const people = await readMeetupTripPeople(client, [...(meetups ?? []), ...led].map((m: any) => m.trip_id)); if (!people.readable) { sendError(res, "degraded_unavailable", MEETUP_LIST_UNREADABLE); return; } const closed = await circleMeetupsClosedTo(client, (meetups ?? []).map((m: any) => [m, user.id] as const)); if (!closed) { sendError(res, "degraded_unavailable", MEETUP_LIST_UNREADABLE); return; } const meetupList = withTakenOver((meetups ?? []).filter((m: any) => people.admits(m.trip_id, user.id) && !closed(m, user.id)), led.filter((m) => people.manages(m, user.id)));
   if (meetupList.length === 0) { res.json({ meetups: [] }); return; }
 
   // Step 3: batch-fetch all invite rows for these meetups (counts + my RSVP)
@@ -1250,11 +1250,11 @@ router.get("/me/meetups", async (req, res) => {
     .from("meetup_invites")
     .select("meetup_id, user_id, status")
     .in("meetup_id", meetupIds); if (allInvitesErr) { sendError(res, "degraded_unavailable", MEETUP_LIST_UNREADABLE); return; }
-  const tripOf = new Map<string, string | null>(meetupList.map((m: any) => [m.id, m.trip_id ?? null]));
+  const listed = new Map<string, any>(meetupList.map((m: any) => [m.id, m])); const gone = await circleMeetupsClosedTo(client, (allInvites ?? []).map((i: any) => [listed.get(i.meetup_id), i.user_id] as const)); if (!gone) { sendError(res, "degraded_unavailable", MEETUP_LIST_UNREADABLE); return; }
   const countMap: Record<string, { going: number; maybe: number; declined: number; pending: number }> = {};
   const myRsvpMap: Record<string, string> = {};
   for (const inv of allInvites ?? []) {
-    const mid = (inv as any).meetup_id as string; if (!people.admits(tripOf.get(mid), (inv as any).user_id)) continue;
+    const mid = (inv as any).meetup_id as string; if (!people.admits(listed.get(mid).trip_id, (inv as any).user_id) || gone(listed.get(mid), (inv as any).user_id)) continue;
     if (!countMap[mid]) countMap[mid] = { going: 0, maybe: 0, declined: 0, pending: 0 };
     const s = (inv as any).status as string;
     if (s === "going") countMap[mid].going++;
@@ -1295,12 +1295,12 @@ router.get("/me/meetup-invites", async (req, res) => {
   const meetupIds = (invites as any[]).map((i) => i.meetup_id as string);
   const { data: meetups, error: inviteMeetupsErr } = await client
     .from("meetups")
-    .select("id, title, location_name, approximate_date, time_block, starts_at, creator_id, status, trip_id")
+    .select("id, title, location_name, approximate_date, time_block, starts_at, creator_id, status, trip_id, circle_owner_id")
     .in("id", meetupIds)
     .neq("status", "cancelled");
   if (inviteMeetupsErr) { req.log.error({ err: inviteMeetupsErr }, "meetup invites: meetups read failed"); sendError(res, "db_error", "Could not load your meetup invites"); return; }
   const people = await readMeetupTripPeople(client, (meetups ?? []).map((m: any) => m.trip_id), [user.id]); if (!people.readable) { sendError(res, "degraded_unavailable", MEETUP_LIST_UNREADABLE); return; }
-  const meetupMap: Record<string, any> = {}; const openMeetups = (meetups ?? []).filter((m: any) => people.admits(m.trip_id, user.id));
+  const meetupMap: Record<string, any> = {}; const closed = await circleMeetupsClosedTo(client, (meetups ?? []).map((m: any) => [m, user.id] as const)); if (!closed) { sendError(res, "degraded_unavailable", MEETUP_LIST_UNREADABLE); return; } const openMeetups = (meetups ?? []).filter((m: any) => people.admits(m.trip_id, user.id) && !closed(m, user.id));
   for (const m of openMeetups) meetupMap[m.id] = m;
   const creatorIds = [...new Set(openMeetups.map((m: any) => m.creator_id as string | null))].filter((id): id is string => Boolean(id)); // one NULL (a deleted account) in the list fails the read for every name
   const { data: profiles } = await client.from("profiles").select("id, handle, name, avatar_url").in("id", creatorIds);
@@ -1484,18 +1484,18 @@ async function partitionInviteesByAge(
  * trip (MeetupTripPeople.mayBeInvited), else its circle and that circle's owner,
  * else the friends of its creator. Null when the scope could not be read.
  *
- * Neither path asks about blocks here. A block ends the friendship and the two
- * people's places in each other's circle (routes/blocks.ts), so those close with
- * it. On a trip, or in somebody else's circle, both stay: the pickers do not
- * offer the other across a block, but an id sent directly is still invited.
+ * Nobody is invited across a block with the person who invites, in either
+ * direction and whatever the scope. The pickers do not offer them, and an id sent
+ * directly is `ineligible` without a reason, so the answer does not tell of the
+ * block. Nor is anybody invited to a circle across a block with its owner.
  */
 async function splitByInviteScope(
   client: any,
   meetup: { creator_id?: string | null; trip_id?: string | null; circle_owner_id?: string | null },
-  userIds: readonly string[],
+  inviterId: string, userIds: readonly string[],
 ): Promise<{ eligible: string[]; ineligible: string[] } | null> {
   const ids = [...new Set(userIds)];
-  if (ids.length === 0) return { eligible: [], ineligible: [] };
+  if (ids.length === 0) return { eligible: [], ineligible: [] }; const blocked = await readBlockExclusions(client, inviterId, { among: ids }); if (!blocked.ok) return null;
   const { trip_id: tripId, circle_owner_id: circleOwnerId, creator_id: creatorId } = meetup;
   let mayBeInvited: (id: string) => boolean;
   if (tripId) {
@@ -1503,8 +1503,8 @@ async function splitByInviteScope(
     if (!people.readable) return null;
     mayBeInvited = (id) => people.mayBeInvited(tripId, id);
   } else if (circleOwnerId) {
-    const { data, error } = await client
-      .from("circle_memberships").select("other_id").eq("user_id", circleOwnerId).in("other_id", ids);
+    const { data, error } = await withoutBlockedMembers<any>(client, { ownerId: circleOwnerId }, client
+      .from("circle_memberships").select("other_id").eq("user_id", circleOwnerId).in("other_id", ids));
     if (error) return null;
     const inCircle = new Set([circleOwnerId, ...(data ?? []).map((r: any) => r.other_id as string)]);
     mayBeInvited = (id) => inCircle.has(id);
@@ -1516,7 +1516,7 @@ async function splitByInviteScope(
     const friends = new Set((data ?? []).flatMap((f: any) => [f.user_a as string, f.user_b as string]));
     mayBeInvited = (id) => friends.has(id);
   }
-  return { eligible: ids.filter(mayBeInvited), ineligible: ids.filter((id) => !mayBeInvited(id)) };
+  const eligible = ids.filter((id) => mayBeInvited(id) && !isExcluded(blocked, id)); return { eligible, ineligible: ids.filter((id) => !eligible.includes(id)) };
 }
 
 export default router;
@@ -1551,4 +1551,26 @@ function withTakenOver(listed: any[], takenOver: any[]): any[] {
   const added = takenOver.filter((m) => !have.has(m.id));
   if (added.length === 0) return listed;
   return [...listed, ...added].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+}
+
+/**
+ * The circle's chat for a message in this person's name, or null: a former member, or somebody across a block with the
+ * owner, writes nothing into it. An answer that could not be read posts nothing either. What they did to their meetup stands.
+ */
+async function circleChatOpenTo(client: any, chat: { data: { id: string } | null; error: unknown }, userId: string): Promise<string | null> {
+  const threadId = chat.data?.id;
+  const seat = chat.error || !threadId ? { data: null, error: chat.error } : await withoutBlockedSeats<any>(client, { threadId, userId }, client
+    .from("message_thread_members").select("user_id").eq("thread_id", threadId).eq("user_id", userId).is("left_at", null).maybeSingle());
+  if (seat.error) console.warn("meetup message not posted: whether its author is in the circle's chat is unreadable:", (seat.error as any).message ?? seat.error);
+  return seat.data && threadId ? threadId : null;
+}
+
+/**
+ * One id for one thing (as pollMessageId in telegraphChat.ts): a repetition meets
+ * the primary key instead of making a second one, so no table of keys is needed.
+ * The person's own id is part of it, so nobody can take or probe another's.
+ */
+function onceId(...parts: (string | null | undefined)[]): string {
+  const h = createHash("sha256").update(JSON.stringify(parts.map((p) => p?.toLowerCase() ?? null))).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${((parseInt(h[16]!, 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }

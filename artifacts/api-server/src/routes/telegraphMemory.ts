@@ -30,7 +30,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { recapPeopleChoices, recapSourceChoices } from '../services/telegraph/recapCuration.js';
 import { negotiateStoredMessageRows } from '../services/telegraph/platformReadDecorations.js';
 import { isFlagEnabled } from '../lib/featureFlags.js';
-import { logger as rootLogger } from "../lib/logger.js";
+import { logger as rootLogger } from "../lib/logger.js"; import { circleSeatRefusal, seatErrorCode, withoutBlockedSeats } from "../lib/circleSeat.js";
 import {
   buildRecap,
   draftTitleFor,
@@ -118,14 +118,14 @@ router.post(
 
     // Re-authorize: active membership plus the §14.3 window.
     const boundOn = await historyBoundEnabled(client);
-    const { data: membership, error: memErr } = await client
+    const { data: membership, error: memErr } = await withoutBlockedSeats(client, { threadId: m.thread_id, userId: user.id }, client
       .from("message_thread_members")
       .select(membershipSelect("user_id, left_at", boundOn))
       .eq("thread_id", m.thread_id)
       .eq("user_id", user.id)
-      .maybeSingle();
+      .maybeSingle());
     if (memErr) {
-      sendError(res, "db_error", "Could not verify your access to that message");
+      sendError(res, seatErrorCode(memErr), "Could not verify your access to that message");
       return;
     }
     if (!membership || (membership as any).left_at !== null) {
@@ -217,7 +217,7 @@ router.route('/threads/:threadId/plans/:planId/outcome')
     const {threadId,planId}=req.params;
     if(!UUID.test(threadId)||!UUID.test(planId)){sendError(res,'invalid_payload','Invalid plan');return;}
     const sc=getServiceClient();if(!sc){sendError(res,'degraded_unavailable','Feedback is unavailable.');return;}
-    const result=await sc.rpc('telegraph_outcome_context',{p_thread:threadId,p_plan:planId,p_actor:auth.user.id});
+    const refusal=await circleSeatRefusal(sc,threadId,auth.user.id);if(refusal){sendError(res,refusal==='blocked'?'not_found':'degraded_unavailable','Feedback is unavailable for this plan.');return;}const result=await sc.rpc('telegraph_outcome_context',{p_thread:threadId,p_plan:planId,p_actor:auth.user.id});
     if(result.error){sendError(res,result.error.code==='P0001'?'not_found':'degraded_unavailable','Feedback is unavailable for this plan.');return;}
     res.setHeader('Cache-Control','private, no-store');res.json(result.data);
   }))
@@ -227,7 +227,7 @@ router.route('/threads/:threadId/plans/:planId/outcome')
     const parsed=z.object({response:z.enum(['met','did_not_meet'])}).strict().safeParse(req.body);
     if(!UUID.test(threadId)||!UUID.test(planId)||!parsed.success){sendError(res,'invalid_payload','Choose a plan outcome.');return;}
     const sc=getServiceClient();if(!sc){sendError(res,'degraded_unavailable','Feedback is unavailable.');return;}
-    const result=await sc.rpc('telegraph_record_outcome',{p_thread:threadId,p_plan:planId,p_actor:auth.user.id,p_response:parsed.data.response});
+    const refusal=await circleSeatRefusal(sc,threadId,auth.user.id);if(refusal){sendError(res,refusal==='blocked'?'not_found':'degraded_unavailable','Your response could not be saved. Please try again.');return;}const result=await sc.rpc('telegraph_record_outcome',{p_thread:threadId,p_plan:planId,p_actor:auth.user.id,p_response:parsed.data.response});
     if(result.error){sendError(res,result.error.code==='P0001'?'not_found':'degraded_unavailable','Your response could not be saved. Please try again.');return;}
     res.setHeader('Cache-Control','private, no-store');res.json(result.data);
   }))
@@ -268,14 +268,14 @@ router.get(
     }
 
     const boundOn = await historyBoundEnabled(client);
-    const { data: membership, error: memErr } = await client
+    const { data: membership, error: memErr } = await withoutBlockedSeats(client, { threadId, userId: user.id }, client
       .from("message_thread_members")
       .select(membershipSelect("user_id, left_at", boundOn))
       .eq("thread_id", threadId)
       .eq("user_id", user.id)
-      .maybeSingle();
+      .maybeSingle());
     if (memErr) {
-      sendError(res, "db_error", "Could not verify thread membership");
+      sendError(res, seatErrorCode(memErr), "Could not verify thread membership");
       return;
     }
     if (!membership || (membership as any).left_at !== null) {

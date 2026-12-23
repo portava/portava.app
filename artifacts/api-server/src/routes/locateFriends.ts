@@ -54,7 +54,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { requireUser, sendError } from "../lib/http.js";
+import { requireUser, sendError } from "../lib/http.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
@@ -190,12 +190,12 @@ export const SCOPE_MEMBERSHIP_VERIFIERS: Partial<Record<GroupScopeKind, ScopeVer
     const ownerId = (circle as any)?.owner_id;
     if (typeof ownerId !== "string" || ownerId === "") return false;
     if (ownerId === userId) return true;
-    const { data, error } = await sc
+    const { data, error } = await withoutBlockedMembers<any>(sc, { ownerId, memberId: userId }, sc
       .from("circle_memberships")
       .select("other_id")
       .eq("user_id", ownerId)
       .eq("other_id", userId)
-      .maybeSingle();
+      .maybeSingle());
     if (error) return false;
     return Boolean(data);
   },

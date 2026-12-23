@@ -22,7 +22,7 @@
  *   attendeeActions.canRsvp → RSVP dropdown (open/started; not banned)
  */
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
-import { recordCardEvidence } from '../../src/services/eventMenuEvidence';
+import { recordCardEvidence } from '../../src/services/eventMenuEvidence'; import { forThisAccount } from '../../src/services/forThisAccount';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator,
@@ -516,7 +516,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
   }
 
   function handleReminderPress() {
-    if (!event || reminderBusy) return;
+    if (!event || reminderBusy) return; const schedule = forThisAccount(scheduleReminder);
     if (reminder) {
       // Alert.alert with a button array is a no-op on react-native-web — it
       // silently does nothing, which is what made this button look dead on
@@ -532,7 +532,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       }
       Alert.alert('Reminder set', `We'll remind you at ${new Date(reminder.remindAt).toLocaleString()}.`, [
         { text: 'Keep it', style: 'cancel' },
-        { text: 'Remove reminder', style: 'destructive', onPress: handleCancelReminder },
+        { text: 'Remove reminder', style: 'destructive', onPress: forThisAccount(handleCancelReminder) },
       ]);
       return;
     }
@@ -560,7 +560,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
         { options, cancelButtonIndex },
         (index) => {
           if (index === cancelButtonIndex) return;
-          scheduleReminder(REMINDER_OFFSETS[index].minutesBefore);
+          schedule(REMINDER_OFFSETS[index].minutesBefore);
         },
       );
     } else {
@@ -568,7 +568,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
         'Remind me',
         undefined,
         [
-          ...REMINDER_OFFSETS.map((o) => ({ text: o.label, onPress: () => scheduleReminder(o.minutesBefore) })),
+          ...REMINDER_OFFSETS.map((o) => ({ text: o.label, onPress: () => schedule(o.minutesBefore) })),
           { text: 'Cancel', style: 'cancel' as const },
         ],
       );
@@ -621,7 +621,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
 
   // ── Overflow menu ──────────────────────────────────────────────────────────
   function handleOverflow() {
-    if (!event) return;
+    if (!event) return; const toggleSaved = forThisAccount(handleSaveToggle);
     const goToCirclePresence = () =>
       router.push({
         pathname: '/circle-presence',
@@ -653,7 +653,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
           destructiveButtonIndex: 4,
         },
         (idx) => {
-          if (idx === 0) handleSaveToggle();
+          if (idx === 0) toggleSaved();
           else if (idx === 1) handleShare();
           else if (idx === 2) goToCirclePresence();
           else if (idx === 3) goToCircleSettings();
@@ -662,7 +662,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       );
     } else {
       Alert.alert(event.title, undefined, [
-        { text: saveLabel, onPress: handleSaveToggle },
+        { text: saveLabel, onPress: toggleSaved },
         { text: 'Share event', onPress: handleShare },
         { text: 'Find Your Circle', onPress: goToCirclePresence },
         { text: 'Circle sharing settings', onPress: goToCircleSettings },

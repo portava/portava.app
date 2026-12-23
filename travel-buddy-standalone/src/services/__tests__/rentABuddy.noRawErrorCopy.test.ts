@@ -44,7 +44,7 @@ const OTHER_ROOTS = [
   'app/u/[username].tsx',
 ];
 
-const ALERT_TITLE = /Alert\.alert\(\s*(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`[^`]*`)\s*,\s*/
+const ALERT_TITLE = /(?:Alert\.alert|showAlert)\(\s*(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`[^`]*`)\s*,\s*/
   .source;
 
 /**
@@ -118,6 +118,7 @@ describe('Rent-a-Buddy screens never show a raw error code', () => {
 
   it('the narrower rule for other screens can still detect a regression', () => {
     assert.match("Alert.alert('Error', res.error);", OTHER_RAW_IN_ALERT);
+    assert.match("showAlert('Error', res.error);", OTHER_RAW_IN_ALERT);
     assert.match("Alert.alert('Error', res.error ?? 'Could not block user');", OTHER_RAW_IN_ALERT);
     assert.doesNotMatch("Alert.alert('Error', errorCopy(res.error));", OTHER_RAW_IN_ALERT);
     // A ternary already maps the code — not a violation.

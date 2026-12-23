@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { withoutBlockedMembers } from "./circleMembers.js";
 
 export type EventViewAccess = "allowed" | "denied" | "unavailable";
 
@@ -39,8 +39,8 @@ export async function savedEventIds(
     if (event.visibility === "trip" && event.trip_id) tripIds.add(event.trip_id);
   }
   if (circleIds.size) {
-    const { data, error } = await client.from("circle_memberships").select("user_id, other_id")
-      .eq("other_id", viewerId).in("user_id", [...circleIds]);
+    const { data, error } = await withoutBlockedMembers(client, { memberId: viewerId }, client.from("circle_memberships").select("user_id, other_id")
+      .eq("other_id", viewerId).in("user_id", [...circleIds]));
     if (error || !Array.isArray(data)) throw new EventAccessUnavailableError("circle_memberships", error);
     for (const member of data) {
       if (member.other_id !== viewerId || !circleIds.has(member.user_id)) throw new EventAccessUnavailableError("circle_memberships", "unexpected membership");
@@ -87,8 +87,8 @@ async function resolveEventViewAccess(client: SupabaseClient, event: EventAccess
       if (!event.circle_id) return "denied";
       if (event.circle_id === viewerId) return "allowed";
       if (page) return page.circles.has(event.circle_id) ? "allowed" : "denied";
-      const member = await readAccessRow(client.from("circle_memberships").select("other_id")
-        .eq("user_id", event.circle_id).eq("other_id", viewerId).maybeSingle(), "other_id");
+      const member = await readAccessRow(withoutBlockedMembers(client, { ownerId: event.circle_id, memberId: viewerId }, client.from("circle_memberships").select("other_id")
+        .eq("user_id", event.circle_id).eq("other_id", viewerId).maybeSingle()), "other_id");
       return member?.other_id === viewerId ? "allowed" : "denied";
     }
     if (event.visibility === "trip") {

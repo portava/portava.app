@@ -52,7 +52,7 @@ import {
   type ConversationCapabilityName,
   type ResolvedConversationCapabilities,
 } from "../contracts/conversationCapabilities.js";
-import type { TelegraphReason } from "../contracts/telegraphReasonCodes.js"; import { threadAcceptsWrites } from "./messageDoorPolicy.js"; import { PRIVATE_THREAD_TYPES } from "./transportClass.js";
+import type { TelegraphReason } from "../contracts/telegraphReasonCodes.js"; import { threadAcceptsWrites } from "./messageDoorPolicy.js"; import { PRIVATE_THREAD_TYPES } from "./transportClass.js"; import { withoutBlockedSeats } from "../../../lib/circleSeat.js";
 
 const log = rootLogger.child({ mod: "telegraphCapabilities" });
 
@@ -140,14 +140,14 @@ export async function resolveConversationCapabilities(
 
   // ── INPUT 2: membership (and, with it, the §14.3 window) ─────────────────
   const boundOn = await historyBoundEnabled(sc);
-  const { data: membership, error: membershipErr } = await sc
+  const { data: membership, error: membershipErr } = await withoutBlockedSeats(sc, { threadId: conversationId, userId: viewerId }, sc
     .from("message_thread_members")
     .select(membershipSelect(input.historyCheck?.sequence
       ? "user_id, role, left_at, visible_from_sequence, visible_until_sequence"
       : "user_id, role, left_at", boundOn))
     .eq("thread_id", conversationId)
     .eq("user_id", viewerId)
-    .maybeSingle();
+    .maybeSingle());
   if (membershipErr) {
     markDegraded("TELEGRAPH_DEGRADED_MEMBERSHIP_UNREADABLE");
     log.error({ err: membershipErr, conversationId }, "capability resolve: membership unreadable");
@@ -163,12 +163,12 @@ export async function resolveConversationCapabilities(
   const d = blankDraft();
 
   // ── INPUT 3: block state (pairwise; only meaningful for a 1:1 thread) ─────
-  const { data: otherRows, error: otherErr } = await sc
+  const { data: otherRows, error: otherErr } = await withoutBlockedSeats(sc, { threadId: conversationId }, sc
     .from("message_thread_members")
     .select("user_id")
     .eq("thread_id", conversationId)
     .is("left_at", null)
-    .neq("user_id", viewerId);
+    .neq("user_id", viewerId));
   let counterpartId: string | null = null;
   let blockUnreadable = false;
   let blocked = false;

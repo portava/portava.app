@@ -1,5 +1,5 @@
-import React, { useState, useCallback, useRef, useEffect } from 'react';
-import { View, Text, TextInput, Pressable, ActivityIndicator, ScrollView, StyleSheet, Switch, Alert, Image } from 'react-native';
+import React, { useState, useCallback, useRef, useEffect } from 'react'; import { showAlert } from '../../src/lib/showAlert.ts';
+import { View, Text, TextInput, Pressable, ActivityIndicator, ScrollView, StyleSheet, Switch, Image } from 'react-native';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { router } from 'expo-router';
 import { CalendarDays, MapPin, X, Sparkles, ImagePlus } from 'lucide-react-native';
@@ -139,7 +139,7 @@ export default function NewTrip() {
     try {
       const upload = await uploadMedia(picked, { surface: 'trip' });
       if (!upload.ok || !upload.url) {
-        Alert.alert('Upload failed', upload.message ?? 'Could not upload the photo. Try again.');
+        showAlert('Upload failed', upload.message ?? 'Could not upload the photo. Try again.');
         return;
       }
       setCoverUrl(upload.url);
@@ -329,12 +329,12 @@ export default function NewTrip() {
       checkForNewStamps(2000);
       router.replace(`/trip/${trip.id}`);
       if (unsavedStops.length > 0) {
-        Alert.alert(
+        showAlert(
           'Some stops were not saved',
           `Your trip was created, but ${unsavedStops.join(', ')} could not be added. Add ${unsavedStops.length === 1 ? 'it' : 'them'} from Edit trip.`,
         );
       } else if (!geoSaved) {
-        Alert.alert(
+        showAlert(
           'Map pin not saved',
           'Your trip was created, but its place on the map was not saved. Pick the destination again in Edit trip.',
         );

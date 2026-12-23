@@ -63,7 +63,7 @@ import {
 import type { CoordinationState } from "../services/telegraph/vocabulary.js";
 import { parseKindEnvelope } from "../services/telegraph/messageKinds.js";
 import { projectSafetyMode, type SafetyInputRow } from "../services/telegraph/safetyMode.js";
-import { projectCatchUp, type CatchUpInputRow } from "../services/telegraph/catchUp.js";
+import { projectCatchUp, type CatchUpInputRow } from "../services/telegraph/catchUp.js"; import { seatErrorCode, withoutBlockedSeats } from "../lib/circleSeat.js";
 import {
   SEMANTIC_LAYERS,
   partitionViolations,
@@ -98,7 +98,7 @@ type MemberGate =
   // echoed back from the gate that just proved their ACTIVE membership — never
   // anything from the request body or query string.
   | { ok: true; visibleFrom: string | null; lastReadAt: string | null; viewerId: string }
-  | { ok: false; code: "forbidden" | "db_error"; message: string };
+  | { ok: false; code: "forbidden" | "db_error" | "degraded_unavailable"; message: string };
 
 async function memberWindow(
   client: SupabaseClient,
@@ -106,13 +106,13 @@ async function memberWindow(
   userId: string,
 ): Promise<MemberGate> {
   const boundOn = await historyBoundEnabled(client);
-  const { data, error } = await client
+  const { data, error } = await withoutBlockedSeats(client, { threadId, userId }, client
     .from("message_thread_members")
     .select(membershipSelect("user_id, left_at, last_read_at", boundOn))
     .eq("thread_id", threadId)
     .eq("user_id", userId)
-    .maybeSingle();
-  if (error) return { ok: false, code: "db_error", message: error.message ?? "membership read failed" };
+    .maybeSingle());
+  if (error) return { ok: false, code: seatErrorCode(error), message: error.message ?? "membership read failed" };
   if (!data || (data as any).left_at !== null) {
     return { ok: false, code: "forbidden", message: "Not an active member of this thread" };
   }
@@ -1324,18 +1324,18 @@ router.get(
     const since = new Date(Date.now() - days * 86_400_000).toISOString();
 
     const boundOn = await historyBoundEnabled(client);
-    const { data: memberships, error: memberErr } = await client
+    const { data: memberships, error: memberErr, leftOut } = await withoutBlockedSeats(client, { userId: user.id, partly: true }, client
       .from("message_thread_members")
       .select(membershipSelect("thread_id, user_id, left_at", boundOn))
       .eq("user_id", user.id)
       .is("left_at", null)
-      .limit(COMMITMENTS_MAX_THREADS);
+      .limit(COMMITMENTS_MAX_THREADS));
     if (memberErr) {
       // An unreadable membership list is not "you have agreed to nothing".
       // That answer is indistinguishable from a real empty one and is wrong in
       // the direction that makes somebody miss a promise they made.
       log.error({ userId: user.id, message: memberErr.message }, "commitment membership read failed");
-      sendError(res, "db_error", "Could not read your conversations");
+      sendError(res, seatErrorCode(memberErr), "Could not read your conversations");
       return;
     }
 
@@ -1446,7 +1446,7 @@ router.get(
        * Every bound this answer was computed under, stated: a truncated list
        * must not be readable as "that is everything you owe".
        */
-      truncated: rows.length >= COMMITMENTS_SCAN_LIMIT || threadIds.length >= COMMITMENTS_MAX_THREADS,
+      truncated: rows.length >= COMMITMENTS_SCAN_LIMIT || threadIds.length >= COMMITMENTS_MAX_THREADS || !!leftOut, ...missingCircleChats(leftOut, user.id, "commitments"),
     });
   }),
 );
@@ -1509,16 +1509,16 @@ router.get(
           .from("message_thread_members")
           .select("thread_id, user_id, left_at, visible_from_at")
       : client.from("message_thread_members").select("thread_id, user_id, left_at, trip_return_from_at");
-    const { data: memberships, error: memberErr } = await membershipQuery
+    const { data: memberships, error: memberErr, leftOut } = await withoutBlockedSeats<{ data: any; error: any }>(client, { userId: user.id, partly: true }, membershipQuery
       .eq("user_id", user.id)
       .is("left_at", null)
-      .limit(SESSIONS_MAX_THREADS);
+      .limit(SESSIONS_MAX_THREADS));
     if (memberErr) {
       // "You are coordinating nothing" is indistinguishable from a real empty
       // answer and is wrong in the direction that makes somebody miss the
       // evening they are in the middle of.
       log.error({ userId: user.id, message: memberErr.message }, "session membership read failed");
-      sendError(res, "db_error", "Could not read your conversations");
+      sendError(res, seatErrorCode(memberErr), "Could not read your conversations");
       return;
     }
 
@@ -1609,7 +1609,7 @@ router.get(
        * in from the clock.
        */
       derivedStateComputed: false,
-      truncated: rows.length >= SESSIONS_SCAN_LIMIT || threadIds.length >= SESSIONS_MAX_THREADS,
+      truncated: rows.length >= SESSIONS_SCAN_LIMIT || threadIds.length >= SESSIONS_MAX_THREADS || !!leftOut, ...missingCircleChats(leftOut, user.id, "sessions"),
     });
   }),
 );
@@ -1741,4 +1741,11 @@ async function coordinationSchemaStamp(
 ): Promise<{ ok: true; schemaId: string | null } | Extract<SchemaStampResult, { ok: false }>> {
   if (!(await isFlagEnabled(getServiceClient() ?? client, "telegraph_structured_schemas_enabled"))) return { ok: true, schemaId: null };
   return schemaToStamp({ kind }, requested);
+}
+
+/** For an answer over all chats: chats of other people's circles are missing in it, because blocks could not be read. */
+function missingCircleChats(leftOut: string[] | undefined, userId: string, what: string): { degraded?: string[] } {
+  if (!leftOut) return {};
+  log.warn({ userId, leftOut }, `${what}: blocks unreadable — circle chats of others are left out and named in degraded`);
+  return { degraded: ["circle_chats"] };
 }

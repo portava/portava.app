@@ -44,7 +44,7 @@ test('SE1. the composer declares share_entity, and a share_entity row parses to 
 
 test('SE2. tapping "Share Event" hands the event to the screen; the request carried only the fragment', async () => {
   const onShareObject = jest.fn();
-  await render(<MeetAtActionBar draft="see you, meet at the Lantern Festival" onPick={jest.fn()} onShareObject={onShareObject} />);
+  await render(<MeetAtActionBar allowed draft="see you, meet at the Lantern Festival" onPick={jest.fn()} onShareObject={onShareObject} />);
   await waitFor(() => expect(screen.getByTestId('meet-at-telegraph-action:share_event:0')).toBeTruthy());
   expect(bodies[0].body.text).toBe('meet at the Lantern Festival');
   expect(bodies[0].body.client.actionTypes).toContain('share_entity');
@@ -53,7 +53,7 @@ test('SE2. tapping "Share Event" hands the event to the screen; the request carr
 });
 
 test('SE3. no share target on the screen → no event chip (never a dead chip)', async () => {
-  await render(<MeetAtActionBar draft="meet at the Lantern Festival" onPick={jest.fn()} />);
+  await render(<MeetAtActionBar allowed draft="meet at the Lantern Festival" onPick={jest.fn()} />);
   await waitFor(() => expect(screen.getByTestId('meet-at-bar')).toBeTruthy());
   await new Promise((r) => setTimeout(r, 400));
   expect(screen.queryByTestId('meet-at-telegraph-action:share_event:0')).toBeNull();
@@ -62,8 +62,9 @@ test('SE3. no share target on the screen → no event chip (never a dead chip)',
 test('SE4. the confirm: Cancel sends nothing; Share sends the event through the §5 route; a failure is said', async () => {
   const alert = jest.fn();
   const send = jest.fn(async () => ({ state: 'sent' as const }));
+  const encrypted = async () => false; // the share asks first whether the chat is encrypted
   const attempts = newShareAttempts();
-  confirmShareObject('thread-1', { objectType: 'EVENT', objectId: 'ev-lantern' }, 'Share Event: Lantern Festival', attempts, { alert, send } as any);
+  confirmShareObject('thread-1', { objectType: 'EVENT', objectId: 'ev-lantern' }, 'Share Event: Lantern Festival', attempts, { alert, send, encrypted } as any);
   expect(alert).toHaveBeenCalledTimes(1);
   expect(alert.mock.calls[0][1]).toContain('Lantern Festival');
   const buttons = alert.mock.calls[0][2] as Array<{ text: string; onPress?: () => void }>;
@@ -74,10 +75,11 @@ test('SE4. the confirm: Cancel sends nothing; Share sends the event through the 
   expect(send).not.toHaveBeenCalled();
   // MUTATION: send before the confirm → `send` is called above → RED.
   buttons.find((b) => b.text === 'Share')!.onPress!();
+  await new Promise((r) => setTimeout(r, 0));
   expect(send).toHaveBeenCalledWith('thread-1', { objectType: 'EVENT', objectId: 'ev-lantern' }, null, attempts);
   const failing = jest.fn(async () => ({ state: 'failed' as const, title: 'Could not send', message: 'Something went wrong. Please try again.' }));
   const alert2 = jest.fn();
-  confirmShareObject('thread-1', { objectType: 'EVENT', objectId: 'ev-lantern' }, 'Share Event: Lantern Festival', newShareAttempts(), { alert: alert2, send: failing } as any);
+  confirmShareObject('thread-1', { objectType: 'EVENT', objectId: 'ev-lantern' }, 'Share Event: Lantern Festival', newShareAttempts(), { alert: alert2, send: failing, encrypted } as any);
   (alert2.mock.calls[0][2] as any[]).find((b) => b.text === 'Share').onPress();
   await new Promise((r) => setTimeout(r, 0));
   expect(alert2).toHaveBeenLastCalledWith('Could not send', 'Something went wrong. Please try again.');

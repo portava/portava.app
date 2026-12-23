@@ -53,7 +53,7 @@ import { applyObservationBudget } from "./proximityObservationBudget.js";
 import { loadReachablePeople } from "./reachablePeopleQuery.js";
 import type { ReachablePersonProjection } from "./reachablePeople.js";
 import { buildSharedContextProjection } from "./sharedContext.js";
-import { readConversationRelationship, type ConversationRelationshipReading } from './conversationRelationship.js';
+import { readConversationRelationship, type ConversationRelationshipReading } from './conversationRelationship.js'; import { withoutBlockedSeats } from '../../lib/circleSeat.js';
 
 /** The §30A.2 surface's own gate — the kernel reads proximity only where that surface would serve it. */
 export const KERNEL_PROXIMITY_FLAG = "nearby_reachable_enabled";
@@ -182,12 +182,12 @@ export async function assembleContextKernel(sc: SupabaseClient, req: ContextKern
   if (threadErr) return { ok: false, stage: "thread", message: String(threadErr.message ?? "thread unreadable") };
 
   const boundOn = await historyBoundEnabled(sc);
-  const { data: membership, error: memberErr } = await sc
+  const { data: membership, error: memberErr } = await withoutBlockedSeats(sc, { threadId: conversationId, userId: viewerId }, sc
     .from("message_thread_members")
     .select(membershipSelect("user_id, left_at", boundOn))
     .eq("thread_id", conversationId)
     .eq("user_id", viewerId)
-    .maybeSingle();
+    .maybeSingle());
   if (memberErr) return { ok: false, stage: "membership", message: String(memberErr.message ?? "membership unreadable") };
 
   const relationshipReads = new Map<string | null, ConversationRelationshipReading>();

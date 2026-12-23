@@ -20,7 +20,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { requireUser, sendError, isAcceptedTripMember } from "../lib/http.js";
+import { requireUser, sendError, isAcceptedTripMember } from "../lib/http.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
 import { getServiceClient } from "../lib/supabase.js"; import { isBlockedBetween } from "../lib/blockGuard.js"; import { gemVisibleTo } from "../services/hiddenGems/HiddenGemPrivacyGuard.js";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
 import {
@@ -308,10 +308,10 @@ async function verifyEventStampAccess(
 
   if (vis === "circle") {
     if (!ev.circle_id) { sendError(res, "not_found", "Event not found"); return false; }
-    const { data: member } = await sc
+    const { data: member, error: memberErr } = await withoutBlockedMembers<any>(sc, { ownerId: ev.circle_id, memberId: viewerId }, sc
       .from("circle_memberships").select("other_id")
-      .eq("user_id", ev.circle_id).eq("other_id", viewerId).maybeSingle();
-    if (member) return true;
+      .eq("user_id", ev.circle_id).eq("other_id", viewerId).maybeSingle());
+    if (memberErr) { sendError(res, "degraded_unavailable", "We could not check this event's circle right now. Please try again shortly."); return false; } if (member) return true;
     sendError(res, "not_found", "Event not found"); return false;
   }
 

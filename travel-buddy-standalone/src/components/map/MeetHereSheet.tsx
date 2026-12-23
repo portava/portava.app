@@ -20,12 +20,16 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Pressable, TextInput, ActivityIndicator, StyleSheet } from 'react-native';
+import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MapPin, Users, X as XIcon } from 'lucide-react-native';
 import { mapChrome } from '../../theme/mapChrome.ts';
 import { space, radius, type as t } from '../../theme/tokens.ts';
-import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
-import { createMeetup, type MeetupVisibility } from '../../services/meetups.ts';
+import { closeThenRun } from '../../lib/deferredNavigate.ts';
+import { showAlert } from '../../lib/showAlert.ts';
+import { useIsOnScreen } from '../../hooks/useIsOnScreen.ts';
+import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
+import { NO_ANSWER, createMeetup, type MeetupVisibility } from '../../services/meetups.ts';
 import {
   MEET_REFUSAL_TEXT,
   meetTripId,
@@ -60,6 +64,49 @@ const RUNG_NOTE: Partial<Record<PrivacyClass, string>> = {
   place_level: 'Shared as a named place.',
   approximate: 'Shared as an approximate area — this spot is only known roughly.',
 };
+
+type NewMeetup = Parameters<typeof createMeetup>[0];
+interface UnderWay {
+  answer: Promise<Awaited<ReturnType<typeof createMeetup>> | null>;
+  /** Until then the same meeting point pressed again is this one. */
+  until: number;
+  lastPress: object;
+  /** onCreated has been called for it. */
+  counted?: true;
+}
+
+/**
+ * Meeting points whose answer is still on its way, and those created while their
+ * sheet was gone. They outlive the sheet: one opened anew on the same spot, or on
+ * a new map, would make a second meetup. The same meeting point pressed again
+ * takes the first one's answer instead.
+ */
+const underWay = new Map<string, UnderWay>();
+/** A request without an answer for this long is taken for lost, so that it cannot keep the person from trying again. */
+const LOST_AFTER_MS = 60_000;
+/** For this long a meeting point created while its sheet was gone is what the next press opens. */
+const KEPT_MS = 2 * 60_000;
+const LOOK_FIRST = 'Look under Meetups before you try again.';
+
+/** `spot`: two dropped pins have the same name and are two meeting points. */
+function createOnce(account: string | undefined, meetup: NewMeetup, spot: string, press: object): UnderWay {
+  const key = JSON.stringify([account, meetup, spot]);
+  const first = underWay.get(key);
+  if (first && Date.now() < first.until) { first.lastPress = press; return first; }
+  const answer = createMeetup(meetup, spot).catch(() => null).then((res) => {
+    if (res?.ok) started.until = Date.now() + KEPT_MS;
+    else forget(started);
+    return res;
+  });
+  const started: UnderWay = { answer, until: Date.now() + LOST_AFTER_MS, lastPress: press };
+  underWay.set(key, started);
+  return started;
+}
+
+/** From here on the same meeting point pressed again is a new one. */
+function forget(request: UnderWay): void {
+  for (const [key, kept] of underWay) if (kept === request) underWay.delete(key);
+}
 
 export interface MeetHereSheetProps {
   /** What the user chose to meet at. `null` renders nothing. */
@@ -115,7 +162,11 @@ export function MeetHereSheet({
     setError(null);
   }
   const latestTarget = useRef(target);
-  useEffect(() => { latestTarget.current = target; }, [target]);
+  const sending = useRef(false); // `busy` disables the button only with the next render
+  useEffect(() => { latestTarget.current = target; sending.current = false; }, [target]);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const isOnScreen = useIsOnScreen();
 
   if (!target || !decision) return null;
 
@@ -148,38 +199,65 @@ export function MeetHereSheet({
   const effectiveTitle = title.trim() || proposal.title;
 
   const submit = async () => {
-    if (!audience) return;
+    if (!audience || sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError(null);
-    const res = await createMeetup({
+    const press = {};
+    const account = currentAccountKey();
+    const request = createOnce(account, {
       title: effectiveTitle,
       // The model already decided this is a legible label rather than a
       // coordinate pair, at a rung the subject permits.
       locationName: proposal.title,
       visibility: AUDIENCE_VISIBILITY[audience],
       ...(audience === 'crew' && crewTripId ? { tripId: crewTripId } : {}),
-    }).catch(() => null);
+    }, JSON.stringify(proposal.subjectId ?? proposal.anchor), press);
+    const res = await request.answer;
     // Closed, or opened on something else, while the answer was on its way.
-    const stillOpen = latestTarget.current === target;
+    const stillOpen = mounted.current && latestTarget.current === target;
+    /** Still looking at the map. Over any other screen nothing may be opened (CB146). */
+    const here = () => mounted.current && isOnScreen();
+    const last = request.lastPress === press; // one answer is told once, to the last who asked
     if (stillOpen) setBusy(false);
 
     if (!res || !res.ok) {
-      if (stillOpen) setError(res?.message ?? 'Could not create the meeting point.');
+      // Without an answer it may have been created, and another try would make a second one.
+      const lost = !res || res.reason === NO_ANSWER;
+      const why = res?.message ?? 'Could not create the meeting point.';
+      if (stillOpen) {
+        sending.current = false;
+        setError(lost ? `We don\u2019t know whether it was created. ${LOOK_FIRST}` : why);
+      }
+      if (last && !(stillOpen && here()) && currentAccountKey() === account) {
+        if (lost) showAlert('Meeting point not confirmed', `We don\u2019t know whether \u201c${effectiveTitle}\u201d was created. ${LOOK_FIRST}`);
+        else showAlert('Meeting point not created', `\u201c${effectiveTitle}\u201d was not created. ${why}`);
+      }
       return;
     }
     const meetupId = (res.data as { id?: string } | null)?.id ?? null;
-    onCreated?.({
-      meetupId,
-      audience,
-      // The rung it ACTUALLY published at.
-      sharedAs: proposal.sharedAs,
-      inviteeCount: 0,
-    });
+    if (last && !request.counted) {
+      request.counted = true;
+      onCreated?.({
+        meetupId,
+        audience,
+        // The rung it ACTUALLY published at.
+        sharedAs: proposal.sharedAs,
+        inviteeCount: 0,
+      });
+    }
+    const tellCreated = () => {
+      if (last && currentAccountKey() === account) showAlert('Meeting point created', `\u201c${effectiveTitle}\u201d was created. You find it under Meetups.`);
+    };
+    if (stillOpen && here()) forget(request);
+    else tellCreated();
     if (!stillOpen) return;
     // A crew gets a card in its chat. Friends get nothing, and no list shows it
     // to them: they hear of it only when they are invited, on the meetup itself.
-    if (audience === 'friends') closeThenNavigate(onClose, meetupId ? `/meetup/${meetupId}` : '/meetups');
-    else onClose();
+    closeThenRun(onClose, audience === 'friends' && here() ? () => {
+      if (here()) router.push((meetupId ? `/meetup/${meetupId}` : '/meetups') as never);
+      else tellCreated(); // gone while the sheet was closing
+    } : undefined);
   };
 
   return (

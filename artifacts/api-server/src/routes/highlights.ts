@@ -63,7 +63,7 @@ import {
   MAX_HIGHLIGHT_SOURCES,
   type SourceLinkFailure,
 } from "../services/highlights/highlightSources.js";
-import { findDirectThreadBetween, ensureDirectPair } from "../services/telegraph/directConversation.js";
+import { findDirectThreadBetween, ensureDirectPair, chatDespiteMessageSetting } from "../services/telegraph/directConversation.js"; import { resolveInteractionPermissions } from "../services/interactionPermissions.js"; import { findEarlierHighlightReply } from "../services/highlights/highlightReplyIdentity.js"; import { isIdempotencyConflict } from "../services/telegraphReliability.js";
 import { canMessage } from "../lib/messagingPermissions"; import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegraphThreadWrite.js"; // the shared send gates (lane T2, OD-TRUST-5 wave) — on this line so no line below moves
 import { isFlagEnabled } from "../lib/featureFlags";
 import {
@@ -2692,9 +2692,9 @@ router.post("/highlights/:id/reply", async (req, res) => {
   if (!gateEngagement(user.id, access.h, "reply", res)) return;
 
   // Enforce messaging permissions — honour the recipient's privacy settings and block rules.
-  // This mirrors the canMessage gate used by POST /api/users/:userId/open-thread.
+  // As in POST /api/users/:userId/open-thread, the setting is about new chats: an old one can still be answered in.
   const msgVerdict = await canMessage(sc, user.id, ownerId);
-  if (!msgVerdict.allowed) {
+  if (!msgVerdict.allowed && !(await repliesInExistingChat(sc, user.id, ownerId, req.log))) {
     if (msgVerdict.verdict === "requires_request") {
       sendError(res, "forbidden", "You must send a message request before replying to this highlight");
     } else {
@@ -2751,16 +2751,16 @@ router.post("/highlights/:id/reply", async (req, res) => {
     }
   }
 
-  const guard = await guardTelegraphThreadWrite(sc, threadId, user.id, { directRecipient: ownerId, groupSend: { text: message } }); if (!guard.ok) { if (createdHere) { const { error: rollbackErr } = await sc.from("message_threads").delete().eq("id", threadId); if (rollbackErr) req.log.error({ err: rollbackErr, threadId }, "highlight reply: refused send — the empty thread it created could not be removed"); } sendThreadWriteRefusal(res, guard); return; } // the six send gates: stop, membership, block, E2EE, Trust restriction, burst limit. Then a system context message linking to the highlight (cosmetic — a
+  const undoThread = async () => { if (createdHere) { const { error: rollbackErr } = await sc.from("message_threads").delete().eq("id", threadId!); if (rollbackErr) req.log.error({ err: rollbackErr, threadId }, "highlight reply: refused send — the empty thread it created could not be removed"); } }; const guard = await guardTelegraphThreadWrite(sc, threadId, user.id, { directRecipient: ownerId, groupSend: { text: message } }); if (!guard.ok) { await undoThread(); sendThreadWriteRefusal(res, guard); return; } const lookUpReply = () => findEarlierHighlightReply(sc, { threadId: threadId!, senderId: user.id, clientId: req.body?.clientId, text: message }); const earlier = await lookUpReply(); if (earlier.kind === "refused") { req.log.warn({ err: earlier.err, threadId, code: earlier.code }, "highlight reply: repetition not answered"); await undoThread(); sendError(res, earlier.code, earlier.message); return; } if (earlier.kind === "found") { res.status(200).json(repeatedReply(threadId, earlier.removed)); return; } // the six send gates: stop, membership, block, E2EE, Trust restriction, burst limit. Then a system context message linking to the highlight (cosmetic — a
   // failure is logged but does not block the actual reply below).
   const { error: ctxErr } = await sc.from("messages").insert({
     thread_id: threadId,
     sender_id: user.id,
     body: JSON.stringify({ type: "highlight_reply", highlightId: id }), // census-telegraph T409 (wave 5): the reference rides in the body, as every joined card's does; every reader serves the fixed sentence (services/telegraph/sharedCardTruth.ts highlightReplyCard)
     msg_type: "highlight_reply",
-    subtype: null, // T409 (wave 5): the Highlight's id no longer sits in the discriminator column (the §29 finding); rows written before are still read from it
+    subtype: null, ...earlier.contextKey, // T409 (wave 5): the Highlight's id no longer sits in the discriminator column (the §29 finding); rows written before are still read from it
   });
-  if (ctxErr) {
+  if (ctxErr && !(earlier.contextKey.idempotency_key && isIdempotencyConflict(ctxErr))) { // a conflict: the first request wrote this line already
     req.log.warn({ err: ctxErr, threadId }, "highlight reply: context message insert failed");
   }
 
@@ -2770,9 +2770,9 @@ router.post("/highlights/:id/reply", async (req, res) => {
     thread_id: threadId,
     sender_id: user.id,
     body: message,
-    msg_type: "text",
+    msg_type: "text", ...earlier.textKey,
   });
-  if (msgErr) {
+  if (msgErr) { if (earlier.textKey.idempotency_key && isIdempotencyConflict(msgErr)) { const won = await lookUpReply(); if (won.kind === "found") { res.status(200).json(repeatedReply(threadId, won.removed)); return; } } // two at once: the index lets one win, and the other is answered with it
     req.log.error({ err: msgErr, threadId }, "highlight reply: message insert failed");
     sendError(res, "db_error", "Could not send the reply", { exposeDetail: true });
     return;
@@ -3291,3 +3291,19 @@ router.get("/highlights/:id", asyncHandler(async (req: Request, res: Response) =
 }));
 
 export default router;
+
+/** The answer to a reply that was sent before under the same id. `deleted` is new: an older app does not know it. */
+function repeatedReply(threadId: string, removed: boolean): { threadId: string; idempotentReplay: true; deleted?: true } {
+  return { threadId, idempotentReplay: true, ...(removed ? { deleted: true as const } : {}) };
+}
+
+/** True when only the owner's message setting refuses and the two already have a chat: the rule of open-thread. */
+async function repliesInExistingChat(sc: SupabaseClient, viewerId: string, ownerId: string, log: Parameters<typeof chatDespiteMessageSetting>[1]): Promise<boolean> {
+  try {
+    const perms = await resolveInteractionPermissions(sc, viewerId, ownerId);
+    return (await chatDespiteMessageSetting(sc, log, perms, viewerId, ownerId)) !== null;
+  } catch (err) {
+    log.error({ err }, "highlight reply: the permissions could not be read; the refusal stands");
+    return false;
+  }
+}

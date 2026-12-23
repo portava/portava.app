@@ -98,7 +98,7 @@ export interface CoordinationPanelProps {
    * that set changes — empty while loading and when a read failed — so the
    * layers strip draws any it took out of the stream that the panel is not.
    */
-  onDrawnIdsChange?: (ids: ReadonlySet<string>) => void;
+  onDrawnIdsChange?: (ids: ReadonlySet<string>) => void; /** False in a chat that is encrypted, or not known not to be: an announcement would go to the server as it is written, only to be refused there. */ mayPostNotice?: boolean;
 }
 
 export function CoordinationPanel({
@@ -109,7 +109,7 @@ export function CoordinationPanel({
   onOpenRecap,
   onShareLocation,
   refreshKey = null,
-  onDrawnIdsChange,
+  onDrawnIdsChange, mayPostNotice = true,
 }: CoordinationPanelProps) {
   const palette = useTelegraphPalette();
   const styles = useMemo(() => makeStyles(palette), [palette]);
@@ -522,7 +522,7 @@ export function CoordinationPanel({
         because a notice is an operational change, not a status, and §19 keeps
         acknowledgement distinct from Seen.
       */}
-      <View testID="telegraph-announcement-composer">
+      {mayPostNotice ? <View testID="telegraph-announcement-composer">
         {noticeOpen ? (
           <View>
             <TextInput
@@ -573,7 +573,7 @@ export function CoordinationPanel({
             <Text style={styles.chipText}>Post an announcement</Text>
           </Pressable>
         )}
-      </View>
+      </View> : null}
 
       {c.rendezvous.length > 0 ? (
         <View testID="telegraph-coordination-rendezvous">

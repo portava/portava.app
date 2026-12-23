@@ -92,7 +92,7 @@ export interface SharedCardSpec {
   /** The live form, in this card's legacy shape, drawn ONLY from the server's projection. */
   readonly liveFields: (p: TelegraphShareProjection, status: string) => Body;
   /** Why this card exists and who writes it — the registry is read by people too. */
-  readonly note: string; /** Fix round 1: when set, the NON-live form is this plain sentence, not JSON — for kinds an installed client prints as a plain pill or bubble (never as an actionable card), so an older build shows words instead of the withheld JSON. Names nothing from the source. */ readonly withheldLabel?: string; /** T409 (wave 5): when set, EVERY form a reader serves (live, unavailable, withheld) is this fixed sentence — for a kind an installed client prints as a plain bubble in every state, so it never prints JSON; the truth rides beside it as `card`. Names nothing from the source. */ readonly textForm?: string;
+  readonly note: string; /** Fix round 1: when set, the NON-live form is this plain sentence, not JSON — for kinds an installed client prints as a plain pill or bubble (never as an actionable card), so an older build shows words instead of the withheld JSON. Names nothing from the source. */ readonly withheldLabel?: string; /** T409 (wave 5): when set, EVERY form a reader serves (live, unavailable, withheld) is this fixed sentence — for a kind an installed client prints as a plain bubble in every state, so it never prints JSON; the truth rides beside it as `card`. Names nothing from the source. */ readonly textForm?: string; /** The body of a card whose source was called off, or null while it was not. A sentence, not JSON: installed apps draw a meetup's JSON as "Confirmed" with a check mark whatever its status. The app draws its own card from `card`. */ readonly calledOffText?: (p: TelegraphShareProjection, status: string) => string | null;
 }
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim().length > 0 && v.length <= 200 ? v.trim() : null);
@@ -256,7 +256,7 @@ export const SHARED_CARD_REGISTRY: Readonly<Record<SharedCardKind, SharedCardSpe
     referenceFields: ["type", "meetupId"],
     senderFields: [],
     liveFields: (p) => ({ title: p.title, ...(p.subtitle ? { where: p.subtitle } : {}) }),
-    note: "Client-authored meetup card (and its confirmed/cancelled notices); carried title, place, time block, date and names.", withheldLabel: "A shared meetup that can’t be shown right now.",
+    note: "Client-authored meetup card (and its confirmed/cancelled notices); carried title, place, time block, date and names.", withheldLabel: "A shared meetup that can’t be shown right now.", calledOffText: (p, status) => (status === "cancelled" ? `The meetup “${p.title}” was cancelled.` : null),
   },
   circle_status_card: {
     msgTypes: ["circle_status_card"],
@@ -376,7 +376,7 @@ function pick(body: Body | null, fields: readonly string[]): Body {
 export function servedCardBody(kind: SharedCardKind, body: Body | null, truth: SharedCardTruth): string {
   const spec = SHARED_CARD_REGISTRY[kind];
   const kept = { ...pick(body, spec.referenceFields), ...pick(body, spec.senderFields), cardSchemaVersion: 1 };
-  if (spec.textForm !== undefined) return spec.textForm; /* T409 (wave 5) */ if (truth.state === "live") return JSON.stringify({ ...kept, ...spec.liveFields(truth.projection, truth.status) });
+  if (spec.textForm !== undefined) return spec.textForm; /* T409 (wave 5) */ if (truth.state === "live") return spec.calledOffText?.(truth.projection, truth.status) ?? JSON.stringify({ ...kept, ...spec.liveFields(truth.projection, truth.status) });
   return spec.withheldLabel ?? JSON.stringify({ ...kept, withheld: true }); // fix round 1: a plain neutral sentence where an installed client would otherwise print the withheld JSON
 }
 

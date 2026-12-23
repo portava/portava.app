@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react'; import { showAlert } from '../../../lib/showAlert.ts';
 import {
-  View, Text, Pressable, Modal, StyleSheet, ActivityIndicator, Alert,
+  View, Text, Pressable, Modal, StyleSheet, ActivityIndicator,
   ScrollView,
 } from 'react-native';
 import { X, Users, Lock, UserCheck, CheckCircle2 } from 'lucide-react-native';
@@ -124,7 +124,7 @@ export function TripPlanSettingsSheet({
       onSaved?.();
       onClose();
     } catch (e: any) {
-      Alert.alert('Error', e.message ?? 'Could not save settings');
+      showAlert('Error', e.message ?? 'Could not save settings');
     } finally {
       setSaving(false);
     }

@@ -1,0 +1,123 @@
+/**
+ * While the blocks table cannot be read, GET /me/threads answers 200, leaves
+ * circle chats out and names that in `degraded`. A sheet that lists chats then
+ * shows the ones that came, says that some are missing and offers another try.
+ * It never says that there are no chats, or that nothing was found in them.
+ */
+import React from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+
+const mockThreads = jest.fn();
+// NOTE: intentionally exhaustive — the real service reaches the network; only the chat list is read here.
+jest.mock('../../services/messaging.ts', () => ({ getMyThreads: () => mockThreads(), sendMessage: jest.fn(), openDirectThread: jest.fn() }));
+// NOTE: intentional stub — the traveler search has its own suite; here it finds nobody.
+jest.mock('../../services/follows.ts', () => ({ searchUsers: async () => ({ ok: true, data: [] }) }));
+// NOTE: intentional stub — no post is read or shared here.
+jest.mock('../../services/posts.ts', () => ({ capturePostShare: () => ({ check: async () => true, isCurrent: () => true }) }));
+// NOTE: intentional stub — its own suite covers saving a post.
+jest.mock('../PostSaveDestinationPanel.tsx', () => ({ PostSaveDestinationPanel: () => null }));
+jest.mock('../../services/memorySocial.ts', () => ({
+  ...jest.requireActual('../../services/memorySocial.ts'),
+  prepareMemoryShare: async () => ({ ok: true, share: { objectType: 'MEMORY', objectId: 'm', deepLink: '/memory/m', public: false } }),
+}));
+jest.mock('../../services/memoryOwnerRequest.ts', () => ({ ...jest.requireActual('../../services/memoryOwnerRequest.ts'), detailSession: () => ({ isCurrent: () => true }) }));
+// NOTE: the native safe-area provider is unavailable in the test renderer.
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+
+import { DiscoveryShareSheet } from '../DiscoveryShareSheet.tsx';
+import { ShareSheet } from '../ShareSheet.tsx';
+import { ThreadPickerSheet } from '../ThreadPickerSheet.tsx';
+import { MemoryShareSheet } from '../../features/memories/social/MemoryShareSheet.tsx';
+
+const NOTE = 'Some chats could not be loaded.';
+const RETRY = { name: 'Retry loading chats' };
+const chat = (id: string, more = {}) => ({ id, title: `Chat ${id}`, threadType: 'group', otherMembers: [], archivedAt: null, ...more });
+const answer = (threads: unknown[], degraded?: string[]) => ({ ok: true, data: { threads, ...(degraded ? { degraded } : {}) } });
+const MISSING = ['circle_chats'];
+const access = { viewerId: 'me', signal: new AbortController().signal, isCurrent: () => true } as never;
+
+const SHEETS: [string, string, unknown[], () => Promise<unknown>][] = [
+  ['ShareSheet', 'No existing chats yet.', [], async () => {
+    await render(<ShareSheet visible postId="post" onClose={jest.fn()} />);
+    await fireEvent.press(screen.getByText('Send in a chat'));
+  }],
+  ['DiscoveryShareSheet', 'No existing chats yet.', [], () => render(<DiscoveryShareSheet visible onClose={jest.fn()} item={{ sourceId: 's', sourceType: 'place', title: 'Quiet bay', category: 'beach', city: 'Cebu' }} />)],
+  // This one hides archived and booking chats itself, so rows can come and none is left to show.
+  ['ThreadPickerSheet', 'You have no chats yet. Start one from Messages, then share here.', [chat('old', { archivedAt: '2026-01-01' }), chat('job', { threadType: 'rent_buddy_booking' })],
+    () => render(<ThreadPickerSheet visible title="Share" onCancel={jest.fn()} onPick={jest.fn()} />)],
+  ['MemoryShareSheet', 'You have no chats yet.', [], () => render(<MemoryShareSheet memoryId="m" access={access} onClose={jest.fn()} />)],
+];
+
+beforeEach(() => { mockThreads.mockReset(); });
+
+describe.each(SHEETS)('%s', (_name, none, hidden, open) => {
+  it('shows the chats that came, says that some are missing, and a complete answer clears that', async () => {
+    mockThreads.mockResolvedValueOnce(answer([chat('a')], MISSING)).mockResolvedValue(answer([chat('a'), chat('b')]));
+    await open();
+    expect(await screen.findByText('Chat a')).toBeTruthy();
+    expect(screen.getByRole('alert', { name: NOTE })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', RETRY));
+    expect(await screen.findByText('Chat b')).toBeTruthy();
+    expect(screen.queryByText(NOTE)).toBeNull();
+    expect(mockThreads).toHaveBeenCalledTimes(2);
+  });
+
+  it('with no row to show does not say that there are no chats', async () => {
+    mockThreads.mockResolvedValue(answer(hidden, MISSING));
+    await open();
+    expect(await screen.findByText(NOTE)).toBeTruthy();
+    expect(screen.queryByText(none)).toBeNull();
+  });
+
+  it('a failed second try does not turn it into "no chats", and can be repeated', async () => {
+    mockThreads.mockResolvedValueOnce(answer(hidden, MISSING)).mockResolvedValue({ ok: false, data: null });
+    await open();
+    await fireEvent.press(await screen.findByRole('button', RETRY));
+    expect(mockThreads).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(none)).toBeNull();
+    expect(screen.getByText(/could not be loaded/)).toBeTruthy();
+    expect(screen.getByText('Try again')).toBeTruthy();
+  });
+
+  it('a failed second try leaves the chats that came before', async () => {
+    mockThreads.mockResolvedValueOnce(answer([chat('a')], MISSING)).mockResolvedValue({ ok: false, data: null });
+    await open();
+    await fireEvent.press(await screen.findByRole('button', RETRY));
+    expect(await screen.findByText('Chat a')).toBeTruthy();
+    expect(mockThreads).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(NOTE)).toBeTruthy();
+    expect(screen.getByRole('button', RETRY)).toBeTruthy();
+  });
+
+  it('says that there are no chats when the answer is complete', async () => {
+    mockThreads.mockResolvedValue(answer(hidden));
+    await open();
+    expect(await screen.findByText(none)).toBeTruthy();
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+});
+
+describe.each(SHEETS.slice(0, 2))('the search of %s', (_name, _none, _hidden, open) => {
+  afterEach(() => { jest.useRealTimers(); });
+
+  it.each([[MISSING, 'No people found for "zoe". Not all of your chats could be searched.'], [undefined, /^No (people or chats found|results) for "zoe"\.$/]])(
+    'claims nothing about chats it did not get (degraded: %s)', async (degraded, text) => {
+      jest.useFakeTimers();
+      mockThreads.mockResolvedValue(answer([chat('a')], degraded));
+      await open();
+      await fireEvent.changeText(screen.getByPlaceholderText('Search chats or find someone…'), 'zoe');
+      await act(async () => { await jest.advanceTimersByTimeAsync(400); });
+      expect(screen.getByText(text)).toBeTruthy();
+    });
+
+  it('drops the choice of a chat that the second answer no longer lists', async () => {
+    mockThreads.mockResolvedValueOnce(answer([chat('a')], MISSING)).mockResolvedValue(answer([chat('b')]));
+    await open();
+    await fireEvent.press(await screen.findByText('Chat a'));
+    const send = () => screen.getByRole('button', { name: 'Send' });
+    expect(send()).toBeEnabled();
+    await fireEvent.press(screen.getByRole('button', RETRY));
+    await screen.findByText('Chat b');
+    expect(send()).toBeDisabled();
+  });
+});

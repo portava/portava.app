@@ -24,6 +24,7 @@ import { AccessibilityInfo, Alert } from 'react-native';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { expectSeparateAction } from '../../../__fixtures__/accessibilityGroup.ts';
+import { setDiscoveryViewerFromSession } from '../../../services/discoveryViewerScope.ts';
 import { CompassTravelerRow } from '../CompassTravelerRow.tsx';
 import { fetchCompassSettings, fetchCompassTravelerMatches, type CompassTravelerResult } from '../../../services/compass.ts';
 import { followUser } from '../../../services/follows.ts';
@@ -199,6 +200,20 @@ describe('CompassTravelerRow — separate profile, Follow and More options', () 
 
     expect(follow).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it('a report or a block that somebody else answers after signing in sends nothing', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const press = (call: number, text: string) => act(async () => { await (alert.mock.calls[call]![2] as AlertButton[]).find((b) => b.text === text)!.onPress!(); });
+    await mount();
+    await fireEvent.press(button('More options for Ada'));
+    await press(0, 'Report'); await press(0, 'Block');
+    setDiscoveryViewerFromSession('somebody-else');
+    for (const reason of ['Spam', 'Harassment', 'Impersonation', 'Other']) await press(1, reason);
+    await press(2, 'Block'); await press(0, 'Report'); await press(0, 'Block');
+    expect(report).not.toHaveBeenCalled();
+    expect(block).not.toHaveBeenCalled();
+    expect(alert).toHaveBeenCalledTimes(3);
   });
 });
 

@@ -35,7 +35,7 @@ import {
   withinWindow,
 } from "../services/groupChatHistoryBound.js";
 import { excludesStoryViewer } from "./storyHighlightVisibility.js";
-import { resolveStoryRetentionConfig, retentionDatesFor } from "../services/stories/storyRetentionPolicy.js";
+import { resolveStoryRetentionConfig, retentionDatesFor } from "../services/stories/storyRetentionPolicy.js"; import { circleSeatRefusal, withoutBlockedSeats } from "./circleSeat.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -412,8 +412,8 @@ async function decide(
     if (!match) return false;
     try {
       const access = await sc.rpc('telegraph_can_read_forward_media', { p_id: match[1], p_viewer: viewerId, p_path: path });
-      if (access.error || access.data !== true) return false;
-      forwardMediaAllowed = true;
+      if (access.error || access.data !== true) return false; const copy = await sc.from("messages").select("thread_id, sender_id, created_at").eq('id', match[1]).maybeSingle();
+      if (copy.error || (copy.data?.thread_id && await circleSeatRefusal(sc, String(copy.data.thread_id), viewerId))) return false; forwardMediaAllowed = true;
     } catch { return false; }
   }
   // Unpublished composer uploads remain owner-only even if another surface
@@ -735,7 +735,7 @@ async function decide(
         // reads that decide ACCESS — `messages` and `message_thread_members`
         // — and both keep it.
         const boundOn = await historyBoundEnabled(sc);
-        const { data: member, error: memberErr } = await sc
+        const { data: member, error: memberErr } = await withoutBlockedSeats(sc, { threadId: msg.thread_id, userId: viewerId }, sc
           .from("message_thread_members")
           // Conditional, so a build carrying this code never names a column a
           // database without 2400 would reject with 42703.
@@ -743,7 +743,7 @@ async function decide(
           .eq("thread_id", msg.thread_id)
           .eq("user_id", viewerId)
           .is("left_at", null)
-          .maybeSingle();
+          .maybeSingle());
         // Returned directly: an unreadable membership table denies a member's own
         // thread media exactly as it denies a non-member's.
         noteLookupFailure("3c thread membership", memberErr, { bucket, path, threadId: msg.thread_id });

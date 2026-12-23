@@ -8,7 +8,7 @@
  *   • Avatars of everyone who joined via that link
  *   • Revoke button for active links (with confirmation)
  */
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback } from 'react'; import { showAlert } from '../lib/showAlert.ts';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator,
   Image, Modal, Alert, ScrollView,
@@ -238,7 +238,7 @@ export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
                 ),
               );
             } else {
-              Alert.alert('Could not revoke', 'Something went wrong. Please try again.');
+              showAlert('Could not revoke', 'Something went wrong. Please try again.');
             }
           },
         },

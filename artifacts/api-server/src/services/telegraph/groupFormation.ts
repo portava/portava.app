@@ -62,7 +62,7 @@ import { resolveInteractionPermissions } from "../interactionPermissions.js";
 import { getRestrictionState } from "../trust/TrustRestrictionService.js";
 import { restrictionSentence } from "../trust/TrustPrivacyGuard.js";
 import { logger as rootLogger } from "../../lib/logger.js";
-import { buildPortavaObjectBody, shareableFor } from "./shareables.js";
+import { buildPortavaObjectBody, maySendOn, shareableFor } from "./shareables.js";
 import { msgTypeOf } from "./vocabulary.js";
 
 export const DM_GROUP_FORMATION_FLAG = "telegraph_dm_group_formation_enabled";
@@ -252,7 +252,7 @@ export async function formGroupFromDirect(
       if (!shareable) return refuse("invalid_payload", CARRY_FORWARD_REFUSED_MESSAGE, "carry_forward_not_shareable");
       let available = false;
       try {
-        available = (await shareable.getCurrentState(viewerId)).available === true;
+        available = maySendOn(CARRY_FAMILY[item.kind], await shareable.getCurrentState(viewerId));
       } catch {
         return refuse("degraded_unavailable", RETRY_MESSAGE);
       }

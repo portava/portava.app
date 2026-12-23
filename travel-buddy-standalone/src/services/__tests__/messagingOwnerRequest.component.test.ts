@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
 import { supabase } from '../../lib/supabase.ts';
 import { realCryptoPort } from '../../lib/e2ee/realPort.ts';
-import { openDirectThread, sendMessage, getMyMessageSettings, updateMyMessageSettings } from '../messaging.ts';
+import { openDirectThread, postOutboxEntry, sendMessage, getMyMessageSettings, updateMyMessageSettings } from '../messaging.ts';
 import { shareObjectIntoThread, resolveShareProjections } from '../../features/telegraph/sharing/shareApi.ts';
 import { captureMessagingOwnerRequest, initializeMessagingOwnerObserver, disposeMessagingOwnerObserver } from '../messagingOwnerRequest.ts';
 import { currentDiscoveryScope, invalidateDiscoveryCaches, setDiscoveryViewerFromSession, _resetDiscoveryViewerScopeForTests } from '../discoveryViewerScope.ts';
@@ -551,5 +551,24 @@ describe('created-thread negotiation retains one original context', () => {
     expect(await openDirectThread('recipient')).toEqual({ ok: false, data: null, errorKind: 'unauthenticated' });
     expect(wirePaths()).toEqual(paths.slice(0, stage - 1));
     for (const [, init] of fetchMock.mock.calls) expect((init?.headers as Record<string, string>).Authorization).toBe(`Bearer ${token()}`);
+  });
+});
+
+describe('the text a reply quotes', () => {
+  const quoted = { replyToId: 'reply-one', replyToBody: 'The secret of the other one', replyToSenderName: 'Ana' };
+  const wire = () => fetchMock.mock.calls.map(([, init]) => String(init?.body)).join();
+  // useThreadMessages hands its own options on, and those carry what the phone draws above the reply.
+  const options = (isE2ee: boolean) => ({ ...quoted, isE2ee, clientId: 'client-quote' });
+
+  it.each([true, false])('stays on the phone (encrypted chat: %s)', async (isE2ee) => {
+    expect((await sendMessage('thread-one', 'My answer', options(isE2ee))).ok).toBe(true);
+    expect(wire()).toContain('"replyToId":"reply-one"');
+    expect(wire()).not.toMatch(/secret|Ana/);
+  });
+
+  it('also in a message that an older app stored for a later try', async () => {
+    const owner = captureMessagingOwnerRequest()!;
+    await postOutboxEntry({ clientId: 'c', threadId: 'thread-one', payload: { ciphertext: 'sealed', clientId: 'c', ...quoted } } as never, owner);
+    expect(JSON.parse(wire())).toEqual({ ciphertext: 'sealed', clientId: 'c', replyToId: 'reply-one' });
   });
 });

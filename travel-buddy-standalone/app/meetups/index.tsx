@@ -17,10 +17,9 @@ import {
   ArrowLeft, CalendarClock, MapPin, Plus, CalendarX, Inbox,
 } from 'lucide-react-native';
 import { getMyMeetups, type MeetupListItem, type MeetupStatus, type RsvpStatus } from '../../src/services/meetups';
-import { localTodayKey } from '../../src/utils/localDate';
-import { meetupMoment, showMeetupDayTime, usableZone } from '../../src/lib/meetupTime.ts';
-import { todayIn } from '../../src/platform/input-assistance/paste/itineraryTimes.ts';
-import { listMyTrips } from '../../src/services/trips.ts';
+import { showMeetupDayTime } from '../../src/lib/meetupTime.ts';
+import { meetupIsPast, tripsThatDecide } from '../../src/lib/meetupPast.ts';
+import { readTripZones, type TripZones } from '../../src/services/calendar.ts';
 import { MeetupCreationSheet } from '../../src/components/MeetupCreationSheet';
 import { RsvpBar } from '../../src/components/RsvpBar';
 import { useSession } from '../../src/context/SessionContext';
@@ -40,17 +39,6 @@ function formatDate(m: MeetupListItem): string {
     });
   }
   return 'Date TBD';
-}
-
-/** `zone` is the meetup's own, when its trip has one; otherwise the phone's decides. */
-function isUpcoming(m: MeetupListItem, zone: string | null): boolean {
-  if (m.status === 'cancelled') return false;
-  const start = meetupMoment(m.startsAt, zone);
-  if (start) return start >= new Date();
-  // Compare the local approximateDate against the LOCAL today, not UTC — at a
-  // positive offset a meetup dated today was falling into "Past".
-  if (m.approximateDate) return m.approximateDate >= (todayIn(zone, new Date()) ?? localTodayKey());
-  return true; // no date = assume upcoming
 }
 
 const STATUS_BADGE: Record<MeetupStatus, { label: string; bg: string; fg: string }> = {
@@ -174,7 +162,7 @@ function MeetupsScreenInner() {
   const [halves, setHalves] = useState<Halves>({ upcoming: null, past: null });
   const [freshHalf, setFreshHalf] = useState<keyof Halves>('upcoming');
   const [notice, setNotice] = useState('');
-  const [tripZones, setTripZones] = useState<ReadonlyMap<string, string>>(new Map());
+  const [tripZones, setTripZones] = useState<ReadonlyMap<string, TripZones>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
@@ -208,11 +196,14 @@ function MeetupsScreenInner() {
     }
     setLoading(false);
 
-    // The meetups do not carry a time zone; the trips they belong to do. The
-    // list does not wait for it, and without it the phone's zone decides.
-    if (![...(now.upcoming ?? []), ...(now.past ?? [])].some((m) => m.tripId && (m.startsAt || m.approximateDate))) return;
-    const trips = await listMyTrips().catch(() => null);
-    if (trips) setTripZones(new Map(trips.flatMap((trip) => { const zone = usableZone(trip.timezone); return zone ? [[trip.id, zone] as const] : []; })));
+    // The meetups do not carry a time zone; their trips do. The list does not wait
+    // for it, and a trip is asked only while its zone can change the answer.
+    const asked = tripsThatDecide([...(now.upcoming ?? []), ...(now.past ?? [])], Date.now());
+    if (asked.length === 0) return;
+    const answers = await Promise.all(asked.map(async (id) => [id, await readTripZones(id).catch(() => null)] as const));
+    // What could not be read of a trip stays as it was known. A trip that was not read answers without a zone.
+    setTripZones((known) => new Map([...known, ...answers.flatMap(([id, zones]) => (zones?.stages
+      ? [[id, { ...zones, zone: zones.zone ?? known.get(id)?.zone ?? null }] as const] : []))]));
   }, [configured, isAuthed]);
 
   useFocusEffect(useCallback(() => {
@@ -222,9 +213,10 @@ function MeetupsScreenInner() {
   }, [load]));
 
   const meetups  = mergeHalves(halves, freshHalf);
-  const comes    = (m: MeetupListItem) => isUpcoming(m, (m.tripId && tripZones.get(m.tripId)) || null);
-  const upcoming = meetups.filter(comes);
-  const past     = meetups.filter((m) => !comes(m));
+  const at       = Date.now();
+  const isPast   = (m: MeetupListItem) => meetupIsPast(m, m.tripId ? tripZones.get(m.tripId) : null, at);
+  const upcoming = meetups.filter((m) => !isPast(m));
+  const past     = meetups.filter(isPast);
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>

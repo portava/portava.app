@@ -562,8 +562,8 @@ describe("3b. the inline doors' own reads for the restriction gate fail CLOSED (
       assert.equal(got.out.message, RESTRICTION_UNKNOWN_MESSAGE, got.out.raw);
     });
     it(`${door.name}: the thread-type read fails under a messaging restriction — 503, never the restriction sentence`, async () => {
-      // The door's own is_e2ee read is the first message_threads operation.
-      const c = use("messaging", {}, { errors: { message_threads: { message: "threads: timeout", ops: ["select"], afterOps: 1 } } });
+      // The first two message_threads operations: whose circle a chat is (lib/circleSeat.ts), and the door's own is_e2ee read.
+      const c = use("messaging", {}, { errors: { message_threads: { message: "threads: timeout", ops: ["select"], afterOps: 2 } } });
       const got = await attempt(door, c, DM_NEW);
       assertRefused(door.name, got, "retryable");
       assert.equal(got.out.message, RESTRICTION_UNKNOWN_MESSAGE, got.out.raw);
@@ -936,6 +936,147 @@ describe("6. POST /highlights/:id/reply runs the six gates on the DM it resolves
     const r = await reply();
     assert.ok(r.status === 403 || r.status === 404, r.raw);
     assert.equal(c._store.messages!.filter((m) => m.thread_id === DM_D && m.sender_id === A).length, 0);
+  });
+
+  /* ── A reply whose answer was lost, sent again under the same id ─────────── */
+  const KEY = "s_1766500000000_h1ghl1ght";
+  const again = (message = "Where is this?", clientId: unknown = KEY) => post(`/highlights/${HIGHLIGHT}/reply`, A, { message, clientId });
+  const contexts = (c: FakeClient) => c._store.messages!.filter((m) => m.sender_id === A && m.msg_type === "highlight_reply");
+  /** The partial unique index of migration 2810 (thread, sender, key): it decides between two requests at once. */
+  function withKeyIndex(c: FakeClient): FakeClient {
+    const from = c.from.bind(c);
+    (c as any).from = (table: string) => {
+      const query = from(table);
+      if (table !== "messages") return query;
+      const insert = query.insert.bind(query);
+      query.insert = (row: any) => {
+        const write = insert(row);
+        const settle = write.then.bind(write);
+        // Asked when the row is written, not when the call is built: that is what an index does.
+        write.then = (done: any, failed: any) => {
+          const taken = row.idempotency_key != null && c._store.messages!.some((m) => m.thread_id === row.thread_id && m.sender_id === row.sender_id && m.idempotency_key === row.idempotency_key);
+          return taken ? Promise.resolve({ data: null, error: { code: "23505", message: 'duplicate key value violates unique constraint "messages_idempotency_uniq"' } }).then(done, failed) : settle(done, failed);
+        };
+        return write;
+      };
+      return query;
+    };
+    return c;
+  }
+
+  it("6.10 the same reply again is answered with the same chat, and nothing is written twice", async () => {
+    const c = withKeyIndex(use("none", base));
+    const first = await again();
+    assert.equal(first.status, 200, first.raw);
+    const second = await again();
+    assert.equal(second.status, 200, second.raw);
+    assert.deepEqual(second.body, { threadId: first.body.threadId, idempotentReplay: true });
+    assert.equal(repliesFromA(c).length, 1);
+    assert.equal(contexts(c).length, 1);
+    assert.equal(c._store.highlight_replies!.length, 1);
+  });
+
+  it("6.11 a first request that ended between its two messages is completed, not repeated", async () => {
+    const c = withKeyIndex(use("none", withDm()));
+    await again();
+    c._store.messages!.splice(c._store.messages!.findIndex((m) => m.sender_id === A && m.msg_type === "text" && m.thread_id === DM_D), 1);
+    const r = await again();
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(repliesFromA(c).length, 1);
+    assert.equal(contexts(c).length, 1);
+  });
+
+  it("6.12 two requests at once make one reply", async () => {
+    const c = withKeyIndex(use("none", withDm()));
+    const both = await Promise.all([again(), again()]);
+    assert.deepEqual(both.map((r) => [r.status, r.body.threadId]), [[200, DM_D], [200, DM_D]]);
+    assert.equal(repliesFromA(c).length, 1);
+    assert.equal(contexts(c).length, 1);
+  });
+
+  it("6.12b the request that loses at the index is answered with the winner's reply", async () => {
+    const c = withKeyIndex(use("none", withDm()));
+    let hidden = 0;
+    const from = c.from.bind(c);
+    (c as any).from = (table: string) => {
+      const query = from(table);
+      if (table !== "messages") return query;
+      const eq = query.eq.bind(query);
+      // The lookup of the second request runs before the first one has written.
+      query.eq = (column: string, value: unknown) => { const next = eq(column, value); if (column === "idempotency_key" && ++hidden === 2) return eq("id", "not-yet"); return next; };
+      return query;
+    };
+    await again();
+    const r = await again();
+    assert.equal(r.status, 200, r.raw);
+    assert.deepEqual(r.body, { threadId: DM_D, idempotentReplay: true });
+    assert.equal(hidden, 3, "fixture check: the lookup ran again after the index refused");
+    assert.equal(repliesFromA(c).length, 1);
+    assert.equal(contexts(c).length, 1);
+  });
+
+  it("6.13 a reply that was unsent since is not written again, and the answer says so", async () => {
+    const c = withKeyIndex(use("none", withDm()));
+    await again();
+    Object.assign(repliesFromA(c)[0]!, { deleted_at: "2026-12-23T00:00:00.000Z", body: null });
+    const r = await again();
+    assert.equal(r.status, 200, r.raw);
+    assert.deepEqual(r.body, { threadId: DM_D, idempotentReplay: true, deleted: true });
+    assert.equal(repliesFromA(c).length, 0);
+  });
+
+  it("6.14 an id that was used for another text is refused, and nothing is written", async () => {
+    const c = withKeyIndex(use("none", withDm()));
+    await again();
+    const r = await again("Another question");
+    assert.equal(r.status, 409, r.raw);
+    assert.equal(c._store.messages!.filter((m) => m.thread_id === DM_D && m.sender_id === A).length, 2);
+  });
+
+  it("6.15 when it cannot be read whether the reply is there, none is written and no empty chat is left", async () => {
+    const c = use("none", base, { errors: { messages: { message: "messages: timeout", ops: ["select"] } } });
+    const r = await again();
+    assert.equal(r.status, 503, r.raw);
+    assert.equal(c._store.messages!.filter((m) => m.sender_id === A).length, 0);
+    assert.equal(dmsWithD(c).length, 0);
+  });
+
+  it("6.16 without the column (2810 not applied) the reply still goes out, without a key", async () => {
+    const c = use("none", withDm(), { errors: { messages: { code: "42703", message: "column messages.idempotency_key does not exist", ops: ["select"] } } });
+    const r = await again();
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(repliesFromA(c).length, 1);
+    assert.ok(c._store.messages!.every((m) => !("idempotency_key" in m)));
+  });
+
+  it("6.17 CONTROL: an older app sends no id, or an unusable one, and every reply is its own", async () => {
+    const c = withKeyIndex(use("none", withDm()));
+    for (const clientId of [undefined, undefined, "short"]) assert.equal((await again("Where is this?", clientId === undefined ? null : clientId)).status, 200);
+    assert.equal(repliesFromA(c).length, 3);
+    assert.equal(contexts(c).length, 3);
+  });
+
+  /* ── The owner's message setting and a chat that is older than it ────────── */
+  const friendsOnly = { user_message_settings: [{ user_id: D, message_privacy: "friends", allow_message_requests: true }] };
+
+  it("6.18 the owner's message setting does not close a chat the two already have", async () => {
+    const c = use("none", { ...withDm(), ...friendsOnly });
+    const r = await reply();
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.body.threadId, DM_D);
+    assert.equal(repliesFromA(c).length, 1);
+  });
+
+  it("6.19 CONTROL: it still refuses a new chat, a chat the owner has left, and a restricted sender", async () => {
+    const left = withDm();
+    left.message_thread_members.find((m) => m.thread_id === DM_D && m.user_id === D)!.left_at = "2026-09-01T00:00:00.000Z";
+    for (const [world, tables] of [["none", base], ["none", left], ["messaging", withDm()]] as const) {
+      const c = use(world, { ...tables, ...friendsOnly });
+      const r = await reply();
+      assert.equal(r.status, 403, r.raw);
+      assert.match(r.body.message, /message request before replying/);
+      assert.equal(repliesFromA(c).length, 0);
+    }
   });
 });
 

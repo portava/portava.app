@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { requireUser, sendError, isAcceptedTripMember } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { isBlockedBetween } from '../lib/blockGuard.js';
-import { asyncHandler } from '../lib/asyncHandler.js';
+import { asyncHandler } from '../lib/asyncHandler.js'; import { withoutBlockedMembers } from '../lib/circleMembers.js'; import { EventAccessUnavailableError } from '../lib/eventViewAccess.js';
 import { createAuthorizedTranslationService } from '../services/platformTranslation.js';
 import { languageDisplayName, TRANSLATION_ENABLED } from '../lib/translation.js';
 import { decidePostReadable } from '../lib/postVisibility.js';
@@ -197,13 +197,13 @@ async function authorizeEvent(
     if (!e.circle_id) return null;
     // Circle membership: owner (circle_id === userId) or explicit member row.
     if (e.circle_id === viewerId) return e;
-    const { data: mem } = await sc
+    const { data: mem, error: memErr } = await withoutBlockedMembers<any>(sc, { ownerId: e.circle_id, memberId: viewerId }, sc
       .from('circle_memberships')
       .select('other_id')
       .eq('user_id', e.circle_id)
       .eq('other_id', viewerId)
-      .maybeSingle();
-    return mem ? e : null;
+      .maybeSingle());
+    if (memErr) throw new EventAccessUnavailableError('circle_memberships', memErr); return mem ? e : null;
   }
 
   if (visibility === 'trip') {

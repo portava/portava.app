@@ -6,7 +6,7 @@
  * independently: one band's outage does not take the other three with it.
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { freshToken } from '../../../services/apiToken.ts'; import { meetupWallDate } from '../../../lib/meetupTime.ts';
+import { freshToken } from '../../../services/apiToken.ts'; import { meetupMoment, meetupWallTime, meetupZone } from '../../../lib/meetupTime.ts'; import { meetupIsPast, tripsThatDecide } from '../../../lib/meetupPast.ts'; import { readTripZones, type TripZones } from '../../../services/calendar.ts'; import type { MeetupListItem } from '../../../services/meetups.ts';
 
 export interface InboxBandsData {
   /** The person's own quick status; null when the read failed. */
@@ -15,8 +15,8 @@ export interface InboxBandsData {
   nearby: { enabled: boolean; count: number; availableNow: number } | null;
   /** Open §8 coordination sessions across the person's conversations; null when the read failed. */
   now: Array<{ sessionId: string; threadId: string; title: string; state: string | null }> | null;
-  /** Upcoming plans, soonest first; null when the read failed. */
-  upcoming: Array<{ id: string; title: string; startsAt: string | null; chatThreadId: string | null }> | null;
+  /** Upcoming plans, soonest first; null when the read failed. `startsAt` is the moment, null while the zone of its trip is not known; `chosen` is the day and hour its people chose. */
+  upcoming: Array<{ id: string; title: string; startsAt: string | null; chosen?: string; chatThreadId: string | null }> | null;
 }
 
 function apiBase(): string {
@@ -88,24 +88,24 @@ export function openSessions(raw: unknown, nowMs: number = Date.now()): InboxBan
   return out;
 }
 
-export function upcomingPlans(raw: unknown, nowMs: number): InboxBandsData['upcoming'] {
+export function upcomingPlans(raw: unknown, nowMs: number, trips: PlanZones = new Map()): InboxBandsData['upcoming'] {
   const body = rec(raw);
   if (!body || !Array.isArray(body.meetups)) return null;
-  const out: NonNullable<InboxBandsData['upcoming']> = [];
+  const out: Array<NonNullable<InboxBandsData['upcoming']>[number] & { at: number }> = [];
   for (const item of body.meetups) {
     const m = rec(item);
     const id = str(m?.id);
-    const startsAt = meetupWallDate(str(m?.startsAt))?.toISOString(); // the moment, in this phone's zone
+    const row = planRow(m); const chosen = meetupWallTime(row.startsAt); const trip = row.tripId ? trips.get(row.tripId) : null;
     // A plan the viewer DECLINED (or cancelled) is not their upcoming plan: /me/meetups
     // returns every invitation with `myRsvp` (verifier F5).
-    if (!m || !id || !startsAt || m.status === 'cancelled' || m.myRsvp === 'declined' || m.myRsvp === 'cancelled' || !(Date.parse(startsAt) > nowMs)) continue;
-    out.push({ id, title: str(m.title) ?? 'Plan', startsAt, chatThreadId: str(m.chatThreadId) });
+    if (!m || !id || !chosen || m.myRsvp === 'declined' || m.myRsvp === 'cancelled' || meetupIsPast(row, trip, nowMs + 1)) continue; // + 1: at its own hour it has started
+    const zone = trip?.stages ? meetupZone(chosen, trip.zone, trip.stages) : null; const at = meetupMoment(chosen, zone)!; out.push({ id, title: str(m.title) ?? 'Plan', startsAt: row.tripId && !zone ? null : at.toISOString(), chosen, chatThreadId: str(m.chatThreadId), at: at.getTime() });
   }
-  return out.sort((a, b) => Date.parse(a.startsAt!) - Date.parse(b.startsAt!));
+  return out.sort((a, b) => a.at - b.at).map(({ at: _at, ...plan }) => plan);
 }
 
 export async function fetchInboxBands(nowMs: number = Date.now()): Promise<InboxBandsData> {
-  return deriveInboxBands(await fetchInboxBandsRaw(), nowMs);
+  const raw = await fetchInboxBandsRaw(); return deriveInboxBands(raw, nowMs, await fetchPlanZones(raw, nowMs));
 }
 
 /**
@@ -133,13 +133,13 @@ export async function fetchInboxBandsRaw(): Promise<InboxBandsRaw> {
 }
 
 /** The bands as they stand at `nowMs`. Pure: the same answers and a later clock is a later reading. */
-export function deriveInboxBands(raw: InboxBandsRaw, nowMs: number): InboxBandsData {
+export function deriveInboxBands(raw: InboxBandsRaw, nowMs: number, trips?: PlanZones): InboxBandsData {
   const st = rec(raw.status);
   return {
     status: st && 'status' in st ? { status: str(st.status), expiresAt: str(st.expiresAt) } : null,
     nearby: summariseNearby(raw.nearby),
     now: openSessions(raw.sessions, nowMs),
-    upcoming: upcomingPlans(raw.meetups, nowMs),
+    upcoming: upcomingPlans(raw.meetups, nowMs, trips),
   };
 }
 
@@ -149,3 +149,25 @@ export function deriveInboxBands(raw: InboxBandsRaw, nowMs: number): InboxBandsD
  * that began after the tab mounted reach it. Four requests per interval.
  */
 export const INBOX_BANDS_REFRESH_MS = 10 * 60_000;
+
+/** What is known of the zones of the plans' trips. */
+export type PlanZones = ReadonlyMap<string, TripZones>;
+
+/** The fields of a plan that say when it is, from an answer that is not trusted. */
+function planRow(m: Json | null): Pick<MeetupListItem, 'status' | 'tripId' | 'startsAt' | 'approximateDate'> {
+  return { status: (str(m?.status) ?? 'active') as MeetupListItem['status'], tripId: str(m?.tripId), startsAt: str(m?.startsAt), approximateDate: str(m?.approximateDate) };
+}
+
+/**
+ * The zones of the trips that decide right now whether a plan has started, by
+ * the rule of the meetups page (lib/meetupPast.ts): a plan does not carry a zone,
+ * its trip does. Mostly none, so mostly no request. Without the answer a plan
+ * stays until its hour has gone by everywhere.
+ */
+export async function fetchPlanZones(raw: InboxBandsRaw, nowMs: number): Promise<PlanZones> {
+  const meetups = rec(raw.meetups)?.meetups;
+  if (!Array.isArray(meetups)) return new Map();
+  const asked = tripsThatDecide(meetups.map((m) => planRow(rec(m))), nowMs);
+  const answers = await Promise.all(asked.map(async (id) => [id, await readTripZones(id).catch(() => null)] as const));
+  return new Map(answers.flatMap(([id, zones]) => (zones?.stages ? [[id, zones] as const] : [])));
+}

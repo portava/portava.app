@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState } from 'react'; import { showAlert } from '../../lib/showAlert.ts';
 import { View, Text, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 import { MapPin, Users, LogOut, Shield, AlertTriangle } from 'lucide-react-native';
 import { captureMessagingLogin, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { forThisAccount } from '../../services/forThisAccount.ts';
+import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
 import { postCheckIn, postNeedHelp } from '../../services/circle.ts';
 import { color, type as t } from '../../theme/tokens.ts'; import { needHelpFailureCopy, NEED_HELP_SENT_BODY, NEED_HELP_SENT_TITLE } from './needHelpCopy.ts';
 
@@ -77,6 +79,7 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
       showNeedHelpFailure(null, { reason: 'login_changed' });
       return;
     }
+    const account = currentAccountKey();
     alertPending.current = true;
     setAlerting(true);
     try {
@@ -84,12 +87,12 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
       // the dialog bound to the original login across independent attempts.
       let valid = true;
       const res = await postNeedHelp(contextType, contextId, undefined, {
-        ...login, isCurrent: () => valid && login.isCurrent(), invalidate: () => { valid = false; },
+        ...login, isCurrent: () => valid && login.isCurrent() && currentAccountKey() === account, invalidate: () => { valid = false; },
       });
-      if (!login.isCurrent()) return;
+      if (!login.isCurrent() || currentAccountKey() !== account) return;
       if (res.ok) {
         onHostAlerted?.();
-        Alert.alert(
+        showAlert(
           NEED_HELP_SENT_TITLE,
           NEED_HELP_SENT_BODY,
         );
@@ -99,7 +102,7 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
       }
     } catch {
       // No answer at all: the alert may or may not have been stored. "Alert status unknown".
-      if (login.isCurrent()) showNeedHelpFailure(login, { reason: 'no_answer' });
+      if (login.isCurrent() && currentAccountKey() === account) showNeedHelpFailure(login, { reason: 'no_answer' });
     } finally {
       alertPending.current = false;
       setAlerting(false);
@@ -114,10 +117,10 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
       if (res.ok) {
         onCheckInComplete(type);
       } else {
-        Alert.alert('Could not check in', res.error === 'forbidden' ? 'You are not a member of this context.' : 'Please try again.');
+        showAlert('Could not check in', res.error === 'forbidden' ? 'You are not a member of this context.' : 'Please try again.');
       }
     } catch {
-      Alert.alert('Could not check in', 'Network error. Please try again.');
+      showAlert('Could not check in', 'Network error. Please try again.');
     } finally {
       setLoading(null);
     }
@@ -130,7 +133,7 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
         'Set up a check-in timer and choose in-app contacts to alert if you miss it. Opening Safe Return sends no immediate alert.',
         [
           { text: 'Cancel', style: 'cancel' },
-          { text: 'Open Safe Return', onPress: onNeedHelp, style: 'destructive' },
+          { text: 'Open Safe Return', onPress: forThisAccount(onNeedHelp), style: 'destructive' },
         ],
       );
       return;
@@ -146,8 +149,8 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
       `Alert the host of this ${contextType} that you need help (your location is not shared), or set up a Safe Return timer for a later check-in.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Alert the host', onPress: () => { void alertHost(login); }, style: 'destructive' },
-        { text: 'Open Safe Return', onPress: onNeedHelp },
+        { text: 'Alert the host', onPress: forThisAccount(() => alertHost(login)), style: 'destructive' },
+        { text: 'Open Safe Return', onPress: forThisAccount(onNeedHelp) },
       ],
     );
   }
@@ -156,8 +159,8 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
   function showNeedHelpFailure(login: MessagingOwnerRequest | null, failure: { reason?: string | null; status?: number }) {
     const copy = needHelpFailureCopy(failure, contextType);
     Alert.alert(copy.title, copy.body, [
-      ...(login && copy.retry ? [{ text: 'Try Again', onPress: () => { void alertHost(login); } }] : []),
-      { text: 'Open Safe Return', onPress: onNeedHelp },
+      ...(login && copy.retry ? [{ text: 'Try Again', onPress: forThisAccount(() => alertHost(login)) }] : []),
+      { text: 'Open Safe Return', onPress: forThisAccount(onNeedHelp) },
       { text: 'Close', style: 'cancel' as const },
     ]);
   }

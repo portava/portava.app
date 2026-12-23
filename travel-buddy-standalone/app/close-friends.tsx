@@ -8,7 +8,7 @@ import {
   StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { forThisAccount } from '../src/services/forThisAccount.ts';
 import { ArrowLeft, Heart, Search, X } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../src/theme/tokens';
 import {
@@ -72,7 +72,7 @@ export default function CloseFriendsScreen() {
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Remove', style: 'destructive', onPress: async () => {
+          text: 'Remove', style: 'destructive', onPress: forThisAccount(async () => {
             // The row leaves only when the server removed them: a failed remove
             // that looked done would leave them seeing Close Friends stories.
             const res = await removeCloseFriend(userId);
@@ -81,7 +81,7 @@ export default function CloseFriendsScreen() {
               return;
             }
             setFriends((f) => f.filter((x) => x.userId !== userId));
-          },
+          }),
         },
       ],
     );

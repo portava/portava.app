@@ -38,8 +38,8 @@ import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegr
 import { publishToThread } from "../lib/telegraphEvents.js"; import { notifyNewMessage } from "../services/telegraph/messageNotifications.js"; // census-telegraph T256 (wave 5 safety lane)
 import { logger as rootLogger } from "../lib/logger.js";
 import { historyBoundEnabled, visibleFromOf, withinWindow } from "../services/groupChatHistoryBound.js";
-import { parsePortavaObjectRow, shareableFor } from "../services/telegraph/shareables.js";
-import type { TelegraphObjectType } from "../services/telegraph/vocabulary.js";
+import { maySendOn, parsePortavaObjectRow, shareableFor } from "../services/telegraph/shareables.js";
+import type { TelegraphObjectType } from "../services/telegraph/vocabulary.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js";
 import {
   CONTENT_CAPABILITIES,
   decideForward,
@@ -86,11 +86,11 @@ async function canSeeMessage(
   const members = boundOn
     ? sc.from("message_thread_members").select("user_id, left_at, visible_from_at")
     : sc.from("message_thread_members").select("user_id, left_at, trip_return_from_at");
-  const { data, error } = await members
+  const { data, error } = await withoutBlockedSeats(sc, { threadId: source.thread_id, userId }, members
     .eq("thread_id", source.thread_id)
     .eq("user_id", userId)
     .is("left_at", null)
-    .maybeSingle();
+    .maybeSingle());
   if (error) return null;
   if (!data) return false;
   return withinWindow(source.created_at, visibleFromOf(data as any, boundOn), {
@@ -180,7 +180,7 @@ router.post(
         log: req.log,
         conversationId: threadId,
       });
-      objectAvailableToForwarder = shareable ? (await shareable.getCurrentState(user.id)).available : false;
+      objectAvailableToForwarder = shareable ? maySendOn(ref.objectType, await shareable.getCurrentState(user.id)) : false;
     }
 
     const decision = decideForward({

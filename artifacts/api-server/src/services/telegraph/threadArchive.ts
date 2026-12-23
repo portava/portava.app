@@ -31,7 +31,7 @@
  * returned. An unreadable membership is `unreadable` (a retryable 503 at the
  * route), never "not a member" and never a write.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
 
 export type UnarchiveOutcome =
   | { kind: "unarchived"; changed: boolean }
@@ -44,13 +44,13 @@ export async function unarchiveOwnMembership(
   threadId: string,
   userId: string,
 ): Promise<UnarchiveOutcome> {
-  const { data: own, error: readErr } = await sc
+  const { data: own, error: readErr } = await withoutBlockedSeats(sc, { threadId, userId }, sc
     .from("message_thread_members")
     .select("user_id, archived_at")
     .eq("thread_id", threadId)
     .eq("user_id", userId)
     .is("left_at", null)
-    .maybeSingle();
+    .maybeSingle());
   if (readErr) return { kind: "unreadable", error: readErr };
   if (!own) return { kind: "not_member" };
   if ((own as { archived_at?: unknown }).archived_at == null) return { kind: "unarchived", changed: false };

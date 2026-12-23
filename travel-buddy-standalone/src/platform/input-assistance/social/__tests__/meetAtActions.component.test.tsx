@@ -19,6 +19,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react-nativ
 import { MeetAtActionBar } from '../MeetAtActionBar.tsx';
 import type { DeviceLocator } from '../deviceLocator.ts';
 import type { TelegraphLocationDraft } from '../telegraphMeetAt.ts';
+import { draftMayLeavePhone, toProjectionState, type ConversationProjectionState } from '../../../../features/telegraph/conversation/conversationProjection.ts';
 import { TypedComposePrompt, type TypedComposeKind } from '../../../../features/telegraph/composer/TypedComposePrompt.tsx';
 
 // NOTE: exhaustive — the real token helper reaches the Supabase client.
@@ -61,7 +62,9 @@ const locator = (over: Partial<DeviceLocator> = {}): DeviceLocator => ({
 });
 
 /** The composer wiring from app/messages/[id].tsx, verbatim in shape. */
-function Composer({ initial, loc = locator(), sent }: { initial: string; loc?: DeviceLocator; sent: jest.Mock }) {
+const chat = (isE2ee: boolean | null): ConversationProjectionState => toProjectionState({ conversationId: 'c', conversationType: 'direct', capabilities: { canSendMessage: true }, reasons: {}, degraded: false, conversation: { memberCount: 2, isE2ee, degraded: false } });
+
+function Composer({ initial, loc = locator(), sent, projection = chat(false) }: { initial: string; loc?: DeviceLocator; sent: jest.Mock; projection?: ConversationProjectionState }) {
   const [input, setInput] = useState(initial);
   const [typedCompose, setTypedCompose] = useState<TypedComposeKind | null>(null);
   const [locationDraft, setLocationDraft] = useState<TelegraphLocationDraft | null>(null);
@@ -74,7 +77,7 @@ function Composer({ initial, loc = locator(), sent }: { initial: string; loc?: D
         onCancel={() => { setTypedCompose(null); setLocationDraft(null); }}
         onSubmit={(kind, payload) => { setTypedCompose(null); setLocationDraft(null); sent(kind, payload); }}
       />
-      <MeetAtActionBar draft={input} locator={loc} onPick={(d) => { setLocationDraft(d); setTypedCompose('LOCATION'); }} />
+      <MeetAtActionBar draft={input} allowed={draftMayLeavePhone(projection)} locator={loc} onPick={(d) => { setLocationDraft(d); setTypedCompose('LOCATION'); }} />
     </>
   );
 }
@@ -113,6 +116,29 @@ test('"meet at Dragon Bridge": only the fragment leaves the phone; tap opens the
 
   await fireEvent.press(screen.getByTestId('telegraph-typed-compose-send'));
   expect(sent).toHaveBeenCalledWith('LOCATION', { label: 'Dragon Bridge', precision: 'area', placeId: 'place-dragon' });
+});
+
+for (const [name, projection] of [
+  ['an encrypted chat', chat(true)],
+  ['a chat whose encryption the server could not read', chat(null)],
+  ['a chat that is still loading', { status: 'loading' }],
+  ['a chat the server did not answer about', { status: 'unavailable' }],
+] as Array<[string, ConversationProjectionState]>) {
+  test(`${name}: the phrase stays on the phone`, async () => {
+    await render(<Composer initial="meet at Dragon Bridge" sent={jest.fn()} projection={projection} />);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(bodies).toHaveLength(0);
+    expect(screen.queryByTestId('meet-at-bar')).toBeNull();
+  });
+}
+
+test('the bar asks once the chat is known not to be encrypted, and drops its answer when that ends', async () => {
+  const view = await render(<Composer initial="meet at Dragon Bridge" sent={jest.fn()} projection={{ status: 'loading' }} />);
+  await view.rerender(<Composer initial="meet at Dragon Bridge" sent={jest.fn()} projection={chat(false)} />);
+  await waitFor(() => expect(screen.getByTestId('meet-at-telegraph-action:meeting_point:0')).toBeTruthy());
+  await view.rerender(<Composer initial="meet at Dragon Bridge" sent={jest.fn()} projection={{ status: 'loading' }} />);
+  await waitFor(() => expect(screen.queryByTestId('meet-at-bar')).toBeNull());
+  expect(bodies).toHaveLength(1);
 });
 
 test('Telegraph §4.3: even a candidate that SUGGESTS "exact" opens the sheet on Approximate area', async () => {
@@ -179,7 +205,9 @@ test('current Place: the DEVICE decides eligibility, and a place it cannot name 
 
 test('the Telegraph screen mounts the bar with this exact wiring (source fence)', () => {
   const src = readFileSync(join(__dirname, '../../../../../app/messages/[id].tsx'), 'utf8');
-  expect(src).toMatch(/<MeetAtActionBar draft=\{input\} onPick=\{\(d\) => \{ setLocationDraft\(d\); setTypedCompose\('LOCATION'\); \}\} onShareObject=\{id \? \(o, label\) => confirmShareObject\(id, o, label, eventShares\) : undefined\} \/>/); // census G303
+  expect(src).toMatch(/<MeetAtActionBar draft=\{input\} allowed=\{draftMayLeavePhone\(conversationProjection\)\} onPick=\{\(d\) => \{ setLocationDraft\(d\); setTypedCompose\('LOCATION'\); \}\} onShareObject=\{id \? \(o, label\) => confirmShareObject\(id, o, label, eventShares\) : undefined\} \/>/); // census G303
   expect(src).toMatch(/const \[eventShares\] = useState\(newShareAttempts\);/); // CB122: one set of tries for as long as the chat is open
+  expect(src.match(/<MentionInput\b/g)).toHaveLength(1);
+  expect(src).toMatch(/surface="message" mayAskServer=\{draftMayLeavePhone\(conversationProjection\)\}/); // the @ and # suggestions follow the same rule
   expect(src).toMatch(/kind=\{typedCompose\} initialLocation=\{locationDraft\}/);
 });

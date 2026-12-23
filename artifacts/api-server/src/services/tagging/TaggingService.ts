@@ -21,7 +21,7 @@ import {
   MAX_TAGS_PER_HOUR,
   checkHourlyTagLimit,
 } from './tagPolicy.js';
-import { readBlockExclusions, isExcluded } from '../../lib/exclusionSet.js';
+import { readBlockExclusions, isExcluded } from '../../lib/exclusionSet.js'; import { withoutBlockedSeats } from '../../lib/circleSeat.js';
 
 // ─── Regex ────────────────────────────────────────────────────────────────────
 
@@ -230,10 +230,10 @@ async function processMentions(
         .eq('id', sourceId)
         .maybeSingle();
       if (msgRow) {
-        const { data: memberRows } = await db
+        const { data: memberRows } = await withoutBlockedSeats(db, { threadId: (msgRow as any).thread_id }, db
           .from('message_thread_members')
           .select('user_id')
-          .eq('thread_id', (msgRow as any).thread_id);
+          .eq('thread_id', (msgRow as any).thread_id));
         allowedUserIds = new Set((memberRows ?? []).map((r: any) => r.user_id as string));
       }
     } catch {

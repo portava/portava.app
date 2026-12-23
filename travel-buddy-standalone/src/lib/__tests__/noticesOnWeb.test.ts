@@ -1,0 +1,72 @@
+/**
+ * Alert.alert is an empty function in react-native-web, so a notice given with it
+ * was never seen in a browser: a trip that was not saved, a chat that did not
+ * open, a check-in that failed. In these files every notice (an alert without
+ * buttons of its own) goes through showAlert, which the browser does show.
+ * Questions (with buttons) are not covered here.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { it } from 'node:test';
+import ts from 'typescript';
+
+const FILES = [
+  'app/(tabs)/trips.tsx',
+  'app/circle-context-settings.tsx',
+  'app/circle-presence.tsx',
+  'app/circle.tsx',
+  'app/trip/[id].tsx',
+  'app/trip/edit.tsx',
+  'app/trip/new.tsx',
+  'app/invite/[token].tsx',
+  'src/components/DiscoveryCardMessage.tsx',
+  'src/components/MessageMediaBubble.tsx',
+  'src/components/TelegraphInboxScreen.tsx',
+  'src/components/TripAvailabilitySection.tsx',
+  'src/components/TripInviteLinksSheet.tsx',
+  'src/components/TripPage.tsx',
+  'src/components/circle/CheckInActions.tsx',
+  'src/components/circle/CircleMemberRow.tsx',
+  'src/components/circle/MeetingPointCard.tsx',
+  'src/components/circle/MyCircleMembersPanel.tsx',
+  'src/components/itinerary/GeofenceSettingsSheet.tsx',
+  'src/components/itinerary/HostAttendanceDashboard.tsx',
+  'src/components/itinerary/PlanCheckInView.tsx',
+  'src/components/trip/NeighborhoodMatchSheet.tsx',
+  'src/features/memories/TripMemorySection.tsx',
+  'src/features/telegraph/outbox/refusedCard.ts',
+  'src/features/telegraph/requests/CancelRequestButton.tsx',
+  'src/features/telegraph/savedMessages/SavedMessagesScreen.tsx',
+  'src/features/telegraph/sharedContext/ConversationContext.tsx',
+  'src/features/telegraph/sharing/tellNotSent.ts',
+  'src/features/trips/planning/TripPlanSettingsSheet.tsx',
+  'src/hooks/useGroupChat.ts',
+  'src/components/ShareSheet.tsx',
+  'src/components/DiscoveryShareSheet.tsx',
+  'src/features/memories/social/MemoryShareSheet.tsx',
+  'src/components/MeetupCreationSheet.tsx',
+  'src/platform/input-assistance/social/confirmShareObject.ts',
+];
+
+function silentNotices(name: string, source: string): string[] {
+  const file = ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true, name.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && node.expression.getText(file) === 'Alert.alert' && node.arguments.length < 3) {
+      found.push(`${name}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${node.arguments[0]?.getText(file)}`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
+
+it('CONTROL: a notice is found, a question is not', () => {
+  assert.equal(silentNotices('a.tsx', "Alert.alert('Error', why);").length, 1);
+  assert.deepEqual(silentNotices('a.tsx', "Alert.alert('Sure?', why, [{ text: 'Yes' }]); showAlert('Error', why);"), []);
+});
+
+for (const name of FILES) {
+  it(name, () => { assert.deepEqual(silentNotices(name, readFileSync(join(import.meta.dirname, '../../..', name), 'utf8')), []); });
+}

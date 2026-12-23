@@ -50,7 +50,7 @@ import { negotiateStoredMessageRows } from './telegraph/platformReadDecorations.
 import { applyHistoryWindow, historyBoundEnabled, membershipSelect, visibleFromOf, withinWindow } from "./groupChatHistoryBound.js";
 // §21's unsent exclusion, which needs migration 2810's column and must not name
 // it on a database that has not run it.
-import { applyLifecycleExclusion, messageKernelEnabled } from "./telegraphMessageKernel.js";
+import { applyLifecycleExclusion, messageKernelEnabled } from "./telegraphMessageKernel.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js";
 import {
   TELEGRAPH_SEARCH_BUCKETS,
   STRUCTURED_SUBTYPES,
@@ -95,7 +95,7 @@ interface AuthorizedScope {
   unbounded: string[];
   bounded: Array<{ threadId: string; visibleFrom: string }>;
   degraded: boolean;
-  truncated: boolean;
+  truncated: boolean; /** Some conversations could not be checked and are not searched. */ incomplete?: boolean;
 }
 
 /**
@@ -119,7 +119,7 @@ export async function authorizedConversationScope(
     .is("left_at", null);
   if (conversationId) q = q.eq("thread_id", conversationId);
 
-  const { data, error } = await q;
+  const { data, error, leftOut } = await withoutBlockedSeats<{ data: any; error: any }>(sc, { userId: viewerId, partly: true }, q); if (leftOut) log.warn({ viewerId, leftOut }, "search: blocks unreadable — circle chats of others are left out and the result is marked degraded");
   if (error) {
     // An unreadable membership table is NOT "no restrictions" and is NOT "no
     // conversations": it is "we cannot say". Returning an empty scope makes the
@@ -141,7 +141,7 @@ export async function authorizedConversationScope(
     unbounded,
     bounded: truncated ? bounded.slice(0, MAX_BOUNDED_QUERIES) : bounded,
     degraded: false,
-    truncated,
+    truncated, ...(leftOut ? { incomplete: true } : {}),
   };
 }
 
@@ -221,7 +221,7 @@ export async function searchConversations(
   result.conversationsBounded = scope.bounded.length;
   if (scope.degraded) { result.degraded = true; return result; }
   if (result.conversationsSearched === 0) return result;
-  if (scope.truncated) result.degraded = true;
+  if (scope.truncated || scope.incomplete) result.degraded = true;
 
   const kernelOn = await messageKernelEnabled(sc);
   const slices: Array<Promise<{ rows: any[]; failed: boolean }>> = [

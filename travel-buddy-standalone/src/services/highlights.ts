@@ -454,26 +454,26 @@ export async function fetchHighlightViewers(highlightId: string): Promise<Highli
 /** Reply to a highlight — creates or returns a Telegraph DM thread. Returns threadId. */
 export async function replyToHighlight(
   highlightId: string,
-  message: string,
-): Promise<HighlightResult<{ threadId: string }>> {
-  return withServiceRequest<HighlightResult<{ threadId: string }>>(async (request) => {
+  message: string, /** The same for every try of one reply, so the server can answer a repeated one with the first. */ clientId?: string,
+): Promise<HighlightReplyResult> { let out = false; const mayHaveRun = (): { unconfirmed?: true } => (out ? { unconfirmed: true } : {});
+  return withServiceRequest<HighlightReplyResult>(async (request) => {
     if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
     const token = await request.token(freshToken);
     if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
     try {
-      const res = await request.fetch(`${apiBase()}/api/highlights/${highlightId}/reply`, {
+      out = true; const res = await request.fetch(`${apiBase()}/api/highlights/${highlightId}/reply`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ message }),
+        body: JSON.stringify({ message, ...(clientId ? { clientId } : {}) }),
       });
-      if (!res.ok) return mapApiError(res.status, await res.json().catch(() => ({})));
+      if (!res.ok) { const body = await res.json().catch(() => ({})); return { ...mapApiError<{ threadId: string }>(res.status, body), ...(res.status === 408 || (res.status >= 500 && body?.error !== 'degraded_unavailable') ? mayHaveRun() : {}) }; }
       return { ok: true, data: await res.json() };
     } catch (e) {
-      if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-      return { ok: false, data: null, errorKind: 'db_error' };
+      if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', ...mayHaveRun() };
+      return { ok: false, data: null, errorKind: 'db_error', ...mayHaveRun() };
     }
 
-  }).catch((e: unknown): HighlightResult<{ threadId: string }> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : 'Network error' }; });
+  }).catch((e: unknown): HighlightReplyResult => { return { ok: false, data: null, errorKind: 'network_unreachable', ...mayHaveRun(), message: e instanceof Error ? e.message : 'Network error' }; });
 }
 
 export async function deleteHighlight(highlightId: string): Promise<HighlightResult<null>> {
@@ -792,3 +792,9 @@ export async function fetchHighlightRingStates(
   for (const [uid, state] of entries) result.set(uid, state);
   return result;
 }
+
+/** `deleted`: this reply arrived before and was unsent since, so nothing was written now. */
+export type HighlightReplyResult = HighlightResult<{ threadId: string; deleted?: boolean }> & {
+  /** The request went out, and its answer was lost or says nothing about the reply. */
+  unconfirmed?: true;
+};

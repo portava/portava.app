@@ -107,6 +107,7 @@ function makeClient(o: Opts) {
       if (op === "select") {
         if (failReads.has(table)) return { data: null, error: DB_ERROR };
         if (table === "circle_invites") return { data: o.invite ?? null, error: null };
+        if (table === "blocks") return { data: [], error: null }; // nobody is blocked; circleBlocks.test.ts has the other cases
         if (table === "profiles") return { data: { id: RECIPIENT, account_status: "active" }, error: null };
         return { data: null, error: null };
       }

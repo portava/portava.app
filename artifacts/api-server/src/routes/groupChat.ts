@@ -28,7 +28,7 @@ import {
   type TranslationStatusValue,
 } from '../services/messageTranslation';
 import { nameVisibilitySet } from '../lib/publicIdentity';
-import { asyncHandler } from '../lib/asyncHandler';
+import { asyncHandler } from '../lib/asyncHandler'; import { ownCircleChatWithoutSync, withoutBlockedSeats } from '../lib/circleSeat.js'; import { withoutBlockedMembers } from '../lib/circleMembers.js';
 // Telegraph §13.2 message.deleted — census T182 measured the delete as silent.
 import { publishMessageMutation } from '../lib/telegraphOutboxDrainScheduler.js'; import { withholdLocationAcrossBlocks, isLocationWithheld } from '../services/telegraph/locationAcrossBlocks.js'; import { applySharedCardTruth } from '../services/telegraph/sharedCardTruth.js'; // census-telegraph T448 (lane w-tg-cardtruth); PR-TREL-5 (§76.1): the trip/circle chat doors withhold a location across a block like every other message reader
 import {
@@ -73,12 +73,12 @@ async function isAcceptedCircleMember(
   userId: string,
 ): Promise<CircleMembership> {
   if (userId === circleOwnerId) return 'member';
-  const { data, error } = await sc
+  const { data, error } = await withoutBlockedMembers<any>(sc, { ownerId: circleOwnerId, memberId: userId }, sc
     .from('circle_memberships')
     .select('other_id')
     .eq('user_id', circleOwnerId)
     .eq('other_id', userId)
-    .maybeSingle();
+    .maybeSingle());
   if (error) return 'unreadable';
   return data ? 'member' : 'not_member';
 }
@@ -110,10 +110,10 @@ async function isActiveThreadMember(
   const membershipQuery = boundOn
     ? sc.from('message_thread_members').select('user_id, left_at, visible_from_at')
     : sc.from('message_thread_members').select('user_id, left_at, trip_return_from_at');
-  const { data, error } = await membershipQuery
+  const { data, error } = await withoutBlockedSeats(sc, { threadId, userId }, membershipQuery
     .eq('thread_id', threadId)
     .eq('user_id', userId)
-    .maybeSingle();
+    .maybeSingle());
   if (error) return { active: false, left: false, unreadable: true, visibleFrom: null };
   if (!data) return { active: false, left: false, unreadable: false, visibleFrom: null };
   const left = (data as any).left_at !== null;
@@ -421,8 +421,8 @@ router.get('/circles/:circleId/chat', asyncHandler(async (req, res) => {
     return;
   }
 
-  const threadId = await syncCircleChatMembers(circleOwnerId, sc, user.id);
-  if (!threadId) { sendError(res, 'db_error', 'Failed to resolve circle chat thread', { exposeDetail: true }); return; }
+  const threadId = await syncCircleChatMembers(circleOwnerId, sc, user.id) ?? (user.id === circleOwnerId ? await ownCircleChatWithoutSync(sc, circleOwnerId) : null); // CB111: while blocks cannot be read the owner still opens the chat they sit in
+  if (!threadId) { sendError(res, 'degraded_unavailable', 'We could not open this chat right now. Please try again shortly.'); return; }
 
   const { active, left, unreadable, visibleFrom } = await isActiveThreadMember(sc, threadId, user.id);
   if (unreadable) {
@@ -682,7 +682,7 @@ router.post('/circles/:circleId/chat/sync', asyncHandler(async (req, res) => {
   }
 
   const threadId = await syncCircleChatMembers(circleOwnerId, sc);
-  if (!threadId) { sendError(res, 'db_error', 'Sync failed', { exposeDetail: true }); return; }
+  if (!threadId) { sendError(res, 'degraded_unavailable', 'We could not update this circle chat right now. Please try again shortly.'); return; }
 
   res.status(200).json({ status: 'synced', threadId });
 }));

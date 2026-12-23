@@ -1,12 +1,12 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Pressable, ScrollView, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react'; import { showAlert } from '../../../lib/showAlert.ts';
+import { ActivityIndicator, AppState, Pressable, ScrollView, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SharedContextRail } from './SharedContextRail.tsx';
-import { answerFor } from '../sharing/shareRevocationPoller.ts';
+import { answerFor } from '../sharing/shareRevocationPoller.ts'; import { isCancelledItem } from './railBehavior.ts';
 import { useSession } from '../../../context/SessionContext.tsx';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
-import { useTelegraphPalette } from '../theme/telegraphTheme.ts'; import { meetupWallDate } from '../../../lib/meetupTime.ts';
+import { useTelegraphPalette } from '../theme/telegraphTheme.ts'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts';
 import { resolveShareProjections, type ShareRef } from '../sharing/shareApi.ts';
 import type { SharedContextItem, TelegraphAction, TelegraphSharedContextProjection } from './types.ts';
 
@@ -102,7 +102,7 @@ export function ConversationContext({ threadId, expanded, onExpanded, actions, o
       {projection && !items.length && <Text style={text}>{shared?.value?.incomplete ? 'Shared plans could not be fully loaded.' : 'No shared plans to show yet.'}</Text>}
       {items.length > 0 && <ScrollView style={{ maxHeight: 240 }} nestedScrollEnabled>{items.map(item => <View key={`${item.objectType}:${item.objectId}`}>
         {button(item.title, () => { if (currentRequest.current?.isCurrent()) onOpenObject(item); })}
-        <Text style={{ ...text, color: p.mute }}>{item.orderBand.replace(/_/g, ' ').toLowerCase()}{startLabel(item)}</Text>
+        <Text style={{ ...text, color: p.mute }}>{isCancelledItem(item) ? 'Cancelled' : item.orderBand.replace(/_/g, ' ').toLowerCase()}{startLabel(item)}</Text>
       </View>)}</ScrollView>}
       {unique.map(action => <View key={action}>{button(actions[action]!.label, () => { if (currentRequest.current?.isCurrent() && live?.capabilities[offered.find(a => a.action === action)!.capability]) actions[action]?.run(); })}</View>)}
     </View>}
@@ -126,7 +126,7 @@ export function useOpenSharedObject(threadId: string | undefined) {
       const link = await currentSharedObjectLink(threadId, item);
       if (pending.current === token && link) router.push(link as never);
     } catch {
-      if (pending.current === token) Alert.alert('Shared item unavailable', 'Check the conversation and try again.');
+      if (pending.current === token) showAlert('Shared item unavailable', 'Check the conversation and try again.');
     } finally {
       if (pending.current === token) pending.current = null;
     }
@@ -150,6 +150,7 @@ function GroupContextContent({ threadId }: { threadId: string }) {
 
 /** A meetup's start is the day and hour its people chose; an event's or a trip's is a real moment. */
 function startLabel(item: SharedContextItem): string {
-  const at = item.objectType === 'MEETUP' ? meetupWallDate(item.startsAt) : item.startsAt ? new Date(item.startsAt) : null;
-  return at && Number.isFinite(at.getTime()) ? ` · ${at.toLocaleString()}` : '';
+  const at = item.startsAt ? new Date(item.startsAt) : null;
+  const text = item.objectType === 'MEETUP' ? showMeetupDayTime(item.startsAt) : at && Number.isFinite(at.getTime()) ? at.toLocaleString() : '';
+  return text && ` · ${text}`;
 }

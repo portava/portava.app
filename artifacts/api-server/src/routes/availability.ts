@@ -504,12 +504,12 @@ router.patch("/circles/:circleId/availability", async (req, res) => {
   // Gate: must be circle owner or member
   const isOwner = user.id === circleId;
   if (!isOwner) {
-    const { data: mem, error: memErr } = await client
+    const { data: mem, error: memErr } = await withoutBlockedMembers<any>(getServiceClient() ?? client, { ownerId: circleId, memberId: user.id }, client
       .from("circle_memberships")
       .select("other_id")
       .eq("user_id", circleId)
       .eq("other_id", user.id)
-      .maybeSingle(); if (memErr) { req.log.error({ err: memErr }, "circle availability: membership unreadable"); sendError(res, "degraded_unavailable", "Circle membership could not be checked. Please try again."); return; }
+      .maybeSingle()); if (memErr) { req.log.error({ err: memErr }, "circle availability: membership unreadable"); sendError(res, "degraded_unavailable", "Circle membership could not be checked. Please try again."); return; }
     if (!mem) { sendError(res, "forbidden", "Not a circle member"); return; }
   }
 
@@ -615,20 +615,20 @@ router.get("/circles/:circleId/availability", async (req, res) => {
   // Gate: must be the circle owner or a member
   const isOwner = user.id === circleId;
   if (!isOwner) {
-    const { data: mem, error: memErr } = await client
+    const { data: mem, error: memErr } = await withoutBlockedMembers<any>(getServiceClient() ?? client, { ownerId: circleId, memberId: user.id }, client
       .from("circle_memberships")
       .select("other_id")
       .eq("user_id", circleId)
       .eq("other_id", user.id)
-      .maybeSingle(); if (memErr) { req.log.error({ err: memErr }, "circle availability: membership unreadable"); sendError(res, "degraded_unavailable", "Circle membership could not be checked. Please try again."); return; }
+      .maybeSingle()); if (memErr) { req.log.error({ err: memErr }, "circle availability: membership unreadable"); sendError(res, "degraded_unavailable", "Circle membership could not be checked. Please try again."); return; }
     if (!mem) { sendError(res, "forbidden", "Not a circle member"); return; }
   }
 
   // Get all circle members (owner + members)
-  const { data: memRows, error: memRowsErr } = await client
+  const { data: memRows, error: memRowsErr } = await withoutBlockedMembers<any>(getServiceClient() ?? client, { ownerId: circleId }, client
     .from("circle_memberships")
     .select("other_id")
-    .eq("user_id", circleId); if (memRowsErr) { req.log.error({ err: memRowsErr }, "circle availability: members unreadable"); sendError(res, "degraded_unavailable", "Circle availability could not be read. Please try again."); return; }
+    .eq("user_id", circleId)); if (memRowsErr) { req.log.error({ err: memRowsErr }, "circle availability: members unreadable"); sendError(res, "degraded_unavailable", "Circle availability could not be read. Please try again."); return; }
 
   const consent = await confirmedCircleMembers(getServiceClient() ?? client, circleId, (memRows ?? []).map((r: any) => r.other_id as string)); if (!consent.ok) { req.log.error({ err: consent.message }, "circle availability: consent unreadable"); sendError(res, "degraded_unavailable", "Circle availability could not be read. Please try again."); return; } const memberIds = [circleId, ...consent.ids];
 
@@ -855,4 +855,4 @@ async function crewAvailabilityWithholding(
   };
 }
 
-import { confirmedCircleMembers } from "../lib/circleConsent.js";
+import { confirmedCircleMembers } from "../lib/circleConsent.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";

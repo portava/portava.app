@@ -3,8 +3,7 @@
  *
  * Same regression guard as friendRequestUpdateFailure.test.ts: schema drift
  * (e.g. PGRST204 on a missing column) must surface db_error instead of a
- * success payload, and dependent side effects (circle_memberships upsert)
- * must not run.
+ * success payload, and the invitation stays usable.
  *
  * Run: node --import tsx/esm --test src/test/inviteUpdateFailure.test.ts
  */
@@ -191,7 +190,7 @@ function invitedTripMember() {
 // ── circle_invites routes ─────────────────────────────────────────────────────
 
 describe("circle_invite update failure surfaces db_error", () => {
-  it("accept returns db_error and does not create a membership", async () => {
+  it("accept returns db_error and leaves the invitation pending; the next attempt completes it", async () => {
     const state = baseState();
     state.circle_invites.push(pendingInvite());
     state.failUpdateTables.add("circle_invites");
@@ -201,7 +200,12 @@ describe("circle_invite update failure surfaces db_error", () => {
       assert.equal(r.status, 500, `expected 500, got ${r.status}: ${JSON.stringify(r.body)}`);
       assert.equal(r.body?.error, "db_error");
       assert.equal(state.circle_invites[0].status, "pending", "row must remain pending on failed update");
-      assert.equal(state.circle_memberships.length, 0, "no membership row on failed accept");
+      // The membership is written first, as in routes/friends.ts. Without an accepted invitation it gives the owner nothing
+      // (lib/circleConsent.ts), and trying again completes it. The other order left an invitation nobody could use (CB119).
+      state.failUpdateTables.delete("circle_invites");
+      assert.equal((await post(srv.port, `/api/me/requests/circle_invite/${CI_ID}/accept`, "recip-tok")).status, 200);
+      assert.equal(state.circle_invites[0].status, "accepted");
+      assert.ok(state.circle_memberships.length > 0 && state.circle_memberships.every((m) => m.user_id === OWNER_ID && m.other_id === RECIP_ID));
     } finally { await srv.close(); }
   });
 

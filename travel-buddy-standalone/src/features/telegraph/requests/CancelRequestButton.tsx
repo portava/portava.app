@@ -14,7 +14,7 @@
  *     the caller re-reads too, so the screen shows the real state;
  *   - uncertain outcome → ask the parent to reconcile, without claiming success.
  */
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react'; import { showAlert } from '../../../lib/showAlert.ts';
 import { captureObservedOwnerSnapshot } from '../../../services/observedOwnerSnapshot.ts';
 import { Alert, Pressable, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { cancelMessageRequest } from '../../../services/messaging.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
@@ -54,7 +54,7 @@ export function CancelRequestButton({ requestId, refreshing = false, onCancelled
       if (prompt.current !== question || isCurrent?.() === false || !owner?.isCurrent() || running.current) return;
       prompt.current = null;
       if (question.refreshed) {
-        Alert.alert('Check request status', 'The app started checking this request again. No cancellation was sent. If the request is still pending, tap Cancel again.');
+        showAlert('Check request status', 'The app started checking this request again. No cancellation was sent. If the request is still pending, tap Cancel again.');
         return;
       }
       const key = Symbol();
@@ -79,15 +79,15 @@ export function CancelRequestButton({ requestId, refreshing = false, onCancelled
       }
       if (result && !result.ok && result.errorKind === 'invalid_payload'
         && /^Request is already (accepted|declined)$/.test(result.message ?? '')) {
-        Alert.alert('Already answered', 'They responded to your request before it was cancelled.');
+        showAlert('Already answered', 'They responded to your request before it was cancelled.');
         return onCancelled();
       }
       if (result && !result.ok && result.errorKind === 'invalid_payload'
         && ['Request is no longer pending','Request is already cancelled'].includes(result.message ?? '')) {
-        Alert.alert('Request closed', 'This request is no longer pending.');
+        showAlert('Request closed', 'This request is no longer pending.');
         return onCancelled();
       }
-      Alert.alert('Cancellation not confirmed', 'Check the latest request status before trying again.');
+      showAlert('Cancellation not confirmed', 'Check the latest request status before trying again.');
       return onRecheck?.();
     }
     Alert.alert('Cancel request?', 'Your message request will be withdrawn from their requests.', [

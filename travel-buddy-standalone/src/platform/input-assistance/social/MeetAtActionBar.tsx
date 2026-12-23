@@ -23,7 +23,7 @@ import type { MeetAtCandidate, MeetAtShare, MeetAtSharedObject, TelegraphLocatio
 import { expoDeviceLocator, type DeviceLocator, type LocationPermission } from './deviceLocator.ts';
 
 export interface MeetAtActionBarProps {
-  draft: string;
+  draft: string; /** True only for a chat known not to be encrypted: the phrase goes to the server while it is typed. */ allowed: boolean;
   /** Open the LOCATION compose sheet, pre-filled when a draft is given. */
   onPick: (draft: TelegraphLocationDraft | null, share: MeetAtShare) => void;
   /** Injected in tests; defaults to expo-location + the server reverse geocoder. */
@@ -38,8 +38,8 @@ export interface MeetAtActionBarProps {
 
 const ICONS: Record<MeetAtShare, typeof MapPin> = { meeting_point: MapPin, trip_stop: RouteIcon, current_place: Navigation, event: CalendarDays };
 
-export function MeetAtActionBar({ draft, onPick, locator = expoDeviceLocator, onShareObject }: MeetAtActionBarProps) {
-  const { state, retry } = useMeetAtActions(draft);
+export function MeetAtActionBar({ draft, allowed, onPick, locator = expoDeviceLocator, onShareObject }: MeetAtActionBarProps) {
+  const { state, retry } = useMeetAtActions(allowed ? draft : '');
   const [permission, setPermission] = useState<LocationPermission | 'unknown'>('unknown');
   const [locating, setLocating] = useState(false);
   const [hereError, setHereError] = useState<string | null>(null);

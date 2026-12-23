@@ -20,7 +20,7 @@
  * Mode weighting: `buildModeWeightingLines()` makes the derived UI modes
  * (arrival/night/budget, etc.) explicit, inspectable inputs to the prompt.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
 import type { CompassProfile, CompassContextState, CompassIntentMode } from "./types.js"; import { readStampPresenceView, withPresencePlaces } from "../services/passport/stampPresenceView.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -132,10 +132,10 @@ export async function buildStructuredCompassContext(
 
   // ── Circles ────────────────────────────────────────────────────────────────
   try {
-    const [{ data: owned }, { data: memberships }] = await Promise.all([
+    const [{ data: owned }, { data: memberships, error: membershipsErr }] = await Promise.all([
       sc.from("circles").select("id, name, owner_id").eq("owner_id", userId).limit(10),
-      sc.from("circle_memberships").select("user_id, other_id, status").eq("other_id", userId).limit(10),
-    ]);
+      withoutBlockedMembers(sc, { memberId: userId }, sc.from("circle_memberships").select("user_id, other_id, status").eq("other_id", userId).limit(10)),
+    ]); if (membershipsErr) throw membershipsErr;
 
     const ownedRows = ((owned ?? []) as any[]).map((r) => stripCoordinateFields(r));
 
@@ -164,11 +164,11 @@ export async function buildStructuredCompassContext(
     const ownerIds = allCircles.map((c: any) => c.owner_id as string);
     let memberRows: any[] = [];
     if (ownerIds.length > 0) {
-      const { data: members } = await sc
+      const { data: members, error: membersErr } = await withoutBlockedMembers(sc, {}, sc
         .from("circle_memberships")
         .select("user_id, other_id, status")
         .in("user_id", ownerIds)
-        .limit(200);
+        .limit(200)); if (membersErr) throw membersErr;
       memberRows = ((members ?? []) as any[]).filter(
         (m) => (m.status ?? "accepted") === "accepted",
       );

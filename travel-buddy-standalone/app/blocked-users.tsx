@@ -15,7 +15,7 @@ import { ErrorState } from '../src/components/ui/ErrorState';
 import { Avatar } from '../src/components/ui/Avatar';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 import { getBlockList, unblockUser } from '../src/services/blocks';
-import type { BlockedUser } from '../src/services/blocks';
+import type { BlockedUser } from '../src/services/blocks'; import { forThisAccount } from '../src/services/forThisAccount.ts';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
 
@@ -46,7 +46,7 @@ export default function BlockedUsersScreen() {
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Unblock',
-          onPress: async () => {
+          onPress: forThisAccount(async () => {
             setUnblocking(user.id);
             const res = await unblockUser(user.id);
             setUnblocking(null);
@@ -55,7 +55,7 @@ export default function BlockedUsersScreen() {
             } else {
               Alert.alert('Error', res.error ?? 'Could not unblock user');
             }
-          },
+          }),
         },
       ],
     );

@@ -194,10 +194,12 @@ describe('the moment of a meetup is in its own zone', () => {
     try {
       assert.deepEqual(await addMeetupToCalendar(row, 'Asia/Ho_Chi_Minh', () => now), { ok: true, eventId: 'e' });
       now = row;
+      assert.deepEqual(await addMeetupToCalendar(row, 'Asia/Ho_Chi_Minh', async () => now), { ok: true, eventId: 'e' }, 'the answer may take a read');
+      now = row;
       later = null;
       assert.deepEqual(await addMeetupToCalendar(row, 'Asia/Ho_Chi_Minh', () => now), { ok: false, reason: 'changed' });
     } finally { _setTestCalendarDeps(null); }
-    assert.deepEqual(entries.map((e) => e.title), ['Late dinner']);
+    assert.deepEqual(entries.map((e) => e.title), ['Late dinner', 'Late dinner']);
   });
 
   const stage = (timezone: string, startsAt: string | null, endsAt: string | null, state = 'planned') => ({ timezone, startsAt, endsAt, state });
@@ -222,6 +224,23 @@ describe('the moment of a meetup is in its own zone', () => {
     assert.equal(zoneWith(stage('Asia/Seoul', null, '2031-05-09T00:00:00Z'), stage('Asia/Seoul', '2031-05-12T00:00:00Z', null)), 'Asia/Bangkok');
   });
 
+  it('a stage that may cover the hour in a zone this phone cannot use: not known, unless its days rule it out', () => {
+    const zoneWith = (...stages: ReturnType<typeof stage>[]) => meetupZone(row.startsAt, 'Europe/Warsaw', stages);
+    for (const name of ['Mars/Olympus_Mons', '', 'Vietnam time']) {
+      const on = (from: string | null, to: string | null, state?: string) => stage(name, from, to, state);
+      assert.equal(zoneWith(on('2031-05-08T00:00:00Z', '2031-05-20T00:00:00Z')), null, name);
+      assert.equal(zoneWith(on(null, null)), null);
+      assert.equal(zoneWith(on('2031-05-08T00:00:00Z', '2031-05-20T00:00:00Z', 'cancelled')), 'Europe/Warsaw');
+      assert.equal(zoneWith(on('2031-05-01T00:00:00Z', '2031-05-08T00:00:00Z'), on('2031-05-12T00:00:00Z', null)), 'Europe/Warsaw', 'other days');
+      assert.equal(zoneWith(tokyo, on('2031-05-10T00:00:00Z', '2031-05-11T12:00:00Z')), null, 'beside a stage that covers it');
+      // 19:00 on 10 May is 05:00Z that day where days begin first, and 07:00Z the next day where they begin last.
+      assert.equal(zoneWith(on('2031-05-01T00:00:00Z', '2031-05-10T05:00:00Z')), null);
+      assert.equal(zoneWith(on('2031-05-01T00:00:00Z', '2031-05-10T04:59:00Z')), 'Europe/Warsaw');
+      assert.equal(zoneWith(on('2031-05-11T07:00:00Z', '2031-05-20T00:00:00Z')), null);
+      assert.equal(zoneWith(on('2031-05-11T07:01:00Z', '2031-05-20T00:00:00Z')), 'Europe/Warsaw');
+    }
+  });
+
   it('two stages in different zones at that hour, no zone or an unusable one: not known', () => {
     assert.equal(meetupZone(row.startsAt, 'Asia/Bangkok', [tokyo, stage('Asia/Ho_Chi_Minh', '2031-05-10T00:00:00Z', '2031-05-11T00:00:00Z')]), null);
     for (const zone of [null, undefined, '', 'Vietnam time']) assert.equal(meetupZone(row.startsAt, zone), null);
@@ -241,7 +260,7 @@ describe('the moment of a meetup is in its own zone', () => {
       readMeetupZone(row, (id) => readTripZones(id, async () => ({ getTrip: async () => ({ timezone: 'Asia/Bangkok' }), fetchTripStructure })));
     assert.equal(await zoneWhen(async () => ({ state: 'ok', structure: { stages: [tokyo] } })), 'Asia/Tokyo');
     assert.equal(await zoneWhen(async () => ({ state: 'ok', structure: { stages: [] } })), 'Asia/Bangkok');
-    assert.equal(await zoneWhen(async () => ({ state: 'off' })), 'Asia/Bangkok');
+    assert.equal(await zoneWhen(async () => ({ state: 'off' })), null, 'nothing was asked: tripPanelRead without a login at hand');
     assert.equal(await zoneWhen(async () => ({ state: 'unavailable' })), null);
     assert.equal(await zoneWhen(async () => { throw new Error('timeout'); }), null);
   });

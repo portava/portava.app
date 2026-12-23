@@ -5,7 +5,7 @@ import { ConversationContext, currentSharedObjectLink, GroupSharedContext } from
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
 import { resolveShareProjections } from '../sharing/shareApi.ts';
 
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts';
 let mockRail: any;
 jest.mock('../sharedContext/SharedContextRail.tsx', () => ({
   ...jest.requireActual('../sharedContext/SharedContextRail.tsx'),
@@ -125,6 +125,19 @@ it("shows a meetup's start as the hour its people chose, and an event's as the m
   ];
   jest.mocked(fetchOwnedApi).mockResolvedValue({ ok: true, status: 200, json: async () => value });
   await render(<ConversationContext {...props()} />);
-  await waitFor(() => expect(screen.getByText(`upcoming · ${new Date(2031, 4, 10, 19, 30).toLocaleString()}`)).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(`upcoming · ${showMeetupDayTime('2031-05-10T19:30:00')}`)).toBeTruthy());
   expect(screen.getByText(`upcoming · ${new Date(Date.UTC(2031, 4, 11, 3)).toLocaleString()}`)).toBeTruthy();
+});
+it("shows a meetup's hour as chosen when this phone's clocks skip it, and Cancelled in place of its band", async () => {
+  const value = answer() as any;
+  value.inputs.sharedObjects.value.projection.upcoming = [
+    // 14 March 2027, 02:30 does not exist in Los Angeles, where this phone is.
+    { ...object, objectType: 'MEETUP', objectId: 'm1', title: 'Night walk', startsAt: '2027-03-14T02:30:00+00:00' },
+    { ...object, objectType: 'MEETUP', objectId: 'm2', title: 'Dinner', startsAt: '2031-05-10T19:30:00+00:00', status: 'cancelled' },
+  ];
+  jest.mocked(fetchOwnedApi).mockResolvedValue({ ok: true, status: 200, json: async () => value });
+  await render(<ConversationContext {...props()} />);
+  await waitFor(() => expect(screen.getByText(/^upcoming · .*14.* 0?2:30/)).toBeTruthy());
+  expect(screen.getByText(/^Cancelled · .*10.* 0?7:30/)).toBeTruthy();
+  expect(screen.queryAllByText(/upcoming/)).toHaveLength(1);
 });

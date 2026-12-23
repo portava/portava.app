@@ -43,13 +43,13 @@ import { logger as rootLogger } from "../lib/logger.js";
 import {
   buildPortavaObjectBody,
   isShareable,
-  resolveShareProjections,
+  resolveShareProjections, maySendOn,
   shareableFor,
   SHAREABLE_OBJECT_TYPES,
   type ShareRef,
 } from "../services/telegraph/shareables.js";
 import { msgTypeOf, type TelegraphObjectType } from "../services/telegraph/vocabulary.js"; import { findEarlierShare } from "../services/telegraph/shareIdentity.js"; import { isIdempotencyConflict } from "../services/telegraphReliability.js"; // CB89
-import { isFlagEnabled } from "../lib/featureFlags.js";
+import { isFlagEnabled } from "../lib/featureFlags.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js";
 import { getServiceClient } from "../lib/supabase.js"; import { notifyNewMessage } from "../services/telegraph/messageNotifications.js"; // census-telegraph T256
 import {
   clientPerformsAction,
@@ -129,7 +129,7 @@ router.post(
       return;
     }
     const senderState = await shareable.getCurrentState(user.id);
-    if (!senderState.available) {
+    if (!maySendOn(objectType as TelegraphObjectType, senderState)) {
       sendError(
         res,
         senderState.reason === "not_found" ? "not_found" : "forbidden",
@@ -230,7 +230,7 @@ router.post(
     const [boundOn, sequenceOn] = await Promise.all([historyBoundEnabled(client), sequenceStateEnabled(client)]);
     const membership = async () => {
       const member = client.from("message_thread_members");
-      const { data, error } = await (sequenceOn
+      const { data, error } = await withoutBlockedSeats(client, { threadId, userId: user.id }, (sequenceOn
         ? boundOn
           ? member.select("user_id, joined_at, left_at, visible_from_at, visible_from_sequence, visible_until_sequence")
           : member.select("user_id, joined_at, left_at, trip_return_from_at, visible_from_sequence, visible_until_sequence")
@@ -240,7 +240,7 @@ router.post(
         .eq("thread_id", threadId)
         .eq("user_id", user.id)
         .is("left_at", null)
-        .maybeSingle();
+        .maybeSingle());
       if (error) {
         sendError(res, "degraded_unavailable", "Could not verify thread membership");
         return null;

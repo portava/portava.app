@@ -47,7 +47,7 @@ import { useInputAccountEpoch } from '../../../../platform/input-assistance/hook
 import { useWallActionOptions, type WallActionOptions } from '../WallActionContext.tsx';
 import { followUser } from '../../../../services/follows.ts';
 import { bumpSocialVersion } from '../../../../hooks/useSocialVersion.ts';
-import { openDirectThread } from '../../../../services/messaging.ts';
+import { openDirectThread } from '../../../../services/messaging.ts'; import { chatNotOpened } from '../../../../features/telegraph/sharing/chatNotOpened.ts';
 import type {
   DisplayMedia,
   PublicActorRef,
@@ -263,7 +263,7 @@ export async function runWallAction(action: WallAction, projection: WallProjecti
         if (!current()) return false;
         const res = await openDirectThread(target);
         if (!current()) return false;
-        if (!res.ok || !res.data?.threadId) throw new Error(res.message ?? 'Messaging is not available for this person.');
+        if (!res.ok || !res.data?.threadId) throw new Error(chatNotOpened(res));
         router.push(`/messages/${encodeURIComponent(res.data.threadId)}` as never);
         trackHandoff(projection, 'buddy');
       }

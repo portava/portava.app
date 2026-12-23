@@ -7,7 +7,7 @@
  * that will be sent later, and the traveler is not asked to share it again.
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { MessageOutbox } from '../outbox/engine.ts';
 import type { OutboxEntry } from '../outbox/types.ts';
@@ -54,6 +54,7 @@ import { router } from 'expo-router';
 import { DiscoveryShareSheet } from '../../../components/DiscoveryShareSheet.tsx';
 import { ShareSheet } from '../../../components/ShareSheet.tsx';
 import { sendSharedCard } from '../sharing/sendSharedCard.ts';
+import { newMeetupIntoChat } from '../sharing/newMeetupIntoChat.ts';
 import { tellNotSent } from '../sharing/tellNotSent.ts';
 import { encryptedShareText } from '../sharing/encryptedShareText.ts';
 import { fetchConversationProjection } from '../conversation/conversationProjection.ts';
@@ -395,4 +396,51 @@ describe('CB93: a card that waits in the chat that is open', () => {
     buttons.find((button: any) => button.text === 'Open chat').onPress();
     expect(router.push).toHaveBeenCalledWith('/messages/chat');
   });
+});
+
+describe('a meetup planned in a chat that is encrypted, or not known not to be', () => {
+  const meetup = { title: 'Dinner', locationName: 'An Thuong' };
+  const CARD = JSON.stringify({ type: 'meetup_card', meetupId: 'm1', title: 'Dinner' });
+  const plan = (encrypted: boolean | null) => newMeetupIntoChat('chat', CARD, meetup, { encrypted, chatOpen: () => true });
+  let alert: jest.SpyInstance;
+  beforeEach(() => { alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined); mockPost.mockResolvedValue({ ok: true, data: { id: 'server' } }); });
+  afterEach(() => alert.mockRestore());
+
+  it('goes there in words and encrypted, never as a card', async () => {
+    await plan(true);
+    expect(mockPost.mock.calls.map(([entry]) => [entry.payload.ciphertext, 'body' in entry.payload, entry.display.body])).toEqual([[expect.stringContaining('sealed:'), false, 'Meetup: Dinner\nAn Thuong']]);
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('goes there as the card once the server says that the chat is not encrypted', async () => {
+    await plan(null);
+    expect(mockPost.mock.calls.map(([entry]) => entry.payload.body)).toEqual([CARD]);
+  });
+
+  it('without an answer nothing is sent, and nobody is asked to plan it again', async () => {
+    mockIsE2ee = null;
+    await plan(null);
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(alert.mock.calls.map((call) => call.slice(0, 2))).toEqual([['Meetup created', 'The message about it was not sent to this chat. You can find the meetup under Meetups.']]);
+  });
+
+  it('one that waits says so', async () => {
+    mockPost.mockResolvedValue(OFFLINE);
+    await plan(true);
+    expect(alert.mock.calls[0]![0]).toBe('Not sent yet');
+  });
+});
+
+it('what became of a share is told on web too, where Alert.alert is an empty function', () => {
+  const os = jest.replaceProperty(Platform, 'OS', 'web');
+  const real = { alert: window.alert, confirm: window.confirm };
+  const says = jest.fn();
+  const asks = jest.fn(() => false);
+  Object.assign(window, { alert: says, confirm: asks });
+  try {
+    tellNotSent({ state: 'failed', title: "Couldn't share", message: 'Nothing was sent.' }, 'chat');
+    expect(says.mock.calls).toEqual([["Couldn't share\nNothing was sent."]]);
+    tellNotSent({ state: 'waiting', title: 'Not sent yet', message: 'It waits.' }, 'chat');
+    expect(asks.mock.calls).toEqual([['Not sent yet\nIt waits.\n\nOK: Open chat\nCancel: Not now']]);
+  } finally { Object.assign(window, real); os.restore(); }
 });

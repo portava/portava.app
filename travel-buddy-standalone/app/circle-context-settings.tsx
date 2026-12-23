@@ -9,10 +9,10 @@
  * Allows the user to set a per-trip or per-event visibility override and
  * pause/resume sharing for that specific context.
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react'; import { showAlert } from '../src/lib/showAlert.ts';
 import {
   View, Text, ScrollView, Pressable, Switch, StyleSheet,
-  ActivityIndicator, Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, PauseCircle } from 'lucide-react-native';
@@ -118,7 +118,7 @@ export default function CircleContextSettingsScreen() {
     if (res.ok) {
       setSettings((prev) => prev ? { ...prev, paused: res.data.paused } : prev);
     } else {
-      Alert.alert('Error', 'Could not update pause. Try again.');
+      showAlert('Error', 'Could not update pause. Try again.');
     }
   }
 
@@ -136,9 +136,9 @@ export default function CircleContextSettingsScreen() {
     } else if (res.status === 403 && res.error === 'not_supported') {
       // Backend doesn't support precise mode in this version — see the
       // disabled option UI; this alert stays as a backstop only.
-      Alert.alert('Not available', 'Precise live mode is not available in this version.');
+      showAlert('Not available', 'Precise live mode is not available in this version.');
     } else {
-      Alert.alert('Error', 'Could not save. Please try again.');
+      showAlert('Error', 'Could not save. Please try again.');
     }
   }
 

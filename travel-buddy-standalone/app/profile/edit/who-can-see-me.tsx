@@ -15,7 +15,7 @@ import { Avatar } from '../../../src/components/ui/Avatar';
 import { ArrowLeft, Users, Settings, PauseCircle, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
-import { listMyTrips } from '../../../src/services/trips';
+import { listMyTrips } from '../../../src/services/trips'; import { forThisAccount } from '../../../src/services/forThisAccount.ts';
 import { listAllJoinedEvents } from '../../../src/services/events';
 import {
   getCircleSettings,
@@ -132,7 +132,7 @@ export default function WhoCanSeeMeScreen() {
         {
           text: 'Pause sharing',
           style: 'destructive',
-          onPress: async () => {
+          onPress: forThisAccount(async () => {
             setPausingAll(true);
             const res = await pauseAllCircleSharing();
             setPausingAll(false);
@@ -141,7 +141,7 @@ export default function WhoCanSeeMeScreen() {
             } else {
               Alert.alert('Error', 'Could not pause sharing. Try again.');
             }
-          },
+          }),
         },
       ],
     );
@@ -156,7 +156,7 @@ export default function WhoCanSeeMeScreen() {
         {
           text: 'Turn off',
           style: 'destructive',
-          onPress: async () => {
+          onPress: forThisAccount(async () => {
             setGroups((prev) =>
               prev.map((g) =>
                 g.contextId === group.contextId ? { ...g, turningOff: true } : g,
@@ -173,7 +173,7 @@ export default function WhoCanSeeMeScreen() {
               );
               Alert.alert('Error', 'Could not update settings. Try again.');
             }
-          },
+          }),
         },
       ],
     );

@@ -10,14 +10,14 @@
  * @jest-environment ./src/jest.timeZoneEnv.js
  */
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { act, render, screen, fireEvent } from '@testing-library/react-native';
 
 // NOTE: intentionally exhaustive — lib/supabase builds a client at import time.
 jest.mock('../../../lib/supabase.ts', () => ({ supabase: {}, isSupabaseConfigured: true }));
 // NOTE: intentionally exhaustive — the reads take one function from it.
 jest.mock('../../../services/apiToken.ts', () => ({ freshToken: async () => 'tok-1' }));
 
-import { InboxContextBands, statusLine } from '../inbox/InboxContextBands.tsx';
+import { readTripZones } from '../../../services/calendar.ts'; import { InboxContextBands, statusLine } from '../inbox/InboxContextBands.tsx';
 import {
   fetchInboxBands,
   openSessions,
@@ -235,5 +235,50 @@ describe('the inbox mounts the bands', () => {
     const line = inbox.split('\n').find((l) => l.includes('<InboxContextBands ')) ?? '';
     expect(line).toContain('onOpenThread={(threadId) => router.push(`/messages/${threadId}`)}');
     expect(inbox.indexOf('<InboxContextBands ')).toBeLessThan(inbox.indexOf('style={s.searchWrap}'));
+  });
+});
+
+jest.mock('../../../services/calendar.ts', () => ({ ...jest.requireActual('../../../services/calendar.ts'), readTripZones: jest.fn() }));
+// This phone is in Los Angeles; the trip is in Tokyo, 16 hours ahead.
+describe('a plan of a trip in another zone', () => {
+  const dinner = { id: 'm1', title: 'Dinner', startsAt: '2031-05-10T19:30:00+00:00', status: 'confirmed', chatThreadId: null, tripId: 'trip-1' };
+  const start = Date.parse('2031-05-10T10:30:00Z'); // 19:30 in Tokyo; 19:30 on this phone is 16 hours later
+  const tokyo = new Map([['trip-1', { zone: 'Asia/Tokyo', stages: [] }]]);
+
+  it('is upcoming until its hour comes there, not here', () => {
+    expect(upcomingPlans({ meetups: [dinner] }, start - 60_000, tokyo)?.map((m) => Date.parse(m.startsAt!))).toEqual([start]);
+    expect(upcomingPlans({ meetups: [dinner] }, start, tokyo)).toEqual([]);
+  });
+
+  it('while the zone is not known, it stays until its hour has gone by everywhere, and no moment is claimed', () => {
+    const everywhere = Date.parse('2031-05-11T07:30:00Z'); // 19:30 at UTC-12
+    for (const trips of [undefined, new Map([['trip-1', { zone: 'Asia/Tokyo', stages: null }]])]) {
+      expect(upcomingPlans({ meetups: [dinner] }, everywhere - 60_000, trips)).toEqual([
+        { id: 'm1', title: 'Dinner', startsAt: null, chosen: '2031-05-10T19:30:00', chatThreadId: null },
+      ]);
+      expect(upcomingPlans({ meetups: [dinner] }, everywhere, trips)).toEqual([]);
+    }
+  });
+
+  it('the band shows the hour that was chosen, and counts down once the zone of the trip was read', async () => {
+    const realFetch = global.fetch; const realBase = process.env.EXPO_PUBLIC_API_BASE_URL;
+    process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
+    global.fetch = jest.fn(async (url: RequestInfo | URL) => ({ ok: true, status: 200, json: async () => (
+      String(url).includes('/me/meetups') ? { meetups: [dinner, { ...dinner, id: 'm2', title: 'Later', startsAt: '2031-05-20T19:30:00+00:00', tripId: 'trip-2' }] } : {}) } as Response)) as typeof fetch;
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(start - 2 * 3_600_000);
+    let answer!: (v: unknown) => void;
+    (readTripZones as jest.Mock).mockReturnValue(new Promise((done) => { answer = done; }));
+    try {
+      await render(<InboxContextBands />);
+      expect(await screen.findByText(/^Dinner · .*10.* 0?7:30/)).toBeTruthy();
+      await act(async () => answer({ zone: 'Asia/Tokyo', stages: [] }));
+      expect(screen.getByText('Dinner · in 2 h')).toBeTruthy();
+      expect(screen.getByText(/^Later · .*20.* 0?7:30/)).toBeTruthy();
+      // Only the trip whose zone decides right now is asked for.
+      expect((readTripZones as jest.Mock).mock.calls).toEqual([['trip-1']]);
+    } finally {
+      clock.mockRestore(); global.fetch = realFetch;
+      if (realBase === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL; else process.env.EXPO_PUBLIC_API_BASE_URL = realBase;
+    }
   });
 });

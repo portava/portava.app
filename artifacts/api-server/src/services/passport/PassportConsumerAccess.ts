@@ -21,7 +21,7 @@
  * denies, because "we could not check" and "you may" must never render alike.
  */
 
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
 
 /** Why a consumer surface refused to project a person. */
 export type ConsumerAccessReason =
@@ -101,11 +101,11 @@ export async function allowTelegraphHeader(
 ): Promise<ConsumerAccessDecision> {
   if (viewerId === ownerId) return deny("not_in_thread");
   try {
-    const { data, error } = await sc
+    const { data, error } = await withoutBlockedSeats(sc, { threadId }, sc
       .from("message_thread_members")
       .select("user_id, left_at")
       .eq("thread_id", threadId)
-      .in("user_id", [viewerId, ownerId]);
+      .in("user_id", [viewerId, ownerId]));
     if (error) return deny("check_failed");
     const present = new Set<string>(
       ((data as any[]) ?? [])

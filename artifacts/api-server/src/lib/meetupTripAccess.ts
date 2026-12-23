@@ -4,13 +4,16 @@
  * An invite, or having created the meetup, admits a person only while they are
  * on that trip: its organizer (trips.owner_id) or an accepted trip_members row.
  * Leaving, being removed and declining all end it. A meetup without a trip keeps
- * its own rules. Every reader of meetup_invites asks here, so nobody is counted
- * or notified by one reader and refused by another.
+ * its own rules; one made in a circle is closed across a block with the circle's
+ * owner (circleMeetupsClosedTo). Every reader of meetup_invites asks here, so
+ * nobody is counted or notified by one reader and refused by another.
  *
  * A read that fails is `readable: false`. Nobody is admitted on it, and the
  * caller says "try again", never "not found" and never "nobody".
  */
 import { isAcceptedMembership } from "./http.js"; import { retainedAccessOf } from "./tripRetainedRecordGuard.js";
+import { blocksWithOwners } from "./circleMembers.js";
+import { isExcluded, readBlockExclusions, readPairDirections } from "./exclusionSet.js";
 
 type Reader = { from: (table: string) => any };
 
@@ -120,12 +123,42 @@ export async function invitesStillAdmitting<T extends { meetup_id: string }>(
   userId: string,
 ): Promise<T[] | null> {
   if (invites.length === 0) return [];
-  const { data, error } = await sc.from("meetups").select("id, trip_id").in("id", invites.map((i) => i.meetup_id));
+  const { data, error } = await sc.from("meetups").select("id, trip_id, circle_owner_id, creator_id").in("id", invites.map((i) => i.meetup_id));
   if (error || !Array.isArray(data)) return null;
-  const tripOf = new Map<string, string | null>(data.map((m: { id: string; trip_id?: string | null }) => [m.id, m.trip_id ?? null]));
-  const people = await readMeetupTripPeople(sc, [...tripOf.values()], [userId]);
-  if (!people.readable) return null;
-  return invites.filter((i) => tripOf.has(i.meetup_id) && people.admits(tripOf.get(i.meetup_id), userId));
+  const rows = data as Array<CircleMeetup & { id: string }>;
+  const people = await readMeetupTripPeople(sc, rows.map((m) => m.trip_id), [userId]);
+  const closed = await circleMeetupsClosedTo(sc, rows.map((m) => [m, userId] as const));
+  if (!people.readable || !closed) return null;
+  const admitting = new Set(rows.filter((m) => people.admits(m.trip_id, userId) && !closed(m, userId)).map((m) => m.id));
+  return invites.filter((i) => admitting.has(i.meetup_id));
+}
+
+type CircleMeetup = { trip_id?: string | null; circle_owner_id?: string | null; creator_id?: string | null };
+/** Whose circle a meetup was made in. One that also has a trip is the trip's. */
+const circleOf = (m: CircleMeetup): string | null => (m.trip_id ? null : m.circle_owner_id ?? null);
+
+/**
+ * A meetup made in a circle is closed to everybody across a block with the circle's
+ * owner, in either direction, also to whoever was invited. Its creator is the one
+ * exception: they may still see it and call it off. The answer is for the asked
+ * pairs of a meetup and a person; null when the blocks could not be read.
+ */
+export async function circleMeetupsClosedTo(
+  sc: Reader,
+  asked: ReadonlyArray<readonly [meetup: CircleMeetup, userId: string]>,
+): Promise<((meetup: CircleMeetup, userId: string) => boolean) | null> {
+  const guests = asked.flatMap(([m, personId]) => { const ownerId = circleOf(m); return ownerId && personId !== m.creator_id ? [{ ownerId, personId }] : []; });
+  const blocks = await blocksWithOwners(sc, guests);
+  if (!blocks.ok) return null;
+  return (m, personId) => { const ownerId = circleOf(m); return ownerId !== null && personId !== m.creator_id && blocks.between(ownerId, personId); };
+}
+
+/** The same rule for everybody at once, for one meetup: `people`, who then admit nobody it is closed to. */
+export async function peopleOfCircleMeetup(sc: Reader, meetup: CircleMeetup, people: MeetupTripPeople): Promise<MeetupTripPeople> {
+  const ownerId = circleOf(meetup);
+  if (!ownerId || !people.readable) return people;
+  const blocked = await readBlockExclusions(sc, ownerId);
+  return { ...people, readable: blocked.ok, admits: (tripId, userId) => people.admits(tripId, userId) && (userId === meetup.creator_id || !isExcluded(blocked, userId)) };
 }
 
 /** An accepted seat, and whether it only keeps the record of the trip. */
@@ -143,7 +176,9 @@ export type MeetupEntry = "open" | "closed" | "unread";
  *
  * A trip's meetup is for people on that trip, whatever its visibility says;
  * among them it opens for its creator, for whoever manages it, by invite, and
- * by its visibility. `people` must cover `userId`. Each read here is a shape
+ * by its visibility. A circle's meetup does not open across a block with the
+ * circle's owner, however it would (circleMeetupsClosedTo); on a trip such a block
+ * ends only the way in through the circle. `people` must cover `userId`. Each read here is a shape
  * services/telegraph/coalescedReads.ts folds for a page of cards.
  */
 export async function meetupEntry(
@@ -167,16 +202,21 @@ export async function meetupEntry(
     if (error) throw error;
     return Boolean(data);
   };
+  const unlessBlockedByOwner = async (): Promise<MeetupEntry> => {
+    if (!circleOwnerId || userId === circleOwnerId) return "open";
+    const pair = await readPairDirections(sc, userId, circleOwnerId);
+    return !pair.ok ? "unread" : isExcluded(pair, circleOwnerId) ? "closed" : "open";
+  };
   try {
-    if (await found(sc.from("meetup_invites").select("user_id").eq("meetup_id", meetup.id).eq("user_id", userId).maybeSingle())) return "open";
+    if (await found(sc.from("meetup_invites").select("user_id").eq("meetup_id", meetup.id).eq("user_id", userId).maybeSingle())) return tripId ? "open" : await unlessBlockedByOwner();
     if (visibility === "circle" && circleOwnerId) {
       if (userId === circleOwnerId) return "open";
-      if (await found(sc.from("circle_memberships").select("other_id").eq("user_id", circleOwnerId).eq("other_id", userId).maybeSingle())) return "open";
+      if (await found(sc.from("circle_memberships").select("other_id").eq("user_id", circleOwnerId).eq("other_id", userId).maybeSingle())) return await unlessBlockedByOwner();
     }
     if (visibility === "friends" && creatorId) {
       const either = await Promise.all([[userId, creatorId], [creatorId, userId]].map(([a, b]) =>
         found(sc.from("user_friendships").select("user_a").eq("user_a", a).eq("user_b", b).maybeSingle())));
-      if (either.includes(true)) return "open";
+      if (either.includes(true)) return tripId ? "open" : await unlessBlockedByOwner();
     }
     return "closed";
   } catch {

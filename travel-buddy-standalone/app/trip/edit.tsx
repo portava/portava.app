@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react'; import { showAlert } from '../../src/lib/showAlert.ts';
 import {
   View, Text, TextInput, Pressable, ActivityIndicator,
-  ScrollView, StyleSheet, Alert, Image, Switch,
+  ScrollView, StyleSheet, Image, Switch,
 } from 'react-native';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
@@ -195,14 +195,14 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
           upload.errorKind === 'rate_limited' ? 'Too many uploads — please wait a moment and try again.' :
           upload.errorKind === 'invalid_payload' ? "This file couldn't be read — try a different photo." :
           (upload.message ?? 'Could not upload cover. Please try again.');
-        Alert.alert('Upload failed', uploadMsg);
+        showAlert('Upload failed', uploadMsg);
         return;
       }
       setCoverUrl(upload.url);
       setCoverMediaType(isVideo ? 'video' : 'image');
       setCoverImageDims({ width: upload.width ?? null, height: upload.height ?? null });
     } catch {
-      if (active.current) Alert.alert('Upload failed', 'Could not upload cover. Please try again.');
+      if (active.current) showAlert('Upload failed', 'Could not upload cover. Please try again.');
     } finally {
       setUploading(false);
     }

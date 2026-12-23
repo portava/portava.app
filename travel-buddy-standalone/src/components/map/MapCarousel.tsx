@@ -22,7 +22,7 @@ import React, {
   useRef,
 } from 'react';
 import {
-  FlatList,
+  Alert, FlatList,
   PanResponder,
   View,
   Text,
@@ -84,7 +84,7 @@ import {
 import { DisplayMediaImage, MediaFallback } from '../ui/DisplayMediaImage.tsx';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
 import type { DiscoveryPlace } from '../../services/discovery.ts';
-import { openDirectThread } from '../../services/messaging.ts';
+import { openDirectThread } from '../../services/messaging.ts'; import { chatNotOpened } from '../../features/telegraph/sharing/chatNotOpened.ts';
 import {
   buddyCardPayload,
   eventCardPayload,
@@ -1010,7 +1010,7 @@ export function MapEntityCard({
         if (res.ok && res.data?.threadId) {
           onBeforeNavigate?.();
           router.push(`/messages/${res.data.threadId}?threadType=direct&otherUserId=${encodeURIComponent(p.userId)}` as any);
-        }
+        } else Alert.alert('Could not open conversation', chatNotOpened(res));
       });
       return;
     }

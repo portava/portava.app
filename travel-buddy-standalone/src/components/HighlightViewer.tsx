@@ -30,7 +30,7 @@ import { Video, ResizeMode, type AVPlaybackStatus } from 'expo-av';
 import { getMediaFilter, buildCssFilter } from '../lib/media/filters.ts';
 import { DisplayMediaImage, AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { useHydratedMedia } from '../services/mediaUrl.ts';
-import { hydratedMediaSource } from '../services/mediaRequestSource.ts';
+import { hydratedMediaSource } from '../services/mediaRequestSource.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
 import { X, MessageCircle, Flag, Eye, Plus, Trash2, Volume2, VolumeX, Lock, Pin, Archive } from 'lucide-react-native';
 import { ActionStampIcon, ActionShareIcon } from './ui/ActionRowIcon.tsx';
 import { POST_ACTION_ICON_SIZE } from './PostActionRow.tsx';
@@ -41,10 +41,10 @@ import * as Sharing from 'expo-sharing';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import type { Highlight } from '../services/highlights.ts';
+import { sendHighlightReply } from '../services/highlightReply.ts';
 import {
   markHighlightViewed,
   toggleHighlightLike,
-  replyToHighlight,
   reportHighlight,
   deleteHighlight,
   // §21: "Delete, archive, do-not-resurface, and 'keep but do not personalize'
@@ -423,14 +423,14 @@ export function HighlightViewer({
     if (!current || !replyText.trim() || replying) return;
     setReplying(true);
     try {
-      const r = await replyToHighlight(current.id, replyText.trim());
-      if (r.ok && r.data?.threadId) {
+      const r = await sendHighlightReply(current.id, current.ownerId, replyText.trim());
+      if (r.state === 'sent') {
         setReplyOpen(false);
         setReplyText('');
         // BUG CC/CD fix: defer navigation until after the sheet close animation.
-        closeThenNavigate(onClose, `/messages/${r.data.threadId}`);
-      } else {
-        Alert.alert('Could not send reply', r.message ?? 'Try again.');
+        closeThenNavigate(onClose, `/messages/${r.threadId}`);
+      } else if (r.state !== 'ended') {
+        Alert.alert(r.title, r.message);
       }
     } finally {
       setReplying(false);
@@ -450,8 +450,8 @@ export function HighlightViewer({
       else Alert.alert('Could not send report', r.message ?? 'Your report was not sent. Please try again.');
     };
     Alert.alert('Report Highlight', 'Why are you reporting this?', [
-      { text: 'Inappropriate', onPress: () => { void send('inappropriate'); } },
-      { text: 'Spam', onPress: () => { void send('spam'); } },
+      { text: 'Inappropriate', onPress: forThisAccount(() => send('inappropriate')) },
+      { text: 'Spam', onPress: forThisAccount(() => send('spam')) },
       { text: 'Cancel', style: 'cancel' },
     ]);
   }

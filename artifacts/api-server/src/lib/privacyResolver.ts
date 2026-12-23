@@ -20,7 +20,7 @@
  *   access_denied — pending invite, not a member, or DB error
  *   unauthenticated — (returned by requireUser before resolver is reached)
  */
-import type { SupabaseClient } from "@supabase/supabase-js"; import { isEndedMembership } from "../domain/trips/invariants/tripMembership.js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { withoutBlockedMembers } from "./circleMembers.js"; import { isEndedMembership } from "../domain/trips/invariants/tripMembership.js";
 
 export type TelegraphAccessLevel =
   | "full"          // accepted trip member
@@ -104,12 +104,12 @@ async function resolveCircleMembership(
     if (ownerId === userId) return true;
 
     // Check if userId is a member of the owner's circle
-    const { data: membership } = await client
+    const { data: membership, error } = await withoutBlockedMembers(client, { ownerId, memberId: userId }, client
       .from("circle_memberships")
       .select("other_id")
       .eq("user_id", ownerId)
       .eq("other_id", userId)
-      .maybeSingle();
+      .maybeSingle()); if (error) throw error;
 
     return membership !== null;
   } catch {

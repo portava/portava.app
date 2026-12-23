@@ -38,7 +38,7 @@ import {
 
 const chatLogger = rootLogger.child({ route: "telegraphChat" });
 import { requireUser, sendError } from "../lib/http.js"; import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegraphThreadWrite.js"; import { textOfPayload } from "../domain/telegraph/policies/groupControlsPolicy.js";
-import { detectIntent } from "../services/telegraphIntent.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
+import { detectIntent } from "../services/telegraphIntent.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js";
 import {
   resolvePrivacyVerdict,
   buildSuggestions,
@@ -85,12 +85,12 @@ async function verifyThreadMember(
   threadId: string,
   userId: string,
 ): Promise<ThreadMembership> {
-  const { data, error } = await client
+  const { data, error } = await withoutBlockedSeats(client, { threadId, userId }, client
     .from("message_thread_members")
     .select("user_id, left_at")
     .eq("thread_id", threadId)
     .eq("user_id", userId)
-    .maybeSingle();
+    .maybeSingle());
   if (error) {
     chatLogger.error({ threadId, userId, message: (error as any).message }, "thread membership read failed");
     return "unreadable";

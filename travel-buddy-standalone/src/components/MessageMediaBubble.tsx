@@ -17,9 +17,9 @@ import {
   Pressable,
   StyleSheet,
   ActivityIndicator,
-  Alert,
   Keyboard,
 } from 'react-native';
+import { showAlert } from '../lib/showAlert.ts';
 import { X, AlertCircle, RefreshCw } from 'lucide-react-native';
 import { FullscreenPhoto } from './ui/FullscreenPhoto.tsx';
 import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx';
@@ -126,7 +126,7 @@ export function MessageMediaBubble({
     // Refused when no open conversation holds this video as a live message:
     // nothing plays (compactPlaybackStore — fail closed).
     if (!openMessageVideo({ mediaRef: mediaUrl, posterRef: thumbnailUrl ?? null })) {
-      Alert.alert('Video unavailable', 'This video is no longer available in this conversation.');
+      showAlert('Video unavailable', 'This video is no longer available in this conversation.');
     }
   }
 

@@ -628,6 +628,14 @@ describe('FullScreenMapScreen — §25 message', () => {
     expect(push()).not.toHaveBeenCalled();
   });
 
+  it('explains a chat that could not be opened in the words of the app, not of the server', async () => {
+    openThread().mockResolvedValueOnce({ ok: false, data: null, errorKind: 'forbidden', message: 'This user requires a message request first. Use POST /api/users/:userId/message-request.' });
+    const onAction = await selectAndGetAction('event:e1');
+    await act(async () => { onAction('message', CREW); });
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('Could not open conversation', 'This person takes a message request before a new chat, so nothing was sent. You can send one from their profile. If you already have a chat with them, use that one.'));
+    expect(push()).not.toHaveBeenCalled();
+  });
+
   it('does nothing for an object that is not a person', async () => {
     // A place has no user behind it. Falling back to the object id would open a
     // thread against a row that is not a user.

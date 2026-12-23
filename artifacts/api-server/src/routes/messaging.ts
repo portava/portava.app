@@ -36,7 +36,7 @@ import { emitSafetyReported } from '../lib/telegraphEvents.js';
 // Telegraph §22 — the send step's adaptive rate limit (T279's missing half).
 import { checkSendRateLimit } from '../domain/telegraph/policies/sendRateLimit.js'; import { parseIdempotencyKey, idempotentSendEnabled, findIdempotentReplay, isIdempotencyConflict, replayDecision, replayResponseBody, openSequenceRead, dropBlockedSenders, resumeSummary, RESUME_PAGE_MAX, type ReplayRow } from '../services/telegraphReliability.js'; import { publishMessageCreated, publishMessageMutation } from '../lib/telegraphOutboxDrainScheduler.js'; // census-telegraph T231/T233/T376 (migration 3654), T154 (3655)
 // Telegraph §19 — "12 unread · 1 needs action". The second half.
-import { resolveNeedsAction } from '../domain/telegraph/policies/needsAction.js'; import { readMeetupTripPeople } from '../lib/meetupTripAccess.js';
+import { resolveNeedsAction } from '../domain/telegraph/policies/needsAction.js'; import { circleMeetupsClosedTo, readMeetupTripPeople } from '../lib/meetupTripAccess.js';
 // Telegraph §22 — restricted moderation storage for reported content.
 import { captureMessageEvidence, captureThreadEvidence } from '../services/telegraphReportEvidence.js';  import { refuseUnlessReporterSees } from '../lib/reportTargetAccess.js';  // a conversation report needs a reporter who can see it
 // Telegraph §22 — why a stranger is reaching out, and whether we can prove it.
@@ -217,7 +217,7 @@ export function offAppAlertThreshold(log?: ThresholdLogger): number {
   return parsed;
 }
 
-import { findDirectThreadBetween, ensureDirectPair, provenRejection, type DedupeLogger } from '../services/telegraph/directConversation.js';
+import { findDirectThreadBetween, ensureDirectPair, provenRejection, chatDespiteMessageSetting, type DedupeLogger } from '../services/telegraph/directConversation.js'; import { ownCircleChatWithoutSync, seatErrorCode, withoutBlockedSeats } from '../lib/circleSeat.js'; import { countPendingCircleInvites } from '../lib/circleStanding.js';
 export { findDirectThreadBetween };
 
 /* ---------------------------------------------------------------------------
@@ -1233,11 +1233,11 @@ router.get('/me/unread-counts', async (req, res) => {
 
   // ── Run messages query and notifications queries in parallel ──────────────
   const [membershipsResult, profileResult] = await Promise.all([
-    sc
+    withoutBlockedSeats(sc, { userId: user.id, partly: true }, sc
       .from('message_thread_members')
       .select(membershipSelect('thread_id, last_read_at', boundOn))
       .eq('user_id', user.id)
-      .is('left_at', null),
+      .is('left_at', null)),
     sc
       .from('profiles')
       .select('notifications_inbox_viewed_at, highlights_last_viewed_at')
@@ -1249,29 +1249,29 @@ router.get('/me/unread-counts', async (req, res) => {
   // so supabase-js cannot infer the row type; the rows are the same shape
   // they always were.
   let memberships: any[] | null = (membershipsResult.data as any[] | null);
-  let mErr: any = membershipsResult.error;
+  let mErr: any = membershipsResult.error; let leftOut = membershipsResult.leftOut;
 
   // Migration 0016 adds last_read_at to message_thread_members. If it hasn't
   // been applied yet (pg error 42703 = undefined column), fall back to a query
   // without it — every thread is treated as potentially unread.
   if (mErr && (mErr as any).code === '42703') {
-    const fallback = await sc
+    const fallback = await withoutBlockedSeats(sc, { userId: user.id, partly: true }, sc
       .from('message_thread_members')
       .select('thread_id')
       .eq('user_id', user.id)
-      .is('left_at', null);
-    if (fallback.error) {
+      .is('left_at', null));
+    leftOut = fallback.leftOut; if (fallback.error && !leftOut) {
       req.log.error({ err: fallback.error }, 'unread-counts membership query failed');
-      sendError(res, 'db_error', fallback.error.message);
+      sendError(res, seatErrorCode(fallback.error), fallback.error.message);
       return;
     }
     memberships = (fallback.data ?? []).map((r) => ({ ...r, last_read_at: null }));
     mErr = null;
   }
 
-  if (mErr) {
+  if (mErr && !leftOut) { // a circle's chat that could not be checked costs the number of messages only, named in `degraded` below
     req.log.error({ err: mErr }, 'unread-counts membership query failed');
-    sendError(res, 'db_error', mErr.message);
+    sendError(res, seatErrorCode(mErr), mErr.message);
     return;
   }
 
@@ -1383,26 +1383,26 @@ router.get('/me/unread-counts', async (req, res) => {
     const { data: mine, error: inviteErr } = await sc.from('meetup_invites').select('meetup_id').eq('user_id', user.id).in('status', ['going', 'maybe']);
     if (inviteErr) { req.log.warn({ err: inviteErr }, 'unread-counts: meetup invites unreadable — named in degraded'); return null; } if (!mine?.length) return 0;
     const { data: upcoming, error: upcomingErr } = await sc
-      .from('meetups').select('id, trip_id').in('id', mine.map((i: any) => i.meetup_id as string))
+      .from('meetups').select('id, trip_id, circle_owner_id, creator_id').in('id', mine.map((i: any) => i.meetup_id as string))
       .eq('status', 'confirmed').gt('starts_at', now);
     if (upcomingErr) {
       req.log.warn({ err: upcomingErr }, 'unread-counts: meetups unreadable — badge under-reports');
       return null;
     }
-    // A meetup of a trip counts only while the caller is on that trip.
-    const rows = (upcoming ?? []) as Array<{ trip_id: string | null }>;
+    // As in GET /me/meetups: one of a trip counts only while the caller is on that trip, one of a circle not across a block with its owner.
+    const rows = (upcoming ?? []) as Array<{ trip_id: string | null; circle_owner_id: string | null; creator_id: string | null }>;
     const people = await readMeetupTripPeople(sc, rows.map((m) => m.trip_id), [user.id]);
     if (!people.readable) {
       req.log.warn('unread-counts: trip membership unreadable — meetups named in degraded');
       return null;
     }
-    return rows.filter((m) => people.admits(m.trip_id, user.id)).length;
-
+    const closed = await circleMeetupsClosedTo(sc, rows.map((m) => [m, user.id] as const)); if (!closed) { req.log.warn('unread-counts: blocks with circle owners unreadable — meetups named in degraded'); return null; }
+    return rows.filter((m) => people.admits(m.trip_id, user.id) && !closed(m, user.id)).length;
   })();
 
   const [frResult, ciResult, tiResult, mrResult, anResult] = await Promise.all([
     pendingSince('friend_requests', 'recipient_id'),
-    pendingSince('circle_invites', 'recipient_id'),
+    countPendingCircleInvites(sc, user.id, inboxViewedAt),
     tiQ as Promise<{ count: number | null; error: any }>,
     pendingSince('message_requests', 'recipient_id'),
     anQ as Promise<{ count: number | null; error: any }>,
@@ -1412,7 +1412,7 @@ router.get('/me/unread-counts', async (req, res) => {
 
   // A count that could not be read is not a zero: it is left out of the sum AND named in `degraded`, so a client
   // can keep what it last measured instead of drawing a false "nothing new" (TELEGRAPH lane 2026-10-03).
-  const countParts = [frResult, ciResult, tiResult, mrResult, anResult]; const degraded: string[] = [];
+  const countParts = [frResult, ciResult, tiResult, mrResult, anResult]; const degraded: string[] = leftOut ? ['messages'] : []; if (leftOut) req.log.warn({ leftOut: leftOut.length }, 'unread-counts: blocks unreadable — circle chats of others are not counted, messages named in degraded');
   if (countParts.some((r) => r.error || typeof r.count !== 'number')) { degraded.push('notifications'); req.log.warn({ errs: countParts.map((r) => r.error?.message ?? null) }, 'unread-counts: a notification count was unreadable — named in degraded'); }
   const notifCount = countParts.reduce((n, r) => n + (r.error ? 0 : (r.count ?? 0)), 0);
   if (meetupsRaw === null) degraded.push('meetups');
@@ -1428,7 +1428,7 @@ router.get('/me/unread-counts', async (req, res) => {
     //
     // FAIL-CLOSED, shape 2 (lib/exclusionSet.ts): the block set scopes ONE of
     // the four numbers this endpoint returns. `messages`, `notifications` and
-    // `meetups` are not block-scoped and are already computed above, so the
+    // `meetups` asked their own blocks and are already computed above, so the
     // narrow honest answer is to leave `newHighlights` at its 0 default rather
     // than 503 the whole badge endpoint. `isExcluded` returns true for every id
     // when the set is unreadable, so `circleIds` empties, the highlights count
@@ -1593,12 +1593,12 @@ router.post('/threads/:threadId/read', async (req, res) => {
 
   const boundOn = await historyBoundEnabled(sc);
 
-  const { data: membership, error: membershipErr } = await sc
+  const { data: membership, error: membershipErr } = await withoutBlockedSeats(sc, { threadId, userId: user.id }, sc
     .from('message_thread_members')
     .select(membershipSelect('user_id, left_at, last_read_at', boundOn))
     .eq('thread_id', threadId)
     .eq('user_id', user.id)
-    .maybeSingle();
+    .maybeSingle());
 
   if (membershipErr) { refuseUnreadableAccess(req, res, 'message_thread_members', { err: membershipErr, threadId, userId: user.id }); return; }
   if (!membership) { sendError(res, 'forbidden', 'Not a member of this thread'); return; }
@@ -1723,13 +1723,13 @@ router.post('/threads/:threadId/e2ee', async (req, res) => {
   // state change in a thread they walked out of. RLS does not catch this: 2402's
   // mtm_select admits `auth.uid() = user_id` whatever left_at says, and this path
   // reads through a client that bypasses RLS anyway.
-  const { data: member, error: memberErr } = await sc
+  const { data: member, error: memberErr } = await withoutBlockedSeats(sc, { threadId, userId: user.id }, sc
     .from('message_thread_members')
     .select('user_id')
     .eq('thread_id', threadId)
     .eq('user_id', user.id)
     .is('left_at', null)
-    .maybeSingle();
+    .maybeSingle());
 
   // T344/T363, §17.8. supabase-js RESOLVES on a database failure, so a dropped
   // error arrived here as `data: null` — indistinguishable from a caller who is not a member — and
@@ -1832,15 +1832,15 @@ router.get('/me/threads', async (req, res) => {
   // read (2400 and the mandatory 4329 trip return floor).
   const boundOn = await historyBoundEnabled(client);
 
-  const { data: memberships, error: mErr } = await client
+  const { data: memberships, error: mErr, leftOut } = await withoutBlockedSeats(client, { userId: user.id, partly: true }, client
     .from('message_thread_members')
     .select(membershipSelect('thread_id, muted_at, archived_at, left_at, last_read_at', boundOn))
     .eq('user_id', user.id)
-    .is('left_at', null);
+    .is('left_at', null));
 
   if (mErr) {
     req.log.error({ err: mErr }, 'thread membership query failed');
-    sendError(res, 'db_error', mErr.message);
+    sendError(res, seatErrorCode(mErr), mErr.message);
     return;
   }
 
@@ -2146,7 +2146,7 @@ router.get('/me/threads', async (req, res) => {
     };
   });
 
-  res.status(200).json({ threads });
+  if (leftOut) req.log.warn({ leftOut: leftOut.length }, 'me/threads: blocks unreadable — circle chats of others are left out and named in degraded'); res.status(200).json({ threads, ...(leftOut ? { degraded: ['circle_chats'] } : {}) });
 });
 
 /* ---------------------------------------------------------------------------
@@ -2174,13 +2174,13 @@ router.get('/threads/:threadId/messages', async (req, res) => {
   const beforeSequence = parseSequenceCursor(req.query.beforeSequence);
   if (req.query.beforeSequence !== undefined && beforeSequence === null) { sendError(res, "invalid_payload", "Invalid message cursor"); return; }
 
-  const { data: membership, error: membershipErr } = await client
+  const { data: membership, error: membershipErr } = await withoutBlockedSeats(client, { threadId, userId: user.id }, client
     .from('message_thread_members')
     .select(membershipSelect(canonicalSequence ? 'user_id, left_at, visible_from_sequence, visible_until_sequence' : 'user_id, left_at', boundOn))
     .eq('thread_id', threadId)
     .eq('user_id', user.id)
     .is('left_at', null)
-    .maybeSingle();
+    .maybeSingle());
 
   if (membershipErr) { refuseUnreadableAccess(req, res, 'message_thread_members', { err: membershipErr, threadId, userId: user.id }); return; }
   if (!membership) { if (resumeAfter !== null) { sendError(res, 'not_found', 'Conversation not found'); return; } sendError(res, 'forbidden', 'Not a member of this thread'); return; } // T233: a resume answers a foreign, unknown or left thread with ONE uniform 404
@@ -2650,13 +2650,13 @@ router.post('/threads/:threadId/messages', async (req, res) => {
   // server message (echoed in the response and in the realtime event).
   const clientId = typeof req.body?.clientId === 'string' ? req.body.clientId.slice(0, 64) : null;
 
-  const { data: membership, error: membershipErr } = await client
+  const { data: membership, error: membershipErr } = await withoutBlockedSeats(client, { threadId, userId: user.id }, client
     .from('message_thread_members')
     .select('user_id, left_at')
     .eq('thread_id', threadId)
     .eq('user_id', user.id)
     .is('left_at', null)
-    .maybeSingle();
+    .maybeSingle());
 
   if (membershipErr) { refuseUnreadableAccess(req, res, 'message_thread_members', { err: membershipErr, threadId, userId: user.id }); return; }
   if (!membership) { sendError(res, 'forbidden', 'Not a member of this thread'); return; }
@@ -2692,12 +2692,12 @@ router.post('/threads/:threadId/messages', async (req, res) => {
   // isBlockedBetween (a blocks-table error is treated as blocked).
   {
     const blockSc = getServiceClient() ?? client;
-    const { data: otherMembers, error: otherMembersErr } = await client
+    const { data: otherMembers, error: otherMembersErr } = await withoutBlockedSeats(client, { threadId }, client
       .from('message_thread_members')
       .select('user_id')
       .eq('thread_id', threadId)
       .is('left_at', null)
-      .neq('user_id', user.id);
+      .neq('user_id', user.id));
     // isBlockedBetween IS fail-closed — but it is only REACHED when the roster
     // read produced exactly one other member. supabase-js resolves on a database
     // error, so an unreadable message_thread_members gave `data: null`, an empty
@@ -3227,13 +3227,13 @@ router.post('/threads/:threadId/media', async (req, res) => {
   }
 
   // Verify thread membership
-  const { data: membership, error: membershipErr } = await client
+  const { data: membership, error: membershipErr } = await withoutBlockedSeats(client, { threadId, userId: user.id }, client
     .from('message_thread_members')
     .select('user_id, left_at')
     .eq('thread_id', threadId)
     .eq('user_id', user.id)
     .is('left_at', null)
-    .maybeSingle();
+    .maybeSingle());
 
   if (membershipErr) { refuseUnreadableAccess(req, res, 'message_thread_members', { err: membershipErr, threadId, userId: user.id }); return; }
   if (!membership) { sendError(res, 'forbidden', 'Not a member of this thread'); return; }
@@ -3245,12 +3245,12 @@ router.post('/threads/:threadId/media', async (req, res) => {
   // Fail-closed via isBlockedBetween.
   {
     const blockSc = getServiceClient() ?? client;
-    const { data: otherMembers, error: otherMembersErr } = await client
+    const { data: otherMembers, error: otherMembersErr } = await withoutBlockedSeats(client, { threadId }, client
       .from('message_thread_members')
       .select('user_id')
       .eq('thread_id', threadId)
       .is('left_at', null)
-      .neq('user_id', user.id);
+      .neq('user_id', user.id));
     // isBlockedBetween IS fail-closed — but it is only REACHED when the roster
     // read produced exactly one other member. supabase-js resolves on a database
     // error, so an unreadable message_thread_members gave `data: null`, an empty
@@ -3493,7 +3493,7 @@ router.post('/messages/:messageId/translate/retry', async (req, res) => {
   }
   const boundOn = await historyBoundEnabled(sc);
   const member = client.from('message_thread_members');
-  const { data: mem, error: memErr } = await (sequenceOn
+  const { data: mem, error: memErr } = await withoutBlockedSeats(client, { threadId: m.thread_id, userId: user.id }, (sequenceOn
     ? member.select(boundOn
       ? 'user_id, visible_from_at, visible_from_sequence, visible_until_sequence'
       : 'user_id, trip_return_from_at, visible_from_sequence, visible_until_sequence')
@@ -3501,7 +3501,7 @@ router.post('/messages/:messageId/translate/retry', async (req, res) => {
     .eq('thread_id', m.thread_id)
     .eq('user_id', user.id)
     .is('left_at', null)
-    .maybeSingle();
+    .maybeSingle());
 
   if (memErr) { refuseUnreadableAccess(req, res, 'message_thread_members', { err: memErr, threadId: m.thread_id, userId: user.id }); return; }
   if (!mem || !withinWindow(m.created_at, visibleFromOf(mem, boundOn), { senderId: m.sender_id, viewerId: user.id })
@@ -3586,13 +3586,13 @@ router.patch('/threads/:threadId/messages/:messageId', async (req, res) => {
   // Verify thread membership.
   // Departed members keep their row with left_at stamped, so this gate must
   // exclude them explicitly — see the POST /threads/:threadId/e2ee gate above.
-  const { data: mem, error: memErr } = await client
+  const { data: mem, error: memErr } = await withoutBlockedSeats(client, { threadId, userId: user.id }, client
     .from('message_thread_members')
     .select('user_id')
     .eq('thread_id', threadId)
     .eq('user_id', user.id)
     .is('left_at', null)
-    .maybeSingle();
+    .maybeSingle());
   if (memErr) { refuseUnreadableAccess(req, res, 'message_thread_members', { err: memErr, threadId, userId: user.id }); return; }
   if (!mem) { sendError(res, 'forbidden', 'Not a member of this thread'); return; }
 
@@ -3798,10 +3798,10 @@ router.get('/threads/:threadId/messages/:messageId/edits', async (req, res) => {
   const membershipQuery = boundOn
     ? sc.from('message_thread_members').select('user_id, left_at, visible_from_at')
     : sc.from('message_thread_members').select('user_id, left_at, trip_return_from_at');
-  const { data: membership, error: membershipErr } = await membershipQuery
+  const { data: membership, error: membershipErr } = await withoutBlockedSeats(sc, { threadId, userId: user.id }, membershipQuery
     .eq('thread_id', threadId)
     .eq('user_id', user.id)
-    .maybeSingle();
+    .maybeSingle());
 
   if (membershipErr) { refuseUnreadableAccess(req, res, 'message_thread_members', { err: membershipErr, threadId, userId: user.id }); return; }
   if (!membership) { sendError(res, 'forbidden', 'Not a member of this thread'); return; }
@@ -3971,8 +3971,8 @@ router.get('/circles/:circleOwnerId/chat', async (req, res) => {
       .eq('other_id', user.id)
       .maybeSingle();
 
-    if (circleMembershipErr) { refuseUnreadableAccess(req, res, 'circle_memberships', { err: circleMembershipErr, circleOwnerId, userId: user.id }); return; }
-    if (!circleMembership) {
+    if (circleMembershipErr) { refuseUnreadableAccess(req, res, 'circle_memberships', { err: circleMembershipErr, circleOwnerId, userId: user.id }); return; } const blocked = await readBlockExclusions(sc, user.id, { among: [circleOwnerId] }); if (!blocked.ok) { refuseUnreadableAccess(req, res, 'block list', { err: blocked.reason, circleOwnerId, userId: user.id }); return; }
+    if (isExcluded(blocked, circleOwnerId)) { sendError(res, 'forbidden', 'You must be a member of this circle to access the circle chat'); return; } if (!circleMembership) { // CB111: across a block, the answer of somebody who is not in the circle
       const { data: invited, error: invitedErr } = await sc.from('circle_invites').select('id').eq('owner_id', circleOwnerId).eq('recipient_id', user.id).eq('status', 'pending').maybeSingle(); if (invitedErr) { refuseUnreadableAccess(req, res, 'circle_invites', { err: invitedErr, circleOwnerId, userId: user.id }); return; } if (invited) { res.status(403).json({ error: 'forbidden', reason: 'pending_invite', message: 'Your invite is pending. Accept the invite to join this chat.' }); return; } sendError(res, 'forbidden', 'You must be a member of this circle to access the circle chat'); // §20.7, as the trip chat above
       return;
     }
@@ -4006,8 +4006,8 @@ router.get('/circles/:circleOwnerId/chat', async (req, res) => {
   }
   if (!ownerProfile) { sendError(res, 'not_found', 'Circle owner not found'); return; }
 
-  try {
-    const threadId = await syncCircleChatMembers(sc, circleOwnerId, user.id); // who opens the chat themselves may come back to it
+  try { // CB111: while blocks cannot be read nobody can be seated, but the owner still opens the chat they sit in
+    const threadId = await syncCircleChatMembers(sc, circleOwnerId, user.id).catch(async (err) => { const own = isOwner ? await ownCircleChatWithoutSync(sc, circleOwnerId) : null; if (!own) throw err; req.log.warn({ err, circleOwnerId }, 'circle chat opened by its owner without a sync: blocks unreadable'); return own; }); // who opens the chat themselves may come back to it
     const displayName = (ownerProfile as any).name ?? (ownerProfile as any).full_name
       ?? resolveHandle(ownerProfile as any) ?? 'Circle';
     const threadTitle = circleThreadTitle(displayName);
@@ -4021,7 +4021,7 @@ router.get('/circles/:circleOwnerId/chat', async (req, res) => {
     });
   } catch (e) {
     req.log.error({ err: e }, 'syncCircleChatMembers failed in GET /circles/:circleOwnerId/chat');
-    sendError(res, 'db_error', 'Failed to open circle chat');
+    sendError(res, 'degraded_unavailable', 'We could not open this circle chat right now. Please try again shortly.');
   }
 });
 
@@ -4042,13 +4042,13 @@ router.patch('/threads/:threadId/mute', async (req, res) => {
   const muted = req.body?.muted === true;
   const nowMs = Date.now(); // §45c verifier finding 3: the toggle writes through the ONE notification-choice writer below
 
-  const { data: member, error: memberErr } = await sc
+  const { data: member, error: memberErr } = await withoutBlockedSeats(sc, { threadId, userId: user.id }, sc
     .from('message_thread_members')
     .select('user_id')
     .eq('thread_id', threadId)
     .eq('user_id', user.id)
     .is('left_at', null)
-    .maybeSingle();
+    .maybeSingle());
 
   if (memberErr) { refuseUnreadableAccess(req, res, 'message_thread_members', { err: memberErr, threadId, userId: user.id }); return; }
   if (!member) { sendError(res, 'forbidden', 'Not a member of this thread'); return; }
@@ -4255,16 +4255,16 @@ router.get('/me/saved-messages', async (req, res) => {
   const threadIds = Array.from(new Set(msgs.map((m) => m.thread_id as string)));
 
   const boundOn = await historyBoundEnabled(sc);
-  const { data: memRows, error: memErr } = await sc
+  const { data: memRows, error: memErr, leftOut } = await withoutBlockedSeats(sc, { userId: user.id, partly: true }, sc
     .from('message_thread_members')
     .select(membershipSelect('thread_id', boundOn))
     .eq('user_id', user.id)
     .in('thread_id', threadIds)
-    .is('left_at', null);
+    .is('left_at', null));
 
   if (memErr) {
     req.log.error({ err: memErr }, 'saved_messages: membership read failed');
-    sendError(res, 'db_error', memErr.message);
+    sendError(res, seatErrorCode(memErr), memErr.message);
     return;
   }
 
@@ -4297,7 +4297,7 @@ router.get('/me/saved-messages', async (req, res) => {
     }))
     .sort((a, b) => (a.savedAt < b.savedAt ? 1 : a.savedAt > b.savedAt ? -1 : 0));
 
-  res.status(200).json({ saved: items });
+  if (leftOut) { req.log.warn({ leftOut: leftOut.length }, 'saved_messages: blocks unreadable — saves in circle chats of others are left out and named in degraded'); if (items.length === 0) { sendError(res, 'degraded_unavailable', 'We could not load your saved messages right now. Please try again shortly.'); return; } } res.status(200).json({ saved: items, ...(leftOut ? { degraded: ['circle_chats'] } : {}) });
 });
 
 // ── Report message ────────────────────────────────────────────────────────────
@@ -4316,9 +4316,9 @@ router.post('/threads/:threadId/messages/:messageId/save', async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, 'server_not_configured', 'Service client not ready'); return; }
 
-  const { data: membership, error: membershipErr } = await sc
+  const { data: membership, error: membershipErr } = await withoutBlockedSeats(sc, { threadId, userId: user.id }, sc
     .from('message_thread_members').select('user_id')
-    .eq('thread_id', threadId).eq('user_id', user.id).is('left_at', null).maybeSingle();
+    .eq('thread_id', threadId).eq('user_id', user.id).is('left_at', null).maybeSingle());
   if (membershipErr) { refuseUnreadableAccess(req, res, 'message_thread_members', { err: membershipErr, threadId, userId: user.id }); return; }
   if (!membership) { sendError(res, 'forbidden', 'Not a member of this thread'); return; }
 
@@ -4655,36 +4655,4 @@ async function leaveWithoutTripExitMarker(sc: any, threadId: string, userId: str
   const { error } = await sc.from('message_thread_members').update({ left_at: at })
     .eq('thread_id', threadId).eq('user_id', userId).is('left_at', null);
   return error;
-}
-
-/**
- * The conversation two people already have, when only the other person's
- * direct-message setting stands in the way. That setting is about new chats: the
- * send route does not ask about it, so both can still write in the old one.
- *
- * Null keeps the refusal: for a block, a restriction on the caller, an ended
- * account or a private profile, when somebody has left the chat, and when any of
- * it cannot be read. Reads only. Nothing is created and nobody is put back.
- */
-async function chatDespiteMessageSetting(
-  sc: NonNullable<ReturnType<typeof getServiceClient>>, log: DedupeLogger,
-  perms: Awaited<ReturnType<typeof resolveInteractionPermissions>>, viewerId: string, otherId: string,
-): Promise<string | null> {
-  // The engine answers a block, an ended account and a private profile before it
-  // reads the setting, with canViewProfile false. canMention is false only for a suspended caller.
-  if (!perms.canViewProfile || !perms.canMention || perms.safetyWarnings.includes('viewer_messaging_restricted')) return null;
-  try {
-    const found = await findDirectThreadBetween(sc, viewerId, otherId, log);
-    if ('undecided' in found || !found.threadId) return null;
-    const { data, error } = await sc.from('message_thread_members').select('user_id, left_at').eq('thread_id', found.threadId).limit(3);
-    if (error) {
-      log.error({ err: error, threadId: found.threadId }, 'open-thread: cannot read who is still in the existing chat; the refusal stands');
-      return null;
-    }
-    const present = (id: string) => (data ?? []).some((row) => row.user_id === id && row.left_at == null);
-    return present(viewerId) && present(otherId) ? found.threadId : null;
-  } catch (err) {
-    log.error({ err }, 'open-thread: the lookup of an existing chat failed; the refusal stands');
-    return null;
-  }
 }
