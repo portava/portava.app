@@ -7,7 +7,7 @@
  * the owner only and asks first.
  */
 import React, { useEffect, useState } from 'react';
-import { Pressable, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Pressable, type StyleProp, type ViewStyle } from 'react-native';
 import { X } from 'lucide-react-native';
 import { color } from '../../../theme/tokens.ts';
 import { showAlert } from '../../../lib/showAlert.ts';
@@ -47,6 +47,8 @@ export function SavedPlaceRemoveButton({ place, isOwner, isRemoving, remove, sty
 }) {
   const crew = isCrewSave(place);
   if (crew && !isOwner) return null;
+  // Also on the card of a crewmate's save that took the line: nothing else can be removed until this removal has ended.
+  const busy = isRemoving(place);
 
   const removeNow = () => {
     remove(place).catch(() => {
@@ -73,9 +75,11 @@ export function SavedPlaceRemoveButton({ place, isOwner, isRemoving, remove, sty
       style={style}
       hitSlop={8}
       onPress={onPress}
-      accessibilityLabel={crew ? `Remove ${place.name}, saved by a crewmate` : `Remove ${place.name} from saved places`}
+      disabled={busy}
+      accessibilityState={{ disabled: busy, busy }}
+      accessibilityLabel={busy ? `Still removing a save of ${place.name}` : crew ? `Remove ${place.name}, saved by a crewmate` : `Remove ${place.name} from saved places`}
     >
-      <X size={13} color={color.mute} />
+      {busy ? <ActivityIndicator size="small" color={color.mute} /> : <X size={13} color={color.mute} />}
     </Pressable>
   );
 }

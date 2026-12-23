@@ -3,7 +3,7 @@
  * WP10-D1 merge rule for saves that exist only on this device.
  * Run: node --import tsx/esm --test src/features/trips/savedPlaces/__tests__/tripSavedPlacesSync.test.ts
  */
-import { describe, it, before, beforeEach, after } from 'node:test';
+import { describe, it, before, beforeEach, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
 process.env.EXPO_PUBLIC_SUPABASE_URL ??= 'https://test.supabase.co';
@@ -262,6 +262,38 @@ describe('trip saved places sync', () => {
       assert.deepEqual((await sync([local(DB)])).map((p) => [p.id, p.pending]), [[DB, true]]);
       assert.deepEqual(removedLocal, []);
     });
+  });
+
+  it('a request that nobody answers ends after a time: the removal fails, a save stays pending, the list is unreadable', async () => {
+    const answered = globalThis.fetch;
+    const signals: AbortSignal[] = [];
+    // Never answers, not even when its request is given up.
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      if (init?.signal) signals.push(init.signal);
+      return new Promise<Response>(() => {});
+    }) as typeof fetch;
+    const turns = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const mine = { ...local('a'), entryId: 'e-a', savedBy: 'me', mine: true, pending: false };
+      const work: Array<[() => Promise<unknown>, number, unknown]> = [
+        [() => mod.removeTripSavedPlace('t1', mine), 30_000, { state: 'unavailable', detail: 'no answer' }],
+        [() => mod.applyTripSaveToggle('t1', local('b'), true), 30_000, { state: 'pending' }],
+        [() => mod.syncTripSavedPlaces('t1', []), 15_000, { state: 'unavailable', detail: 'no answer' }],
+      ];
+      for (const [start, ms, expected] of work) {
+        let answer: unknown = 'waiting';
+        void start().then((r) => { answer = r; });
+        await turns();
+        mock.timers.tick(ms - 1);
+        await turns();
+        assert.equal(answer, 'waiting');
+        mock.timers.tick(1);
+        await turns();
+        assert.deepEqual(answer, expected);
+      }
+      assert.deepEqual(signals.map((s) => s.aborted), [true, true]);
+    } finally { mock.timers.reset(); globalThis.fetch = answered; }
   });
 
   it('off when not configured / signed out: the device list is used as before', async () => {

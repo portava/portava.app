@@ -41,6 +41,7 @@ import { isConfigured, apiBase, bearerToken } from '../shared/auth.ts';
 import { readTripJson, sendTripWrite, type ApiWrite } from '../shared/tripApi.ts';
 import type { BookmarkedPlace } from '../../../services/discoveryBookmarks.ts';
 import { groupByTripPlace, tripPlaceIds } from '../../../lib/tripPlaceId.ts';
+import { answerWithin, CHANGE_ANSWER_MS, READ_ANSWER_MS } from '../../../lib/answerWithin.ts';
 
 export interface ServerSavedPlace {
   id: string; place_id: string | null; place_name: string; place_type: string | null;
@@ -156,11 +157,14 @@ async function context(): Promise<{ d: Deps; account: string } | null> {
   return account ? { d, account } : null;
 }
 
+/** A request that nobody answers. Without an end to the wait, its place could not be changed again. */
+const NO_ANSWER = { state: 'unavailable', detail: 'no answer' } as const;
+
 function readServer(tripId: string) {
-  return readTripJson<{ savedPlaces: ServerSavedPlace[] }>(
+  return answerWithin(READ_ANSWER_MS, () => readTripJson<{ savedPlaces: ServerSavedPlace[] }>(
     `/api/trips/${tripId}/saved-places`,
     (b) => Array.isArray(b?.savedPlaces) && b.savedPlaces.every((r: any) => r && typeof r.id === 'string' && typeof r.user_id === 'string'),
-  );
+  ), NO_ANSWER);
 }
 
 function pushBody(p: BookmarkedPlace) {
@@ -175,7 +179,7 @@ function pushBody(p: BookmarkedPlace) {
 
 /** 201 or 409 acknowledges; anything else leaves the save pending. */
 async function push(tripId: string, p: BookmarkedPlace): Promise<ServerSavedPlace | 'acked' | null> {
-  const w = await sendTripWrite<ServerSavedPlace>('POST', `/api/trips/${tripId}/saved-places`, pushBody(p));
+  const w = await answerWithin(CHANGE_ANSWER_MS, (signal) => sendTripWrite<ServerSavedPlace>('POST', `/api/trips/${tripId}/saved-places`, pushBody(p), { signal }), NO_ANSWER);
   if (w.state === 'done') return w.data && typeof w.data.id === 'string' ? w.data : 'acked';
   if (w.state === 'refused' && w.status === 409) return 'acked';
   return null;
@@ -262,7 +266,7 @@ export async function syncTripSavedPlaces(tripId: string, localForTrip: readonly
  */
 async function deleteEntries(tripId: string, entryIds: readonly string[]): Promise<ApiWrite<null>> {
   for (const entryId of entryIds) {
-    const w = await sendTripWrite<null>('DELETE', `/api/trips/${tripId}/saved-places/${entryId}`);
+    const w = await answerWithin(CHANGE_ANSWER_MS, (signal) => sendTripWrite<null>('DELETE', `/api/trips/${tripId}/saved-places/${entryId}`, undefined, { signal }), NO_ANSWER);
     if (w.state !== 'done' && !(w.state === 'refused' && w.reason === 'not_found')) return w;
   }
   return { state: 'done', data: null, status: 204 };

@@ -65,6 +65,8 @@ function isTripSave(p: BookmarkedPlace): p is TripSavedPlace {
   return typeof (p as TripSavedPlace).mine === 'boolean';
 }
 
+const entryOf = (p: BookmarkedPlace): string | null => (p as TripSavedPlace).entryId ?? null;
+
 export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
   const [places, setPlaces] = useState<BookmarkedPlace[]>([]);
   const [loading, setLoading] = useState(true);
@@ -76,6 +78,11 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
   const [error, setError] = useState<string | null>(null);
 
   const [syncLabel, setSyncLabel] = useState<string | null>(null);
+
+  // The trip's rows that were deleted here. A list that was read before the deletion still holds them.
+  const deleted = useRef(new Set<string>());
+  const withoutDeleted = useCallback((list: readonly BookmarkedPlace[]) =>
+    list.flatMap((p) => (deleted.current.has(entryOf(p) ?? '') ? savesLeftAfterRemoval(p) : [p])), []);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -92,7 +99,7 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
         const sync: TripSavesSync = await syncTripSavedPlaces(tripId, [...byId.values()])
           .catch((e: any) => ({ state: 'unavailable', detail: String(e?.message ?? 'sync failed') }) as TripSavesSync);
         if (sync.state === 'ok') {
-          setPlaces(sync.places);
+          setPlaces(withoutDeleted(sync.places));
           setSyncLabel(sync.pending > 0 ? `${sync.pending} waiting to sync` : null);
         } else {
           setPlaces(oneLinePerPlace(all));
@@ -105,7 +112,7 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
         setError(e?.message ?? "Couldn't load your saved places.");
         setLoading(false);
       });
-  }, [tripId]);
+  }, [tripId, withoutDeleted]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -130,14 +137,18 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
 
   const remove = useCallback(async (place: BookmarkedPlace): Promise<void> => {
     if (isRemoving(place)) return;
-    const ids = idsOfPlace(place);
+    const ids = idsOfPlace(place), held = heldIds(place);
     for (const id of ids) removing.current.add(id);
+    const settled = () => { for (const id of ids) removing.current.delete(id); };
     const snapshot = places;
     // Optimistic: drop the place from the list immediately so the UI responds
     // before the storage write completes. A crewmate's save of the same place
     // is theirs, so it stays in the list, also when this removal was asked for before it took the line.
-    const entry = (p: BookmarkedPlace) => (p as TripSavedPlace).entryId ?? null;
-    setPlaces((prev) => prev.flatMap((p) => (p.id === place.id && entry(p) === entry(place) ? savesLeftAfterRemoval(p) : [p])));
+    // A line without a row is the device's own copy: what is shown when the trip's list cannot be read.
+    const isThisSave = (p: BookmarkedPlace) =>
+      (entryOf(p) ? p.id === place.id && entryOf(p) === entryOf(place) : heldIds(p).every((id) => held.includes(id)));
+    const withoutIt = (list: BookmarkedPlace[]) => list.flatMap((p) => (isThisSave(p) ? savesLeftAfterRemoval(p) : [p]));
+    setPlaces(withoutIt);
     try {
       // removeSavedFromList reads/writes directly (no silent-catch helpers) so
       // any AsyncStorage failure propagates here and triggers the rollback.
@@ -148,16 +159,17 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
       if (isTripSave(place) && place.entryId) {
         const w = await removeTripSavedPlace(tripId, place);
         if (w.state !== 'done') throw new Error(w.state === 'refused' ? w.reason : w.detail);
+        for (const id of [place.entryId, ...(place.ownEntryIds ?? [])]) deleted.current.add(id);
       }
-      for (const id of heldIds(place)) await removeSavedFromList(id, tripId);
+      for (const id of held) await removeSavedFromList(id, tripId);
+      // The page may have read the list again meanwhile, and shown the place as it was.
+      settled(); setPlaces((now) => withoutIt(withoutDeleted(now)));
     } catch {
-      // Rollback so the item reappears and the caller can surface an error.
-      setPlaces(snapshot);
+      // Rollback so the item reappears and the caller can surface an error. A list read meanwhile that has it is the newer one.
+      settled(); setPlaces((now) => (now.some(isThisSave) ? [...now] : snapshot));
       throw new Error('remove_failed');
-    } finally {
-      for (const id of ids) removing.current.delete(id);
     }
-  }, [places, tripId, isRemoving]);
+  }, [places, tripId, isRemoving, withoutDeleted]);
 
   const clearAll = useCallback(async (): Promise<void> => {
     const snapshot = places;

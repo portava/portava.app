@@ -138,3 +138,86 @@ it('two questions about one save, both answered "Remove", do not hide the save o
   expect(deleted()).toEqual(['DELETE e-crew', 'DELETE e-crew']);
   expect(screen.getByText(CREW)).toBeTruthy();
 });
+
+describe('a removal whose answer is long in coming', () => {
+  const save = [row('e-own', 'p', 'me')];
+  const comeBack = () => act(async () => { mockFocus(); });
+  const xState = () => screen.getByTestId(X).props.accessibilityState;
+  /** Taps X, and holds the answer of the request. */
+  const removeSlowly = async () => {
+    let finish!: (w: unknown) => void;
+    api.sendTripWrite.mockReturnValueOnce(new Promise((done) => { finish = done; }));
+    await fireEvent.press(screen.getByTestId(X));
+    return (w: unknown) => act(async () => { finish(w); });
+  };
+
+  it('shows the X at work when the card is back, says after a time that it failed, and can then be tried again', async () => {
+    await show(save, 'owner');
+    jest.useFakeTimers();
+    try {
+      await removeSlowly();
+      expect(screen.queryByText('Noodles')).toBeNull();
+      await comeBack(); // The server still holds the save.
+      expect(screen.getByText('Noodles')).toBeTruthy();
+      expect(xState()).toEqual({ disabled: true, busy: true });
+      expect(screen.getByLabelText('Still removing a save of Noodles')).toBeTruthy();
+      await fireEvent.press(screen.getByTestId(X));
+      expect(deleted()).toEqual(['DELETE e-own']);
+      await act(async () => { await jest.advanceTimersByTimeAsync(29_000); });
+      expect(alertSpy).not.toHaveBeenCalled();
+      await act(async () => { await jest.advanceTimersByTimeAsync(1_000); });
+      expect(alertSpy.mock.calls.map((call) => call[1])).toEqual(["Couldn't remove this place. Please try again."]);
+      expect(api.sendTripWrite.mock.calls[0]![3].signal.aborted).toBe(true);
+      expect(xState()).toEqual({ disabled: false, busy: false });
+      await fireEvent.press(screen.getByTestId(X));
+      expect(deleted()).toEqual(['DELETE e-own', 'DELETE e-own']);
+      expect(screen.queryByText('Noodles')).toBeNull();
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('takes the place away again when the page had read it back meanwhile, or reads it back from before', async () => {
+    await show(save, 'owner');
+    const finish = await removeSlowly();
+    await comeBack();
+    expect(screen.getByText('Noodles')).toBeTruthy();
+    let read!: (list: unknown) => void;
+    api.readTripJson.mockReturnValueOnce(new Promise((done) => { read = done; }));
+    await comeBack();
+    await finish(DONE);
+    await act(async () => { read({ state: 'ok', data: { savedPlaces: save } }); });
+    expect(screen.queryByText('Noodles')).toBeNull();
+    expect(alertSpy).not.toHaveBeenCalled();
+    // Saved again, it is another row.
+    api.readTripJson.mockResolvedValue({ state: 'ok', data: { savedPlaces: [row('e-new', 'p', 'me')] } });
+    await comeBack();
+    expect(screen.getByText('Noodles')).toBeTruthy();
+  });
+
+  it('does the same while only the device\'s own copy can be shown', async () => {
+    await show(save, 'owner');
+    const copy = { id: 'p', name: 'Noodles', category: 'food', type: null, address: null, savedAt: 1, listId: 't1' };
+    const bookmarks = jest.requireMock('../../services/discoveryBookmarks.ts') as Record<string, jest.Mock>;
+    const finish = await removeSlowly();
+    bookmarks.listSaved!.mockResolvedValueOnce([copy]);
+    api.readTripJson.mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' });
+    await comeBack();
+    expect(screen.getByText('Noodles')).toBeTruthy();
+    expect(screen.getByText('Saved Places · this device only')).toBeTruthy();
+    expect(xState()).toEqual({ disabled: true, busy: true });
+    await finish(DONE);
+    expect(bookmarks.removeSavedFromList).toHaveBeenCalledWith('p', 't1');
+    expect(screen.queryByText('Noodles')).toBeNull();
+  });
+
+  it('keeps what was read meanwhile when it fails', async () => {
+    await show(save, 'owner');
+    const finish = await removeSlowly();
+    api.readTripJson.mockResolvedValue({ state: 'ok', data: { savedPlaces: [...save, { ...row('e-2', 'q', 'crew'), place_name: 'Tea' }] } });
+    await comeBack();
+    await finish({ state: 'unavailable', detail: 'offline' });
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Noodles')).toBeTruthy();
+    expect(screen.getByText('Tea')).toBeTruthy();
+    expect(xState()).toEqual({ disabled: false, busy: false });
+  });
+});

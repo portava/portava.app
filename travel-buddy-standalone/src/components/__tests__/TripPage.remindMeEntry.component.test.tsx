@@ -29,6 +29,7 @@ jest.mock('../../hooks/useTripSavedPlaces', () => ({
     ],
     loading: false,
     remove: mockRemove,
+    isRemoving: () => false,
     clearAll: jest.fn(),
   }),
 }));
