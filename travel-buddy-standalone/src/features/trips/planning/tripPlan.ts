@@ -1,7 +1,7 @@
 import { supabase, isSupabaseConfigured } from '../../../lib/supabase.ts';
 import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus, TripPlanSourceType, TripPlanLockType } from '../../../types/models.ts'; import type { TripPlanPrivacyScope } from './tripPlanPrivacy.ts';
 import { freshToken as freshApiToken } from '../../../services/apiToken.ts';
-import { fetchOwnedApi, type OwnedApiContext } from '../../../services/ownedApiRequest.ts';
+import { fetchOwnedApi, type OwnedApiContext } from '../../../services/ownedApiRequest.ts'; import { TripPlanReadError } from '../shared/tripApi.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -69,7 +69,7 @@ export interface TripPlanResult {
 export async function fetchTripPlan(tripId: string): Promise<TripPlanResult> {
   if (!isSupabaseConfigured) return { items: [], canEdit: false };
   const res = await authedFetch(planUrl(tripId));
-  if (!res.ok) throw new Error(`fetchTripPlan ${res.status}`);
+  if (!res.ok) throw new TripPlanReadError(res.status, await res.json().catch(() => null));
   const json = await res.json();
   return { items: json.items as TripPlanItem[], canEdit: json.canEdit === true };
 }

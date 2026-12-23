@@ -121,3 +121,15 @@ export async function sendTripWrite<T = unknown>(
 export function writeFailureText(w: Exclude<ApiWrite<unknown>, { state: 'done' }>): string {
   return w.state === 'refused' ? w.detail : `Not saved — ${w.detail}. Try again.`;
 }
+
+/** A plan read the server refused. `detail` is its own words, for a card that shows them. */
+export class TripPlanReadError extends Error {
+  readonly status: number;
+  readonly detail: string;
+  constructor(status: number, body: { message?: unknown; detail?: unknown } | null) {
+    super(`fetchTripPlan ${status}`);
+    this.status = status;
+    const said = body?.message ?? body?.detail;
+    this.detail = typeof said === 'string' && said ? said : `HTTP ${status}`;
+  }
+}
