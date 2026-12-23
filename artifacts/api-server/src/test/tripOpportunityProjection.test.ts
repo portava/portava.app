@@ -538,3 +538,27 @@ it("retains verified access during the hours rollout without inferring a schedul
     assert.equal(legacy,code==="SCHEMA_MISSING"?1:0);
   }
 });
+
+describe("§13 the opportunity projection reads ids from Discovery and Compass", () => {
+  it("a closure reaches an idea saved from Discovery or Compass, through the table its id names", async () => {
+    const COMMUNITY = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbd1", UNLINKED = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbd2";
+    const tables = base();
+    tables.trip_saved_places = [saved("served", { place_id: `db/${VENUE_ID}` }), saved("compass", { place_id: `place:${COMMUNITY}` }), saved("unlinked", { place_id: `db/${UNLINKED}` })];
+    tables.discovery_places = [{ id: COMMUNITY, canonical_location_id: VENUE_ID }, { id: UNLINKED, canonical_location_id: null }];
+    const closed = (subject_id: string) => ({ subject_id, zone_id: "", claim_type: "closure.state", value: { state: "temporarily_closed" }, confidence: 0.9, observed_at: T("11:50"), expires_at: T("13:00") });
+    // A fact about a catalog row that only shares its uuid with a community place says nothing about that place.
+    tables.intel_state_snapshots = [closed(VENUE_ID), closed(UNLINKED)];
+    const read = async (errorOn: string[] = []) => {
+      const r = await buildTripOpportunityProjection(makeClient(withStages(tables), errorOn) as any, TRIP_ID, OWNER_ID, { now: NOW });
+      assert.ok(r.ok, JSON.stringify(r));
+      return r.projection;
+    };
+    const p = await read();
+    assert.deepEqual(p.windows[0].notExecutable.map((e) => [e.candidateId, e.placeId, e.reasonCodes.includes("EXPERIENCE_CLOSED_LIVE")]).sort(), [["compass", VENUE_ID, true], ["served", VENUE_ID, true]]);
+    assert.deepEqual(p.windows[0].executable.map((e) => [e.candidateId, e.placeId]), [["unlinked", `db/${UNLINKED}`]]);
+    const unread = await read(["discovery_places"]);
+    assert.equal(unread.sources.intelSnapshots, "unread");
+    assert.deepEqual(unread.windows[0].executable, [], "a place whose id could not be read is not offered as one that nobody reviewed");
+    assert.deepEqual(unread.windows[0].uncertain.map((e) => e.reasonCodes.includes("EXPERIENCE_HOURS_UNKNOWN")), [true, true, true]);
+  });
+});

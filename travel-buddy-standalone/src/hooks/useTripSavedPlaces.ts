@@ -37,10 +37,10 @@ import {
 import {
   syncTripSavedPlaces,
   removeTripSavedPlace,
-  applyTripSaveToggle,
+  applyTripSaveToggle, heldIds, savesLeftAfterRemoval,
   type TripSavedPlace,
   type TripSavesSync,
-} from '../features/trips/savedPlaces/tripSavedPlacesSync.ts';
+} from '../features/trips/savedPlaces/tripSavedPlacesSync.ts'; import { groupByTripPlace } from '../lib/tripPlaceId.ts';
 
 export interface UseTripSavedPlacesResult {
   places: BookmarkedPlace[];
@@ -95,7 +95,7 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
           setPlaces(sync.places);
           setSyncLabel(sync.pending > 0 ? `${sync.pending} waiting to sync` : null);
         } else {
-          setPlaces(all);
+          setPlaces(oneLinePerPlace(all));
           setSyncLabel(sync.state === 'unavailable' ? 'this device only' : null);
         }
         setLoading(false);
@@ -126,8 +126,9 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
   const remove = useCallback(async (place: BookmarkedPlace): Promise<void> => {
     const snapshot = places;
     // Optimistic: drop the place from the list immediately so the UI responds
-    // before the storage write completes.
-    setPlaces((prev) => prev.filter((p) => p.id !== place.id));
+    // before the storage write completes. A crewmate's save of the same place
+    // is theirs, so it stays in the list.
+    setPlaces((prev) => prev.flatMap((p) => (p.id === place.id ? savesLeftAfterRemoval(p) : [p])));
     try {
       // removeSavedFromList reads/writes directly (no silent-catch helpers) so
       // any AsyncStorage failure propagates here and triggers the rollback.
@@ -139,7 +140,7 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
         const w = await removeTripSavedPlace(tripId, place);
         if (w.state !== 'done') throw new Error(w.state === 'refused' ? w.reason : w.detail);
       }
-      await removeSavedFromList(place.id, tripId);
+      for (const id of heldIds(place)) await removeSavedFromList(id, tripId);
     } catch {
       // Rollback so the item reappears and the caller can surface an error.
       setPlaces(snapshot);
@@ -168,4 +169,10 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
   }, [places, tripId]);
 
   return { places, loading, error, toggle, remove, refresh: load, clearAll, syncLabel };
+}
+
+/** The device's own list with one line per place; the line knows every id the device holds the place under. */
+function oneLinePerPlace(saved: readonly BookmarkedPlace[]): BookmarkedPlace[] {
+  return groupByTripPlace(saved).map((copies) =>
+    copies.length > 1 ? { ...copies[0]!, heldIds: copies.map((p) => p.id) } : copies[0]!);
 }

@@ -730,3 +730,32 @@ describe("verifier wave 2 — the boundaries, the bridge, and the smaller ones",
     assert.ok(!ids.includes("20000000-0000-4000-8000-0000000000c1"));
   });
 });
+
+describe("BRING_FORWARD_SAVED — ids from Discovery and Compass", () => {
+  it("reads a Discovery or Compass save through the table its id names", async () => {
+    const COMMUNITY = "20000000-0000-4000-8000-0000000000d1", UNLINKED = "20000000-0000-4000-8000-0000000000d2";
+    const save = (place_id: string, place_name: string) => ({ trip_id: OLD_TRIP, user_id: OWNER, place_id, place_name, saved_at: "2026-02-20T00:00:00.000Z" });
+    const mutate = (s: Record<string, any[]>) => {
+      s.discovery_places = [{ id: COMMUNITY, canonical_location_id: PLACE_SAVED_CLOSED }, { id: UNLINKED, canonical_location_id: null }];
+      // The same uuid in the catalog is another table's row: it must not answer for the community place.
+      s.places.push(place(UNLINKED, { name: "Not this one" }));
+      s.trip_saved_places = [
+        save(`db/${PLACE_SAVED_OPEN}`, "Tsukiji Outer Market"), save(PLACE_SAVED_OPEN, "Tsukiji again"),
+        save(`db/${PLACE_SAVED_DONE}`, "Already Been"), save(`place:${COMMUNITY}`, "Closed Izakaya"),
+        save(`db/${UNLINKED}`, "Community Stall"), save(`place:${PLACE_OPEN}`, "Removed community place"),
+      ];
+    };
+    app = await startApp({ mutate });
+    const path = `/api/memories/${MEM_CATALOG}/actions/BRING_FORWARD_SAVED`;
+    const r = await get(app, path, OWNER);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(r.body.compiled.items.map((i: any) => i.addToTrip.id), [PLACE_SAVED_OPEN], "one place under two ids comes forward once");
+    assert.deepEqual(r.body.compiled.leftBehind.map((l: any) => [l.placeName, l.reason]), [
+      ["Already Been", "ALREADY_EXPERIENCED"], ["Closed Izakaya", "PLACE_CLOSED"],
+      ["Community Stall", "PLACE_NOT_IN_CATALOG"], ["Removed community place", "PLACE_NOT_IN_CATALOG"],
+    ]);
+    await app.close();
+    app = await startApp({ mutate, failReads: ["discovery_places"] });
+    assert.equal((await get(app, path, OWNER)).status, 503, "an unread id is not a place outside the catalog");
+  });
+});

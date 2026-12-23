@@ -891,22 +891,22 @@ export async function buildTripSignalLiveCandidates(
     const currentIds = windowRead.data.filter((trip: any) => !tripHasEnded(trip, now)).map((trip: any) => trip.id);
     if (!currentIds.length) return [];
     // 1) Which of the feed's places are SAVED STOPS on those trips.
-    //    trip_saved_places.place_id is client-supplied text (routes/trips-expansion
-    //    POST /trips/:id/saved-places), so this is an exact-id match: a stop saved
-    //    under a canonical place id joins, one saved under a provider id simply
-    //    does not — fewer signals, never a wrong one.
+    //    trip_saved_places.place_id is client-supplied text, so this matches every id
+    //    that names a feed place (TripPlaceCatalogIds: bare, `db/`, `place:`). A stop
+    //    saved under a provider id does not join — fewer signals, never a wrong one.
+    const placeNamed = await tripPlaceIdsNaming(sc, [...byPlace.keys()]);
     const { data: savedRows, error: savedErr } = await sc
       .from("trip_saved_places")
       .select("trip_id, place_id, lat, lng")
       .in("trip_id", currentIds)
-      .in("place_id", [...byPlace.keys()])
+      .in("place_id", [...placeNamed.keys()])
       .limit(200);
     if (savedErr || !Array.isArray(savedRows)) return [];
     const savedPlaceIds = [
       ...new Set(
         (savedRows as any[])
-          .map((r) => (r?.place_id ? String(r.place_id) : ""))
-          .filter((id) => id !== "" && byPlace.has(id)),
+          .map((r) => placeNamed.get(r?.place_id) ?? "")
+          .filter((id) => id !== ""),
       ),
     ];
     if (savedPlaceIds.length === 0) return [];
@@ -918,7 +918,7 @@ export async function buildTripSignalLiveCandidates(
     const stopsByTrip = new Map<string, { place: PublicPlaceRef; lat: number | null; lng: number | null }[]>();
     for (const row of savedRows as any[]) {
       const tripId = row.trip_id ? String(row.trip_id) : "";
-      const placeId = row.place_id ? String(row.place_id) : "";
+      const placeId = placeNamed.get(row.place_id) ?? "";
       const place = byPlace.get(placeId);
       if (!tripId || !place) continue;
       const anchor = anchors.get(placeId);
@@ -1117,3 +1117,4 @@ export const LIVE_STRIP_EMPTINESS_RULING = "spec §34 / TABLE 5: an unavailable 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
 import { postPlaceWithheld } from "../../lib/postSchemas.js";
 import { planScopeAdmitsCrew } from "../../domain/trips/policies/privateAnchorAccess.js";
+import { tripPlaceIdsNaming } from "../../domain/trips/services/TripPlaceCatalogIds.js";

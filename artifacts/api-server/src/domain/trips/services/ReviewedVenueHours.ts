@@ -1,5 +1,5 @@
 import { matchesZonedInstant } from "../invariants/TripRecurrence.js";
-import { z } from "zod";
+import { z } from "zod"; import { readTripPlaceCatalogIds } from "./TripPlaceCatalogIds.js";
 import { OPEN_AIR_PRIMITIVES, openMinutesAfterArrival, primitiveFor } from "./TripExperienceCompiler.js";
 
 // An admin reviews a finite set of actual local instants. Both offsets in a
@@ -111,8 +111,10 @@ export async function checkProposedVenue(sc: any, tripId: string, proposalId: st
     .eq("id", candidateId).eq("trip_id", tripId).maybeSingle();
   if (ideaError) return unread;
   const title = String(idea?.place_name ?? p.title ?? "This venue");
-  const placeId = String(idea?.place_id ?? "").toLowerCase();
-  const reviews = placeUuid.test(placeId) ? await readVenueReviews(sc, [placeId], nowMs, false) : null;
+  const catalog = await readTripPlaceCatalogIds(sc, [idea?.place_id]);
+  if (catalog.unread.size) return unread;
+  const placeId = catalog.ids.get(idea?.place_id) ?? "";
+  const reviews = placeId ? await readVenueReviews(sc, [placeId], nowMs, false) : null;
   if (reviews?.unread.has(placeId)) return unread;
   const hours = reviews?.schedules.get(placeId);
   const unknown = { ok: false as const, unread: false, detail: `${title} no longer has verified hours for the proposed time. Replan to choose again.` };
@@ -121,5 +123,3 @@ export async function checkProposedVenue(sc: any, tripId: string, proposalId: st
   return openMinutesAfterArrival(hours.windows, starts) * 60_000 >= ends - starts ? { ok: true }
     : { ok: false, unread: false, detail: `${title} is no longer open for the whole proposed visit. Replan to choose again.` };
 }
-
-const placeUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

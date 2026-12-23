@@ -74,7 +74,7 @@ import {
   type CurrentWorldReading,
   type FusedAnswer,
 } from "./historicalTruth.js";
-import { readTripWindows, type TripWindowsRead } from "../../domain/trips/services/TripFreedomConsumers.js";
+import { readTripWindows, type TripWindowsRead } from "../../domain/trips/services/TripFreedomConsumers.js"; import { readTripPlaceCatalogIds } from "../../domain/trips/services/TripPlaceCatalogIds.js";
 import { readMemoryPrecisionGate, precisionColumnSelectable, type MemoryPrecisionGate } from "../../lib/memoryPrecisionGate.js";
 import { resolveMemoryPlaceRef } from "../../lib/placeIdBridge.js"; import { NO_PLACE_CORRECTIONS, placesThroughCorrections, rejectsAnyPlace, H17_MAX_MERGE_HOPS, type MemoryPlaceRow } from "./memoryCorrections.js"; // §AO (3673): the owner's corrections decide the place reference
 import { canReadMemory, isBlocked } from "./memoryReadPolicy.js";
@@ -271,8 +271,8 @@ export type PlaceResolution =
   | { state: "unresolved"; reason: "NO_PLACE_REFERENCE" | "PLACE_NOT_IN_CATALOG" | "PLACE_AMBIGUOUS" | "PLACE_UNREADABLE" | "PLACE_REJECTED_BY_OWNER"; othersReason?: "NO_PLACE_REFERENCE" | "PLACE_NOT_IN_CATALOG" } // othersReason: what anyone but the owner is told instead of PLACE_REJECTED_BY_OWNER (viewerPlaceFor) — what the corrected reference alone would say
   | { state: "unreadable"; table: string };
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// The merge bound is memoryCorrections.H17_MAX_MERGE_HOPS (VERIFY-H7 H7-3): one constant for the menu and every place reader, so they cannot drift.
+// The merge bound is memoryCorrections.H17_MAX_MERGE_HOPS (VERIFY-H7 H7-3): one constant
+// for the menu and every place reader, so they cannot drift.
 
 function toCurrentPlace(r: PlaceRow): CurrentPlace {
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -922,7 +922,12 @@ export async function compileBringForward(
     return { ok: false, table: "trip_saved_places" };
   }
   const rows = ((saves as Array<{ place_id: string | null; place_name: string; saved_at: string | null }> | null) ?? []);
-  const catalogIds = [...new Set(rows.map((r) => r.place_id).filter((v): v is string => typeof v === "string" && UUID_RE.test(v)))];
+  const named = await readTripPlaceCatalogIds(sc, rows.map((r) => r.place_id));
+  if (named.unread.size > 0) {
+    log.error({ tripId }, "memory actions: discovery_places read failed — which place a save names is unknown");
+    return { ok: false, table: "discovery_places" };
+  }
+  const catalogIds = [...new Set(named.ids.values())];
 
   const places = new Map<string, PlaceRow>();
   const experienced = new Set<string>();
@@ -945,13 +950,16 @@ export async function compileBringForward(
 
   const items: BroughtForward[] = [];
   const leftBehind: LeftBehind[] = [];
+  const judged = new Set<string>();
   for (const r of rows) {
-    const id = r.place_id && UUID_RE.test(r.place_id) ? r.place_id : null;
+    const id = r.place_id ? named.ids.get(r.place_id) : undefined;
     const saved = id ? places.get(id) : undefined;
     if (!id || !saved) {
       leftBehind.push({ placeName: r.place_name, reason: "PLACE_NOT_IN_CATALOG" });
       continue;
     }
+    if (judged.has(id)) continue; // the same place, saved under another of its ids
+    judged.add(id);
     if (experienced.has(id)) { leftBehind.push({ placeName: r.place_name, reason: "ALREADY_EXPERIENCED" }); continue; }
     // The SAME merge rule Do Again uses (finding 8): a saved row the catalog
     // merged away is brought forward as its successor, judged as the successor.

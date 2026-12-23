@@ -36,7 +36,7 @@
  * decide. It does not search the city: candidates are what the crew saved.
  */
 import { readVenueReviews, type VenueReviews } from "../services/ReviewedVenueHours.js";
-import { randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto"; import { readTripPlaceCatalogIds } from "../services/TripPlaceCatalogIds.js";
 import { logger } from "../../../lib/logger.js";
 import { isFlagEnabled } from "../../../lib/featureFlags.js";
 import { tripOperationalProjectionsGate, refusalForGate } from "../policies/tripOperationalProjections.js";
@@ -172,8 +172,8 @@ export function segmentAwareEstimator(
   };
 }
 
+/** Asked by `places.id`; TripPlaceCatalogIds says which one a saved idea names. */
 const OPPORTUNITY_CLAIM_TYPES = ["closure.state", "queue.wait", "crowd.level", "access.reservation"] as const;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function point(lat: unknown, lng: unknown): GeoPoint | null {
   return typeof lat === "number" && typeof lng === "number" && Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
@@ -291,14 +291,14 @@ export async function buildTripOpportunityProjection(
   const { data: saved, error: sErr } = await sc.from("trip_saved_places").select("id, place_id, place_name, place_type, lat, lng").eq("trip_id", tripId);
   if (sErr) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "trip_saved_places could not be read" };
   const savedRows = ((saved ?? []) as any[]);
-  const subjectIds = [...new Set(savedRows.map((s) => String(s.place_id ?? "")).filter((id) => UUID_RE.test(id)))];
+  const catalog = await readTripPlaceCatalogIds(sc, savedRows.map((s) => s.place_id)), subjectIds = [...new Set(catalog.ids.values())];
   const live = new Map<string, { closure?: string | null; queueWaitMinutes?: number | null; crowdLevel?: string | null; reservationRequired?: boolean | null; confidence?: number | null }>();
-  let intelStatus: "ok" | "unread" | "none" = "none";
+  let intelStatus: "ok" | "unread" | "none" = catalog.unread.size > 0 ? "unread" : "none";
   if (subjectIds.length > 0) {
     const { data: snaps, error: iErr } = await sc.from("intel_state_snapshots").select("subject_id, claim_type, value, confidence, expires_at").in("subject_id", subjectIds).in("claim_type", [...OPPORTUNITY_CLAIM_TYPES]).gt("expires_at", nowIso);
     if (iErr) intelStatus = "unread";
     else {
-      intelStatus = "ok";
+      if (intelStatus === "none") intelStatus = "ok";
       for (const r of ((snaps ?? []) as any[])) {
         if (Date.parse(String(r.expires_at)) <= nowMs) continue;
         const l = live.get(String(r.subject_id)) ?? {};
@@ -312,9 +312,9 @@ export async function buildTripOpportunityProjection(
     }
   }
   const candidates: ExperienceCandidate[] = savedRows.map((s) => {
-    const l = s.place_id ? live.get(String(s.place_id)) : undefined;
+    const placeId = s.place_id ? catalog.ids.get(s.place_id) ?? String(s.place_id) : null, l = placeId ? live.get(placeId) : undefined;
     return {
-      id: String(s.id), placeId: s.place_id ? String(s.place_id) : null, name: String(s.place_name ?? ""), placeType: s.place_type ?? null, point: point(s.lat, s.lng),
+      id: String(s.id), placeId, name: String(s.place_name ?? ""), placeType: s.place_type ?? null, point: point(s.lat, s.lng),
       properties: l?.reservationRequired === true ? { reservationRequired: true } : undefined,
       liveConditions: l ? { closure: l.closure ?? null, queueWaitMinutes: l.queueWaitMinutes ?? null, crowdLevel: l.crowdLevel ?? null, confidence: l.confidence ?? null } : null,
       source: "saved_idea",
@@ -390,7 +390,7 @@ export async function buildTripOpportunityProjection(
     candidate.reviewedAccess=reviews.access.get(id) ?? null;
     const hours=reviews.schedules.get(id);
     if (hours) candidate.reviewedHours=hours;
-    candidate.hoursUnread=reviews.unread.has(id); candidate.reviewLapsed=reviews.lapsed.has(id);
+    candidate.hoursUnread=reviews.unread.has(id) || catalog.unread.has(candidate.placeId); candidate.reviewLapsed=reviews.lapsed.has(id);
   }
 
   // 4. compile per open window, current-or-next first

@@ -289,6 +289,17 @@ describe("a schedule that changes between display and acceptance", () => {
     assert.deepEqual(written, []);
     install();
     assert.equal((await take()).status, 200); assert.equal(written.length, 1);
+    // A venue saved from Discovery or Compass is the same venue: its closure counts, and an unread id is not "no review".
+    const COMMUNITY = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbd1";
+    for (const place_id of [`db/${VENUE}`, `place:${COMMUNITY}`]) {
+      tables.trip_saved_places = [idea(IDEA, { place_id, place_type: "park" })];
+      tables.discovery_places = [{ id: COMMUNITY, canonical_location_id: VENUE }];
+      tables[REVIEWS] = [review(CLOSED)]; install();
+      assert.equal((await take()).body.reason, "TRIP_PROPOSAL_VENUE_CHANGED", place_id);
+      install(makeClient(tables, ["discovery_places"]));
+      assert.equal((await take()).body.reason, "TRIP_PROPOSAL_VENUE_UNREAD", place_id);
+    }
+    assert.equal(written.length, 1); install();
     // No venue to recheck: an unreviewed open-air place, another kind of proposal, and a replay of one already applied.
     tables[REVIEWS] = [];
     tables.trip_saved_places = [idea(IDEA, { place_type: "park" })]; assert.equal((await take()).status, 200);

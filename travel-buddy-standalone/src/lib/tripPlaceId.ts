@@ -14,3 +14,23 @@ export function tripPlaceIds(id: string): [string, ...string[]] {
   const uuid = SERVED_COMMUNITY_PLACE.exec(id)?.[1]?.toLowerCase();
   return uuid ? [`db/${uuid}`, `place:${uuid}`, uuid] : [id];
 }
+
+/**
+ * The entries of a list, grouped by place, in the order the places first appear.
+ * A bare uuid joins a place only when the list also holds that place under one
+ * of its own forms; alone, it can name something else.
+ */
+export function groupByTripPlace<T extends { id: string }>(entries: readonly T[]): T[][] {
+  const former = new Map<string, string>();
+  for (const { id } of entries) {
+    const [key, ...others] = tripPlaceIds(id);
+    for (const other of others) former.set(other, key);
+  }
+  const groups = new Map<string, T[]>();
+  for (const entry of entries) {
+    const key = former.get(entry.id) ?? tripPlaceIds(entry.id)[0];
+    const group = groups.get(key);
+    if (group) group.push(entry); else groups.set(key, [entry]);
+  }
+  return [...groups.values()];
+}

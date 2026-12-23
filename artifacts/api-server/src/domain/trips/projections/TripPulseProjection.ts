@@ -48,7 +48,7 @@ import {
   type GeoPoint, type AttentionState,
 } from "../services/TripSignals.js";
 import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
-import { estimateTransportReliability, type ReliabilityEstimate } from "../services/tripTransportReliability.js";
+import { readTripPlaceCatalogIds } from "../services/TripPlaceCatalogIds.js"; import { estimateTransportReliability, type ReliabilityEstimate } from "../services/tripTransportReliability.js";
 import { withholdPrivatePlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { goalsVisibleTo } from "../policies/tripGoalVisibility.js";
 
@@ -97,11 +97,11 @@ export const PULSE_READING =
 
 /** The intel claim types this projection turns into signals. */
 export const PULSE_CLAIM_TYPES = ["crowd.level", "crowd.trajectory", "event.status", "transit.condition"] as const;
+// Asked by `places.id`; TripPlaceCatalogIds says which one a saved idea names.
 
 export const LOCATION_BAND_RADIUS_M = 2_000;
 export { FRIEND_NEARBY_BANDS } from "./TripPulseCrewPresence.js";
 const WEATHER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function point(lat: unknown, lng: unknown): GeoPoint | null {
   return typeof lat === "number" && typeof lng === "number" && Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
@@ -179,8 +179,8 @@ export async function buildTripPulseProjection(
   if ("refused" in membersR) return membersR.refused;
 
   const stage = stagesR.rows.find((s) => s.starts_at && s.ends_at && Date.parse(s.starts_at) <= nowMs && nowMs < Date.parse(s.ends_at)) ?? null;
-  const savedIdeas = savedR.rows.map((s) => ({
-    id: String(s.id), placeId: s.place_id ? String(s.place_id) : null, placeType: s.place_type ?? null, name: String(s.place_name ?? ""), point: point(s.lat, s.lng),
+  const catalog = await readTripPlaceCatalogIds(sc, savedR.rows.map((s) => s.place_id)); const savedIdeas = savedR.rows.map((s) => ({
+    id: String(s.id), placeId: s.place_id ? catalog.ids.get(s.place_id) ?? String(s.place_id) : null, placeType: s.place_type ?? null, name: String(s.place_name ?? ""), point: point(s.lat, s.lng),
   }));
   const plans = plansR.rows.filter((p) => p.status !== "cancelled" && p.status !== "removed").map((p) => ({
     id: String(p.id), title: p.title ?? null, category: p.category ?? null, startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null,
@@ -217,9 +217,9 @@ export async function buildTripPulseProjection(
   }
 
   // 3b. Intel snapshots for the trip's saved places.
-  const subjectIds = [...new Set(savedIdeas.map((s) => s.placeId).filter((id): id is string => !!id && UUID_RE.test(id)))];
+  const subjectIds = [...new Set(catalog.ids.values())], unread = catalog.unread.size > 0 ? `discovery_places could not be read; ${catalog.unread.size} saved idea(s) not looked up` : null;
   if (subjectIds.length === 0) {
-    sources.push({ name: "intel_state_snapshots", status: "ok", observations: 0, detail: "no saved idea names a canonical place; nothing to look up" });
+    sources.push({ name: "intel_state_snapshots", status: unread ? "unread" : "ok", observations: 0, detail: unread ?? "no saved idea names a canonical place; nothing to look up" });
   } else {
     const { data: snaps, error: snapErr } = await sc
       .from("intel_state_snapshots")
@@ -231,7 +231,7 @@ export async function buildTripPulseProjection(
       sources.push({ name: "intel_state_snapshots", status: "unread", observations: 0, detail: snapErr.message });
     } else {
       const rows = ((snaps ?? []) as any[]);
-      sources.push({ name: "intel_state_snapshots", status: "ok", observations: rows.length, detail: null });
+      sources.push({ name: "intel_state_snapshots", status: unread ? "unread" : "ok", observations: rows.length, detail: unread });
       const obsOf = (r: any) => ({
         confidence: (typeof r.confidence === "number" ? r.confidence : 0.5) * (r.conflict_state ? 0.5 : 1),
         sourceClass: "firsthand_unverified" as const, observedAt: String(r.observed_at), expiresAt: String(r.expires_at),

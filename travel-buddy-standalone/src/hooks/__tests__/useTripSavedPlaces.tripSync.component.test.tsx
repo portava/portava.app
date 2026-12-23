@@ -110,3 +110,30 @@ it('clear all removes only this member\'s rows from the trip list', async () => 
   expect(sync.removeTripSavedPlace).toHaveBeenCalledTimes(1);
   expect(sync.removeTripSavedPlace).toHaveBeenCalledWith('t1', expect.objectContaining({ id: 'a' }));
 });
+
+const U = '5e000000-0000-4000-8000-0000000000aa';
+
+it('removing a place saved under two ids drops both device copies and keeps the crewmate\'s save in the list', async () => {
+  const crew = tripSave(`place:${U}`, { entryId: 'e-crew', mine: false, savedBy: 'crew' });
+  sync.syncTripSavedPlaces.mockResolvedValue({ state: 'ok', pending: 0, places: [tripSave(`db/${U}`, { heldIds: [`db/${U}`, `place:${U}`], crewSaves: [crew] })] });
+  sync.removeTripSavedPlace.mockResolvedValue({ state: 'done', data: null, status: 204 });
+  const { result } = await load();
+  await act(async () => { await result.current.remove(result.current.places[0]!); });
+  expect(bm.removeSavedFromList.mock.calls).toEqual([[`db/${U}`, 't1'], [`place:${U}`, 't1']]);
+  expect(result.current.places.map((p) => (p as { entryId?: string }).entryId)).toEqual(['e-crew']);
+});
+
+it('the device\'s own list shows such a place once too, and one removal drops every copy or none is reported gone', async () => {
+  sync.syncTripSavedPlaces.mockResolvedValue({ state: 'off' });
+  bm.listSaved.mockResolvedValue([place(`db/${U}`), place('a'), place(`place:${U}`)]);
+  const { result } = await load();
+  expect(result.current.places.map((p) => p.id)).toEqual([`db/${U}`, 'a']);
+  bm.removeSavedFromList.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('disk'));
+  let err: Error | undefined;
+  await act(async () => { await result.current.remove(result.current.places[0]!).catch((e: Error) => { err = e; }); });
+  expect(err?.message).toBe('remove_failed');
+  expect(result.current.places.map((p) => p.id)).toEqual([`db/${U}`, 'a']);
+  await act(async () => { await result.current.remove(result.current.places[0]!); });
+  expect(bm.removeSavedFromList.mock.calls.slice(2)).toEqual([[`db/${U}`, 't1'], [`place:${U}`, 't1']]);
+  expect(result.current.places.map((p) => p.id)).toEqual(['a']);
+});

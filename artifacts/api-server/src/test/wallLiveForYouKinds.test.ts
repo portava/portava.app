@@ -492,6 +492,22 @@ describe("trip_signal producer — trip-scoped, anchored on a saved stop", () =>
     assert.equal(cands[0].resolved!.confidence, null);
   });
 
+  it("a stop saved from Discovery or Compass is the feed's place, through the table its id names", async () => {
+    const P = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", COMMUNITY = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbd1";
+    const read = async (place_id: string, discovery_places: any) => (await buildTripSignalLiveCandidates(
+      tripClient([planItem()], { trip_saved_places: [{ trip_id: "trip-1", place_id, lat: LAT, lng: LNG }], discovery_places, places: [{ ...PLACE_ROWS[0], id: P }] }),
+      VIEWER, TRIPS, [{ ...PLACE, placeId: P }], { now: NOW },
+    )).map((c) => c.subjectId);
+    const linked = [{ id: COMMUNITY, canonical_location_id: P }];
+    for (const id of [P, `db/${P}`, `db/${COMMUNITY}`, `place:${COMMUNITY}`]) assert.deepEqual(await read(id, linked), [P], id);
+    // The same uuid as a community place is that place, not the catalog row; a Compass id never names the catalog.
+    assert.deepEqual(await read(`db/${P}`, [{ id: P, canonical_location_id: null }]), []);
+    assert.deepEqual(await read(`place:${P}`, linked), []);
+    // Unread links: the exact catalog id still joins, and nothing is guessed.
+    assert.deepEqual(await read(P, { error: { message: "down" } }), [P]);
+    assert.deepEqual(await read(`db/${P}`, { error: { message: "down" } }), []);
+  });
+
   it("claims proximity only when both coordinates were known and checked", async () => {
     const cands = await buildTripSignalLiveCandidates(
       tripClient([planItem({ lat: null, lng: null })]), VIEWER, TRIPS, PLACES, { now: NOW },

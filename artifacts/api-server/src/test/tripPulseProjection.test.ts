@@ -261,3 +261,20 @@ describe("2783 — the pulse reads the viewer's goals: shared, and their own per
     assert.equal(member.projection.context.goals, 2);
   });
 });
+
+describe("§16 the pulse reads ids from Discovery and Compass", () => {
+  it("a crowd at a venue saved from Discovery or Compass reaches the saved idea; an unread id is UNREAD, not 'no canonical place'", async () => {
+    const COMMUNITY = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbd1";
+    const tables = base();
+    const idea = (id: string, place_id: string) => ({ id, trip_id: TRIP_ID, place_id, place_name: "Le Bar", place_type: "bar", lat: null, lng: null });
+    tables.trip_saved_places = [idea("s1", `db/${VENUE_ID}`), idea("s2", `place:${COMMUNITY}`)];
+    tables.discovery_places = [{ id: COMMUNITY, canonical_location_id: VENUE_ID }];
+    tables.intel_state_snapshots = [snapshot("crowd.level", { level: "busy" }), snapshot("crowd.trajectory", { trajectory: "building" })];
+    const r = await buildTripPulseProjection(makeClient(withStages(tables)) as any, TRIP_ID, OWNER_ID, { now: NOW });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.deepEqual(r.projection.signals.map((s) => [s.kind, s.effects[0].subjectIds]), [["crowd_rising", ["s1", "s2"]]]);
+    const u = await buildTripPulseProjection(makeClient(withStages(tables), ["discovery_places"]) as any, TRIP_ID, OWNER_ID, { now: NOW });
+    assert.ok(u.ok);
+    assert.equal(u.projection.sources.find((x) => x.name === "intel_state_snapshots")!.status, "unread");
+  });
+});
