@@ -4,6 +4,7 @@ import { recoveryLinkAction, routeOf, RECOVERY_ROUTE } from '../lib/recoveryLink
 import { messagingSessionIdentity as identity } from './messagingOwnerRequest.ts';
 import { matchesCurrentSession, sessionBoundAuth } from './apiToken.ts';
 import { changePassword } from './auth.ts';
+import { unregisterPushDeviceOnSignOut, requestPushRegistration } from './pushTokenService.ts';
 
 type Identity = NonNullable<ReturnType<typeof identity>>;
 type Recovery = Identity & { readonly expiresAt: number };
@@ -115,13 +116,22 @@ export function observeRecovery(requestPresentation: () => void) {
 export async function endRecovery(grant: Recovery) {
   if (snapshot.grant !== grant || snapshot.phase !== 'retrySignOut') return;
   publish('ending', grant);
+  let removalMade = false;
   try {
     const current = await matchesCurrentSession(session => same(grant, identity(session)));
     if (snapshot.grant !== grant) return;
     if (!current) return publish('expired');
+    // D38-1, review N54: this sign-out removes the push registration too (bounded; a failure is finished later).
+    await unregisterPushDeviceOnSignOut({ timeoutMs: 2500 }).catch(() => 'failed');
+    removalMade = true;
+    // Review N61, N66: whenever no sign-out follows the removal (the grant was replaced, the sign-out was refused or
+    // threw), somebody is still signed in on this phone, and the registration removed above is made again.
+    if (snapshot.grant !== grant) { requestPushRegistration(); return; }
     const { error } = await supabase.auth.signOut();
+    if (error) requestPushRegistration();
     if (snapshot.grant === grant) publish(error ? 'retrySignOut' : 'done', error ? grant : null);
   } catch {
+    if (removalMade) requestPushRegistration();
     if (snapshot.grant === grant) publish('retrySignOut', grant);
   }
 }

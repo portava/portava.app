@@ -434,7 +434,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // Non-fatal — proceed with sign-out regardless.
     }
     if (!stillOutgoing()) return;
-    await unregisterPushDeviceOnSignOut().catch(() => 'failed');
+    await unregisterPushDeviceOnSignOut({ userId }).catch(() => 'failed');
     if (!stillOutgoing()) return;
     await svcSignOut(); // TM-social PLAT-F20: DELETE /me/devices/:id needs the OUTGOING token, so it runs before the session is torn down (bounded; never blocks sign-out)
     if (userId && isAccountScopedStorageEnabled() && currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) {

@@ -57,3 +57,24 @@ it('keeps local sign-out failures visible and navigates only after success', asy
   await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/(auth)/sign-in'));
   expect(mockSignOut).toHaveBeenCalledWith({ scope: 'local' });
 });
+// D38-1, review N61: the sign-out removes the push registration first. When the sign-out itself then fails, the person
+// is still signed in, so the screen asks for the registration to be made again; after a sign-out that worked it does not.
+it('asks for the push registration again after a sign-out that failed or threw, and not after one that worked', async () => {
+  const { onPushRegistrationRequested } = require('../../../src/services/pushTokenService') as typeof import('../../../src/services/pushTokenService');
+  let asked = 0;
+  const stop = onPushRegistrationRequested(() => { asked += 1; });
+  try {
+    mockAuthed = true;
+    mockSignOut.mockResolvedValueOnce({ error: new Error('unavailable') }).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ error: null });
+    await render(<AccountAccessScreen />);
+    fireEvent.press(screen.getByText('Sign out of this device'));
+    await waitFor(() => expect(asked).toBe(1));
+    await waitFor(() => expect(screen.getByText('Sign out of this device')).toBeTruthy());
+    fireEvent.press(screen.getByText('Sign out of this device'));
+    await waitFor(() => expect(asked).toBe(2));
+    await waitFor(() => expect(screen.getByText('Sign out of this device')).toBeTruthy());
+    fireEvent.press(screen.getByText('Sign out of this device'));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/(auth)/sign-in'));
+    expect(asked).toBe(2);
+  } finally { stop(); }
+});
