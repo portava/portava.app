@@ -35,7 +35,10 @@ describe("PROPOSED: a returned traveler keeps the start of the trip chat", { ski
   const installed = () => w.root.one<boolean>("SELECT EXISTS(SELECT FROM pg_trigger WHERE tgname='guard_trip_chat_access')");
   const refused = async (sql: string, why: RegExp) => { await assert.rejects(w.root.all(sql), why); await w.root.all("ROLLBACK"); };
   /** A traveler left, a message followed, and the traveler accepted a reviewed return. They have never opened this chat. */
-  async function returned(chat = true, member = false) {
+  async function returned(chat = true, member = false, hooks?: {
+    beforeLeave: (host: string, guest: string) => Promise<void>;
+    afterLeave: (thread: string, guest: string) => Promise<void>;
+  }) {
     const host = seedUser("host"), guest = seedUser("guest"), trip = randomUUID(), thread = randomUUID(), message = randomUUID();
     const issue = (type: string, actor: string, payload: object) => command({ trip_id: trip, actor_user_id: actor, type, payload });
     const generation = () => JSON.parse(scalar(`SELECT json_build_object('host','${host}','created_at',created_at,'status',status) FROM public.trip_members WHERE trip_id='${trip}' AND user_id='${guest}'`)!);
@@ -45,7 +48,9 @@ describe("PROPOSED: a returned traveler keeps the start of the trip chat", { ski
     assert.equal(kernel(issue("ACCEPT_INVITE", guest, { invitation })).ok, true);
     if (chat) await w.root.all("INSERT INTO public.message_threads(id,thread_type,trip_id,title,status) VALUES ($1,'trip',$2,'Return','active')", [thread, trip]);
     if (member) await w.root.all("INSERT INTO public.message_thread_members(thread_id,user_id,role) VALUES ($1,$2,'member')", [thread, guest]);
+    await hooks?.beforeLeave(host, guest);
     await w.root.all("UPDATE public.trip_members SET status='left',permissions_version=7 WHERE trip_id=$1 AND user_id=$2", [trip, guest]);
+    await hooks?.afterLeave(thread, guest);
     if (chat) await w.root.all("INSERT INTO public.messages(id,thread_id,sender_id,body) VALUES ($1,$2,$3,'While away')", [message, thread, host]);
     assert.equal(kernel(issue("INVITE_PARTICIPANT", host, { user_id: guest, departure: { role: "member", created_at: invitation.created_at, permissions_version: 7 } })).ok, true);
     const reply = issue("ACCEPT_INVITE", guest, { invitation: { ...generation(), reviewed: true, revision: "c".repeat(64) } });
@@ -159,5 +164,45 @@ describe("PROPOSED: a returned traveler keeps the start of the trip chat", { ski
     try { await refused(REPAIR, /lock timeout/); } finally { await busy.release(); }
     assert.equal((await t.row()).trip_return_from_at, null);
     assert.equal(await repair(), 1);
+  });
+
+  it("a trip departure leaves direct, circle and group chats alone and a lost departure marker stays closed", async () => {
+    const ids = [randomUUID(), randomUUID(), randomUUID()];
+    const unrelated = (guest: string) => w.root.all(`SELECT t.thread_type, m.left_at, m.trip_access_ended_at, m.trip_return_from_at
+      FROM public.message_thread_members m JOIN public.message_threads t ON t.id=m.thread_id
+      WHERE t.id=ANY($1::uuid[]) AND m.user_id=$2 ORDER BY t.thread_type`, [ids, guest]);
+    const open = ["circle","direct","group"].map(thread_type =>
+      ({thread_type, left_at:null, trip_access_ended_at:null, trip_return_from_at:null}));
+    let closed: string | undefined;
+    const t = await returned(true, true, {
+      async beforeLeave(host, guest) {
+        await w.root.all(`INSERT INTO public.message_threads(id,thread_type,circle_owner_id,status)
+          VALUES ($1,'direct',NULL,'active'),($2,'circle',$4,'active'),($3,'group',NULL,'active')`, [...ids,host]);
+        await w.root.all(`INSERT INTO public.message_thread_members(thread_id,user_id,role)
+          SELECT thread,person,'member' FROM unnest($1::uuid[]) thread CROSS JOIN unnest($2::uuid[]) person`, [ids,[guest,host]]);
+        assert.deepEqual(await unrelated(guest),open);
+      },
+      async afterLeave(thread, guest) {
+        assert.deepEqual(await unrelated(guest),open);
+        const interval = await w.root.one<Json>(`SELECT to_jsonb(m) FROM public.message_thread_members m
+          WHERE thread_id=$1 AND user_id=$2`, [thread,guest]);
+        assert.ok(interval.left_at);
+        assert.equal(interval.trip_access_ended_at,interval.left_at);
+        closed = interval.left_at;
+        await w.script(REVIEWED);
+        assert.equal(await installed(),false);
+        assert.equal(await w.root.one("SELECT left_at IS NOT NULL FROM public.message_thread_members WHERE thread_id=$1 AND user_id=$2", [thread,guest]),true);
+        await w.script(migration(4329));
+        assert.equal(await installed(),true);
+      },
+    });
+    const row = await t.row();
+    assert.equal(row.left_at,closed);
+    assert.equal(row.trip_access_ended_at,null);
+    assert.equal(await t.shown(),0);
+    await assert.rejects(w.root.all("UPDATE public.message_thread_members SET left_at=NULL WHERE thread_id=$1 AND user_id=$2",
+      [t.thread,t.guest]), /A chat exit cannot be reversed by synchronization/);
+    assert.equal((await t.row()).left_at,closed);
+    assert.deepEqual(await unrelated(t.guest),open);
   });
 });
