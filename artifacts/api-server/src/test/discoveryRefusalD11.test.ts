@@ -42,7 +42,7 @@ import express from "express";
 import pino from "pino";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
-import discoveryRouter, { _setTestDbPlacesOverride } from "../routes/discovery.js";
+import discoveryRouter, { _setTestDbPlacesOverride, _injectTestCacheEntry, _clearTestCacheEntry, mapOsmElementToPlace } from "../routes/discovery.js";
 import discoverySearchRouter from "../routes/discoverySearch.js";
 import {
   DISCOVERY_REFUSAL_CLASSES, discoveryRefusal, sendDiscoveryRefusal, logServeUnlessRefused,
@@ -1359,5 +1359,35 @@ describe("GET /discovery/search?type=saved — a viewer's own shelf", () => {
       r.body.refusal, undefined,
       "a person who has genuinely saved nothing must NOT be told the search failed",
     );
+  });
+});
+
+describe("Discovery counts with a warm provider cache", () => {
+  it("merges current rows, deduplicates and refuses unreadable categories even on a hit", async () => {
+    setClient();
+    const url = "/api/discovery/counts?destination=WarmCity&lat=25.77&lng=-80.19";
+    const key = "warmcity:food:10";
+    const cafe = mapOsmElementToPlace({
+      type: "node", id: 1, lat: 25.77, lon: -80.19, tags: { name: "Cafe", amenity: "cafe" },
+    }, "food", 25.77, -80.19);
+    const bakery = { ...cafe, id: "bakery", name: "Bakery" };
+    _injectTestCacheEntry(key, [cafe]);
+    try {
+      _setTestDbPlacesOverride(async (_, cat) => cat === "food" ? [cafe, bakery] : []);
+      assert.equal((await get(url)).body.counts.food, 2);
+      _setTestDbPlacesOverride(async () => []);
+      assert.equal((await get(url)).body.counts.food, 1);
+      _setTestDbPlacesOverride(async (_, cat) => {
+        if (cat === "food") throw new Error("unavailable");
+        return [];
+      });
+      const failure = await get(url);
+      assert.equal(failure.body.refusal.code, "category_counts_partial");
+      assert.ok(!("food" in failure.body.counts));
+      assert.equal(failure.headers["cache-control"], undefined);
+    } finally {
+      _clearTestCacheEntry(key);
+      _setTestDbPlacesOverride(null);
+    }
   });
 });

@@ -2473,13 +2473,11 @@ router.get("/discovery/counts", async (req, res) => {
       COUNTABLE_CATS.map(async (cat) => {
         const k   = cacheKey(destination, cat, radiusKm);
         const hit = cache.get(k);
-        if (hit && isFresh(hit)) {
-          // Cache warm — zero network calls needed.
-          return { cat, total: hit.places.length };
-        }
-        // Cache cold — fetch Overpass + DB, then populate cache for subsequent requests.
+        // Cache A stores only provider places. Always merge current database rows,
+        // including on a hit, without extending the provider entry's lifetime.
+        const warm = hit && isFresh(hit) ? hit.places : undefined;
         const [osmPlaces, dbPlaces] = await Promise.all([
-          queryOverpassDeduped(coords.lat, coords.lng, radiusM, cat),
+          warm ?? queryOverpassDeduped(coords.lat, coords.lng, radiusM, cat),
           // /discovery/counts resolves no caller, so there is no block
           // relationship to apply. A count can therefore include a row a
           // signed-in viewer would not be shown; this route returns totals,
@@ -2492,8 +2490,10 @@ router.get("/discovery/counts", async (req, res) => {
         // answer is unknown is exactly the corrupt accounting the ruling names.
         // Rejecting routes it into the failed-category set below.
         if (dbPlaces === null) throw new Error(`discovery_places unreadable for ${cat}`); if (overpassReadFailed(osmPlaces)) throw new Error(`overpass unreadable for ${cat}`);  // census-discovery §94.10: the same rule for the OSM half
-        const enriched = osmPlaces.length > 0 ? await enrichOsmSavedCounts(osmPlaces) : osmPlaces;
-        if (enriched.length > 0) setCacheA(k, { places: enriched, cachedAt: Date.now() });
+        const enriched = !warm && osmPlaces.length > 0
+          ? await enrichOsmSavedCounts(osmPlaces)
+          : osmPlaces;
+        if (!warm && enriched.length > 0) setCacheA(k, { places: enriched, cachedAt: Date.now() });
         return { cat, total: mergeAndDedup(enriched, dbPlaces).length };
       }),
     );
