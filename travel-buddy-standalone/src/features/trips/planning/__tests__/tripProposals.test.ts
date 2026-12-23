@@ -72,7 +72,7 @@ describe('mounted', () => {
     const screen = readFileSync(join(HERE, '..', '..', '..', '..', '..', 'app', 'trip', '[id].tsx'), 'utf8');
     // The poll deep link scrolls to the measured container around the live card.
     const poll = screen.match(/\{live && trip\.id \? <View onLayout=\{e => \{ sectionY\.current\.poll = e\.nativeEvent\.layout\.y; \}\}>([\s\S]*?)<\/View> : null\}/);
-    assert.equal(poll?.[1].trim(), '<TripBallotsCard tripId={trip.id} isOwner={realTrip.ownerId === userId} />');
+    assert.equal(poll?.[1].trim(), '<TripBallotsCard tripId={trip.id} load={cardReads?.decisions} isOwner={realTrip.ownerId === userId} />');
   });
 });
 

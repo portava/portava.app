@@ -83,7 +83,7 @@ describe('reading the answers the structure served', () => {
 describe('mounted', () => {
   it('the trip screen mounts the attendance card for a signed-in member', () => {
     const screen = readFileSync(join(HERE, '..', '..', '..', '..', '..', 'app', 'trip', '[id].tsx'), 'utf8');
-    assert.match(screen, /\{live && trip\.id && userId \? <TripPlanAttendanceCard tripId=\{trip\.id\} currentUserId=\{userId\} \/> : null\}/);
+    assert.match(screen, /\{live && trip\.id && userId \? <TripPlanAttendanceCard tripId=\{trip\.id\} currentUserId=\{userId\} loadPlans=\{cardReads\?\.plan\} \/> : null\}/);
     assert.match(screen, /import \{ TripPlanAttendanceCard \} from '\.\.\/\.\.\/src\/features\/trips\/plans\/TripPlanAttendanceCard\.tsx';/);
   });
 });
