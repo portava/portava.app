@@ -19,7 +19,7 @@ import { router } from 'expo-router';
 import { ArrowLeft, RefreshCw, TriangleAlert, XCircle } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { ErrorState } from '../../../src/components/ui/ErrorState';
+import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import {
   getAdminStampQueue,
@@ -202,6 +202,7 @@ export default function FailedJobsScreen() {
           renderItem={renderJob}
           contentContainerStyle={{ paddingBottom: insets.bottom + space.xl }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+          ListHeaderComponent={failed && jobs.length > 0 ? <ListNotRefreshed onRetry={onRefresh} /> : null}
           ListEmptyComponent={failed ? <ErrorState message="The failed jobs could not be loaded." onRetry={() => { void load(); }} /> :
             <View style={styles.emptyWrap}>
               <XCircle size={28} color={color.mute} strokeWidth={1.5} />

@@ -64,6 +64,37 @@ it('reloads the preference for a different authenticated viewer without carrying
   expect(mockRead).toHaveBeenCalledTimes(2);
 });
 
+it.each([
+  ['an answer that says it failed', () => mockRead.mockResolvedValueOnce({ ok: false })],
+  ['a read that throws', () => mockRead.mockRejectedValueOnce(new Error('offline'))],
+])('names an unread language after %s, and reads it again on request', async (_how, fail) => {
+  fail();
+  mockRead.mockResolvedValue(settings('es'));
+  const hook = await renderHook(useLanguagePreference, { wrapper });
+  await waitFor(() => expect(hook.result.current.unread).toBe(true));
+  expect(hook.result.current).toMatchObject({ preferredLanguage: null, loading: false });
+  await act(async () => { hook.result.current.reload(); });
+  await waitFor(() => expect(hook.result.current).toMatchObject({ preferredLanguage: 'es', unread: false, loading: false }));
+});
+
+it('a choice made after a failed read counts, and without its confirmation the language stays unread', async () => {
+  mockRead.mockResolvedValue({ ok: false });
+  mockUpdate.mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: true });
+  const hook = await renderHook(useLanguagePreference, { wrapper });
+  await waitFor(() => expect(hook.result.current.unread).toBe(true));
+  await act(async () => { await hook.result.current.updateLanguage('de'); });
+  expect(hook.result.current).toMatchObject({ preferredLanguage: null, unread: true });
+  await act(async () => { await hook.result.current.updateLanguage('de'); });
+  expect(hook.result.current).toMatchObject({ preferredLanguage: 'de', unread: false });
+});
+
+it('CONTROL: somebody without a language is not told that it could not be read', async () => {
+  mockRead.mockResolvedValue({ ok: true, data: { preferred_language: null } });
+  const hook = await renderHook(useLanguagePreference, { wrapper });
+  await waitFor(() => expect(mockRead).toHaveBeenCalled());
+  await waitFor(() => expect(hook.result.current).toMatchObject({ preferredLanguage: null, unread: false, loading: false }));
+});
+
 it('discards a late preference read after logout', async () => {
   let finish!: (value: ReturnType<typeof settings>) => void;
   mockRead.mockReturnValue(new Promise(resolve => { finish = resolve; }));

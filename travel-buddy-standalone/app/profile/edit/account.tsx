@@ -39,11 +39,14 @@ function ViewerSettings() {
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState<string | null>(null);
   const [accountStatus, setAccountStatus] = useState<AccountStatus | null>(null);
+  const [statusUnread, setStatusUnread] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     if (!live) { setLoading(false); return; }
     let alive = true;
+    setLoading(true);
     supabase.auth.getSession().then(({ data }) => {
       if (!alive || !current() || data.session?.user.id !== userId) return;
       setEmail(data.session?.user?.email ?? null);
@@ -51,10 +54,11 @@ function ViewerSettings() {
     getAccountStatus().then((res) => {
       if (!alive || !current()) return;
       if (res.ok && res.data) setAccountStatus(res.data.accountStatus);
+      setStatusUnread(!(res.ok && res.data));
       setLoading(false);
-    }).catch(() => { if (alive) setLoading(false); });
+    }).catch(() => { if (alive) { setStatusUnread(true); setLoading(false); } });
     return () => { alive = false; };
-  }, [live, userId, current]);
+  }, [live, userId, current, attempt]);
 
   // ── Confirmation flows — copied verbatim from settings/index.tsx ──────────
 
@@ -203,7 +207,15 @@ function ViewerSettings() {
           </SettingsSection>
 
           <SettingsSection title="Account Status">
-            {accountStatus === 'deactivated' ? (
+            {statusUnread ? (
+              <SettingsRow
+                title="Account status not loaded"
+                subtitle="It could not be read. Tap to try again."
+                onPress={() => setAttempt((n) => n + 1)}
+                chevron={false}
+                testID="account-status-retry"
+              />
+            ) : accountStatus === 'deactivated' ? (
               <SettingsRow
                 title="Reactivate account"
                 subtitle="Your profile is currently hidden from other users"

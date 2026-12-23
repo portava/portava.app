@@ -1,56 +1,78 @@
-import { useState, useEffect, useCallback } from 'react';
+/**
+ * Reads and saves the signed-in person's Compass preferences.
+ *
+ * `prefs` stays null until they were read. The lists are saved whole, so empty
+ * lists in place of unread ones would replace what is stored with the next tap.
+ */
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   fetchCompassPreferences,
   patchCompassPreferences,
+  putCompassBoostVisibility,
   type CompassPreferences,
 } from '../../services/compass.ts';
-import { useSession } from '../../context/SessionContext.tsx';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 
 interface UseCompassPreferencesResult {
   prefs:   CompassPreferences | null;
   loading: boolean;
   saving:  boolean;
-  error:   string | null;
+  /** Resolves to false when the change was not confirmed. */
   update:  (patch: Partial<CompassPreferences>) => Promise<boolean>;
   reload:  () => void;
 }
 
+/** One instance per account: the caller mounts a new one when the account changes. */
 export function useCompassPreferences(): UseCompassPreferencesResult {
-  const { isAuthed } = useSession();
+  const [owner] = useState(captureMessagingOwnerRequest);
   const [prefs, setPrefs]     = useState<CompassPreferences | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving]   = useState(false);
-  const [error, setError]     = useState<string | null>(null);
+  const stored = useRef<CompassPreferences>({});
+  const newest = useRef(0);
+  const queue  = useRef<Promise<unknown>>(Promise.resolve());
 
-  const load = useCallback(async () => {
-    if (!isAuthed) return;
+  const reload = useCallback(async () => {
     setLoading(true);
-    const r = await fetchCompassPreferences();
-    setLoading(false);
-    if (r.ok && r.data) {
+    const r = owner ? await fetchCompassPreferences(owner) : null;
+    if (r?.ok && r.data) {
+      stored.current = r.data;
       setPrefs(r.data);
-      setError(null);
-    } else {
-      setError(r.error ?? 'unknown');
     }
-  }, [isAuthed]);
+    setLoading(false);
+  }, [owner]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void reload(); }, [reload]);
 
   const update = useCallback(async (patch: Partial<CompassPreferences>): Promise<boolean> => {
+    if (!owner) return false;
+    const mine = ++newest.current;
     setSaving(true);
-    // Optimistic update
-    setPrefs((prev) => prev ? { ...prev, ...patch } : patch);
-    const r = await patchCompassPreferences(patch);
-    setSaving(false);
-    if (r.ok && r.data) {
-      setPrefs(r.data);
-      return true;
+    setPrefs((prev) => ({ ...prev, ...patch }));
+    // One save after the other, because each sends whole lists: the last tap has to arrive last.
+    const save = queue.current.then(async () => {
+      // The ranking reads the visibility switch from its own table.
+      const boost = patch.boost_visibility_enabled;
+      if (boost === undefined || (await putCompassBoostVisibility(boost, owner)).ok) {
+        const r = await patchCompassPreferences(patch, owner);
+        if (r.ok) {
+          // Without a read-back the server answers with only what was sent.
+          stored.current = { ...stored.current, ...patch, ...r.data };
+          return true;
+        }
+      }
+      const now = await fetchCompassPreferences(owner);
+      if (now.ok && now.data) stored.current = now.data;
+      return false;
+    }).catch(() => false);
+    queue.current = save;
+    const confirmed = await save;
+    if (mine === newest.current) {
+      setPrefs(stored.current);
+      setSaving(false);
     }
-    // Revert on failure
-    load();
-    return false;
-  }, [load]);
+    return confirmed;
+  }, [owner]);
 
-  return { prefs, loading, saving, error, update, reload: load };
+  return { prefs, loading, saving, update, reload };
 }

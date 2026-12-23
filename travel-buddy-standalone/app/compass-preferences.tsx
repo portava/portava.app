@@ -19,8 +19,8 @@ import {
 } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, dot} from '../src/theme/tokens';
 import { useCompassPreferences } from '../src/hooks/compass/useCompassPreferences';
+import { ErrorState } from '../src/components/ui/ErrorState'; import { useSession } from '../src/context/SessionContext'; import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
 import {
-  putCompassBoostVisibility,
   fetchCompassSenseSettings,
   putCompassSenseSettings,
   type CompassSenseSettings,
@@ -82,6 +82,9 @@ const VISIBILITY_SUB: { key: string; label: string }[] = [
   { key: 'recommend_crew',      label: 'Recommend me for Trip Crew' },
   { key: 'boost_buddy_profile', label: 'Show my Buddy profile more often' },
 ];
+
+const sayNotConfirmed = () =>
+  Alert.alert('Check your settings', 'We could not confirm the change. Look at the setting before you try again.');
 
 // ── Section wrapper ───────────────────────────────────────────────────────────
 
@@ -196,7 +199,7 @@ function SenseSection() {
     if (busy) return;
     setBusy(true);
     const r = await putCompassSenseSettings(patch);
-    if (r.ok && r.data) setSense(r.data);
+    if (r.ok && r.data) setSense(r.data); else sayNotConfirmed();
     setBusy(false);
   }, [busy]);
 
@@ -247,8 +250,17 @@ function SenseSection() {
 // ── Main screen ───────────────────────────────────────────────────────────────
 
 export default function CompassPreferencesScreen() {
+  const scope = usePrivateSurfaceKey();
+  const { userId } = useSession();
+  return <ViewerPreferences key={JSON.stringify([scope, userId])} />;
+}
+
+function ViewerPreferences() {
   const insets = useSafeAreaInsets();
-  const { prefs, loading, saving, update } = useCompassPreferences();
+  const { prefs, loading, saving, update: send, reload } = useCompassPreferences();
+  const update = useCallback(async (patch: Parameters<typeof send>[0]) => {
+    if (!(await send(patch))) sayNotConfirmed();
+  }, [send]);
   const [boostExpanded, setBoostExpanded] = useState(false);
   const navBarScrollHandler = useNavBarScrollHandler();
   // The Rent a Buddy section (discoverable toggle, "Edit Buddy profile &
@@ -305,12 +317,11 @@ export default function CompassPreferencesScreen() {
     await update({ visibility_sub_controls: { ...current, [key]: value } } as any);
   }, [prefs, update]);
 
-  const handleBoostToggle = useCallback(async (enabled: boolean) => {
-    await putCompassBoostVisibility(enabled);
-    await update({ boost_visibility_enabled: enabled });
-  }, [update]);
+  const handleBoostToggle = useCallback((enabled: boolean) => update({ boost_visibility_enabled: enabled }), [update]);
 
-  if (loading) {
+  // Defaults in place of unread preferences looked like the person's own, and the
+  // first tap on a chip replaced the stored list with that one entry.
+  if (loading || !prefs) {
     return (
       <SafeAreaView style={[s.root, { paddingTop: insets.top }]}>
         <View style={s.header}>
@@ -320,7 +331,8 @@ export default function CompassPreferencesScreen() {
           <Text style={s.headerTitle}>Compass Preferences</Text>
         </View>
         <View style={s.center}>
-          <ActivityIndicator size="large" color={color.signal} />
+          {loading ? <ActivityIndicator size="large" color={color.signal} />
+            : <ErrorState message="Your Compass preferences could not be loaded. Nothing you saved was changed." onRetry={reload} />}
         </View>
       </SafeAreaView>
     );

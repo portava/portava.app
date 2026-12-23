@@ -83,7 +83,7 @@ export default function ConnectedFeaturesScreen() {
 
 function ViewerConnected({userId}: {userId:string | null}) {
   const { enabled: rentBuddyEnabled } = useRentABuddyFlag();
-  const { preferredLanguage, updateLanguage } = useLanguagePreference();
+  const { preferredLanguage, unread: languageUnread, reload: reloadLanguage, updateLanguage } = useLanguagePreference();
 
   const [isAdmin, setIsAdmin] = useState(false);
   const [driftReport, setDriftReport] = useState<SchemaDriftReport | null>(null);
@@ -381,8 +381,8 @@ function ViewerConnected({userId}: {userId:string | null}) {
       >
         <SettingsRow
           title="Preferred language"
-          subtitle={languageLabel(preferredLanguage ?? null)}
-          onPress={() => setLangPickerVisible(true)}
+          subtitle={languageUnread ? 'Could not be loaded. Tap to try again.' : languageLabel(preferredLanguage ?? null)}
+          onPress={() => { if (languageUnread) reloadLanguage(); else setLangPickerVisible(true); }}
           right={langBusy ? <ActivityIndicator size="small" color={PP.inkMuted} /> : undefined}
         />
       </SettingsSection>

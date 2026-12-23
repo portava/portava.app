@@ -26,7 +26,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { CachedImage } from '../../../src/components/CachedImage'; import { ErrorState } from '../../../src/components/ui/ErrorState';
+import { CachedImage } from '../../../src/components/CachedImage'; import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -233,6 +233,7 @@ function FailuresTab() {
         data={items}
         keyExtractor={(i) => i.id}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} />}
+        ListHeaderComponent={failed && items.length > 0 ? <ListNotRefreshed onRetry={() => { void load(true); }} /> : null}
         ListEmptyComponent={failed ? <ErrorState message="The processing failures could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No processing failures</Text>}
         renderItem={({ item }) => (
           <Pressable
@@ -307,6 +308,7 @@ function ReportedTab() {
         data={items}
         keyExtractor={(i) => i.id}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} />}
+        ListHeaderComponent={failed && items.length > 0 ? <ListNotRefreshed onRetry={() => { void load(true); }} /> : null}
         ListEmptyComponent={failed ? <ErrorState message="The reported items could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No reported items</Text>}
         renderItem={({ item }) => (
           <Pressable
@@ -376,6 +378,7 @@ function WrongPlaceTab() {
         data={items}
         keyExtractor={(i) => i.id}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} />}
+        ListHeaderComponent={failed && items.length > 0 ? <ListNotRefreshed onRetry={() => { void load(true); }} /> : null}
         ListEmptyComponent={failed ? <ErrorState message="The wrong-place reports could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No wrong-place reports</Text>}
         renderItem={({ item }) => (
           <Pressable
@@ -440,6 +443,7 @@ function GemsPendingTab() {
         data={items}
         keyExtractor={(i) => i.id}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} />}
+        ListHeaderComponent={failed && items.length > 0 ? <ListNotRefreshed onRetry={() => { void load(true); }} /> : null}
         ListEmptyComponent={failed ? <ErrorState message="The pending Gems submissions could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No pending Gems submissions</Text>}
         renderItem={({ item }) => (
           <Pressable
@@ -505,6 +509,7 @@ function AiProvenanceTab() {
         data={items}
         keyExtractor={(i) => i.id}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} />}
+        ListHeaderComponent={failed && items.length > 0 ? <ListNotRefreshed onRetry={() => { void load(true); }} /> : null}
         ListEmptyComponent={failed ? <ErrorState message="The AI-provenance items could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No AI-provenance flagged items</Text>}
         renderItem={({ item }) => (
           <Pressable

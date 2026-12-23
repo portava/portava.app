@@ -56,20 +56,20 @@ const LIST_DATA: RowItem[] = [
 ];
 
 export default function ContentLanguageScreen() {
-  const { preferredLanguage, loading, updateLanguage } = useLanguagePreference();
+  const { preferredLanguage, loading, unread, reload, updateLanguage } = useLanguagePreference();
   const [busy, setBusy] = useState(false);
 
   const handleSelect = useCallback(async (code: string | null) => {
-    if (code === (preferredLanguage ?? null)) return;
+    if (!unread && code === (preferredLanguage ?? null)) return;
     setBusy(true);
     const res = await updateLanguage(code);
     setBusy(false);
     if (!res.ok) {
       Alert.alert('Error', res.message ?? 'Could not update language preference. Try again.');
     }
-  }, [preferredLanguage, updateLanguage]);
+  }, [preferredLanguage, unread, updateLanguage]);
 
-  const currentLabel = loading ? 'Loading…' : languageLabel(preferredLanguage ?? null);
+  const currentLabel = loading ? 'Loading…' : unread ? 'Could not be loaded' : languageLabel(preferredLanguage ?? null);
 
   return (
     <SettingsScreen
@@ -90,6 +90,11 @@ export default function ContentLanguageScreen() {
             <Text style={styles.currentValue}>{currentLabel}</Text>
           </Text>
           {(loading || busy) && <ActivityIndicator size="small" color={PP.inkMuted} />}
+          {unread && !busy && (
+            <Pressable onPress={reload} hitSlop={12} accessibilityRole="button" accessibilityLabel="Try again" testID="lang-retry">
+              <Text style={styles.retry}>Try again</Text>
+            </Pressable>
+          )}
         </View>
       </SettingsSection>
 
@@ -99,7 +104,7 @@ export default function ContentLanguageScreen() {
           keyExtractor={(item) => item.code ?? '__none__'}
           scrollEnabled={false}
           renderItem={({ item, index }) => {
-            const selected = (preferredLanguage ?? null) === item.code;
+            const selected = !loading && !unread && (preferredLanguage ?? null) === item.code;
             return (
               <View>
                 {index > 0 && <SettingsDivider />}
@@ -139,6 +144,7 @@ const styles = StyleSheet.create({
   },
   currentLabel: { ...t.small, color: PP.inkMuted, flex: 1 },
   currentValue: { ...t.small, color: PP.ink, fontWeight: '700' },
+  retry: { ...t.small, color: PP.inkLight, fontWeight: '700' },
 
   langRow: {
     flexDirection: 'row',

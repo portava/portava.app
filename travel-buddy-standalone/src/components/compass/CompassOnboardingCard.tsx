@@ -15,7 +15,7 @@
  */
 import React, { useState, useEffect } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, ActivityIndicator, Switch,
+  View, Text, Pressable, StyleSheet, ActivityIndicator, Switch, Alert,
 } from 'react-native';
 import { Sparkles, ArrowRight, Check } from 'lucide-react-native';
 import { router } from 'expo-router';
@@ -89,8 +89,10 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
       const hasInterests  = (prefs.data?.interests?.length ?? 0) > 0;
       // current_city is included in the settings response from user_location_state
       const hasChosenCity = Boolean((settings.data as any)?.current_city);
-      // Show for genuine cold-start: not completed AND (no interests OR no city)
-      if (!alreadyCompleted && (!hasInterests || !hasChosenCity)) setShow(true);
+      // Show for genuine cold-start: not completed AND (no interests OR no city).
+      // An answer that could not be read says nothing about that, and finishing the
+      // card replaces the interests and the safety setting that are stored.
+      if (settings.ok && prefs.ok && !alreadyCompleted && (!hasInterests || !hasChosenCity)) setShow(true);
       setCheckingSettings(false);
     });
   }, []);
@@ -118,7 +120,11 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
     if (interests.size > 0)  patch.interests      = Array.from(interests);
     if (travelStyle)         patch.travel_styles  = [travelStyle];
     patch.safety_preference = verifiedOnly ? 'strict' : 'standard';
-    await patchCompassPreferences(patch);
+    if (!(await patchCompassPreferences(patch)).ok) {
+      setSaving(false);
+      Alert.alert('Not saved', 'Your answers could not be saved. Try again.');
+      return;
+    }
     await persist(false);
     router.push('/compass-preferences' as any);
   }

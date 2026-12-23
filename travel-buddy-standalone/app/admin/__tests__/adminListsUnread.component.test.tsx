@@ -9,7 +9,7 @@
  *   A2  CONTROL: the same list says that it is empty once an empty answer was read
  *   A3  the numbers and switches of the two overviews are left out until they were read
  *   A4  a filter that could not be read does not leave the rows of the filter before on the screen
- *   A5  a refresh that failed keeps the rows that were read
+ *   A5  a refresh that failed keeps the rows that were read, and says so until one works
  *
  * Run with: pnpm test:component
  */
@@ -159,6 +159,41 @@ const pull = async () => {
   const [list] = screen.container.queryAll((el) => typeof el.props.refreshControl?.props?.onRefresh === 'function');
   await act(async () => { list.props.refreshControl.props.onRefresh(); });
 };
+
+const AT = '2026-12-01T00:00:00.000Z';
+const STAMP = { id: 'a', display_name: 'Bridge A', stamp_type: 'city', country_code: 'VN', status: 'approved', artwork_url: null, created_at: AT };
+const STALE = 'The last request failed. These rows were read before it.';
+
+describe.each([
+  ['media: processing', AdminMedia, null, 'failures', 'post-77', page([{ id: 'f1', post_id: 'post-77', media_type: 'image', processing_status: 'failed', created_at: AT }])],
+  ['media: reported', AdminMedia, 'Reported', 'reported', 'spam', page([{ id: 'r1', reason_code: 'spam', status: 'open', created_at: AT }])],
+  ['media: wrong place', AdminMedia, 'Wrong Place', 'wrongPlace', 'gem-77', page([{ id: 'w1', target_id: 'gem-77', reason_code: 'wrong', status: 'open', created_at: AT }])],
+  ['media: gems', AdminMedia, 'Gems', 'gems', 'Quiet Pier', page([{ id: 'g1', name: 'Quiet Pier', city: 'Da Nang', category: 'view', status: 'pending', created_at: AT }])],
+  ['media: AI labels', AdminMedia, 'AI Labels', 'aiLabels', /event-77/, page([{ id: 'l1', entity_type: 'event', entity_id: 'event-77', created_at: AT }])],
+  ['place images: queue', AdminPlaceImages, null, 'imageQueue', 'p-1', page([IMAGE])],
+  ['place images: reports', AdminPlaceImages, 'Reports', 'imageReports', 'place-77', page([{ id: 'p1', place_id: 'place-77', report_reason: 'wrong photo', created_at: AT }])],
+  ['visuals: pending', AdminVisuals, 'Pending review', 'visualsPending', 'Marble Hill', visuals([{ id: 'v1', placeName: 'Marble Hill', entity_id: 'e1', created_at: AT }])],
+  ['stamps: failed jobs', FailedStampJobs, null, 'stampJobs', 'catalog-77', { jobs: [{ id: 'j1', catalog_id: 'catalog-77', status: 'retryable_failed', attempts: 1, max_attempts: 3, updated_at: AT }], total: 1, page: 1 }],
+  ['stamps: duplicates', StampDuplicates, null, 'stampDuplicates', 'Bridge A', { duplicates: [{ reason: 'same_name', a: STAMP, b: { ...STAMP, id: 'b', display_name: 'Bridge B' } }] }],
+])('%s', (_name, Screen, tab, read, row, filled) => {
+  it('A5 rows stay after a failed refresh, with a word about it and a retry', async () => {
+    gives(read, filled);
+    await render(<Screen />);
+    await open(tab);
+    await screen.findByText(row);
+    expect(screen.queryByText(STALE)).toBeNull();
+
+    fails(read);
+    await pull();
+    await screen.findByText(STALE);
+    expect(screen.getByText(row)).toBeTruthy();
+
+    gives(read, filled);
+    await fireEvent.press(screen.getByLabelText('Retry'));
+    await waitFor(() => expect(screen.queryByText(STALE)).toBeNull());
+    expect(screen.getByText(row)).toBeTruthy();
+  });
+});
 
 describe('rows that were already read', () => {
   it('A4 a filter that could not be read does not show the rows of the filter before', async () => {

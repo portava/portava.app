@@ -4,7 +4,8 @@
  * Settings used to show its defaults after a failed read, as if they were the
  * person's own. Every tap sends the whole list, so the first tap replaced their
  * saved interests with that one. A failed save and a failed reset said nothing,
- * or "Done". Connected Features showed "Anyone" as the chosen tag permission.
+ * or "Done". Connected Features showed "Anyone" as the chosen tag permission, and
+ * a language that could not be read as none. An unread account status looked active.
  *
  * Run with: pnpm test:component
  */
@@ -26,6 +27,8 @@ jest.mock('expo-router', () => ({
   useNavigation: () => ({ addListener: () => () => {} }),
   router: { push: jest.fn(), back: jest.fn() },
 }));
+const mockProfile = jest.fn();
+const mockLanguage = { preferredLanguage: null as string | null, unread: false, reload: jest.fn(), updateLanguage: jest.fn() };
 // NOTE: intentionally exhaustive — one signed-in person.
 jest.mock('../../../src/context/SessionContext', () => ({
   useSession: () => ({ userId: 'me', configured: true, isAuthed: true, signOut: jest.fn() }),
@@ -38,8 +41,12 @@ jest.mock('../../../src/lib/supabase', () => ({
       getSession: async () => ({ data: { session: { user: { id: 'me' } } } }),
       onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
     },
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { role: 'user', account_status: 'active' } }) }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => mockProfile() }) }) }),
   },
+}));
+jest.mock('../../../src/services/messagingOwnerRequest.ts', () => ({
+  ...jest.requireActual('../../../src/services/messagingOwnerRequest.ts'),
+  captureMessagingOwnerRequest: () => ({ ownerId: 'me', sessionId: 'me', isCurrent: () => true, invalidate: jest.fn() }),
 }));
 // NOTE: intentionally exhaustive — the question whose account an action belongs to has its own suite.
 jest.mock('../../../src/services/forThisAccount', () => ({ forThisAccount: (run: () => unknown) => run }));
@@ -65,8 +72,8 @@ jest.mock('../../../src/hooks/useRentABuddyFlag', () => ({ useRentABuddyFlag: ()
 jest.mock('../../../src/platform/input-assistance/components/InputAssistanceSettings', () => ({ InputAssistanceSettings: () => null }));
 // NOTE: intentionally exhaustive — isolate the navigation header.
 jest.mock('../../../src/components/ScreenHeader', () => ({ ScreenHeader: () => null }));
-// NOTE: intentionally exhaustive — the language choice is not under test.
-jest.mock('../../../src/context/LanguagePreferenceContext', () => ({ useLanguagePreference: () => ({ preferredLanguage: null }) }));
+// NOTE: intentionally exhaustive — the language store has its own suite.
+jest.mock('../../../src/context/LanguagePreferenceContext', () => ({ useLanguagePreference: () => mockLanguage }));
 
 const readPrefs = fetchPreferences as jest.Mock;
 const savePrefs = patchPreferences as jest.Mock;
@@ -82,6 +89,8 @@ const picked = (name: string) => chip(name)?.props.accessibilityState?.selected;
 let alert: jest.SpyInstance;
 beforeEach(() => {
   jest.clearAllMocks();
+  mockProfile.mockResolvedValue({ data: { role: 'user', account_status: 'active' }, error: null });
+  mockLanguage.unread = false;
   alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
 afterEach(() => { alert.mockRestore(); });
@@ -139,6 +148,41 @@ describe('Settings, travel preferences', () => {
     await act(async () => { await buttons.find((b) => b.text === 'Reset')!.onPress!(); });
     expect(alert).toHaveBeenLastCalledWith(title, expect.any(String));
   });
+});
+
+describe('Settings, the account status', () => {
+  const RETRY = 'Account status not loaded. Tap to try again.';
+  it('offers neither change after a failed read, and the right one after a retry', async () => {
+    readPrefs.mockResolvedValue(mine([]));
+    mockProfile.mockResolvedValueOnce({ data: null, error: { message: 'busy' } });
+    mockProfile.mockResolvedValue({ data: { role: 'user', account_status: 'deactivated' }, error: null });
+    await render(<Settings />);
+    await screen.findByText(RETRY);
+    expect(screen.queryByText('Deactivate account')).toBeNull();
+    expect(screen.queryByText('Reactivate account')).toBeNull();
+    expect(screen.getByText('Delete account')).toBeTruthy();
+
+    await fireEvent.press(screen.getByText(RETRY));
+    await screen.findByText('Reactivate account');
+    expect(screen.queryByText(RETRY)).toBeNull();
+    expect(screen.queryByText('Deactivate account')).toBeNull();
+  });
+
+  it('CONTROL: an active account can be deactivated', async () => {
+    readPrefs.mockResolvedValue(mine([]));
+    await render(<Settings />);
+    await screen.findByText('Deactivate account');
+    expect(screen.queryByText(RETRY)).toBeNull();
+  });
+});
+
+it('Connected Features: an unread language is read again, and "same as message settings" is not claimed', async () => {
+  readTag.mockResolvedValue({ ok: true, data: { tagPermission: 'nobody' } });
+  mockLanguage.unread = true;
+  await render(<Connected />);
+  await fireEvent.press(await screen.findByText('Could not be loaded. Tap to try again.'));
+  expect(mockLanguage.reload).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('Translation language')).toBeNull();
 });
 
 describe('Connected Features, who can tag you', () => {

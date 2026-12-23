@@ -479,10 +479,10 @@ export async function fetchCityConfidence(
   return fetchCityConfidenceFromNetwork(city, cacheKey);
 }
 
-export async function fetchCompassPreferences(): Promise<{ ok: boolean; data?: CompassPreferences; error?: string }> {
+export async function fetchCompassPreferences(session?: MessagingOwnerRequest): Promise<{ ok: boolean; data?: CompassPreferences; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch('/api/compass/me/preferences');
+    const r = session ? await fetchOwnedApi('/api/compass/me/preferences', { owner: session }) : await authedFetch('/api/compass/me/preferences');
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
     return { ok: true, data: body.preferences };
@@ -492,11 +492,11 @@ export async function fetchCompassPreferences(): Promise<{ ok: boolean; data?: C
 }
 
 export async function patchCompassPreferences(
-  patch: Partial<CompassPreferences>,
+  patch: Partial<CompassPreferences>, session?: MessagingOwnerRequest,
 ): Promise<{ ok: boolean; data?: CompassPreferences; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch('/api/compass/me/preferences', {
+    const r = session ? await fetchOwnedApi('/api/compass/me/preferences', { owner: session, method: 'PATCH', body: patch }) : await authedFetch('/api/compass/me/preferences', {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
@@ -587,11 +587,11 @@ export async function postCompassFrontloadEvent(event: {
 // ── Boost visibility ──────────────────────────────────────────────────────────
 
 export async function putCompassBoostVisibility(
-  enabled: boolean,
+  enabled: boolean, session?: MessagingOwnerRequest,
 ): Promise<{ ok: boolean; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
-    const r = await authedFetch('/api/compass/me/boost-visibility', {
+    const r = session ? await fetchOwnedApi('/api/compass/me/boost-visibility', { owner: session, method: 'PUT', body: { enabled } }) : await authedFetch('/api/compass/me/boost-visibility', {
       method: 'PUT',
       body: JSON.stringify({ enabled }),
     });

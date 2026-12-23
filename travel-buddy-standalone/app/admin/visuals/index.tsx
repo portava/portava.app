@@ -41,7 +41,7 @@ import {
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { ErrorState } from '../../../src/components/ui/ErrorState';
+import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
 import { color, space, radius, type as t, dot} from '../../../src/theme/tokens';
 import {
   getVisualStats,
@@ -685,6 +685,7 @@ function PendingReviewTab({
       onEndReached={loadMore}
       onEndReachedThreshold={0.3}
       contentContainerStyle={{ paddingBottom: space.xl }}
+      ListHeaderComponent={failed && visuals.length > 0 ? <ListNotRefreshed onRetry={onRefresh} /> : null}
       ListEmptyComponent={failed ? <ErrorState message="The visuals awaiting review could not be loaded." onRetry={() => { void load(1); }} /> :
         <View style={sc.empty}>
           <CheckCircle size={40} color="#10B981" />
@@ -823,9 +824,10 @@ function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
           onEndReached={loadMore}
           onEndReachedThreshold={0.3}
           contentContainerStyle={{ paddingBottom: space.xl }}
-          ListHeaderComponent={failed && visuals.length === 0 ? null :
+          ListHeaderComponent={failed && visuals.length === 0 ? null : <>
             <Text style={sc.totalText}>{fmt(total)} total</Text>
-          }
+            {failed ? <ListNotRefreshed onRetry={onRefresh} /> : null}
+          </>}
           ListEmptyComponent={failed ? <ErrorState message="The history could not be loaded." onRetry={() => { void load(1); }} /> :
             <View style={sc.empty}>
               <BarChart2 size={40} color={color.mute ?? '#6B7280'} />

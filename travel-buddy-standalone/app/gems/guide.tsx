@@ -78,8 +78,8 @@ function GuideForViewer({ userId }: { userId: string }) {
     try {
       const g = await getGuideProfile(userId);
       setGuide(g?.userId === userId ? g : null);
-    } catch (e: any) {
-      setError(e.message ?? 'Failed to load guide profile');
+    } catch {
+      setError('This guide could not be loaded.');
     } finally {
       setLoading(false);
     }
@@ -106,6 +106,11 @@ function GuideForViewer({ userId }: { userId: string }) {
         <View style={styles.center}>
           <Ionicons name="alert-circle-outline" size={48} color="#FF6B6B" />
           <Text style={styles.errorText}>{error ?? 'Guide not found'}</Text>
+          {error ? (
+            <TouchableOpacity onPress={() => { void load(); }} style={styles.backBtn} accessibilityRole="button">
+              <Text style={styles.backBtnText}>Try again</Text>
+            </TouchableOpacity>
+          ) : null}
           <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
             <Text style={styles.backBtnText}>Go Back</Text>
           </TouchableOpacity>

@@ -20,7 +20,7 @@ import { router } from 'expo-router';
 import { ArrowLeft, Copy, Merge } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { ErrorState } from '../../../src/components/ui/ErrorState';
+import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import {
   getStampDuplicates,
@@ -160,6 +160,7 @@ export default function StampDuplicatesScreen() {
           renderItem={renderPair}
           contentContainerStyle={{ padding: space.md, paddingBottom: insets.bottom + space.xl }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+          ListHeaderComponent={failed && pairs.length > 0 ? <ListNotRefreshed onRetry={onRefresh} /> : null}
           ListEmptyComponent={failed ? <ErrorState message="The duplicate entries could not be loaded." onRetry={() => { void load(); }} /> :
             <View style={styles.emptyWrap}>
               <Copy size={28} color={color.mute} strokeWidth={1.5} />

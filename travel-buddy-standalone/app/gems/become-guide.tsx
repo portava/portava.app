@@ -41,7 +41,8 @@ export default function BecomeGuideScreen() {
 
   // An active guide is told so instead of being shown the form. (The public
   // profile read answers only for ACTIVE guides; a pending applicant finds out
-  // on submit, which the route answers idempotently with their application.)
+  // on submit, which the route answers idempotently with their application. The
+  // same holds when the profile could not be read.)
   useEffect(() => {
     let alive = true;
     if (!userId) { setChecking(false); return; }
@@ -49,7 +50,7 @@ export default function BecomeGuideScreen() {
       if (!alive) return;
       if (g?.status === 'active') setOutcome('active');
       setChecking(false);
-    });
+    }).catch(() => { if (alive) setChecking(false); });
     return () => { alive = false; };
   }, [userId]);
 

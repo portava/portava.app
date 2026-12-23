@@ -8,6 +8,9 @@ import { readAutomaticDubbingPreference, writeAutomaticDubbingPreference, type A
 interface LanguagePreferenceContextValue {
   preferredLanguage: string | null;
   loading: boolean;
+  /** The stored language could not be read, so `preferredLanguage` null does not mean "none". */
+  unread: boolean;
+  reload: () => void;
   updateLanguage: (code: string | null) => Promise<{ ok: boolean; message?: string }>;
   automaticDubbingPreference: AutomaticDubbingPreference | undefined;
   automaticDubbingLoading: boolean;
@@ -18,6 +21,8 @@ interface LanguagePreferenceContextValue {
 const LanguagePreferenceContext = createContext<LanguagePreferenceContextValue>({
   preferredLanguage: null,
   loading: false,
+  unread: false,
+  reload: () => {},
   updateLanguage: async () => ({ ok: false }),
   automaticDubbingPreference: undefined,
   automaticDubbingLoading: false,
@@ -42,9 +47,11 @@ export function LanguagePreferenceProvider({ children }: { children: React.React
   const session = scope.current;
   const operation = useRef(0);
   const automaticOperation = useRef(0);
-  const confirmedLanguage = useRef<string | null>(null);
-  const [state, setState] = useState<{ session: typeof session | null; language: string | null; loading: boolean }>({
-    session: null, language: null, loading: false,
+  const confirmedLanguage = useRef<{ language: string | null; unread: boolean }>({ language: null, unread: false });
+  const [attempt, setAttempt] = useState(0);
+  const reload = useCallback(() => setAttempt(value => value + 1), []);
+  const [state, setState] = useState<{ session: typeof session | null; language: string | null; loading: boolean; unread: boolean }>({
+    session: null, language: null, loading: false, unread: false,
   });
   const [automaticState, setAutomaticState] = useState<{ session: typeof session | null; enabled: boolean; loading: boolean }>({ session: null, enabled: false, loading: false });
   const isMounted = useRef(true);
@@ -118,28 +125,30 @@ export function LanguagePreferenceProvider({ children }: { children: React.React
     const automaticRequest = ++automaticOperation.current;
     let cancelled = false;
     const current = () => !cancelled && isCurrentSession();
-    confirmedLanguage.current = null;
-    setState({ session, language: null, loading: Boolean(viewerId) });
+    confirmedLanguage.current = { language: null, unread: false };
+    setState({ session, language: null, loading: Boolean(viewerId), unread: false });
     setAutomaticState({ session, enabled: false, loading: Boolean(viewerId) });
     if (!viewerId || !current()) return;
     getMyLanguageSettings({ userId: viewerId, isCurrent: current }).then((res) => {
       if (!current() || request !== operation.current) return;
       const language = res.ok && res.data ? res.data.preferred_language ?? null : null;
-      confirmedLanguage.current = language;
-      setState({ session, language, loading: false });
+      confirmedLanguage.current = { language, unread: !(res.ok && res.data) };
+      setState({ session, loading: false, ...confirmedLanguage.current });
     }).catch(() => {
       if (current() && request === operation.current) {
-        setState({ session, language: null, loading: false });
+        confirmedLanguage.current = { language: null, unread: true };
+        setState({ session, loading: false, ...confirmedLanguage.current });
       }
     });
     void readAutomaticDubbingPreference(viewerId).then(enabled => {
       if (current() && automaticRequest === automaticOperation.current) setAutomaticState({ session, enabled, loading: false });
     });
     return () => { cancelled = true; };
-  }, [session, viewerId, isCurrentSession]);
+  }, [session, viewerId, isCurrentSession, attempt]);
 
   const validViewer = !!viewerId && session.viewerId === viewerId && session.identity?.ownerId === viewerId && observingAuth.current;
   const preferredLanguage = validViewer && state.session === session ? state.language : null;
+  const unread = validViewer && state.session === session && state.unread;
   const loading = validViewer ? state.session === session ? state.loading : true : Boolean(viewerId && !session.observed);
   const automaticDubbingLoading = validViewer ? automaticState.session === session ? automaticState.loading : true : Boolean(viewerId && !session.observed);
   const automaticDubbingPreference = validViewer && automaticState.session === session
@@ -149,12 +158,12 @@ export function LanguagePreferenceProvider({ children }: { children: React.React
     const current = isCurrentSession;
     if (!viewerId || !current()) return { ok: false, message: 'Sign in to update your language.' };
     const request = ++operation.current;
-    setState({ session, language: code, loading: false });
+    setState({ session, language: code, loading: false, unread: false });
     const result = await updateMyLanguageSettings({ preferred_language: code }, { userId: viewerId, isCurrent: current }).catch(() => ({ ok: false }));
     if (!current()) return { ok: false, message: 'Your account changed. Try again.' };
-    if (result.ok) confirmedLanguage.current = code;
+    if (result.ok) confirmedLanguage.current = { language: code, unread: false };
     if (!result.ok && request === operation.current) {
-      setState({ session, language: confirmedLanguage.current, loading: false });
+      setState({ session, loading: false, ...confirmedLanguage.current });
     }
     return result;
   }, [session, viewerId, isCurrentSession]);
@@ -171,7 +180,7 @@ export function LanguagePreferenceProvider({ children }: { children: React.React
   }, [session, viewerId, isCurrentSession]);
 
   return (
-    <LanguagePreferenceContext.Provider value={{ preferredLanguage, loading, updateLanguage, automaticDubbingPreference, automaticDubbingLoading, updateAutomaticDubbing, preferenceSession: session.epoch }}>
+    <LanguagePreferenceContext.Provider value={{ preferredLanguage, loading, unread, reload, updateLanguage, automaticDubbingPreference, automaticDubbingLoading, updateAutomaticDubbing, preferenceSession: session.epoch }}>
       {children}
     </LanguagePreferenceContext.Provider>
   );

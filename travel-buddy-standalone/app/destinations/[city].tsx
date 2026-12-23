@@ -118,15 +118,29 @@ function TripRow({ trip }: { trip: import('../../src/services/trips.ts').TripRow
 
 // ── Empty section placeholder ─────────────────────────────────────────────────
 
-function EmptySection({ label, unread }: { label: string; unread: boolean }) {
+type SectionState = 'read' | 'loading' | 'unread';
+
+function EmptySection({ label, state, onRetry }: { label: string; state: SectionState; onRetry: () => void }) {
+  if (state === 'loading') {
+    return <View style={s.emptySection}><ActivityIndicator color={color.mute} accessibilityLabel={`Loading ${label.toLowerCase()}`} /></View>;
+  }
   return (
     <View style={s.emptySection}>
       <Text style={s.emptySectionText}>
-        {unread ? `Your ${label.toLowerCase()} could not be loaded.` : `No ${label.toLowerCase()} for this destination.`}
+        {state === 'unread' ? `Your ${label.toLowerCase()} could not be loaded.` : `No ${label.toLowerCase()} for this destination.`}
       </Text>
+      {state === 'unread' ? (
+        <Pressable onPress={onRetry} hitSlop={12} accessibilityRole="button">
+          <Text style={s.emptySectionRetry}>Try again</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
+
+/** A number only for a section that was read: "(0)" beside one that was not looked like a fact. */
+const heading = (label: string, count: number, state: SectionState) =>
+  (count === 0 && state !== 'read' ? label : `${label} (${count})`);
 
 // ── DestinationDetailScreen ───────────────────────────────────────────────────
 
@@ -163,6 +177,15 @@ export default function DestinationDetailScreen() {
     return groups.find((g) => g.key === targetKey) ?? null;
   }, [memories, stamps, postcards, trips, targetKey]);
 
+  const retry = () => { reload(); loadTrips(); };
+  const stateOf = (pending: boolean, unread: boolean): SectionState => (pending ? 'loading' : unread ? 'unread' : 'read');
+  const states = {
+    memories: stateOf(sectionLoading.memories, memoriesUnreadable),
+    stamps: stateOf(sectionLoading.stamps, stampsUnreadable),
+    postcards: stateOf(sectionLoading.postcards, postcardsUnreadable),
+    trips: stateOf(false, tripsUnreadable),
+  };
+
   // The profile paints first; "not found" has to wait for the sections as well.
   const sectionsPending = sectionLoading.memories || sectionLoading.stamps || sectionLoading.postcards;
   if (loading || !tripsLoaded || (!group && sectionsPending)) {
@@ -176,7 +199,7 @@ export default function DestinationDetailScreen() {
   if (!group && (memoriesUnreadable || stampsUnreadable || postcardsUnreadable || tripsUnreadable)) {
     return (
       <View style={[s.center, { paddingTop: insets.top }]}>
-        <ErrorState message="This destination could not be loaded." onRetry={() => { reload(); loadTrips(); }} />
+        <ErrorState message="This destination could not be loaded." onRetry={retry} />
         <Pressable onPress={() => router.back()} style={s.backBtn}>
           <Text style={s.backBtnText}>Go back</Text>
         </Pressable>
@@ -231,9 +254,9 @@ export default function DestinationDetailScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Memories */}
-        <Section title={`Memories (${group.memories.length})`}>
+        <Section title={heading('Memories', group.memories.length, states.memories)}>
           {group.memories.length === 0 ? (
-            <EmptySection label="Memories" unread={memoriesUnreadable} />
+            <EmptySection label="Memories" state={states.memories} onRetry={retry} />
           ) : (
             <View style={s.sectionItems}>
               {group.memories.map((m) => (
@@ -244,9 +267,9 @@ export default function DestinationDetailScreen() {
         </Section>
 
         {/* Stamps */}
-        <Section title={`Stamps (${group.stamps.length})`}>
+        <Section title={heading('Stamps', group.stamps.length, states.stamps)}>
           {group.stamps.length === 0 ? (
-            <EmptySection label="Stamps" unread={stampsUnreadable} />
+            <EmptySection label="Stamps" state={states.stamps} onRetry={retry} />
           ) : (
             <View style={s.stampsRow}>
               {group.stamps.map((stamp, i) => (
@@ -262,9 +285,9 @@ export default function DestinationDetailScreen() {
         </Section>
 
         {/* Postcards */}
-        <Section title={`Postcards (${group.postcards.length})`}>
+        <Section title={heading('Postcards', group.postcards.length, states.postcards)}>
           {group.postcards.length === 0 ? (
-            <EmptySection label="Postcards" unread={postcardsUnreadable} />
+            <EmptySection label="Postcards" state={states.postcards} onRetry={retry} />
           ) : (
             <View style={s.sectionItems}>
               {group.postcards.map((p) => (
@@ -275,9 +298,9 @@ export default function DestinationDetailScreen() {
         </Section>
 
         {/* Trips */}
-        <Section title={`Trips (${group.trips.length})`}>
+        <Section title={heading('Trips', group.trips.length, states.trips)}>
           {group.trips.length === 0 ? (
-            <EmptySection label="Trips" unread={tripsUnreadable} />
+            <EmptySection label="Trips" state={states.trips} onRetry={retry} />
           ) : (
             <View style={s.sectionItems}>
               {group.trips.map((trip) => (
@@ -364,6 +387,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
   },
   emptySectionText: { ...t.small, color: color.faint },
+  emptySectionRetry: { ...t.small, color: color.ink, fontWeight: '700', marginTop: space.xs },
 
   // Memory
   memoryRow: {

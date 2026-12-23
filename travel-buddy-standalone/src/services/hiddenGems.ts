@@ -433,8 +433,8 @@ export async function getGuideProfile(userId: string): Promise<GuideProfile | nu
   try {
     const data = await apiFetch<{ guide: any }>(`/api/hidden-gems/guides/${userId}`);
     return normalizeGuideProfile(data.guide);
-  } catch {
-    return null;
+  } catch (error) { // 404: no active guide, or the feature is off. Anything else was not found out.
+    if ((error as { status?: number } | null)?.status === 404) return null; throw error;
   }
 }
 

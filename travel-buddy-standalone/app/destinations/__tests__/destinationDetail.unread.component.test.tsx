@@ -109,6 +109,29 @@ it('a place known from a trip names its unread memories, and a place with a memo
   expect(screen.queryByText('No trips for this destination.')).toBeNull();
 });
 
+it('a known place writes no "(0)" for a section that was not read, and offers to read it again', async () => {
+  passport.mockReturnValue(read({ memories: [MEMORY], postcardsUnreadable: true }));
+  await render(<DestinationDetailScreen />);
+  await screen.findByText('Memories (1)');
+  expect(screen.getByText('Postcards')).toBeTruthy();
+  expect(screen.queryByText('Postcards (0)')).toBeNull();
+  expect(screen.getByText('Stamps (0)')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Try again'));
+  expect(reload).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(trips).toHaveBeenCalledTimes(2));
+});
+
+it('a known place waits for a section that is still loading', async () => {
+  passport.mockReturnValue(read({ memories: [MEMORY], sectionLoading: { memories: false, stamps: true, postcards: false } }));
+  await render(<DestinationDetailScreen />);
+  await screen.findByText('Memories (1)');
+  expect(screen.getByLabelText('Loading stamps')).toBeTruthy();
+  expect(screen.getByText('Stamps')).toBeTruthy();
+  expect(screen.queryByText('No stamps for this destination.')).toBeNull();
+  expect(screen.getByText('Postcards (0)')).toBeTruthy();
+  expect(screen.getByText('No postcards for this destination.')).toBeTruthy();
+});
+
 it('CONTROL: with everything read and nothing there, the place is not found', async () => {
   passport.mockReturnValue(read());
   await render(<DestinationDetailScreen />);

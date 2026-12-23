@@ -34,7 +34,7 @@ function ViewerSettings() {
   const [owner] = useState(captureMessagingOwnerRequest);
   const current = useCallback(() => !!owner && owner.ownerId === userId && owner.isCurrent(), [owner, userId]);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [accountStatus, setAccountStatus] = useState<string | null>(null);
+  const [accountStatus, setAccountStatus] = useState<string | null>(null); const [statusUnread, setStatusUnread] = useState(false); const [statusAttempt, setStatusAttempt] = useState(0);
   // Retained deletion state and the owner recovery deadline come from the server.
   const [deletionScheduledAt, setDeletionScheduledAt] = useState<string | null>(null);
   const [selfRecoverableUntil, setSelfRecoverableUntil] = useState<string | null>(null);
@@ -44,17 +44,17 @@ function ViewerSettings() {
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       if (!owner || !current() || data.session?.user?.id !== userId || !userId) return;
-      supabase.from('profiles').select('role, account_status').eq('id', userId).maybeSingle().then(({ data: p }) => {
+      supabase.from('profiles').select('role, account_status').eq('id', userId).maybeSingle().then(({ data: p, error }) => {
         if (!current()) return;
         if ((p as any)?.role === 'admin') setIsAdmin(true);
-        setAccountStatus((p as any)?.account_status ?? null);
+        setAccountStatus((p as any)?.account_status ?? null); setStatusUnread(!!error);
       });
       getAccountDeletionRequest(owner).then((r) => {
         if (!current()) return;
         if (r.ok && r.data?.pending) { setDeletionScheduledAt(r.data.scheduledAt ?? ''); setSelfRecoverableUntil(r.data.selfRecoverableUntil); }
       });
     });
-  }, [owner, current, userId]);
+  }, [owner, current, userId, statusAttempt]);
 
   useFocusEffect(useCallback(() => {
     if (!isAdmin || !owner || !current()) return;
@@ -678,7 +678,16 @@ function ViewerSettings() {
                   <Text style={[styles.item, { color: color.success }]}>Reactivate account</Text>
                 </Pressable>
               )}
-              {deletionScheduledAt === null && resolveAccountButton(accountStatus) === 'deactivate' && (
+              {deletionScheduledAt === null && statusUnread && (
+                <Pressable
+                  style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
+                  onPress={() => setStatusAttempt((n) => n + 1)}
+                  accessibilityRole="button"
+                >
+                  <Text style={[styles.item, { color: color.mute }]}>Account status not loaded. Tap to try again.</Text>
+                </Pressable>
+              )}
+              {deletionScheduledAt === null && !statusUnread && resolveAccountButton(accountStatus) === 'deactivate' && (
                 <Pressable
                   style={({ pressed }) => [styles.row, pressed && { opacity: layout.pressedOpacity }]}
                   onPress={handleDeactivate}

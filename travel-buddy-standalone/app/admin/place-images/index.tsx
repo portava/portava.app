@@ -38,7 +38,7 @@ import {
   XCircle,
 } from 'lucide-react-native';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { ErrorState } from '../../../src/components/ui/ErrorState';
+import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
 import { color, radius, space, type as t } from '../../../src/theme/tokens';
 import {
   approvePlaceImage,
@@ -578,6 +578,7 @@ function ReportsTab() {
           onRefresh={() => { setRefreshing(true); load(true); }}
         />
       }
+      ListHeaderComponent={failed ? <ListNotRefreshed onRetry={() => { void load(true); }} /> : null}
       contentContainerStyle={{ padding: space.md, gap: space.sm }}
       renderItem={({ item }) => (
         <View style={sc.reportCard}>
@@ -767,6 +768,7 @@ export default function PlaceImagesAdminScreen() {
                   onRefresh={() => { setQueueRefreshing(true); loadQueue(true); }}
                 />
               }
+              ListHeaderComponent={queueFailed ? <ListNotRefreshed onRetry={() => { void loadQueue(true); }} /> : null}
               contentContainerStyle={{ padding: space.md, gap: space.sm }}
               renderItem={({ item }) => (
                 <PlaceImageReviewCard
