@@ -11,6 +11,7 @@ import type { AddressInfo } from "node:net";
 import express from "express";
 import pg from "pg";
 
+import { _setTestFetch } from "../../lib/push.ts";
 import { _setTestServiceClient } from "../../lib/supabase.ts";
 import { lit, makeBridge, type BridgeEngine } from "./postgrestSqlBridge.ts";
 
@@ -30,6 +31,10 @@ globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters
   outside.push(url.replace(/\?.*$/, ""));
   throw new Error("this process may not reach outside the machine");
 }) as typeof fetch;
+
+// Supply the same refusing stand-in explicitly. The push guard rejects an
+// implicit fetch in tests before it can exercise the transient retry path.
+_setTestFetch(globalThis.fetch);
 
 const pool = new pg.Pool({ connectionString: databaseUrl, max: 6 });
 const last = (r: pg.QueryResult | pg.QueryResult[]) => (Array.isArray(r) ? r.at(-1)! : r);

@@ -234,13 +234,19 @@ describe("PROPOSED: the trip chat of a traveler who was removed and came back", 
     fresh(ended);
   });
 
-  it("an earlier acceptance does not count for a later reviewed return: with the protection off, 4329 decides that one alone", () => {
+  it("an earlier acceptance does not count for a later reviewed return: with the protection off, 4329 decides that one alone", async () => {
     protect(false);
     const t = crew();
     remove(t, "kernel"); invite(t); accept(t, "kernel");
     depart(t); inviteAgain(t); accept(t, "kernel");
     protect(true);
     assert.equal(open(t), false);
+    // This is an accepted return waiting for 4329, not a removal. Check the
+    // dedicated rollback guard here, then end this seat before the separate
+    // out-of-order rollback test so its trigger check can actually run.
+    await refused(fixture("tripChatDepartureRollbackProposal"), /a returned traveler still waits for the trip chat/);
+    assert.equal(open(t), false);
+    depart(t);
   });
 
   it("an acceptance still being saved while the protection is switched on: the documented repeat opens it", async () => {

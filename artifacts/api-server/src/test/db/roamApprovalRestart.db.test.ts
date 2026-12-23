@@ -56,6 +56,8 @@ describe("PROPOSED: approvals start again at the rollout", { skip: !HAVE_DB }, (
   afterEach(async () => {
     await w?.sweep();
     await w.root.all("ROLLBACK");
+    // An aborted install also aborts the test's finally-block flag reset.
+    await w.root.all("UPDATE public.feature_flags SET enabled=true WHERE flag='roam_public_live_plans_enabled'");
     if (await w.root.one<boolean>(MARK)) {
       if ((await w.root.one<Json>(PANEL))[0] === guardOf(UNDO)) await w.root.all(UNDO);
       await w.root.all("DROP TABLE public.roam_approval_restarts");

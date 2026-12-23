@@ -1,7 +1,20 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { describe, it } from "node:test";
 import { HAVE_DB, exec } from "./localDb.js";
+
+it("the isolated replay and primary test database both provide 4414's Auth session table", () => {
+  const table = (file: string) => {
+    const sql = readFileSync(new URL(file, import.meta.url), "utf8");
+    const definition = /CREATE TABLE IF NOT EXISTS auth\.sessions\s*\([\s\S]*?\);/.exec(sql)?.[0];
+    assert.ok(definition, file);
+    assert.match(definition, /user_id uuid NOT NULL REFERENCES auth\.users\(id\)/);
+    assert.match(definition, /not_after timestamptz/);
+    return definition.replace(/\s+/g, " ");
+  };
+  assert.equal(table("./pressedLayoverDb.ts"), table("../../../scripts/local-db/shim.sql"));
+});
 
 describe("D38-1 provisional 4414 on the synthetic Auth shim", { skip: !HAVE_DB && "LOCAL_DB_URL not set" }, () => {
   it("reports missing, revoked and expired sessions to the service only and retains registration on rollback", () => {

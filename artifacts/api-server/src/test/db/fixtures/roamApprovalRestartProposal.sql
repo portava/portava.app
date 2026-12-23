@@ -48,7 +48,7 @@ DECLARE
   item record;
   l public.roam_trip_links;
   affected uuid[];
-  started timestamptz:=clock_timestamp();
+  restart_clock timestamptz:=clock_timestamp();
   told integer;
   ended_approvals integer:=0;
   ended_handovers integer:=0;
@@ -70,7 +70,7 @@ BEGIN
   REVOKE ALL ON public.roam_approval_restarts FROM PUBLIC,anon,authenticated,service_role;
 
   affected:=ARRAY(SELECT k.id FROM public.roam_trip_links k JOIN public.roam_occurrences o ON o.id=k.outing_id
-    WHERE k.receipt IS NULL AND k.retired_by_request IS NULL AND o.active AND o.ends_at>started
+    WHERE k.receipt IS NULL AND k.retired_by_request IS NULL AND o.active AND o.ends_at>restart_clock
       AND (cardinality(k.consented)>0
         OR EXISTS (SELECT FROM public.roam_delegations d WHERE d.link=k.id)
         OR EXISTS (SELECT FROM public.roam_coord_operations z WHERE z.link=k.id AND z.state='reserved'))
@@ -112,7 +112,7 @@ BEGIN
       WHERE id=item.id AND receipt IS NULL AND retired_by_request IS NULL RETURNING * INTO STRICT l;
     PERFORM public.roam_fence_delegation(item.id);
     INSERT INTO public.roam_approval_restarts(link,approvals,handed_over,restarted_at)
-      VALUES(item.id,cardinality(item.consented),item.handed_over,started);
+      VALUES(item.id,cardinality(item.consented),item.handed_over,restart_clock);
     ended_approvals:=ended_approvals+cardinality(item.consented);
     ended_handovers:=ended_handovers+item.handed_over::integer;
     -- A review its members cannot open now gets no notice. The trip says it when they can.
@@ -122,7 +122,7 @@ BEGIN
     SELECT p.id,'plans','roam.approval_ended','normal','Please confirm your place again',
       format('Earlier approvals for "%s" no longer count. Open the trip and confirm your place again if you still want to join.',s.title)
         ||CASE WHEN p.id=l.booker AND item.handed_over THEN ' When everyone has confirmed, you need to ask for the places again.' ELSE '' END,
-      '/trip/'||s.trip_id,'trip',s.trip_id::text,started,jsonb_build_object('tripId',s.trip_id,'reviewId',l.id)
+      '/trip/'||s.trip_id,'trip',s.trip_id::text,restart_clock,jsonb_build_object('tripId',s.trip_id,'reviewId',l.id)
     FROM public.trip_plan_items s CROSS JOIN public.profiles p
     WHERE s.id=l.stop_id AND p.id=ANY(item.consented) AND p.id=ANY(l.people)
       AND NOT EXISTS (SELECT FROM public.notification_preferences n WHERE n.user_id=p.id AND NOT n.in_app_enabled)
