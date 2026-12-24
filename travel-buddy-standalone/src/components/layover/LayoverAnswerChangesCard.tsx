@@ -37,7 +37,7 @@ import { fmtClock, fmtDur } from './layoverFormat.ts';
 import { describeVerdict } from './layoverVerdictFacts.ts';
 import { describeReasonCode } from '../../lib/layoverReasonCodes.ts';
 import { readAnswerSeen, rememberAnswerSeen } from '../../lib/layoverAnswerMemory.ts';
-import { getLayoverAnswerChanges, type LayoverAnswerChange, type LayoverAnswerChangesRead } from '../../services/layover.ts';
+import { getLayoverAnswerChanges, type LayoverAnswerChange, type LayoverAnswerChangesRead } from '../../services/layover.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 const SNAPSHOT_ID = /^snap:[0-9a-f]{32}$/;
 const STORED_STATES = new Set(['recorded', 'already_recorded']);
@@ -138,7 +138,7 @@ export function LayoverAnswerChangesCard({ sessionId, snapshotId, persisted, tim
       if (read.kind === 'gone') { setShown({ kind: 'earlier_gone', to: snapshotId }); return; }
       if (read.kind === 'unavailable') { setShown({ kind: 'not_stored' }); return; }
       if (read.kind === 'disabled') { setShown(null); return; }
-      setShown({ kind: 'cannot_check', message: read.message });
+      setShown({ kind: 'cannot_check', message: errorCopy(read.message, 'What changed could not be checked right now.') });
     })();
     return () => { live = false; };
   }, [stored, sessionId, snapshotId, timezone, attempt]);

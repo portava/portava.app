@@ -245,7 +245,7 @@ export function MapTab({ postcards: _postcards, currentCity, currentUserId, sent
                 : ''}
             </Text>
           </View>
-          <Pressable onPress={() => setSelectedCountry(null)} hitSlop={8} style={mp.calloutClose}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => setSelectedCountry(null)} hitSlop={8} style={mp.calloutClose}>
             <Text style={mp.calloutCloseText}>✕</Text>
           </Pressable>
         </View>
@@ -279,7 +279,7 @@ export function MapTab({ postcards: _postcards, currentCity, currentUserId, sent
               <ActivityIndicator size="small" color={color.deep} />
             </View>
           ) : (
-            <ScrollView
+            <ScrollView keyboardShouldPersistTaps="handled"
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={mp.nearbyStrip}

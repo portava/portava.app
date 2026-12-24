@@ -97,7 +97,7 @@ describe('DiscoveryCategoryTab — refusal vs. empty category', () => {
     expect(mockMapProps.at(-1)?.placesLoading).toBe(true);
     await act(async () => { finish({ ok: false, error: 'Offline' }); });
     expect(mockMapProps.at(-1)?.placesLoading).toBe(false);
-    expect(mockMapProps.at(-1)?.placesError).toBe('Offline');
+    expect(mockMapProps.at(-1)?.placesError).toBe('These places could not be loaded. Check your connection and try again.');
     await act(async () => { (mockMapProps.at(-1)?.onRetryPlaces as () => void)(); });
     expect(mockGetDiscoveryPlaces).toHaveBeenCalledTimes(2);
     expect(mockMapProps.at(-1)?.placesError).toBeNull();

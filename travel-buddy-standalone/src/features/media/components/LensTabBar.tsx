@@ -32,7 +32,7 @@ const LENS_ICON: Record<MediaLens, React.ComponentType<{ size?: number; color?: 
 
 export function LensTabBar({ active, onSelect }: LensTabBarProps) {
   return (
-    <ScrollView
+    <ScrollView keyboardShouldPersistTaps="handled"
       horizontal
       showsHorizontalScrollIndicator={false}
       style={styles.scroll}

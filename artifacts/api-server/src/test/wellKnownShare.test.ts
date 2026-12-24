@@ -18,6 +18,8 @@
  *      render the identical generic card at 200; never 404, never 500.
  *   H. /invite/:token — the trip invite landing page: same card for every
  *      token, no lookup, noindex, not cached, deep link carries the token.
+ *   J. /trip/:id — the app's own path for a trip: the same page as /trips/:id
+ *      for every trip, public or not.
  *
  * Run: node --import tsx/esm --test src/test/wellKnownShare.test.ts
  */
@@ -935,5 +937,49 @@ describe("I: the app button keeps an event's share token", () => {
     assert.ok(text.includes(TOKEN));
     assert.equal(logged.length, 1);
     assert.ok(!inspect(logged, { depth: 5 }).includes(TOKEN));
+  });
+});
+
+describe("J: a trip at the app's own path", () => {
+  const trip = {
+    id: EID, title: "Luzon loop", visibility: "public", status: "planning",
+    destination_city: "Manila", destination_country: "Philippines", show_destination_city: true,
+  };
+
+  it("is the same page as /trips/:id, whatever the trip lets others see", async () => {
+    const rows: Record<string, any[]> = {
+      "a public trip": [trip],
+      "a public trip that keeps its place to itself": [{ ...trip, show_destination_city: false }],
+      "for buddies": [{ ...trip, visibility: "buddies" }],
+      "by invitation": [{ ...trip, visibility: "invite" }],
+      "a private trip": [{ ...trip, visibility: "private" }],
+      "a draft": [{ ...trip, status: "draft" }],
+      "a cancelled trip": [{ ...trip, status: "cancelled" }],
+      "an archived trip": [{ ...trip, status: "archived" }],
+      "no such trip": [],
+    };
+    for (const [name, trips] of Object.entries(rows)) {
+      _setTestServiceClient(makeEntitySc({ trips }) as any);
+      const [page, own] = [await getReq(`/trips/${EID}`), await getReq(`/trip/${EID}`)];
+      assert.equal(own.status, 200, name);
+      assert.equal(own.text, page.text, name);
+      for (const header of ["content-type", "cache-control"]) assert.equal(own.headers[header], page.headers[header], `${name}: ${header}`);
+      assert.equal(own.text.includes("Luzon loop"), name.startsWith("a public trip"), name);
+    }
+  });
+
+  it("opens the trip in the app and names /trips/:id as its address", async () => {
+    _setTestServiceClient(makeEntitySc({ trips: [trip] }) as any);
+    const { text } = await getReq(`/trip/${EID}`);
+    assert.match(text, new RegExp(`href="travelbuddy://trip/${EID}"`));
+    assert.match(text, new RegExp(`og:url" content="http[^"]*/trips/${EID}"`));
+  });
+
+  it("is the generic card for a malformed id and when the lookup fails", async () => {
+    _setTestServiceClient(makeEntitySc({}, "trips") as any);
+    for (const id of ["not-a-uuid", EID]) {
+      const { status, text } = await getReq(`/trip/${id}`);
+      assertGenericCard(status, text);
+    }
   });
 });

@@ -22,7 +22,7 @@
  */
 import React from 'react';
 import { render, fireEvent, screen, act } from '@testing-library/react-native';
-import NewTrip from '../../../app/trip/new.tsx';
+import NewTrip from '../../../app/trip/new.tsx'; import { UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
 import { applyOutcomeConsent, beginOutcomeAccount, setOutcomePoster, type TaskOutcomeBody } from '../../platform/input-assistance/services/outcomeLearning.ts';
 import { setTelemetrySink, resetTelemetrySink, type InputTelemetryEvent } from '../../platform/input-assistance/services/inputTelemetry.ts';
 
@@ -178,7 +178,7 @@ describe('Create trip — the task its Input fields served (G320)', () => {
   it('T3: a create that throws is reported ok:false once and credits nothing', async () => {
     mockCreateTrip.mockRejectedValue(new Error('Network request failed'));
     await fillAndCreate();
-    expect(screen.getByText('Network request failed')).toBeTruthy();
+    expect(screen.getByText(UNCONFIRMED_CHANGE)).toBeTruthy();
     expect(outcomes().map((e) => e.props)).toEqual([{ task: 'trip_created', ok: false }]);
     expect(posts).toEqual([]);
   });

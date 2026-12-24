@@ -83,8 +83,8 @@ describe('bookingErrorCopy', () => {
   });
 
   it('passes through a human-readable message unchanged', () => {
-    // apiFetch's catch branch yields real exception text — that IS human copy.
-    const msg = 'Network request failed';
+    // A request without an answer is worded for the person; the server's own sentence stays.
+    const msg = 'This buddy is away on that day.';
     assert.equal(bookingErrorCopy(msg), msg);
   });
 

@@ -47,7 +47,7 @@ export function RabAdminScaffold({
         </View>
       </View>
       {tabs && tabs.length > 0 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs} style={{ flexGrow: 0 }} accessibilityRole="tablist">
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs} style={{ flexGrow: 0 }} accessibilityRole="tablist">
           {tabs.map((tab) => {
             const on = tab.key === activeTab;
             return (

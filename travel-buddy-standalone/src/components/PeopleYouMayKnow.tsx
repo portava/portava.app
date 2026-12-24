@@ -461,7 +461,7 @@ function SuggestionsForViewer({ userId, refreshKey }: PeopleYouMayKnowProps & { 
   if (followingCount !== null && followingCount >= FOLLOWING_THRESHOLD) return null;
   if (readFailed) return (
     <Pressable style={styles.container} accessibilityRole="button" onPress={() => void load()}>
-      <Text style={styles.emptyText}>People suggestions unavailable · Retry</Text>
+      <Text style={[styles.emptyText, { flex: 0, marginHorizontal: space.lg }]}>People suggestions unavailable · Retry</Text>
     </Pressable>
   );
   // Hide only if server returned 0 suggestions on first load with no prior interaction

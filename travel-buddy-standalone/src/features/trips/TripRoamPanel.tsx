@@ -16,7 +16,7 @@ import {
   type TripOutingChoice,
   type TripPartyReview,
 } from "../../services/roamOutings.ts";
-import { Button, DeadlineButton } from "../sharedMoments/RoamOutingsPanel.tsx";
+import { Button, DeadlineButton } from "../sharedMoments/RoamOutingsPanel.tsx"; import { errorCopy } from "../../lib/errorCopy.ts";
 
 // Match 4384. These request outcomes never created a party. Unknown receipts
 // and admitted parties (including a later withdrawal) keep their reservation.
@@ -142,7 +142,7 @@ export function TripRoamPanel({
       setAgain([]);
       setMembers([]);
       setMessage(
-        err instanceof Error ? err.message : "Refresh to check the trip.",
+        errorCopy(err, "Refresh to check the trip."),
       );
     } finally {
       pending.current = false;

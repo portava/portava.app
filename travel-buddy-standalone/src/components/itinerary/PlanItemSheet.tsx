@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import {
-  View, Text, Pressable, Modal, ScrollView, TextInput,
+  View, Text, Pressable, Modal, TextInput,
   Alert, StyleSheet,
 } from 'react-native';
 import {
@@ -14,8 +14,8 @@ import { DAY_NEEDED, planDateTimeText, planWhen, planWhenNote, planTimeKey, plan
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { DatePickerField } from '../DateTimePickerField';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
-import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
-import { LockTypeSelector, LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx';
+import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+import { LockTypeSelector, LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 // ── Category / status maps ────────────────────────────────────────────────────
 
@@ -151,7 +151,7 @@ function EditForm({
       const updated = await updatePlanItem(tripId, item.id, patch);
       if (mounted.current) onSaved(updated);
     } catch (e: any) {
-      setErr(e.message ?? 'Could not save');
+      setErr(errorCopy(e, 'Could not save'));
     } finally {
       setSubmitting(false);
     }
@@ -323,7 +323,7 @@ export function PlanItemSheet({
             onDiscard?.();
             onRemoved(item.id);
           } catch (e: any) {
-            Alert.alert('Error', e.message ?? 'Could not remove item');
+            Alert.alert('Error', errorCopy(e, 'Could not remove item'));
           } finally {
             if (removing.current === item.id) removing.current = null;
           }
@@ -335,7 +335,7 @@ export function PlanItemSheet({
   return (
     <Modal visible animationType="slide" transparent onRequestClose={close}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={close} />
+        <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={close} />
         <View style={sh.sheet}>
           <View style={sh.handle} />
 
@@ -358,7 +358,7 @@ export function PlanItemSheet({
             )}
           </View>
 
-          <ScrollView
+          <FormScrollView
             contentContainerStyle={sh.body}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
@@ -508,7 +508,7 @@ export function PlanItemSheet({
                 )}
               </>
             )}
-          </ScrollView>
+          </FormScrollView>
         </View>
       </KeyboardSafeScrollView>
     </Modal>

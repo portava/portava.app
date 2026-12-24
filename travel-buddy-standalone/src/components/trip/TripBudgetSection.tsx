@@ -189,7 +189,7 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
           </View>
           <Text style={styles.sandboxSub}>Adjust trip parameters and see how the cost estimate changes.</Text>
 
-          <ScrollView showsVerticalScrollIndicator={false}>
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             {/* Inputs */}
             <View style={styles.sandboxInputGroup}>
               <Text style={styles.inputLabel}>Extra days</Text>

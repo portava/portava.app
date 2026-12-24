@@ -119,7 +119,7 @@ import { RentABuddyThreadHeader } from '../../src/components/rentabuddy/BookingT
 import { MessageEntrance, useMessageEntranceGate } from '../../src/components/MessageEntrance';
 import { BookingMilestoneMessage } from '../../src/components/rentabuddy/BookingMilestoneMessage'; import { latestBookingTransitionKey } from '../../src/features/telegraph/booking/bookingTransition.ts'; // census-telegraph T320
 import { E2EE_VERIFICATION_UI_ENABLED, E2EE_CLAIM_UI_ENABLED } from '../../src/lib/e2ee/verificationGate';
-import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts';
 
 // ── Day label helpers ─────────────────────────────────────────────────────────
 
@@ -250,7 +250,7 @@ function LongPressActionSheet({
                 // Read back from the server, not asserted here.
                 Alert.alert('Saved to Memory', draftSavedMessage(r.data.draft));
               } else {
-                Alert.alert('Not saved', r.message ?? 'We could not save that. Nothing was created.');
+                Alert.alert('Not saved', errorCopy(r.message, 'We could not save that. Nothing was created.', UNCONFIRMED_CHANGE));
               }
             }}
           >
@@ -288,7 +288,7 @@ function LongPressActionSheet({
                 else {
                   Alert.alert(
                     'Not unsent',
-                    r.message ?? 'That message could no longer be unsent.',
+                    errorCopy(r.message, 'That message could no longer be unsent.', UNCONFIRMED_CHANGE),
                   );
                 }
               }}
@@ -820,7 +820,7 @@ function AddToPlanSheet({
 
   return (
     <Modal visible={intent.isCurrent()} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={sheetStyles.overlay} onPress={onClose} />
+      <Pressable accessible={false} style={sheetStyles.overlay} onPress={onClose} />
       <View style={[sheetStyles.sheet, { paddingBottom: plainInsetForSheets }]}>
         <View style={sheetStyles.handle} />
         <Text style={sheetStyles.title}>Add to Trip Plan</Text>
@@ -1343,7 +1343,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
 
   // Handle delete for me from the action sheet
   const handleDeleteForMe = useCallback(async (msgId: string) => {
-    const deleted = await deleteMessage(msgId); if (!deleted.ok) Alert.alert('Not deleted', deleted.message ?? 'That message could not be deleted. Everyone in this conversation can still see it.'); // a refused delete used to close the sheet in silence, as if it had worked
+    const deleted = await deleteMessage(msgId); if (!deleted.ok) Alert.alert('Not deleted', errorCopy(deleted.message, 'That message could not be deleted. Everyone in this conversation can still see it.', UNCONFIRMED_CHANGE)); // a refused delete used to close the sheet in silence, as if it had worked
     reload();
   }, [reload]);
 
@@ -1641,7 +1641,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
               onPress={async () => {
                 const next = !threadIsMuted;
                 const r = await muteThread(id ?? '', next); // the icon shows what the server holds, not what was asked
-                if (r.ok) setThreadIsMuted(next); else Alert.alert(next ? 'Could not mute' : 'Could not unmute', r.message ?? 'Nothing was changed. Please try again.');
+                if (r.ok) setThreadIsMuted(next); else Alert.alert(next ? 'Could not mute' : 'Could not unmute', errorCopy(r.message, 'Nothing was changed. Please try again.', UNCONFIRMED_CHANGE));
               }}
             >
               <VolumeX size={18} color={threadIsMuted ? palette.operational : palette.mute} />
@@ -2248,7 +2248,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         onToggleMute={async () => {
           const next = !threadIsMuted;
           const r = await muteThread(id ?? '', next); // the toggle shows what the server holds, not what was asked
-          if (r.ok) setThreadIsMuted(next); else Alert.alert(next ? 'Could not mute' : 'Could not unmute', r.message ?? 'Nothing was changed. Please try again.');
+          if (r.ok) setThreadIsMuted(next); else Alert.alert(next ? 'Could not mute' : 'Could not unmute', errorCopy(r.message, 'Nothing was changed. Please try again.', UNCONFIRMED_CHANGE));
         }}
         hideAiSuggestions={hideAiSuggestions}
         onToggleHideAi={toggleHideAiSuggestions}
@@ -2280,7 +2280,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           if (left.ok) router.replace('/messages'); else Alert.alert(...leaveFailedCopy(left, 'Could not delete', 'The conversation is still in your inbox.'));
         } : undefined}
         onReport={async (reason: string) => {
-          const r = await reportThread(id ?? '', reason); Alert.alert(r.ok ? 'Report submitted' : 'Report not sent', r.ok ? 'Thank you — our team will review this conversation.' : (r.message ?? 'Nothing was filed. Please try again.'));
+          const r = await reportThread(id ?? '', reason); Alert.alert(r.ok ? 'Report submitted' : 'Report not sent', r.ok ? 'Thank you — our team will review this conversation.' : errorCopy(r.message, 'Nothing was filed. Please try again.', UNCONFIRMED_CHANGE));
         }}
       />
 
@@ -2301,7 +2301,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           if (!id) return;
           saveMessage(id, msg.id).then((r) => {
             if (r.ok) Alert.alert('Saved', 'Message saved to your collection.', [{ text: 'OK' }, { text: 'View saved', onPress: () => router.push('/messages/saved' as never) }]);
-            else Alert.alert('Error', r.message ?? 'Could not save message.');
+            else Alert.alert('Error', errorCopy(r.message, 'Could not save message.'));
           });
         }}
         onUnsent={() => { void reload(); }} onEdit={(m) => setEditingMsg(m)} onHistory={(m) => setHistoryMsg(m)} canEdit={canEditMessage(actionMsg, actionMsgMine, treatAsE2eeForEdit(conversationProjection))} blockLabel={isDirect && otherUserId ? 'Block this person' : undefined} onBlockSender={isDirect && otherUserId ? () => { void (async () => { if (!telegraphHeader.isCurrent()) return; setBlockingUser(true); const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; setBlockingUser(false); if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error)); })(); } : undefined}

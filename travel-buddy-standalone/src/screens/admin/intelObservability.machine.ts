@@ -22,7 +22,7 @@
  *   UPPER_BOUND    → the figure, flagged, because it over-counts the truth.
  *   MEASURED       → the figure.
  */
-
+import { staffErrorCopy } from '../../lib/errorCopy.ts';
 export type InstrumentationStatus = 'MEASURED' | 'UPPER_BOUND' | 'UNINSTRUMENTED';
 
 export type ObservabilitySectionKey = 'truth_health' | 'calibration' | 'decision' | 'economy';
@@ -188,7 +188,7 @@ export function applyObservabilityLoadResult(res: {
   error?: string;
 }): ObservabilityLoadResult {
   if (!res.ok) {
-    return { report: null, error: res.error ?? 'Failed to load intel observability' };
+    return { report: null, error: staffErrorCopy(res.error, 'Failed to load intel observability') };
   }
   const d = res.data as Record<string, unknown> | undefined;
   if (!d || typeof d !== 'object' || !Array.isArray(d.sections)) {

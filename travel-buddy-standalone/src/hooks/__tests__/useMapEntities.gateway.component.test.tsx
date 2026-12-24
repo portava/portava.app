@@ -23,7 +23,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { useMapEntities } from '../useMapEntities.ts';
 import type { MapObject } from '../../types/mapObjects.ts';
+import { TOGGLEABLE_LAYERS, type ToggleableEntityType } from '../../types/mapTypes.ts';
 import { placeObject, PLACE_ID } from '../../__fixtures__/mapEntities.ts';
+import { _resetTestSupabase, _setTestSupabase } from '../../services/apiToken.ts';
+import { observedOwnerAccessToken } from '../../services/__tests__/observedOwnerSessionFixture.ts';
 
 // NOTE: exhaustive by design. useMapEntities imports exactly `fetchMapProjection`
 // and `bboxFromCenter` from this module; requireActual would drag in the API
@@ -42,7 +45,10 @@ jest.mock('../../services/mapProjection.ts', () => ({
 // The five legacy transports. Each mock is exhaustive by design: the hook
 // imports exactly ONE function from each of these modules, and requireActual
 // would pull the whole supabase/expo graph into a test that only needs to
-// observe whether the call happened at all.
+// observe whether the call happened at all. The last group below is the
+// exception: it runs the real trips and circle readers over a stubbed fetch,
+// because what matters there is what they answer when they could not read.
+jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
 
 // NOTE: exhaustive by design — the hook uses only `searchBuddies` from here.
 jest.mock('../../services/rentABuddy.ts', () => ({ searchBuddies: jest.fn() }));
@@ -514,30 +520,63 @@ describe('§16 relevant places', () => {
 
 describe('a load that nothing answered is not an empty map', () => {
   const EVENT_OBJ = placeObject({ id: 'event:e1', kind: 'event', title: 'Night market' });
-  const LAYERS: any[] = ['events', 'gems'];
-  const useViewport = (props: { lat: number; layers?: any[] }) => useMapEntities({ ...CENTER, enabledLayers: props.layers ?? LAYERS, lat: props.lat });
-  const settle = () => act(async () => { for (let i = 0; i < 30; i += 1) await Promise.resolve(); });
+  const LAYERS: ToggleableEntityType[] = [...TOGGLEABLE_LAYERS];
+  /** Every layer of the page, under the names the gateway reports them by. */
+  const ALL_SOURCES = ['events', 'gems', 'buddies', 'trips', 'circle'];
+  const { listMyTrips: readTrips } = jest.requireActual('../../services/trips.ts') as { listMyTrips: () => Promise<unknown> };
+  const { listVisibleCircleLocations: readCircle } = jest.requireActual('../../services/map.ts') as { listVisibleCircleLocations: () => Promise<unknown> };
+  const useViewport = (props: { lat: number; layers?: ToggleableEntityType[] }) => useMapEntities({ ...CENTER, enabledLayers: props.layers ?? LAYERS, lat: props.lat });
+  const settle = () => act(async () => { for (let i = 0; i < 60; i += 1) await Promise.resolve(); });
+
+  // The network and the login behind the two real readers.
+  const realFetch = globalThis.fetch;
+  type Answer = { ok: boolean; status: number; json: () => Promise<unknown> };
+  let answerOf: (path: string) => Promise<Answer>;
+  const reply = (status: number, body: unknown): Answer => ({ ok: status < 400, status, json: async () => body });
+  const login = (token: string | null) => _setTestSupabase({ auth: {
+    getSession: async () => ({ data: { session: token ? { access_token: token, expires_at: 4102444800 } : null } }),
+    refreshSession: async () => ({ data: { session: null } }),
+  } });
+  const offline = async (): Promise<Answer> => { throw new TypeError('Network request failed'); };
+  /** Each way in which neither trips nor circle can be read. */
+  const UNREAD: [string, () => void][] = [
+    ['there is no connection', () => { answerOf = offline; }],
+    ['there is no login', () => { login(null); }],
+    ['the server refuses', () => { answerOf = async () => reply(503, { error: 'unavailable' }); }],
+    ['the body holds no list', () => { answerOf = async () => reply(200, {}); }],
+  ];
+  beforeEach(() => {
+    mockSession.userId = 'viewer-a';
+    login(observedOwnerAccessToken('viewer-a', 's'));
+    answerOf = offline;
+    globalThis.fetch = jest.fn((url: unknown) => answerOf(String(url).replace(/^.*\/api\//, ''))) as never;
+    listMyTrips.mockImplementation(readTrips);
+    listVisibleCircleLocations.mockImplementation(readCircle);
+  });
+  afterEach(() => { mockSession.userId = null; globalThis.fetch = realFetch; _resetTestSupabase(); });
+
   const goDark = (gateway: unknown) => {
     fetchMapProjection.mockResolvedValue(gateway);
     listEvents.mockResolvedValue({ ok: false });
     listGems.mockRejectedValue(new Error('offline'));
+    searchBuddies.mockResolvedValue({ ok: false, error: 'network' });
   };
-  beforeEach(() => { mockSession.userId = 'viewer-a'; });
-  afterEach(() => { mockSession.userId = null; });
   const UNREACHABLE = { ok: false as const, error: 'network' };
   async function shown() {
-    fetchMapProjection.mockResolvedValue(envelope([EVENT_OBJ], ['events', 'gems']));
+    fetchMapProjection.mockResolvedValue(envelope([EVENT_OBJ], ALL_SOURCES));
     const hook = await renderHook(useViewport, { initialProps: { lat: CENTER.lat } });
     await settle();
     expect(hook.result.current.objects.map((o) => o.id)).toEqual(['event:e1']);
     return hook;
   }
 
-  it.each([['unreachable', UNREACHABLE], ['switched off', DISABLED]])(
-    'keeps this viewport when the gateway is %s and every reader failed, and says so', async (_name, gateway) => {
+  describe.each([['unreachable', UNREACHABLE], ['switched off', DISABLED]])('the gateway is %s', (_name, gateway) => {
+    it.each(UNREAD)('keeps this viewport when %s, and says so', async (_way, cannotRead) => {
       const { result } = await shown();
-      goDark(gateway);
+      goDark(gateway); cannotRead();
       await act(async () => { result.current.refresh(); }); await settle();
+      expect(listMyTrips).toHaveBeenCalled();
+      expect(listVisibleCircleLocations).toHaveBeenCalled();
       expect(result.current.objects.map((o) => o.id)).toEqual(['event:e1']);
       expect(result.current.entities.map((e) => e.id)).toHaveLength(1);
       expect(result.current.unreadLayers).toEqual(LAYERS);
@@ -546,12 +585,13 @@ describe('a load that nothing answered is not an empty map', () => {
       expect((mapCache as any).remove).not.toHaveBeenCalled();
 
       // The next real answer is believed, an empty one included.
-      fetchMapProjection.mockResolvedValue(envelope([], ['events', 'gems']));
+      fetchMapProjection.mockResolvedValue(envelope([], ALL_SOURCES));
       await act(async () => { result.current.refresh(); }); await settle();
       expect(result.current.objects).toEqual([]);
       expect(result.current.unreadLayers).toEqual([]);
       expect(result.current.error).toBeNull();
     });
+  });
 
   it('keeps the saved copy of this viewport, still labelled as saved', async () => {
     const staleness = { label: 'Last updated 14m ago' };
@@ -581,8 +621,71 @@ describe('a load that nothing answered is not an empty map', () => {
     listEvents.mockResolvedValue({ ok: true, data: { events: [] } });
     await act(async () => { result.current.refresh(); }); await settle();
     expect(result.current.objects).toEqual([]);
-    expect(result.current.unreadLayers).toEqual(['gems']);
+    expect([...result.current.unreadLayers].sort()).toEqual(['buddies', 'friends', 'gems', 'trips']);
     expect(result.current.error).toBeNull();
+  });
+
+  it('no own trips and nobody who shares are answers too', async () => {
+    const { result } = await shown();
+    goDark(UNREACHABLE);
+    answerOf = async (path) => reply(200, path === 'trips/me' ? { trips: [] } : { ok: true, locations: [] });
+    await act(async () => { result.current.refresh(); }); await settle();
+    expect(result.current.objects).toEqual([]);
+    expect([...result.current.unreadLayers].sort()).toEqual(['buddies', 'events', 'gems']);
+    expect(result.current.error).toBeNull();
+  });
+
+  describe('the Circle map, which asks for friends only', () => {
+    const CIRCLE: ToggleableEntityType[] = ['friends'];
+    async function circle() {
+      const hook = await renderHook(useViewport, { initialProps: { lat: CENTER.lat, layers: CIRCLE } });
+      await settle();
+      return hook;
+    }
+
+    it.each(UNREAD)('says that it could not be read when %s, not that nobody shares', async (_way, cannotRead) => {
+      fetchMapProjection.mockResolvedValue(envelope([FRIEND_OBJ], ['circle']));
+      const { result } = await circle();
+      goDark(UNREACHABLE); cannotRead();
+      await act(async () => { result.current.refresh(); }); await settle();
+      expect(result.current.objects.map((o) => o.id)).toEqual([FRIEND_OBJ.id]);
+      expect(result.current.unreadLayers).toEqual(CIRCLE);
+      expect(result.current.error).not.toBeNull();
+    });
+
+    it('shows who shares, and an empty circle without a warning', async () => {
+      goDark(DISABLED);
+      answerOf = async () => reply(200, { ok: true, locations: [{ userId: 'u9', name: 'Rui', city: 'Tokyo', lat: 35.68, lng: 139.76 }] });
+      const { result } = await circle();
+      expect(result.current.objects.map((o) => o.id)).toEqual(['friend:u9']);
+      answerOf = async () => reply(200, { ok: true, locations: [] });
+      await act(async () => { result.current.refresh(); }); await settle();
+      expect(result.current.objects).toEqual([]);
+      expect(result.current.unreadLayers).toEqual([]);
+      expect(result.current.error).toBeNull();
+    });
+  });
+
+  describe('somebody without a login', () => {
+    beforeEach(() => { mockSession.userId = null; login(null); });
+
+    it('keeps a map of what anybody may see, and is not told that trips or circle are missing', async () => {
+      goDark({ ok: false, error: 'Not authenticated' });
+      listGems.mockResolvedValue([{ id: 'g1', name: 'Hidden stairs', lat: 13.75, lng: 100.5, city: 'Bangkok' }]);
+      const { result } = await renderHook(useViewport, { initialProps: { lat: CENTER.lat } });
+      await settle();
+      expect(result.current.objects).toHaveLength(1);
+      expect([...result.current.unreadLayers].sort()).toEqual(['buddies', 'events']);
+      expect(result.current.error).toBeNull();
+    });
+
+    it('is told when nothing answered', async () => {
+      goDark(UNREACHABLE);
+      const { result } = await renderHook(useViewport, { initialProps: { lat: CENTER.lat } });
+      await settle();
+      expect(result.current.objects).toEqual([]);
+      expect(result.current.error).not.toBeNull();
+    });
   });
 
   it('switching every layer off clears the failure with the map', async () => {

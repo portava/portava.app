@@ -64,7 +64,7 @@ export function RouteItPlaceSheet({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
       <View style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={s.handle} />
 

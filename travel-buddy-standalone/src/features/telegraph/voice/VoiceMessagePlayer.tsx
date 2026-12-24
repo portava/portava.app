@@ -395,7 +395,7 @@ function makeStyles(p: TelegraphPalette) {
     kindWord: { ...t.small, color: p.mute, letterSpacing: 0.5 },
     row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
     playButton: { width: 30, alignItems: 'center', justifyContent: 'center' },
-    waveWrap: { flex: 1, height: 28, justifyContent: 'center' },
+    waveWrap: { width: 140, flexShrink: 1, height: 28, justifyContent: 'center' },
     waveBars: {
       flexDirection: 'row',
       alignItems: 'center',

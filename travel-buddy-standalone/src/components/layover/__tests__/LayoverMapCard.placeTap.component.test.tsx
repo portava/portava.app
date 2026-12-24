@@ -83,10 +83,10 @@ jest.mock('../../discovery/DiscoveryMapView', () => {
 jest.mock('../../discovery/PlaceDetailSheet.tsx', () => {
   const { View, Text } = require('react-native');
   return {
-    PlaceDetailSheet: ({ visible, place }: { visible: boolean; place: any }) =>
+    PlaceDetailSheet: ({ visible, place, saveId, onAddToPlan }: { visible: boolean; place: any; saveId?: string | null; onAddToPlan?: unknown }) =>
       visible && place ? (
         <View testID="place-detail-sheet">
-          <Text testID="place-detail-name">{place.name}</Text>
+          <Text testID="place-detail-name">{place.name}</Text><Text testID="place-detail-offers">{`${saveId === null ? 'no bookmark' : 'bookmark'}, ${onAddToPlan ? 'plan' : 'no plan'}`}</Text>
         </View>
       ) : null,
   };
@@ -307,4 +307,10 @@ describe('LayoverMapCard — the airport element anchors the return CTA', () => 
     expect(screen.getByTestId('layover-map-airport-no-deadline')).toBeTruthy();
     expect(screen.queryByTestId('layover-map-airport-deadline')).toBeNull();
   });
+});
+
+it('offers nothing for a stop that needs a place of the app: a bookmark was refused, and "Plan" only closed the sheet', async () => {
+  await render(<LayoverMapCard airport={AIRPORT as any} stops={[]} />);
+  await act(async () => { capturedOnSelectPlace!(TEST_STOP_PLACE); });
+  expect(screen.getByTestId('place-detail-offers').props.children).toBe('no bookmark, no plan');
 });

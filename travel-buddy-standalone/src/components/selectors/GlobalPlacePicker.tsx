@@ -617,7 +617,7 @@ export function GlobalPlacePicker({
           Android: 'height' shrinks the overlay — needed because this Modal is
           statusBarTranslucent, which stops adjustResize from resizing it. */}
       <KeyboardSafeScrollView style={s.overlay}>
-        <Pressable style={s.backdrop} onPress={dismiss} />
+        <Pressable accessible={false} style={s.backdrop} onPress={dismiss} />
         <View style={[s.sheet, { paddingBottom: insets.bottom + 8 }]}>
           {/* Header */}
           <View style={s.header}>

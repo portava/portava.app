@@ -52,7 +52,7 @@ import { tellSentAnyway } from '../kinds/otherShares.ts';
 import { showAlert } from '../../../lib/showAlert.ts';
 import { newClientEventId } from '../../../services/clientEventId.ts';
 import { currentAccountKey, onObservedLoginChange } from '../../../services/observedOwnerSnapshot.ts';
-import { applyPlaybackAudioMode } from '../../../services/audio/playbackAudioMode.ts';
+import { applyPlaybackAudioMode } from '../../../services/audio/playbackAudioMode.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 /** The slice of `expo-av`'s `Audio.Recording` this sheet uses. */
 export interface VoiceRecorderHandle {
@@ -387,7 +387,7 @@ export function VoiceRecorderSheet({
         if (currentAccountKey() !== account) { if (open()) setPhase('review'); return null; }
         if (!uploaded.ok) {
           if (uploaded.error === 'read_failed') attempt.gone = attempt.unconfirmed ? GONE_AND_UNCONFIRMED : FILE_GONE; // the system may empty the folder it lies in
-          notSent('Voice message not sent', attempt.gone ?? uploaded.message ?? 'The recording could not be uploaded.');
+          notSent('Voice message not sent', attempt.gone ?? errorCopy(uploaded.message, 'The recording could not be uploaded.'));
           return null;
         }
         return (attempt.payload = {
@@ -426,7 +426,7 @@ export function VoiceRecorderSheet({
           return;
         }
         // After Cancel it was not uploaded again. That is no fault, and there is nothing to press.
-        notSent('Voice message not sent', turn.cancelled && sent.error === RECORDING_EXPIRED ? CANCELLED : sent.message ?? 'The voice message could not be sent.');
+        notSent('Voice message not sent', turn.cancelled && sent.error === RECORDING_EXPIRED ? CANCELLED : errorCopy(sent.message, 'The voice message could not be sent.'));
         // Nothing of it is on the server: the next try is a new one. One that is kept stays the same, so that it is forgotten when it is sent or discarded.
         if (open() && keptRecording(threadId) !== attempt) attemptRef.current = null;
         return;

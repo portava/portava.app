@@ -195,17 +195,17 @@ function Ledger() {
 
   useEffect(() => { load(); }, [load]);
 
-  if (loadingData) return <TravelLoadingState label="Loading earnings…" />;
-  if (error) return <TravelErrorState title="Failed to load earnings" sub={error} onRetry={() => load()} />;
-
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={s.backBtn}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Earnings</Text>
       </View>
+      {loadingData ? <TravelLoadingState label="Loading earnings…" />
+        : error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title="Failed to load earnings" sub={error} onRetry={() => load()} /></View>
+        : <>
       <StaleNote show={stale} onRetry={() => { void load(true); }} />
 
       <FlatList
@@ -226,7 +226,7 @@ function Ledger() {
         onEndReached={loadMore}
         onEndReachedThreshold={0.3}
         contentContainerStyle={{ paddingBottom: insets.bottom + space.xxxl }}
-      />
+      /></>}
     </View>
   );
 }

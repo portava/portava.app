@@ -19,7 +19,7 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { CachedImage } from '../../../src/components/CachedImage';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -39,7 +39,7 @@ import {
 } from 'lucide-react-native';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
-import { color, radius, space, type as t } from '../../../src/theme/tokens';
+import { color, radius, space, type as t } from '../../../src/theme/tokens'; import { staffErrorCopy } from '../../../src/lib/errorCopy';
 import {
   approvePlaceImage,
   downgradePlaceImage,
@@ -219,7 +219,7 @@ function PlaceImageReviewSheet({
     if (!visualId) return;
     await act('approve', async () => {
       const res = await approvePlaceImage(visualId);
-      if (!res.ok) { Alert.alert('Error', res.error); return; }
+      if (!res.ok) { Alert.alert('Error', staffErrorCopy(res.error, 'The decision was not saved.')); return; }
       onActioned(visualId);
       onClose();
     });
@@ -236,7 +236,7 @@ function PlaceImageReviewSheet({
     if (!rejectReason.trim()) { Alert.alert('Required', 'Please enter a reason for rejection.'); return; }
     await act('reject', async () => {
       const res = await rejectPlaceImage(visualId, rejectReason.trim());
-      if (!res.ok) { Alert.alert('Error', res.error); return; }
+      if (!res.ok) { Alert.alert('Error', staffErrorCopy(res.error, 'The decision was not saved.')); return; }
       onActioned(visualId);
       onClose();
     });
@@ -255,7 +255,7 @@ function PlaceImageReviewSheet({
           onPress: async () => {
             await act('downgrade', async () => {
               const res = await downgradePlaceImage(visualId);
-              if (!res.ok) { Alert.alert('Error', res.error); return; }
+              if (!res.ok) { Alert.alert('Error', staffErrorCopy(res.error, 'The image was not downgraded.')); return; }
               onActioned(visualId);
               onClose();
             });
@@ -272,7 +272,7 @@ function PlaceImageReviewSheet({
     }
     await act('replace', async () => {
       const res = await replacePlaceImage(visualId, replaceUrl.trim(), replaceType);
-      if (!res.ok) { Alert.alert('Error', res.error); return; }
+      if (!res.ok) { Alert.alert('Error', staffErrorCopy(res.error, 'The image was not replaced.')); return; }
       onActioned(visualId);
       onClose();
     });
@@ -280,17 +280,17 @@ function PlaceImageReviewSheet({
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={sc.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={sc.backdrop} onPress={onClose} />
       <View style={[sc.sheet, { paddingBottom: insets.bottom + space.md }]}>
         {/* Header */}
         <View style={sc.sheetHeader}>
           <Text style={sc.sheetTitle}>Image Review</Text>
-          <Pressable onPress={onClose} hitSlop={10} style={sc.closeBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10} style={sc.closeBtn}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
 
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
+        <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
           {loading && <ActivityIndicator color={color.ink} style={{ marginTop: space.lg }} />}
 
           {!loading && visual && (
@@ -312,7 +312,7 @@ function PlaceImageReviewSheet({
               {Array.isArray(visual.reference_asset_ids) && visual.reference_asset_ids.length > 0 && (
                 <View>
                   <Text style={sc.sectionLabel}>Reference Assets ({visual.reference_asset_ids.length})</Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false}>
                     <View style={sc.refRow}>
                       {(visual.reference_asset_ids as string[]).map((assetId, i) => (
                         <View key={assetId} style={sc.refThumb}>
@@ -497,7 +497,7 @@ function PlaceImageReviewSheet({
               </View>
             </>
           )}
-        </ScrollView>
+        </FormScrollView>
       </View>
     </Modal>
   );
@@ -542,7 +542,7 @@ function ReportsTab() {
             setBusy(report.id);
             const res = await resolvePlaceImageReport(report.id, action);
             setBusy(null);
-            if (!res.ok) { Alert.alert('Error', res.error); return; }
+            if (!res.ok) { Alert.alert('Error', staffErrorCopy(res.error, 'The report was not closed.')); return; }
             // Optimistic remove
             setReports((prev) => prev.filter((r) => r.id !== report.id));
           },
@@ -701,7 +701,7 @@ export default function PlaceImagesAdminScreen() {
     <View style={[sc.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={sc.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8} style={sc.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={sc.backBtn}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={sc.headerTitle}>Place Images</Text>

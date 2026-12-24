@@ -118,7 +118,7 @@ export function CompassTelegraphTray({
       animationType="slide"
       onRequestClose={onDismiss}
     >
-      <Pressable style={s.overlay} onPress={onDismiss} />
+      <Pressable accessible={false} style={s.overlay} onPress={onDismiss} />
       <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom + space.md, space.xl) }]}>
         <View style={s.handle} />
 

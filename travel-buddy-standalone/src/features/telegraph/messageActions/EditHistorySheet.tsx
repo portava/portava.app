@@ -71,7 +71,7 @@ export function EditHistorySheet({ visible, threadId, messageId, onClose }: Edit
 
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={sheet.overlay} onPress={onClose} />
+      <Pressable accessible={false} style={sheet.overlay} onPress={onClose} />
       <View style={sheet.sheet} testID="telegraph-edit-history">
         <View style={sheet.handle} />
         <Text style={sheet.title}>Edit history</Text>

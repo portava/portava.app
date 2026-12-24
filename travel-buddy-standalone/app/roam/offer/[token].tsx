@@ -20,10 +20,15 @@ export default function NamedOffer() {
   const { userId } = useSession();
   const scope = usePrivateSurfaceKey();
   const { isEnabled } = useFeatureFlags();
-  if (!userId || typeof token !== "string")
-    return <Text>Sign in to review your offer.</Text>;
-  if (!isEnabled("roam_assisted_offers_enabled"))
-    return <Text>Outing offers are unavailable.</Text>;
+  const unavailable = !userId || typeof token !== "string" ? "Sign in to review your offer."
+    : isEnabled("roam_assisted_offers_enabled") ? null : "Outing offers are unavailable.";
+  if (unavailable)
+    return (
+      <View style={{ padding: 20 }}>
+        <Stack.Screen options={{ title: "Your outing offer", headerShown: true }} />
+        <Text>{unavailable}</Text>
+      </View>
+    );
   return <Review key={scope + ":" + userId + ":" + token} token={token} />;
 }
 function Review({ token }: { token: string }) {

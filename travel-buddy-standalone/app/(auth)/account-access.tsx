@@ -3,13 +3,13 @@ import { Linking, Text, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { SettingsScreen, SettingsSection, SettingsRow } from '../../src/components/settings/SettingsUI';
 import { accountAppealContact } from '../../src/lib/accountAppealContact';
-import { supabase } from '../../src/lib/supabase';
+import { ANONYMOUS_VIEWER, currentDiscoveryScope } from '../../src/services/discoveryViewerScope.ts';
 import { useSession } from '../../src/context/SessionContext'; import { mayLogOut } from '../../src/features/trips/crew/ownShares.ts';
-import { unregisterPushDeviceOnSignOut, requestPushRegistration } from '../../src/services/pushTokenService';
+import { requestPushRegistration } from '../../src/services/pushTokenService';
 
 /** Public route: a GoTrue-locked account must not need a working login to find help. */
 export default function AccountAccessScreen() {
-  const { isAuthed } = useSession();
+  const { isAuthed, signOut: endLogin } = useSession();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const contact = accountAppealContact();
@@ -25,10 +25,10 @@ export default function AccountAccessScreen() {
     setBusy(true); setError(null);
     try {
       if (!(await mayLogOut())) return; // asked first: after "Cancel" this phone still gets its notifications
-      await unregisterPushDeviceOnSignOut({ timeoutMs: 2500 }).catch(() => 'failed'); // D38-1, review N54: this sign-out removes the push registration too (bounded; a failure is finished later)
-      const result = await supabase.auth.signOut({ scope: 'local' });
-      if (result.error) throw result.error;
-      router.replace('/(auth)/sign-in');
+      // The same sign-out as in Settings. It takes off the push registration of this phone first, and forgets the login
+      // also when the server cannot be reached.
+      await endLogin();
+      if (currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) router.replace('/(auth)/sign-in');
     } catch { requestPushRegistration(); setError('Could not sign out. Please try again.'); } // review N61: still signed in, so the registration removed above is made again
     finally { setBusy(false); }
   }

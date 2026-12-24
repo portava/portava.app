@@ -12,7 +12,7 @@
  * ever drawn as "nothing is trending".
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, TextInput, Pressable, ActivityIndicator, ScrollView } from 'react-native';
+import { View, Text, TextInput, Pressable, ActivityIndicator } from 'react-native'; import { FormScrollView } from '../../../components/ui/FormScrollView.tsx';
 import { TrendingUp, MapPin, Route as RouteIcon } from 'lucide-react-native';
 
 import { color, space } from '../../../theme/tokens.ts';
@@ -59,7 +59,7 @@ function ViewerTrends({ initialDestination = null, onNavigate, load = fetchTrend
   useEffect(() => { void run(action, shown); return () => { generation.current++; }; }, [run, action, shown]);
 
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" testID="trending-view">
+    <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets testID="trending-view">
       <TextInput
         style={ds.input} value={destination} onChangeText={setDestination} placeholder="City"
         returnKeyType="search" onSubmitEditing={() => setShown(destination.trim())}
@@ -94,7 +94,7 @@ function ViewerTrends({ initialDestination = null, onNavigate, load = fetchTrend
       ) : (
         <TrendingLists list={read.data} onNavigate={onNavigate} loadPlaceName={loadPlaceName} />
       )}
-    </ScrollView>
+    </FormScrollView>
   );
 }
 

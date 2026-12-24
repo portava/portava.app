@@ -22,7 +22,7 @@ import { MemoryCollection } from '../../src/features/memories/social/MemoryColle
 import { readMemoryPlaceTarget, type MemoryPlaceTarget } from '../../src/features/memories/memoryPlaceTarget.ts';
 import type { MemoryDetailAccess } from '../../src/services/memoryOwnerRequest.ts';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -158,7 +158,7 @@ function PlaceFeed({ target, access }: { target: MemoryPlaceTarget | null; acces
     } else {
       // Whatever was shown may no longer be allowed: a failed read retires it.
       setMemories([]); setCursor(null); setHasMore(false);
-      setError(res.message);
+      setError(errorCopy(res.message, 'These Memories could not be loaded. Please try again.'));
     }
   }, [target, access]);
 

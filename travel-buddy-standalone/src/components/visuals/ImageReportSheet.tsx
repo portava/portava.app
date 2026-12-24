@@ -120,7 +120,7 @@ export function ImageReportSheet({
       animationType="slide"
       onRequestClose={handleClose}
     >
-      <Pressable style={rs.backdrop} onPress={handleClose} />
+      <Pressable accessible={false} style={rs.backdrop} onPress={handleClose} />
       <View style={rs.sheet} testID="image-report-sheet">
         <View style={rs.handle} />
 

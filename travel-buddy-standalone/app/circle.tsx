@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'; import { showAlert } from '../src/lib/showAlert.ts';
-import { View, Text, ScrollView, Image, Pressable, StyleSheet, ActivityIndicator, RefreshControl, TextInput } from 'react-native';
+import { View, Text, Image, Pressable, StyleSheet, ActivityIndicator, RefreshControl, TextInput } from 'react-native'; import { FormScrollView } from '../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { MessageCircle, CalendarClock, ChevronDown, ChevronUp, Compass, Shield, UserPlus } from 'lucide-react-native';
 import { localDateKey } from '../src/utils/localDate';
@@ -26,7 +26,7 @@ import { UserNameButton } from '../src/components/interaction/UserNameButton';
 import { UserOverflowMenu } from '../src/components/interaction/UserOverflowMenu'; import { MenuFocusList, MenuFocusHost } from '../src/components/interaction/MenuFocusScope.tsx';
 import { useBlockedIds } from '../src/context/BlockedIdsContext';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { usePlainBottomInset } from '../src/hooks/useBottomInset'; import { MyCircleMembersPanel } from '../src/components/circle/MyCircleMembersPanel'; import { JoinedCirclesPanel } from '../src/components/circle/JoinedCirclesPanel';
+import { usePlainBottomInset } from '../src/hooks/useBottomInset'; import { MyCircleMembersPanel } from '../src/components/circle/MyCircleMembersPanel'; import { JoinedCirclesPanel } from '../src/components/circle/JoinedCirclesPanel'; import { errorCopy } from '../src/lib/errorCopy.ts';
 
 
 function CircleUserRow({
@@ -235,7 +235,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
       setAgeSettings(res.data);
       showAlert('Saved', 'Your circle age settings have been updated.');
     } else {
-      showAlert('Error', res.message ?? 'Could not save age settings');
+      showAlert('Error', errorCopy(res.message, 'Could not save age settings'));
     }
   }
 
@@ -259,7 +259,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
       const params = new URLSearchParams({ title: title ?? fallbackTitle, threadType: 'circle', contextId: circleOwnerId });
       router.push(`/messages/${threadId}?${params.toString()}`);
     } else {
-      showAlert('Chat unavailable', res.message ?? (circleOwnerId === userId ? 'Could not open your circle chat.' : 'Could not open this circle chat.'));
+      showAlert('Chat unavailable', errorCopy(res.message, circleOwnerId === userId ? 'Could not open your circle chat.' : 'Could not open this circle chat.'));
     }
   }
   const handleOpenCircleChat = () => { if (userId) void openChatOf(userId, 'My Circle'); };
@@ -285,7 +285,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <ScrollView
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         contentContainerStyle={{ paddingBottom: bottomInset }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={color.signal} />}
         onScroll={navBarScrollHandler}
@@ -396,7 +396,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
               <View style={styles.ageBody}>
                 <View style={styles.ageToggleRow}>
                   <Text style={styles.ageToggleLabel}>Enable age restriction</Text>
-                  <Pressable
+                  <Pressable accessibilityRole="switch" accessibilityLabel="Enable age restriction" accessibilityState={{ checked: ageEnabled }}
                     style={[styles.toggle, ageEnabled && styles.toggleOn]}
                     onPress={() => setAgeEnabled((v) => !v)}
                     hitSlop={8}
@@ -544,7 +544,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
             )}
           </View>
         )}
-      </ScrollView>
+      </FormScrollView>
 
       {/* Meetup creation — triggered from availability grid "Plan meetup this day" */}
       {meetupDate && userId && (

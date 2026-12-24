@@ -52,7 +52,7 @@ export function DiscoveryIntentModeSelector({ selected, onChange }: Props) {
   const capable = useDiscoveryIntentModeCapability();
   if (!capable) return null;
   return (
-    <ScrollView
+    <ScrollView keyboardShouldPersistTaps="handled"
       testID="discovery-intent-mode-selector"
       horizontal
       showsHorizontalScrollIndicator={false}

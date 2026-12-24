@@ -15,7 +15,7 @@
  * one, a city the run did not locate) is a stated condition, not "nothing is
  * trending".
  */
-import { readDiscoveryJson, type ApiRead } from '../shared/discoveryApi.ts';
+import { readDiscoveryJson, type ApiRead } from '../shared/discoveryApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 export const TRENDING_ACTIONS = ['places', 'for-you', 'emerging', 'areas'] as const;
 export type TrendingAction = (typeof TRENDING_ACTIONS)[number];
@@ -92,7 +92,7 @@ export function unavailableCopy(u: TrendListUnavailable, destination: string): s
 
 /** The sentence for the whole read failing or being switched off. */
 export function trendingReadCopy(r: Exclude<ApiRead<TrendingList>, { state: 'ok' }>): string {
-  return r.state === 'off' ? "Trending isn't available yet." : `Trending couldn't be loaded — ${r.detail}.`;
+  return r.state === 'off' ? "Trending isn't available yet." : `Trending couldn't be loaded. ${errorCopy(r.detail, '')}`.trim();
 }
 
 export function stateLabel(state: string): string {

@@ -1,6 +1,6 @@
 /** Trail payments that somebody has to settle: asking to cancel one that has no outcome, closing the case of one that was taken, and recording money that was sent back by hand. Any payment can be found by its number or its case. */
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, Text, TextInput, View } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
@@ -9,7 +9,7 @@ import { useSession } from '../../src/context/SessionContext';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { displayAmount, minorAmount } from '../../src/features/eventMenu/api.ts';
 import { newClientEventId } from '../../src/services/clientEventId.ts';
-import { AdminButton, AdminEmpty, AdminError, AdminHeader, AdminLoading, adminStyles as a } from '../../src/components/admin/AdminConsoleParts';
+import { AdminButton, AdminEmpty, AdminError, AdminHeader, AdminLoading, adminStyles as a } from '../../src/components/admin/AdminConsoleParts'; import { staffErrorCopy } from '../../src/lib/errorCopy.ts';
 
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: OpenTrailPayment[]; next: string | null };
 type Again = { warns: string; label: string; press: () => void };
@@ -70,7 +70,7 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
     const result = find === null ? await listTrailPayments(after, { owner, isCurrent }) : await findTrailPayments(find, { owner, isCurrent });
     if (!isCurrent()) return;
     setWord(find);
-    setData(result.ok ? { state: 'ready', rows: [...keep, ...result.data.payments], next: result.data.next } : { state: 'error', message: result.error });
+    setData(result.ok ? { state: 'ready', rows: [...keep, ...result.data.payments], next: result.data.next } : { state: 'error', message: staffErrorCopy(result.error, 'The payments could not be loaded.') });
   }, [owner]);
   function look(find: string | null) {
     if (sending.current) return;
@@ -91,7 +91,7 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
     try {
       const text = await request(reference, session);
       if (!session.isCurrent()) return;
-      setSaid(typeof text === 'string' ? { text, failed: false } : { text: `Not confirmed: ${text.error}`, failed: true, again: text.again });
+      setSaid(typeof text === 'string' ? { text, failed: false } : { text: `Not confirmed: ${staffErrorCopy(text.error, 'the server gave no reason.')}`, failed: true, again: text.again });
       setReturns(null);
       await load();
     } finally {
@@ -145,13 +145,13 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
     const result = await listReturnedByHand(before, session);
     if (!session.isCurrent()) return;
     if (result.ok) setReturns(old => ({ rows: [...(before && old ? old.rows : []), ...result.data.returns], next: result.data.next }));
-    else setSaid({ text: result.error, failed: true });
+    else setSaid({ text: staffErrorCopy(result.error, 'The list could not be loaded.'), failed: true });
   }
 
   return (
     <View style={[a.screen, { paddingTop: insets.top }]}>
       <AdminHeader title="Trail payments" subtitle="Payments that somebody has to settle" />
-      <ScrollView contentContainerStyle={a.body} refreshControl={<RefreshControl refreshing={false} onRefresh={() => { if (!sending.current) void load(); }} />}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={a.body} refreshControl={<RefreshControl refreshing={false} onRefresh={() => { if (!sending.current) void load(); }} />}>
         <View style={a.card}>
           <Text style={a.meta}>Asking to cancel ends a payment that has no outcome yet. It counts as cancelled only when the card processor confirms it.</Text>
           <Text style={a.meta}>Closing a case moves no money, refunds nobody and allows no new charge. A paid one leaves this list then, unless money still has to go back. It comes back when something else has to be settled.</Text>
@@ -201,7 +201,7 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
           );
         })}
         {data.state === 'ready' && returns?.next && <AdminButton label="Show more entries" disabled={busy} onPress={() => void showReturns(returns.next)} testID="trail-returns-more" />}
-      </ScrollView>
+      </FormScrollView>
     </View>
   );
 }

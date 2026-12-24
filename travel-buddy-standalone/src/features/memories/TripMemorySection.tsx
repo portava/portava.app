@@ -14,7 +14,7 @@ import { router } from 'expo-router';
 import { BookImage } from 'lucide-react-native';
 import { CachedImage } from '../../components/CachedImage.tsx';
 import { getTripMemory, createTripMemory, type Memory } from '../../services/memories.ts';
-import { color, space, type as t } from '../../theme/tokens.ts';
+import { color, space, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 type TripMemoryProps = { tripId: string; isOwner: boolean; tripStatus?: string; ownerId?: string };
 
@@ -46,7 +46,7 @@ function TripMemoryCard({ tripId, isOwner, ownerId, tripStatus, access }: TripMe
       if (cancelled || !access.isCurrent()) return;
       if (res.ok) setMemory(res.memory);
       else if (res.kind === 'not_found') setMemory(null);
-      else setLoadError(res.message || 'Could not load this trip’s memory.');
+      else setLoadError(errorCopy(res.message, 'Could not load this trip’s memory.'));
       setMemLoading(false);
     }).catch(() => {
       if (cancelled || !access.isCurrent()) return;
@@ -68,7 +68,7 @@ function TripMemoryCard({ tripId, isOwner, ownerId, tripStatus, access }: TripMe
         setMemory(res.memory);
         router.push(`/memory/${res.memory.id}` as any);
       } else {
-        showAlert('Error', res.message ?? 'Could not create memory');
+        showAlert('Error', errorCopy(res.message, 'Could not create memory'));
       }
     } catch {
       if (access.isCurrent()) showAlert('Error', 'Could not confirm this Memory. Please try again.');

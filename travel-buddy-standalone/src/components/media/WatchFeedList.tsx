@@ -661,7 +661,7 @@ export function WatchFeedList({
   return (
     <View style={s.root}>
       {/* Retire native minimumViewTime timers on feed switches only. */}
-      <FlatList
+      <FlatList keyboardShouldPersistTaps="handled"
         key={sessionId}
         initialScrollIndex={sessionId && start.index > 0 && start.index < items.length ? start.index : undefined}
         data={items}

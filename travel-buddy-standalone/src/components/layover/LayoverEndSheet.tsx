@@ -41,8 +41,8 @@ export function LayoverEndSheet({ visible, stampCity, busy = false, onCancel, on
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
-      <Pressable style={styles.backdrop} onPress={onCancel} accessibilityLabel="Keep going">
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()} testID="layover-end-sheet">
+      <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
+        <Pressable accessible={false} style={styles.sheet} onPress={(e) => e.stopPropagation()} testID="layover-end-sheet">
           <Text style={styles.title}>How did this layover end?</Text>
           <Text style={styles.body}>Your plan stays saved in your history either way.</Text>
 

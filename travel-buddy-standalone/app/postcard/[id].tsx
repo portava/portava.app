@@ -141,7 +141,7 @@ export default function PostcardViewer() {
           </Text>
         </View>
       ) : (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           contentContainerStyle={s.scroll}
           showsVerticalScrollIndicator={false}
           testID="postcard-story"

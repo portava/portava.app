@@ -1,14 +1,14 @@
-import {ProductTerms} from "../../src/components/rentabuddy/ProductTerms";
+import {ProductTerms} from "../../src/components/rentabuddy/ProductTerms"; import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader';
 import { appointmentCivilTime } from '../../src/lib/rentBuddyAppointmentTime';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, TextInput,
   Alert, Modal,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { makeIdempotencyKey } from '../../src/services/intelCapture';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
-  ArrowLeft, Shield, CheckCircle, Info, ChevronDown, ChevronUp,
+  Shield, CheckCircle, Info, ChevronDown, ChevronUp,
   AlertTriangle, MapPin, CalendarCheck, Calendar, Clock, ChevronRight,
 } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
@@ -201,7 +201,7 @@ export default function RentABuddyCheckout() {
     useState<{ body: string; action: BookingRefusalAction } | null>(null); const [ineligibleRefusal, setIneligibleRefusal] = useState<{ context: string; body: string } | null>(null);
   const ageRequestContext = JSON.stringify([buddy?.id, buddy?.city, buddy?.country, category]); useEffect(() => { if (filed) forget(); /* another time is another booking */ }, [date, time, forget]); // eslint-disable-line react-hooks/exhaustive-deps
   const location = zoneIndex != null ? PUBLIC_ZONES[zoneIndex] : customZone;
-  const ineligibleReason = ineligibleRefusal?.context === ageRequestContext ? ineligibleRefusal.body : null;
+  const ineligibleReason = ineligibleRefusal?.context === ageRequestContext ? ineligibleRefusal.body : null; const held = !policyAccepted || submitting || sent.locked || !!unavailableReason || !!ineligibleReason;
   const load = useCallback(async (preferredPackageId?: string) => {
     if (!buddyId) return;
     setLoading(true);
@@ -414,19 +414,19 @@ export default function RentABuddyCheckout() {
     await submitBooking(false);
   };
 
-  if (loading) return <TravelLoadingState label="Loading…" />;
-  if (error || !buddy) return <TravelErrorState title="Couldn't load" sub={error ?? undefined} onRetry={() => load(selectedPackage?.id)} />;
+  if (loading || error || !buddy) return (
+    <View style={styles.page}>
+      <BuddyPageHeader title="Book a Buddy" />
+      {loading ? <TravelLoadingState label="Loading…" />
+        : <View style={{ paddingTop: space.lg }}><TravelErrorState title="Couldn't load" sub={error ?? undefined} onRetry={() => load(selectedPackage?.id)} /></View>}
+    </View>
+  );
 
   return (
     <KeyboardSafeScrollView style={styles.page}>
-      <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}>
-          <ArrowLeft size={20} color={color.ink} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Book a Buddy</Text>
-      </View>
+      <BuddyPageHeader title="Book a Buddy" />
 
-      <ScrollView contentContainerStyle={{ paddingBottom: barInset }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <FormScrollView contentContainerStyle={{ paddingBottom: barInset }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {/* Feature-closed banner — persistent, above the form. */}
         {unavailableReason && (
           <View style={styles.unavailableBanner} accessibilityRole="alert" testID="booking-unavailable-banner">
@@ -516,7 +516,7 @@ export default function RentABuddyCheckout() {
         {/* Category */}
         {!params.layoverSessionId && !selectedPackage && (
           <Section title="Type of experience">
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.xs }}>
+            <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.xs }}>
               {CATEGORIES.map(c => (
                 <Pressable
                   key={c.key}
@@ -608,11 +608,11 @@ export default function RentABuddyCheckout() {
         {/* Group size */}
         <Section title="Group size">
           <View style={styles.stepper}>
-            <Pressable style={styles.stepBtn} onPress={() => setGroupSize(g => Math.max(1, g - 1))}>
+            <Pressable accessibilityRole="button" accessibilityLabel="One person less" style={styles.stepBtn} onPress={() => setGroupSize(g => Math.max(1, g - 1))}>
               <Text style={styles.stepBtnText}>−</Text>
             </Pressable>
             <Text style={styles.stepValue}>{groupSize} person{groupSize !== 1 ? 's' : ''}</Text>
-            <Pressable style={styles.stepBtn} onPress={() => setGroupSize(g => Math.min(20, g + 1))}>
+            <Pressable accessibilityRole="button" accessibilityLabel="One person more" style={styles.stepBtn} onPress={() => setGroupSize(g => Math.min(20, g + 1))}>
               <Text style={styles.stepBtnText}>+</Text>
             </Pressable>
           </View>
@@ -642,7 +642,7 @@ export default function RentABuddyCheckout() {
             value={customZone}
             onChangeText={v => { setCustomZone(v); setZoneIndex(null); }}
             placeholder="e.g. Louvre main entrance, near the pyramid"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
           />
         </Section>
 
@@ -674,7 +674,7 @@ export default function RentABuddyCheckout() {
             value={notes}
             onChangeText={setNotes}
             placeholder="Tell your Buddy what you're hoping to experience…"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             multiline
             numberOfLines={3}
           />
@@ -745,7 +745,7 @@ export default function RentABuddyCheckout() {
             I confirm this booking is for cultural, social, or practical travel support only. This platform does not facilitate dating or adult services.
           </Text>
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
 
       {/* Confirm button */}
       <View style={[styles.stickyBottom, { paddingBottom: insets.bottom + space.md }]} onLayout={onBarLayout}>
@@ -753,15 +753,15 @@ export default function RentABuddyCheckout() {
         <Pressable
           style={({ pressed }) => [
             styles.confirmBtn,
-            (!policyAccepted || submitting || sent.locked || !!unavailableReason || !!ineligibleReason) && styles.confirmBtnDisabled,
+            held && styles.confirmBtnDisabled,
             pressed && { opacity: layout.pressedOpacity },
           ]}
           onPress={() => void once(handleBook)}
-          disabled={!policyAccepted || reviewedTotalMinor === null || submitting || sent.locked || !!unavailableReason || !!ineligibleReason}
+          disabled={held || reviewedTotalMinor === null}
           testID="checkout-confirm-btn"
         >
-          <CalendarCheck size={16} color={color.onInk} />
-          <Text style={styles.confirmBtnText}>
+          <CalendarCheck size={16} color={held ? color.mute : color.onInk} />
+          <Text style={[styles.confirmBtnText, held && { color: color.mute }]}>
             {unavailableReason
               ? 'Not available yet'
               : ineligibleReason ? 'Age requirement not met' : submitting ? 'Sending request…' : 'Request Booking'}
@@ -831,12 +831,6 @@ export default function RentABuddyCheckout() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingHorizontal: space.lg, paddingBottom: space.md,
-    backgroundColor: color.paper, borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
-  backBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { ...t.heading, color: color.ink },
   unavailableBanner: {
     flexDirection: 'row', alignItems: 'flex-start', gap: space.sm,
@@ -891,7 +885,7 @@ const styles = StyleSheet.create({
   notesInput: { height: 80, textAlignVertical: 'top' },
   inputTrigger: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44 },
   inputTriggerText: { ...t.body, color: color.ink, flex: 1 },
-  inputPlaceholder: { ...t.body, color: color.haze, flex: 1 },
+  inputPlaceholder: { ...t.body, color: color.mute, flex: 1 },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
   stepBtn: {
     width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2,
@@ -960,13 +954,13 @@ const styles = StyleSheet.create({
   policyText: { ...t.small, color: color.mute, flex: 1, lineHeight: 18 },
   stickyBottom: {
     position: 'absolute', bottom: 0, left: 0, right: 0,
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
+    gap: space.md, // the notice above the button: side by side it pushed the button off a phone's screen
     backgroundColor: color.paperRaised, borderTopWidth: 1, borderTopColor: color.haze,
     paddingHorizontal: space.lg, paddingTop: space.md,
     ...shadow.float,
   },
   confirmBtn: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
     backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.md,
   },
   confirmBtnDisabled: { backgroundColor: color.haze },

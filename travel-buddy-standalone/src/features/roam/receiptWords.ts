@@ -1,0 +1,32 @@
+/** What a recorded answer to an outing request says to a person. The server sends only its name. */
+export const receiptMessage: Record<string, string> = {
+  moved: "The meeting was updated.",
+  ended: "The outing has ended.",
+  invalid_meeting_time: "Choose a future meeting deadline within the outing.",
+  checked_in: "Your party checked in.",
+  started: "The outing started.",
+  paused: "Admissions are paused.",
+  open: "Admissions are open.",
+  waitlist_enabled: "New waitlist requests are open.",
+  waitlist_disabled: "New waitlist requests are closed.",
+  pending: "The host received the party request.",
+  approved: "The approval was recorded.",
+  withdrawn: "The withdrawal was recorded.",
+  waitlisted: "The party joined the waitlist.",
+  held: "The places are held until the offer expires.",
+  waitlist:
+    "There are too few places for this party. You can join the waitlist.",
+  request: "Places are available. You can request them now.",
+  full: "There are too few places for the whole party.",
+  party_mismatch: "The party size changed. Review the current request.",
+  request_changed: "This request changed. Review its current state.",
+  refresh_checkpoint: "The meeting changed. Review the new meeting point.",
+  traveler_must_confirm_change:
+    "The traveler must accept the changed meeting first.",
+  approval_closed: "Approval is closed for this request.",
+  joining_closed: "The outing is closed to new requests.",
+  no_active_change: "The meeting confirmation window has closed.",
+  active_parties: "This outing still has active parties.",
+  unpublished: "The outing was removed from public Live Plans.",
+  cohost_removed: "Cohost approval access has been removed.",
+};

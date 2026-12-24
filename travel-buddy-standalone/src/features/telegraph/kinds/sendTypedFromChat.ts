@@ -1,7 +1,7 @@
 import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
 import { keptBack, UNCONFIRMED, type SharedCardSend } from '../sharing/sendSharedCard.ts';
 import { alreadyThere, untilWhen } from './otherShares.ts';
-import { sendTypedMessage, type RunningShare, type SendableKind } from './kindsApi.ts';
+import { sendTypedMessage, type RunningShare, type SendableKind } from './kindsApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 /**
  * What a person wrote in a sheet of the open chat (a place, a Memory Note), sent
@@ -24,5 +24,5 @@ export async function sendTypedFromChat(threadId: string, kind: SendableKind, pa
   const endIt = untilWhen(payload, 'until') ? ' You can end it there with "End it".' : '';
   if (cancelled()) return sent.unconfirmed ? { ...UNCONFIRMED, message: `You cancelled this while it was being sent, and we could not confirm whether it arrived. Look in the chat.${untilWhen(payload, 'If it did, it ends by', ' at the latest')}${endIt}` } : { state: 'ended' };
   if (sent.unconfirmed && endIt) return { ...UNCONFIRMED, message: `We could not confirm it.${untilWhen(payload, 'Your location may be shared in the chat now, until', ' at the latest')} Look in the chat before sending again.${endIt}` };
-  return sent.unconfirmed ? UNCONFIRMED : { state: 'failed', title: 'Could not send', message: sent.message ?? 'Please try again.' };
+  return sent.unconfirmed ? UNCONFIRMED : { state: 'failed', title: 'Could not send', message: errorCopy(sent.message, 'Please try again.') };
 }

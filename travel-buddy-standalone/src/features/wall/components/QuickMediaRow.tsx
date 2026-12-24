@@ -40,7 +40,7 @@ export function QuickMediaRow({
 }) {
   if (!entries || entries.length === 0) return null;
   return (
-    <ScrollView
+    <ScrollView keyboardShouldPersistTaps="handled"
       horizontal
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={s.row}

@@ -31,7 +31,7 @@ export function BestDaysBanner({ bestDays, totalMembers, onDayPress }: BestDaysB
         <Sparkles size={13} color={color.signal} />
         <Text style={b.heading}>Best days to meet</Text>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={b.chips}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={b.chips}>
         {bestDays.map((d) => (
           <Pressable key={d.date} style={b.chip} onPress={() => onDayPress(d.date)}>
             <Text style={b.chipDate}>{formatChipDate(d.date)}</Text>

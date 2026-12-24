@@ -131,7 +131,7 @@ export const LOCATION_CHOICES: ReadonlyArray<{ mode: ComposerLocationMode; label
 ];
 
 function clock(at: Date): string {
-  return at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return (at > new Date() && at.toDateString() !== new Date().toDateString() ? 'tomorrow at ' : 'at ') + at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
 /**
@@ -155,7 +155,7 @@ export function locationPrivacyHint(
   }
   if (d.release === 'at_time') {
     return opts.scheduledTime
-      ? `Your post appears at ${clock(opts.scheduledTime)}, with the place.`
+      ? `Your post appears ${clock(opts.scheduledTime)}, with the place.`
       : 'Pick a time for your post to appear.';
   }
   if (applied === 'neighborhood_only') {
@@ -178,12 +178,12 @@ export function locationPrivacyHint(
  */
 export function locationRequestFields(
   mode: unknown,
-  scheduledTime: Date | null,
+  scheduledTime: Date | null, now = new Date(),
 ): { locationPrivacyMode: ComposerLocationMode | undefined; publishAfterTime: string | null } {
   const m = normalize(mode);
   return {
     locationPrivacyMode: m === 'none' ? undefined : m,
-    publishAfterTime: m === 'delayed_until_time' ? (scheduledTime?.toISOString() ?? null) : null,
+    publishAfterTime: m === 'delayed_until_time' ? (hourStillMeant(scheduledTime, now)?.toISOString() ?? null) : null,
   };
 }
 
@@ -213,4 +213,20 @@ export function locationChoices(opts: { neighborhoodOnly: boolean }): ReadonlyAr
     out.push(c);
   }
   return out;
+}
+
+/**
+ * The next moment at which the phone's clock shows this hour. Somebody who chooses 8:00 in the evening means tomorrow:
+ * taken as today, the hour has passed, and the post would appear at once, with the place they are still at.
+ */
+export function nextTimeAt(hour: Date, now = new Date()): Date {
+  const at = new Date(now);
+  at.setHours(hour.getHours(), hour.getMinutes(), 0, 0);
+  if (at.getTime() <= now.getTime()) at.setDate(at.getDate() + 1);
+  return at;
+}
+
+/** The hour as it is sent. More than an hour after it, the page lay open since, overnight for example: the next one is meant. */
+function hourStillMeant(at: Date | null, now: Date): Date | null {
+  return at && now.getTime() - at.getTime() > 60 * 60_000 ? nextTimeAt(at, now) : at;
 }

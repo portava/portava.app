@@ -61,7 +61,7 @@ import {
   type LivePlaceContext,
   type LivePlaceDetail,
   type LivePlaceViewModel,
-} from '../../features/map/place/livePlaceModel.ts';
+} from '../../features/map/place/livePlaceModel.ts'; import { mapPinShare } from '../../services/shareAdapters.ts';
 
 // ── §32 snap points ───────────────────────────────────────────────────────────
 
@@ -469,7 +469,7 @@ export function LivePlaceSheet({
    * the inversion the map screen's own dispatcher documents as forbidden.
    */
   const visibleActions = vm.actions.filter(
-    (action) =>
+    (action) => (action !== 'share' || mapPinShare(object.title, object.interaction?.detailRoute, object.payload) !== null) && // a pin without a page for others has nothing to send
       !(action === 'report' && object.interaction?.contributable === true && !contributionsEnabled),
   );
 

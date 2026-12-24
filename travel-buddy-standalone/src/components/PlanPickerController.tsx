@@ -24,7 +24,7 @@ import type { TripPlanCategory, TripPlanLockType } from '../types/models.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import { useRankOutcome, type RankSurface } from '../hooks/useRankOutcome.ts';
 import { DatePickerField } from './DateTimePickerField'; import { DAY_NEEDED, whenOf } from '../lib/planTime.ts'; import { showMeetupDayTime } from '../lib/meetupTime.ts';
-import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx';
+import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 // ── Source descriptor ─────────────────────────────────────────────────────────
 
@@ -288,7 +288,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
         if (onScreen()) close();
         showToast(`Already in "${selectedTrip.title}" — no duplicate added`);
       } else if (onScreen()) {
-        setError(e.message ?? 'Could not add item. Please try again.');
+        setError(errorCopy(e, 'Could not add item. Please try again.', UNCONFIRMED_CHANGE));
       } else {
         showToast(`Couldn't add "${source.title}". Please try again.`);
       }
@@ -312,7 +312,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
         animationType="slide"
         onRequestClose={close}
       >
-        <Pressable style={s.backdrop} onPress={close} />
+        <Pressable accessible={false} style={s.backdrop} onPress={close} />
         <View style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
           <View style={s.grab} />
 

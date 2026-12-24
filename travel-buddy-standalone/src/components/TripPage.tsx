@@ -373,7 +373,7 @@ export function TripSavedPlacesSection({ tripId }: { tripId: string }) {
           </Text>
         </View>
       ) : (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={tsp.strip}
@@ -467,7 +467,7 @@ const tsp = StyleSheet.create({
     flexShrink: 0,
   },
   cardBody: {
-    flex: 1,
+    flexGrow: 1, flexShrink: 1, // not `flex: 1`: in a card as wide as its content that leaves the name no width
     gap: 2,
   },
   name: {
@@ -589,7 +589,7 @@ export function TripPlans({ plans, tripId }: { plans: TripPlan[]; tripId?: strin
               <View style={pl.actions}>
                 <Pressable style={pl.viewBtn} onPress={() => router.push('/(tabs)/trips')}><Text style={pl.viewText}>View Plan</Text></Pressable>
                 {plan.hasGroup ? (
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityLabel="Open chat"
                     style={pl.msgBtn}
                     hitSlop={layout.hitSlop}
                     onPress={async () => {
@@ -632,7 +632,7 @@ function MemberAvatar({ u, currentUserId }: { u: User; currentUserId?: string | 
 
   return (
     <>
-      <Pressable style={cr.avatarWrap} onPress={() => router.push(`/profile/${u.handle}`)}>
+      <Pressable accessible={false} style={cr.avatarWrap} onPress={() => router.push(`/profile/${u.handle}`)}>
         <HighlightRing size={48} hasActive allViewed={ringState.allViewed} onPress={() => setViewerOpen(true)}>
           {img}
         </HighlightRing>
@@ -666,7 +666,7 @@ export function TripCircle({ cityCount, inCity, suggested, currentUserId, tripId
           {inCity.map((u) => (
             <MemberAvatar key={u.id} u={u} currentUserId={currentUserId} />
           ))}
-          <Pressable style={cr.inviteBtn} onPress={goToCircle}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Invite more buddies" style={cr.inviteBtn} onPress={goToCircle}>
             <UserPlus size={16} color={color.signal} />
           </Pressable>
         </View>
@@ -681,7 +681,7 @@ export function TripCircle({ cityCount, inCity, suggested, currentUserId, tripId
               <Avatar uri={u.avatarUrl} name={u.name} size={40} />
             </Pressable>
           ))}
-          <Pressable style={cr.suggestMore} onPress={goToCircle}><ChevronRight size={18} color={color.mute} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="View all" style={cr.suggestMore} onPress={goToCircle}><ChevronRight size={18} color={color.mute} /></Pressable>
         </ScrollView>
       </View>
     </View>
@@ -868,7 +868,7 @@ export function CompassTripBrief({ tripId, city, startDate, endDate }: CompassTr
         </Text>
       )}
       {!loading && expanded && items.length > 0 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cb.strip}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cb.strip}>
           {items.map((item) => <BriefItemCard key={item.id} item={item} tripId={tripId} />)}
         </ScrollView>
       )}
@@ -1018,7 +1018,7 @@ export function TripPostsSection({ tripId }: { tripId: string }) {
           onAction={isMember ? addPost : undefined}
         />
       ) : (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={tp.strip}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={tp.strip}>
           {posts.map((post) => {
             const still = postTileStill(post);
             return (
@@ -1057,7 +1057,7 @@ const hero = StyleSheet.create({
   stampText: { fontFamily: 'Courier', fontSize: 9, color: color.onInk, fontWeight: '700', letterSpacing: 1 },
   identity: { padding: space.lg, gap: 5, backgroundColor: color.ink },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title: { ...t.hero, color: color.onInk, fontSize: 30 },
+  title: { ...t.hero, color: color.onInk, fontSize: 30, flexShrink: 1 },
   activeChip: { backgroundColor: color.signal, paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.sm },
   activeText: { ...t.small, color: color.onInk, fontWeight: '800', fontSize: 11 },
   dest: { ...t.bodyStrong, color: color.onInk },
@@ -1174,7 +1174,7 @@ const pl = StyleSheet.create({
 const cr = StyleSheet.create({
   card: { marginHorizontal: space.lg, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.lg, gap: space.md, ...shadow.card },
   count: { ...t.bodyStrong, color: color.ink },
-  avatars: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  avatars: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
   avatarWrap: {},
   onlineDot: { position: 'absolute', right: 0, bottom: 0, width: dot.s12, height: dot.s12, borderRadius: dot.s12 / 2, backgroundColor: color.success, borderWidth: 2, borderColor: color.paperRaised },
   inviteBtn: { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, borderWidth: 1.5, borderStyle: 'dashed', borderColor: color.signal, alignItems: 'center', justifyContent: 'center' },
