@@ -95,6 +95,7 @@ jest.mock('../components/ContributorTrustChips.tsx', () => ({
 
 import { MediaPerspectiveViewerScreen } from '../screens/MediaPerspectiveViewerScreen.tsx';
 import type { MediaProjection } from '../types/media.ts';
+import { coverablePage } from '../../../__fixtures__/coverablePage.tsx';
 
 function makeVideo(): MediaProjection {
   return {
@@ -120,9 +121,9 @@ function makeBareBucketVideo(): MediaProjection {
   return { ...makeVideo(), url: 'post-media/owner-1/perspective.mp4' };
 }
 
-function renderVideo() {
+function renderVideo(Page: React.ComponentType<{ children: React.ReactNode }> = React.Fragment as never) {
   return render(
-    <MediaPerspectiveViewerScreen
+    <Page><MediaPerspectiveViewerScreen
       input={{
         kind: 'place',
         entityId: 'place-1',
@@ -132,7 +133,7 @@ function renderVideo() {
       }}
       initialMediaId="media-video-1"
       onClose={jest.fn()}
-    />,
+    /></Page>,
   );
 }
 
@@ -227,6 +228,19 @@ describe('MediaPerspectiveViewerScreen video controls', () => {
       fireEvent.press(screen.getByLabelText('Pause video'));
     });
     expect(mockPauseAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('is paused by a page that is opened above it, and does not start by itself afterwards', async () => {
+    const { Page, front } = coverablePage();
+    renderVideo(Page);
+    await waitFor(() => expect(screen.getByLabelText('Play video')).toBeTruthy());
+    await act(async () => { fireEvent.press(screen.getByLabelText('Play video')); });
+    expect(mockPauseAsync).not.toHaveBeenCalled();
+    await act(async () => { front(false); });
+    expect(mockPauseAsync).toHaveBeenCalledTimes(1);
+    await act(async () => { latestVideoProps.onPlaybackStatusUpdate({ isLoaded: true, isPlaying: false, isBuffering: false, positionMillis: 20_000, durationMillis: 60_000 }); front(true); });
+    expect(mockPlayAsync).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('Play video')).toBeTruthy();
   });
 
   it('persists mute state through AsyncStorage', async () => {

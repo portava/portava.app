@@ -47,6 +47,12 @@ it('shows the reviewed stop order and sends the exact selection only on a tap', 
     body: { version: choice.version, quote: choice.quote, generation: choice.generation } });
 });
 
+it('shows a share with the server\'s decimals, whatever the device\'s Intl says of them (an iPhone 2 for IDR, Node 0)', async () => {
+  fetchReview.mockResolvedValueOnce(response({ reviews: [{ ...choice, currency: 'IDR', my_amount: 15000000 }] }));
+  await render(<WholeTrailSelection trailId={id(1)} />);
+  expect(await screen.findByText(/Your approved share IDR\s*150,000\.00/)).toBeTruthy();
+});
+
 it('drops a stale review and requires a second explicit tap after reloading the new terms', async () => {
   const changed = { ...choice, generation: 8, quote: id(7) };
   fetchReview.mockResolvedValueOnce(response({ reviews: [choice] })).mockResolvedValueOnce(response({}, 409))

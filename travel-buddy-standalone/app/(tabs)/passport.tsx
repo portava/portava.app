@@ -23,7 +23,7 @@ import { HighlightComposer } from '../../src/components/HighlightComposer';
 import { PostcardComposer } from '../../src/components/PostcardComposer';
 import { MemoriesTab } from '../../src/components/MemoriesTab';
 import { TripsTab } from '../../src/components/TripsTab';
-import { SuggestedMemoryModal } from '../../src/components/SuggestedMemoryModal';
+import { SuggestedMemoryModal } from '../../src/components/SuggestedMemoryModal'; import { useOnScreen } from '../../src/hooks/useIsOnScreen';
 import type { PassportMemory, PassportStats } from '../../src/services/passportStamps';
 import { useSession } from '../../src/context/SessionContext';
 import { listMyTrips } from '../../src/services/trips';
@@ -108,15 +108,15 @@ function ViewerPassport() {
   const [tabOrderOverride, setTabOrderOverride] = useState<PassportTabKey[] | null>(null);
   const insets = useSafeAreaInsets();
 
-  // Suggestion modal — show the first pending suggestion once per session
+  // Suggestion modal — show the first pending suggestion once per session, and only while this page is in front: it would come up over another one
   const [activeSuggestion, setActiveSuggestion] = useState<PassportMemory | null>(null);
-  const suggestionShownRef = React.useRef(false);
+  const suggestionShownRef = React.useRef(false); const inFront = useOnScreen();
   React.useEffect(() => {
-    if (!suggestionShownRef.current && suggestions.length > 0) {
+    if (inFront && !suggestionShownRef.current && suggestions.length > 0) {
       suggestionShownRef.current = true;
       setActiveSuggestion(suggestions[0]);
     }
-  }, [suggestions]);
+  }, [suggestions, inFront]);
 
   // Highlight ring state
   const [highlightRefreshKey, setHighlightRefreshKey] = useState(0);

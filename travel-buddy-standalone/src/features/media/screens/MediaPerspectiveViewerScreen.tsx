@@ -55,7 +55,7 @@ import {
 
 import { color, space, radius, avatar, icon, dot } from '../../../theme/tokens.ts';
 import { CachedImage } from '../../../components/CachedImage.tsx';
-import { useHydratedMedia } from '../../../services/mediaUrl.ts';
+import { useHydratedMedia } from '../../../services/mediaUrl.ts'; import { useOnScreen } from '../../../hooks/useIsOnScreen.ts';
 import { hydratedMediaSource } from '../../../services/mediaRequestSource.ts';
 import { Avatar } from '../../../components/ui/Avatar.tsx';
 import { StampButton } from '../../../components/stamps/StampButton.tsx';
@@ -286,7 +286,7 @@ function PerspectiveFrame({ media }: { media: MediaProjection }) {
   const hydratedUrl = media.url ? hydrated[media.url] : undefined;
   const sourceState = playbackUriState(media.url ?? null, hydrated); const playbackUri = sourceState.state === 'ready' ? sourceState.uri : null; // 2026-10-24: no player until the source is loadable (a bare ref is never handed to <Video>)
   const unresolvable = isVideo && sourceState.state === 'unavailable'; void hydratedUrl;
-  const videoRef = useRef<Video>(null);
+  const videoRef = useRef<Video>(null); const inFront = useOnScreen(); useEffect(() => { if (!inFront) videoRef.current?.pauseAsync().catch(() => {}); }, [inFront]); // a page opened above it silences it
   const [isMuted, setIsMuted] = useState(false); // 2026-11-04: a video the viewer TAPS to play plays with sound (it was muted by default, so a tap played silence); a saved mute still wins
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);

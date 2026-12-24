@@ -14,7 +14,7 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 import { color, shadow } from '../../src/theme/tokens';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { AddGemForm } from '../../src/components/media/AddGemForm';
@@ -35,7 +35,7 @@ export default function AddGemScreen() {
   }
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top }]}>
+    <View style={[styles.root, { paddingTop: insets.top }]}><FrontStatusBar style="light" />
       <View style={styles.sheet}>
         <AddGemForm
           key={viewer}

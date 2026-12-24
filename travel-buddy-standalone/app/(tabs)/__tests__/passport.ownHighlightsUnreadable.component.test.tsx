@@ -15,6 +15,7 @@ import React from 'react';
 import { render, act } from '@testing-library/react-native';
 import PassportScreen from '../passport.tsx';
 import { makePassportMock, MINIMAL_OWN_PROFILE } from '../../../src/components/__tests__/testUtils.ts';
+import { coverablePage } from '../../../src/__fixtures__/coverablePage.tsx';
 
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -138,8 +139,9 @@ jest.mock('../../../src/components/PostcardComposer', () => ({ PostcardComposer:
 jest.mock('../../../src/components/MemoriesTab', () => ({ MemoriesTab: Null }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/TripsTab', () => ({ TripsTab: Null }));
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/SuggestedMemoryModal', () => ({ SuggestedMemoryModal: Null }));
+// NOTE: intentional stub — records when the page asks for this sheet.
+const mockSuggested = jest.fn();
+jest.mock('../../../src/components/SuggestedMemoryModal', () => ({ SuggestedMemoryModal: (p: { visible: boolean }) => { mockSuggested(p.visible); return null; } }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/ProfileCompletionCard', () => ({ ProfileCompletionCard: Null }));
 // NOTE: intentional stub — what the page hands to the picture that is shared is recorded.
@@ -238,6 +240,18 @@ describe('Passport screen — own Highlights unreadable', () => {
     expect(await picture({ stamps: [], sectionLoading: ready, stampsError: 'initial' })).toBeNull();
     expect(await picture({ stamps: [], sectionLoading: ready, stampsError: null })).toBe(0);
     expect(await picture({ stamps: [{ id: 's1', locked: false }, { id: 's2', locked: true }], sectionLoading: busy })).toBe(1);
+  });
+
+  it('asks about a suggested memory only while the Passport is in front, and once', async () => {
+    mockRingState.mockReturnValue({ hasActive: false, allViewed: false, highlights: [], unreadable: false });
+    mockUsePassport.mockReturnValue({ ...makePassportMock({ profile: MINIMAL_OWN_PROFILE, reload: jest.fn(), lastLoadedAt: mockLastLoadedAt }), suggestions: [{ id: 'memory-1' }] });
+    const { Page, front } = coverablePage(false);
+    await render(<Page><PassportScreen /></Page>);
+    await act(async () => {});
+    const asked = () => mockSuggested.mock.calls[mockSuggested.mock.calls.length - 1]?.[0];
+    expect(asked()).toBe(false);
+    await act(async () => { front(true); });
+    expect(asked()).toBe(true);
   });
 
   it('a readable empty read is not unreadable', async () => {

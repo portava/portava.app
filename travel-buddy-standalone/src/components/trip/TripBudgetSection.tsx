@@ -56,12 +56,12 @@ interface TripBudgetSectionProps {
 
 function formatBand(low: number, high: number, currency: string): string {
   const fmt = (n: number) =>
-    new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(n);
+    new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(Math.round(n));
   return `${fmt(low)} – ${fmt(high)}`;
 }
 
 function formatCurrency(amount: number, currency = 'USD'): string {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount);
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(Math.round(amount)); // rounded here: phones differ on a half (2.5 is $2 or $3)
 }
 
 // Exactly the server's BASELINE_CATEGORIES (domain/trips/services/tripBudgetIntel.ts), which
@@ -369,7 +369,7 @@ function BreakdownEditSheet({
   }
 
   const fmt = (n: number) =>
-    new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(n);
+    new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(Math.round(n));
 
   const total = BREAKDOWN_CATEGORIES.reduce((acc, cat) => {
     const v = parseFloat(values[cat] ?? '');

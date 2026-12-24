@@ -11,6 +11,7 @@
  */
 import React from 'react';
 import { useLocationContext } from '../context/LocationContext.tsx';
+import { useOnScreen } from '../hooks/useIsOnScreen.ts';
 import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx';
 import type { Place } from '../lib/location/placeTypes.ts';
 
@@ -24,7 +25,8 @@ interface Props {
 
 export function ManualCityPicker({ visible, onClose, onSelect }: Props) {
   const ctx = useLocationContext();
-  const isVisible = visible ?? ctx.showCityPicker;
+  // Several pages answer to the one flag of the context, and the hidden ones too: only the page in front opens its sheet.
+  const isVisible = useOnScreen() && (visible ?? ctx.showCityPicker);
   const handleClose = onClose ?? ctx.closeCityPicker;
 
   const handleSelect = (place: Place) => {

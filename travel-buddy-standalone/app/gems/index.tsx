@@ -19,7 +19,7 @@ import { useGemList, useSavedGems, useLayoverGems } from '../../src/hooks/useHid
 import { getCurrentGps } from '../../src/services/location';
 import { verificationBadge, sensitivityLabel, type HiddenGem, type GemCategory } from '../../src/services/hiddenGems';
 import { GemStateBadge } from '../../src/components/gems/GemStateBadge';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
@@ -395,7 +395,7 @@ function GemsForViewer() {
   const guidesOn = useFeatureFlags().isEnabled('local_guides_enabled');
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
+    <DarkPage style={styles.root} edges={['top']}>
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
@@ -457,7 +457,7 @@ function GemsForViewer() {
         {activeTab === 'Saved'    && <SavedTab />}
         {activeTab === 'Layover'  && <LayoverTab />}
       </View>
-    </SafeAreaView>
+    </DarkPage>
   );
 }
 
