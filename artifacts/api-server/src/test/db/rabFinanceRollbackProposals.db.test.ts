@@ -291,10 +291,12 @@ describe("taking back all six proposals", SKIP, () => {
     for (const name of ORDER) {
       was.push(await shape());
       if (name === "rabChangeFinanceProposal") {
-        // An earlier version of the decision rules had the same names, and other answers. Over that one it does not install.
+        // An earlier version of the decision rules had the same names, and other answers. Over that one it does not install, nor over
+        // one of the agreed prices that does not know who keeps the full refund.
         const now = await f.w.one<string>("SELECT pg_get_functiondef('public.rab_paid_for_the_same(public.rent_buddy_booking_payments)'::regprocedure)"), outside = await f.w.one<string>("SELECT pg_get_functiondef('public.rab_confirmed_outside(uuid)'::regprocedure)");
         for (const [older, current] of [[now.replaceAll("rab_payment_was_for", "rab_payment_slot"), now], ["ALTER FUNCTION public.rab_payment_made_for(public.rent_buddy_booking_payments) RENAME TO older", "ALTER FUNCTION public.older(public.rent_buddy_booking_payments) RENAME TO rab_payment_made_for"],
-          ["CREATE OR REPLACE FUNCTION public.rab_confirmed_outside(p_payment uuid) RETURNS bigint LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$ SELECT coalesce(sum(paid_outside_minor),0)::bigint FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=p_payment $$", outside]] as const) {
+          ["CREATE OR REPLACE FUNCTION public.rab_confirmed_outside(p_payment uuid) RETURNS bigint LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$ SELECT coalesce(sum(paid_outside_minor),0)::bigint FROM public.rent_buddy_payment_refunds WHERE booking_payment_id=p_payment $$", outside],
+          ["ALTER TABLE public.rab_material_changes RENAME COLUMN kept_from TO older", "ALTER TABLE public.rab_material_changes RENAME COLUMN older TO kept_from"]] as const) {
           await f.w.db.query(older);
           assert.equal(await run(name), "change_finance_prerequisite_missing");
           await f.w.db.query(current);

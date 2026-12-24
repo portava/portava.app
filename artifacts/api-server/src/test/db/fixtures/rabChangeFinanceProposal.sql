@@ -22,6 +22,8 @@ BEGIN
    OR coalesce(position('rab_payment_was_for' IN pg_get_functiondef(to_regprocedure('public.rab_paid_for_the_same(public.rent_buddy_booking_payments)'))),0)=0
    -- A stand-in for tests has this name too, and answers with what nobody confirmed.
    OR coalesce(position('public.rab_transfers(p_payment)' IN pg_get_functiondef(to_regprocedure('public.rab_confirmed_outside(uuid)'))),0)=0
+   -- An earlier version of the agreed prices does not say who keeps the full refund after terms that were taken back.
+   OR NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid=to_regclass('public.rab_material_changes') AND attname='kept_from' AND NOT attisdropped)
  THEN RAISE EXCEPTION 'change_finance_prerequisite_missing'; END IF;
 END $pre$;
 
@@ -235,7 +237,7 @@ END $$;
 
 -- Finance says what other money on a charge was for. Said the same way twice, it answers with the first one.
 CREATE FUNCTION public.rab_decide_other_refund(p_operator uuid,p_change uuid,p_payment uuid,p_covers boolean,p_reason text) RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
 DECLARE c public.rab_material_changes; v public.rab_refund_covers; a public.rab_change_adjustments; decision uuid;
 BEGIN
  IF NOT public.rab_finance_operator(p_operator) THEN RETURN '{"refused":"not_a_finance_operator"}'; END IF;
