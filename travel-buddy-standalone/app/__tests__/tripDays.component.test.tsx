@@ -79,8 +79,8 @@ describe('from the first minute of a trip here to the last', () => {
   const at = (iso: string) => { jest.useFakeTimers({ now: new RealDate(iso), doNotFake: ['nextTick', 'setImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask'] }); };
   afterEach(() => { jest.useRealTimers(); });
   const window = { id: 'w', citySlug: 'cebu', startDate: '2027-03-01', endDate: '2027-03-05' };
-  /** The last minute before it, its first, its last, and the first after it, all in Los Angeles. */
-  const MINUTES: [string, boolean][] = [['2027-02-28T23:59:00-08:00', false], ['2027-03-01T00:01:00-08:00', true], ['2027-03-05T23:58:00-08:00', true], ['2027-03-06T00:01:00-08:00', false]];
+  /** The last minute before it, its first, its last, and the first after it, all on the clock of the phone, whatever its zone. */
+  const MINUTES: [string, boolean][] = [['2027-02-28T23:59:00', false], ['2027-03-01T00:01:00', true], ['2027-03-05T23:58:00', true], ['2027-03-06T00:01:00', false]];
 
   it.each(MINUTES)('%s: in the city of the trip is %s', (nowISO, there) => {
     const chip = resolveAvailabilityChip({ openToMeet: true, quickStatus: null, trips: [{ ...window, blocks: [] }], homeCity: null, showHomeCity: false, nowISO });
@@ -91,7 +91,7 @@ describe('from the first minute of a trip here to the last', () => {
     expect(resolveStatus({ trips: [{ ...window, blocks: [] }], openToMeet: true }, nowISO, 'cebu')).toBe(there ? 'trip_active' : 'open_to_meet');
   });
 
-  it.each([['2027-03-01T20:00:00-08:00', true], ['2027-03-03T12:00:00-08:00', false]])('%s: what to know before a trip of 1 March is shown is %s', async (now, shown) => {
+  it.each([['2027-03-01T20:00:00', true], ['2027-03-03T12:00:00', false]])('%s: what to know before a trip of 1 March is shown is %s', async (now, shown) => {
     at(now);
     await render(<PassportTravelInfoSection trips={[trip({ title: 'Cebu trip', startDate: '2027-03-01', endDate: '2027-03-05' })] as never} />);
     if (shown) expect(await screen.findByText('Cebu trip')).toBeTruthy();
@@ -99,7 +99,7 @@ describe('from the first minute of a trip here to the last', () => {
   });
 
   it('who can see me: the trip is asked about to the end of its last day', async () => {
-    at('2027-03-05T23:58:00-08:00');
+    at('2027-03-05T23:58:00');
     trips({ title: 'Until the 5th', endDate: '2027-03-05' }, { title: 'Until the 4th', endDate: '2027-03-04' });
     await render(<WhoCanSeeMeScreen />);
     expect(await screen.findByText('Until the 5th')).toBeTruthy();
