@@ -115,6 +115,19 @@ describe("socialActivityNotifier", () => {
     ]);
   });
 
+  it("a second person who joins the same trip right after the first is told of too, the same person once", async () => {
+    const sc = db(), TRIP = "20000000-0000-4000-8000-000000000008";
+    const joins = async (actorId: string) => {
+      const told = await notifyTripInviteAccepted(sc as any, { actorId, hostId: ALICE, tripId: TRIP });
+      for (const n of sc._store.notifications as any[]) n.created_at ??= new Date().toISOString(); // the database's own default
+      return told;
+    };
+    assert.equal(await joins(CARA), true);
+    assert.equal(await joins(BOB), true);
+    await joins(CARA);
+    assert.deepEqual(rows(sc).map((n) => n.title), ["@cara_5e6f joined your trip", "@bob joined your trip"]);
+  });
+
   it("everybody invited to a meetup is told, never across a block and never the host", async () => {
     const sc = db({ blocks: [{ blocker_id: CARA, blocked_id: ALICE }] }), MEET = "30000000-0000-4000-8000-000000000009";
     assert.equal(await notifyMeetupInvited(sc as any, { actorId: ALICE, recipientIds: [ALICE, CARA, BOB], meetupId: MEET, title: "Coffee" }), 1);

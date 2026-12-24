@@ -9,6 +9,7 @@ import { createPlanItem } from '../features/trips/planning/tripPlan.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
 import { DatePickerField } from './DateTimePickerField';
 import { DAY_NEEDED } from '../lib/planTime.ts';
+import { fromISODate } from '../lib/dateTime/formatters.ts';
 import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 // ── Category options ──────────────────────────────────────────────────────────
@@ -37,6 +38,8 @@ export interface AddToPlanSheetProps {
     locationName?: string;
     sourceType?: 'place' | 'meetup';
     sourceId?: string;
+    /** YYYY-MM-DD */
+    day?: string;
   };
 }
 
@@ -45,7 +48,7 @@ export interface AddToPlanSheetProps {
 export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: AddToPlanSheetProps) {
   const [title, setTitle] = useState(prefill?.title ?? '');
   const [category, setCategory] = useState<TripPlanCategory>(prefill?.category ?? 'activity');
-  const [dayDate, setDayDate] = useState<Date | null>(null);
+  const [dayDate, setDayDate] = useState<Date | null>(() => fromISODate(prefill?.day ?? ''));
   const [startsAt, setStartsAt] = useState<Date | null>(null);
   const [locationName, setLocationName] = useState(prefill?.locationName ?? '');
   const [notes, setNotes] = useState('');
@@ -59,7 +62,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
   const reset = () => {
     setTitle(prefill?.title ?? '');
     setCategory(prefill?.category ?? 'activity');
-    setDayDate(null);
+    setDayDate(fromISODate(prefill?.day ?? ''));
     setStartsAt(null);
     setLocationName(prefill?.locationName ?? '');
     setNotes('');

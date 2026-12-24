@@ -246,6 +246,6 @@ export function notifyTripInviteAccepted(
 ): Promise<boolean> {
   return deliverSocialNotification(sc, {
     recipientId: a.hostId, actorId: a.actorId, eventType: "trip.invite_accepted",
-    sourceType: "trip_invite_accepted", sourceId: `${a.tripId}`, params: { tripId: a.tripId },
+    sourceType: "trip_invite_accepted", sourceId: `${a.tripId}:${a.actorId}`, params: { tripId: a.tripId },
   });
 }

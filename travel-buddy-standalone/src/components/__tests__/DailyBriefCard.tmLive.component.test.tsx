@@ -100,6 +100,23 @@ describe('COMP-F14 daily brief actions', () => {
     await waitFor(() => expect(mockPicker).toHaveBeenLastCalledWith({ id: 'rec_culture', name: 'Old Town walk', category: 'culture', type: null, lat: null, lng: null }));
   });
 
+  it('a day without plans is no place, so it cannot be saved', async () => {
+    const gap = { id: 'gap_1', title: 'Nothing planned Thursday', category: 'activity', reason: 'x', estimatedTime: '', priceLevel: '', forGapDay: '2026-10-01' };
+    serve((url) => url.includes('/daily-brief') ? GET_OK(brief({ suggestions: [gap] })) : undefined);
+    const view = await render(<DailyBriefCard tripId={TRIP} />);
+    await fireEvent.press(await view.findByTestId('feedback-menu-gap_1'));
+    expect(view.queryByText('Save')).toBeNull();
+  });
+
+  it('an advice whose id holds a slash or a question mark still reaches its own address', async () => {
+    const odd = { id: 'rec_AC/DC bar?', title: 'AC/DC bar?', category: 'nightlife', reason: 'x', estimatedTime: '1h', priceLevel: '$' };
+    serve((url, method) => method === 'POST' && url.includes('/feedback') ? { status: 201, body: { ok: true } } : url.includes('/daily-brief') ? GET_OK(brief({ suggestions: [odd] })) : undefined);
+    const view = await render(<DailyBriefCard tripId={TRIP} />);
+    await fireEvent.press(await view.findByTestId('feedback-menu-rec_AC/DC bar?'));
+    await fireEvent.press(await view.findByText('Save'));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/recommendations/rec_AC%2FDC%20bar%3F/feedback'))).toBe(true));
+  });
+
   it('routes a confirmed action in place once and ignores a late reply after leaving', async () => {
     const handle = jest.fn(() => true);
     serve(() => GET_OK());

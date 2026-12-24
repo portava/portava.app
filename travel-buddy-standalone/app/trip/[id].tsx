@@ -27,7 +27,7 @@ import { useTimerReadOnReturn, useTripSafeReturn } from '../../src/features/trip
 import { useTripPlanFocus } from '../../src/features/trips/planning/useTripPlanFocus';
 import {TripContinuity} from '../../src/features/trips/planning/TripContinuity.tsx';
 import { WholeTrailReviews } from '../../src/features/trips/planning/WholeTrailReviews';
-import { TripPlanSection } from '../../src/features/trips/planning/TripPlanSection';
+import { TripPlanSection, type PlanAdd } from '../../src/features/trips/planning/TripPlanSection'; import { planCategoryOf } from '../../src/features/trips/planning/planCategory.ts';
 import { NeighborhoodMatchSection } from '../../src/components/trip/NeighborhoodMatchSection';
 import { TripAvailabilitySection } from '../../src/components/TripAvailabilitySection';
 import { TripReservationsSection } from '../../src/components/trip/TripReservationsSection';
@@ -54,7 +54,7 @@ import { BeforeYouGoSection } from '../../src/components/trip/BeforeYouGoSection
 import { TripFsqPlacesSection } from '../../src/components/trip/TripFsqPlacesSection';
 import { TripDestinationInfoCard } from '../../src/components/trip/TripDestinationInfoCard';
 import { toFsqCityKey } from '../../src/utils/fsqCityKey';
-import { ConciergeCommandBar, type ConciergeCommandBarHandle } from '../../src/components/ConciergeCommandBar';
+import { ConciergeCommandBar, type ConciergeCommandBarHandle, type TelegraphStep } from '../../src/components/ConciergeCommandBar';
 import { MeetupCreationSheet } from '../../src/components/MeetupCreationSheet';
 import { tripWindowEnded } from '../../src/lib/tripCalendar.ts';
 import { TripInviteSheet } from '../../src/components/TripInviteSheet';
@@ -171,7 +171,8 @@ function TripDetailScreen() {
   }, [focus, id, live, userId, realTrip, inviteOwner]);
   const [linksSheetOpen, setLinksSheetOpen] = useState(false);
   const [crewRefreshKey, setCrewRefreshKey] = useState(0); const [decisionsKey, setDecisionsKey] = useState(0); const [stagesKey, setStagesKey] = useState(0); // a decision task, risk or goal just added: re-read the board; a stage, leg or commitment: re-read the spine
-  const [meetupDate, setMeetupDate] = useState<string | null>(null);
+  const [meetupDraft, setMeetupDraft] = useState<{ date?: string; title?: string; made?: () => void } | null>(null);
+  const planAdd = useRef<PlanAdd | null>(null);
   const [layoverOpen, setLayoverOpen] = useState(false);
   const [gapDays, setGapDays] = useState<string[]>([]);
   const [gapDestination, setGapDestination] = useState('');
@@ -181,7 +182,7 @@ function TripDetailScreen() {
     ? safeReturn.session : null;
   const safeReturnSetup = useSafeReturnSetup(safeReturn.refresh);
   // iOS loses the setup form beside another sheet, for good. Opening one of this page's own calls the check off, as in the plan.
-  const sheetOpen = layoverOpen || linksSheetOpen || meetupDate !== null || (inviteTarget !== null && inviteTarget === inviteOwner);
+  const sheetOpen = layoverOpen || linksSheetOpen || meetupDraft !== null || (inviteTarget !== null && inviteTarget === inviteOwner);
   useLayoutEffect(() => { if (sheetOpen) endSafeReturnCheck(); }, [sheetOpen]);
   const [planSafeReturnSign, setPlanSafeReturnSign] = useState<string | null>(null);
   const [completingTrip, setCompletingTrip] = useState(false);
@@ -240,7 +241,7 @@ function TripDetailScreen() {
 
   const handleGapDayChipPress = useCallback((day?: string) => {
     pageScrollRef.current?.scrollTo({ y: commandBarY.current, animated: true });
-    if (day && commandBarRef.current?.ask(`What could we do on ${formatGapLabel(day)}?`)) return;
+    if (day && commandBarRef.current?.ask(`Fill free time on ${formatGapLabel(day)}`, undefined, day)) return; // words the server knows (parseIntent)
     // Small delay lets the scroll animation start before the keyboard appears
     setTimeout(() => { commandBarRef.current?.focus(); }, 350);
   }, []);
@@ -249,6 +250,18 @@ function TripDetailScreen() {
     realTrip?.id === id ? id : undefined, focus, pageScrollRef,
   );
   const sectionY = useRef<Record<string, number>>({});
+  /** A button under an answer of Ask Telegraph: the page's own form or place for it. */
+  const openTelegraphStep = (step: TelegraphStep): boolean => {
+    if (step.kind === 'create_meetup') { setMeetupDraft({ title: step.title, date: step.day, made: step.made }); return true; }
+    if (step.kind === 'open_poll') {
+      if (sectionY.current.poll == null) return false;
+      pageScrollRef.current?.scrollTo({ y: sectionY.current.poll, animated: true });
+      return true;
+    }
+    if (step.kind !== 'add_to_plan') return false;
+    if (step.action === 'reschedule') { if (planY == null) return false; scrollToPlan(); return true; }
+    return planAdd.current?.({ title: step.title, category: planCategoryOf(step.category), day: step.day, made: step.made }) ?? false;
+  };
   const { isEnabled: flagOn } = useFeatureFlags();
   const readinessFix = (category: string) => {
     const y = ['plan', 'stay', 'transport'].includes(category) ? planY : sectionY.current[category];
@@ -639,7 +652,7 @@ function TripDetailScreen() {
                   return commandBarRef.current.ask(params.prompt, meetupId ? { meetupId, meetupTime, meetupLocation } : undefined);
                 }
               } else if (kind === 'create_meetup') {
-                setMeetupDate(todayDate);
+                setMeetupDraft({ date: todayDate });
               } else if (kind === 'open_poll' && sectionY.current.poll != null) {
                 pageScrollRef.current?.scrollTo({ y: sectionY.current.poll, animated: true });
               } else {
@@ -755,6 +768,7 @@ function TripDetailScreen() {
               ref={commandBarRef}
               tripId={trip.id}
               destination={trip.destinationCity}
+              onStep={openTelegraphStep}
             />
           </View>
         ) : null}
@@ -775,6 +789,7 @@ function TripDetailScreen() {
             tripEndDate={realTrip?.endDate ?? undefined}
             pageScrollRef={pageScrollRef}
             onSafeReturnSign={setPlanSafeReturnSign}
+            addRef={planAdd}
           />
         </View>{live && trip.id && userId ? <TripPlanPrivacyCard tripId={trip.id} currentUserId={userId} loadPlans={cardReads?.plan} /> : null}{/* census-trips TR116: §6.3 scope, read and set */}{live && trip.id && userId ? <TripPlanAttendanceCard tripId={trip.id} currentUserId={userId} loadPlans={cardReads?.plan} /> : null}{/* census-trips TR149: §9.1 attendance */}
         {live && trip.id ? (
@@ -786,7 +801,7 @@ function TripDetailScreen() {
             currentUserId={userId ?? ''}
             startDate={realTrip?.startDate ?? undefined}
             endDate={realTrip?.endDate ?? undefined}
-            onPlanMeetup={(date) => setMeetupDate(date)}
+            onPlanMeetup={(date) => setMeetupDraft({ date })}
           />
         ) : null}
         {/* ── Events near this destination ── */}
@@ -960,12 +975,12 @@ function TripDetailScreen() {
       />
 
       {/* Meetup creation — triggered from availability grid "Plan meetup this day" */}
-      {meetupDate && (
+      {meetupDraft && (
         <MeetupCreationSheet
           tripId={trip.id}
-          initialTitle={`Meetup — ${meetupDate}`}
-          onDismiss={() => setMeetupDate(null)}
-          onCreated={(_, closed) => { if (!closed) setMeetupDate(null); }}
+          initialTitle={meetupDraft.title ?? 'Meetup'} initialDate={meetupDraft.date}
+          onDismiss={() => setMeetupDraft(null)}
+          onCreated={(_, closed) => { meetupDraft.made?.(); if (!closed) setMeetupDraft(null); }}
         />
       )}
 

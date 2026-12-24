@@ -60,7 +60,7 @@ describe("a refused write is not answered with ok", () => {
     server = app.listen(0, "127.0.0.1"); await new Promise((r) => server.once("listening", r));
     base = `http://127.0.0.1:${(server.address() as any).port}/api`;
   });
-  after(() => { server.close(); _setTestClient(null as any); _setTestServiceClient(null as any); });
+  after(() => { server.close(); _setTestClient(null as any, false); _setTestServiceClient(null as any); });
 
   for (const [name, method, path, body, table, happened] of cases) {
     it(name, async () => {

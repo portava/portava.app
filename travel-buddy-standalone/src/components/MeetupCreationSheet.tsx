@@ -43,7 +43,7 @@ import {
 import {
   getMyFriends, getTripInvitableUsers, getCircleInvitableUsers, type FriendUser,
 } from '../services/friends.ts';
-import { notInvitedNotice } from '../lib/meetupInvites.ts'; import { showClock } from '../lib/meetupTime.ts'; import { toHHmm } from '../lib/dateTime/formatters.ts';
+import { notInvitedNotice } from '../lib/meetupInvites.ts'; import { showClock } from '../lib/meetupTime.ts'; import { fromISODate, toHHmm } from '../lib/dateTime/formatters.ts';
 import { color, space, radius, type as t, icon } from '../theme/tokens.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -65,6 +65,8 @@ interface Props {
   onDismiss: () => void;
   initialTitle?: string;
   initialLocation?: string;
+  /** YYYY-MM-DD: the day it was opened for. */
+  initialDate?: string;
 }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
@@ -183,7 +185,7 @@ function TimeSlotRow({
 // ── Main component ────────────────────────────────────────────────────────────
 
 export function MeetupCreationSheet({
-  tripId, circleOwnerId, onCreated, onDismiss, initialTitle, initialLocation,
+  tripId, circleOwnerId, onCreated, onDismiss, initialTitle, initialLocation, initialDate,
 }: Props) {
 
   // ── Details ──
@@ -211,7 +213,7 @@ export function MeetupCreationSheet({
   const [slots, setSlots] = useState<TimeSlot[]>([{ date: null, block: null, proposedTime: null }]);
 
   // ── Single-date (propose mode off) ──
-  const [approximateDate, setApproximateDate] = useState<Date | null>(null);
+  const [approximateDate, setApproximateDate] = useState<Date | null>(() => fromISODate(initialDate ?? ''));
   const [exactTime, setExactTime] = useState<Date | null>(null);
   const [timeBlock, setTimeBlock] = useState<TimeBlock | null>(null);
 

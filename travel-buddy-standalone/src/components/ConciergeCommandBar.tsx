@@ -2,21 +2,21 @@
  * ConciergeCommandBar — "Ask Telegraph" input + prompt chips + response cards.
  *
  * Appears on Trip Detail and Trip Plan pages.
- * Responses appear as AI cards. Add-to-Plan and Create-Meetup actions open
- * bottom-sheet confirmation dialogs before executing.
+ * Responses appear as AI cards. A suggestion, and each button under them, opens
+ * the page's own form filled in (`onStep`): nothing is added until it is saved there.
  * Auth token is obtained internally by the intelligence service.
  */
 import React, { useState, useRef, useEffect, forwardRef, useImperativeHandle } from 'react';
 import {
-  View, Text, TextInput, Pressable, ScrollView, StyleSheet, Modal,
+  View, Text, TextInput, Pressable, ScrollView, StyleSheet,
   ActivityIndicator, Alert,
 } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { NavigationRouteContext } from '@react-navigation/native';
 import { singleQueryText } from '../lib/routeParams.ts';
-import { Zap, Send, ChevronDown, ChevronUp, Sparkles, CheckCircle } from 'lucide-react-native';
+import { Zap, Send, ChevronDown, ChevronUp, Sparkles, Plus } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, avatar, dot} from '../theme/tokens.ts';
-import { sendConciergeCommand, confirmCommandAction, declineCommandAction } from '../services/intelligence.ts'; import { errorCopy } from '../lib/errorCopy.ts';
+import { sendConciergeCommand, confirmCommandAction } from '../services/intelligence.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 const PROMPT_CHIPS = [
   'Plan tonight',
@@ -31,13 +31,27 @@ const PROMPT_CHIPS = [
 
 export interface ConciergeCommandBarHandle {
   focus: () => void;
-  ask: (prompt: string, meetup?: { meetupId: string; meetupTime?: string; meetupLocation?: string }) => boolean;
+  /** `day`: the day the question is about; a form opened from the answer starts on it. */
+  ask: (prompt: string, meetup?: { meetupId: string; meetupTime?: string; meetupLocation?: string }, day?: string) => boolean;
+}
+
+/** What a button under an answer asks the page to open. */
+export interface TelegraphStep {
+  kind: string;
+  title?: string;
+  category?: string;
+  action?: string;
+  day?: string;
+  /** Called when what the form was for has been created. */
+  made: () => void;
 }
 
 interface ConciergeCommandBarProps {
   tripId: string;
   destination?: string;
   compact?: boolean;
+  /** Opens the form for a step. False when it cannot be opened here. */
+  onStep?: (step: TelegraphStep) => boolean;
 }
 
 interface ProposedAction {
@@ -57,7 +71,7 @@ interface CommandResponse {
 }
 
 export const ConciergeCommandBar = forwardRef<ConciergeCommandBarHandle, ConciergeCommandBarProps>(
-function ConciergeCommandBar({ tripId, destination, compact: _compact = false }, ref) {
+function ConciergeCommandBar({ tripId, destination, compact: _compact = false, onStep }, ref) {
   const local = useLocalSearchParams<{
     telegraphPrompt?: string;
     telegraphMeetupId?: string;
@@ -75,19 +89,19 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
   const [response, setResponse] = useState<CommandResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(true);
-  const [confirmAction, setConfirmAction] = useState<{ commandId: string; action: ProposedAction } | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  const [askedDay, setAskedDay] = useState<string | null>(null);
   const inputRef = useRef<TextInput>(null);
   const lastHandledPrompt = useRef<string | undefined>(undefined);
 
   const submit = React.useCallback(async (
     query: string,
-    meetupOpts?: { meetupId?: string; meetupTime?: string; meetupLocation?: string },
+    meetupOpts?: { meetupId?: string; meetupTime?: string; meetupLocation?: string }, day?: string,
   ) => {
     if (!query.trim() || loading) return;
     setLoading(true);
     setError(null);
     setResponse(null);
+    setAskedDay(day ?? null);
     setText('');
     inputRef.current?.blur();
 
@@ -102,18 +116,17 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
     setExpanded(true);
   }, [tripId, destination, loading]);
 
-  const ask = React.useCallback<ConciergeCommandBarHandle['ask']>((question, meetup) => {
-    if (!question.trim() || loading || confirming || confirmAction || text.trim()) return false;
-    void submit(question, meetup);
+  const ask = React.useCallback<ConciergeCommandBarHandle['ask']>((question, meetup, day) => {
+    if (!question.trim() || loading || text.trim()) return false;
+    void submit(question, meetup, day);
     return true;
-  }, [loading, confirming, confirmAction, text, submit]);
+  }, [loading, text, submit]);
   useImperativeHandle(ref, () => ({
     focus: () => { inputRef.current?.focus(); },
     ask,
   }));
 
-  // Consume a link once, including when the user's draft or confirmation
-  // takes priority. Clearing the input should never send a deferred command.
+  // Consume a link once, including when the user's draft takes priority. Clearing the input should never send a deferred command.
   useEffect(() => {
     if (!prompt || meetupId === null || meetupTime === null || meetupLocation === null) return;
     const key = JSON.stringify([prompt, meetupId, meetupTime, meetupLocation]);
@@ -122,32 +135,29 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
     ask(prompt, meetupId ? {meetupId, meetupTime, meetupLocation} : undefined);
   }, [prompt, meetupId, meetupTime, meetupLocation, ask]);
 
-  async function handleActionTap(action: ProposedAction) {
+  function open(action: ProposedAction | undefined, step: Omit<TelegraphStep, 'made'>) {
     if (!response) return;
-    if (action.requires_confirmation) {
-      setConfirmAction({ commandId: response.commandId, action });
-    } else {
-      await doConfirm(response.commandId, action);
+    const { commandId } = response;
+    // Kept with the answer only once the plan or meetup really exists.
+    const made = () => { if (action) void confirmCommandAction(commandId, action.id); };
+    if (!onStep?.({ day: askedDay ?? undefined, ...step, made })) {
+      Alert.alert('Not possible right now', step.kind === 'add_to_plan'
+        ? 'This plan is still loading, or you may only look at it.'
+        : 'This cannot be opened here right now. Please try again.');
     }
   }
 
-  async function doConfirm(commandId: string, action: ProposedAction) {
-    setConfirming(true);
-    setConfirmAction(null);
-    const res = await confirmCommandAction(commandId, action.id);
-    setConfirming(false);
-    if (res.ok) {
-      Alert.alert('Done', errorCopy(res.data?.message, `${action.label} confirmed.`));
-    } else {
-      Alert.alert('Error', 'Could not complete that action. You may not have permission.');
+  function handleActionTap(action: ProposedAction) {
+    if (action.kind === 'ask_followup') {
+      setResponse(null);
+      inputRef.current?.focus();
+      return;
     }
+    open(action, { kind: action.kind, title: action.params.title, category: action.params.category, action: action.params.action });
   }
 
-  function handleDecline() {
-    if (!confirmAction) return;
-    // Close immediately so Confirm cannot run while a cancellation is in flight.
-    setConfirmAction(null);
-    void declineCommandAction(confirmAction.commandId);
+  function handleSuggestionTap(sg: CommandResponse['suggestions'][number]) {
+    open(response?.proposedActions.find((a) => a.kind === 'add_to_plan'), { kind: 'add_to_plan', title: sg.title, category: sg.category });
   }
 
   return (
@@ -224,30 +234,23 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
           <ResponseCard
             response={response}
             onActionTap={handleActionTap}
+            onSuggestionTap={handleSuggestionTap}
             onDismiss={() => setResponse(null)}
-            confirming={confirming}
           />
         )}
       </View>
 
-      {/* Confirmation bottom sheet */}
-      <ConfirmationSheet
-        visible={!!confirmAction}
-        action={confirmAction?.action ?? null}
-        onConfirm={() => confirmAction && doConfirm(confirmAction.commandId, confirmAction.action)}
-        onDecline={handleDecline}
-      />
     </View>
   );
 });
 
 function ResponseCard({
-  response, onActionTap, onDismiss, confirming,
+  response, onActionTap, onSuggestionTap, onDismiss,
 }: {
   response: CommandResponse;
   onActionTap: (a: ProposedAction) => void;
+  onSuggestionTap: (sg: CommandResponse['suggestions'][number]) => void;
   onDismiss: () => void;
-  confirming: boolean;
 }) {
   return (
     <View style={rc.wrap}>
@@ -260,14 +263,16 @@ function ResponseCard({
       {response.suggestions.length > 0 && (
         <View style={rc.sugList}>
           {response.suggestions.map((sg, i) => (
-            <View key={i} style={rc.sugRow}>
+            <Pressable key={i} style={rc.sugRow} onPress={() => onSuggestionTap(sg)} accessibilityRole="button"
+              accessibilityLabel={`Add ${sg.title} to the plan. ${sg.reason}`}>
               <View style={rc.sugDot} />
               <View style={{ flex: 1 }}>
                 <Text style={rc.sugTitle} numberOfLines={1}>{sg.title}</Text>
                 <Text style={rc.sugReason} numberOfLines={2}>{sg.reason}</Text>
                 <Text style={rc.sugMeta}>{sg.estimatedTime} · {sg.priceLevel}</Text>
               </View>
-            </View>
+              <Plus size={16} color={color.signal} style={rc.sugAdd} />
+            </Pressable>
           ))}
         </View>
       )}
@@ -276,12 +281,11 @@ function ResponseCard({
         <View style={rc.actionRow}>
           {response.proposedActions.map((a) => (
             <Pressable
-              key={a.id} accessibilityRole="button" accessibilityLabel={a.label} accessibilityState={{ busy: confirming }}
-              style={[rc.actionBtn, confirming && { opacity: 0.5 }]}
+              key={a.id} accessibilityRole="button" accessibilityLabel={a.label}
+              style={rc.actionBtn}
               onPress={() => onActionTap(a)}
-              disabled={confirming}
             >
-              {confirming ? <ActivityIndicator size="small" color={color.signal} /> : <Text style={rc.actionText}>{a.label}</Text>}
+              <Text style={rc.actionText}>{a.label}</Text>
             </Pressable>
           ))}
         </View>
@@ -291,37 +295,6 @@ function ResponseCard({
         <Text style={rc.dismissText}>Dismiss</Text>
       </Pressable>
     </View>
-  );
-}
-
-function ConfirmationSheet({
-  visible, action, onConfirm, onDecline,
-}: {
-  visible: boolean;
-  action: ProposedAction | null;
-  onConfirm: () => void;
-  onDecline: () => void;
-}) {
-  if (!action) return null;
-  return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onDecline}>
-      <View style={cs.overlay} accessibilityViewIsModal onAccessibilityEscape={onDecline}>
-        <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onDecline} />
-        <View style={cs.sheet}>
-          <View style={cs.handle} />
-          <Text style={cs.title}>Confirm action</Text>
-          <Text style={cs.body}>{action.label}</Text>
-          <Text style={cs.sub}>This will make changes to your trip plan. Review before confirming.</Text>
-          <View style={cs.btnRow}>
-            <Pressable style={cs.cancelBtn} accessibilityRole="button" onPress={onDecline}><Text style={cs.cancelText}>Cancel</Text></Pressable>
-            <Pressable style={cs.confirmBtn} accessibilityRole="button" onPress={onConfirm}>
-              <CheckCircle size={14} color={color.onInk} />
-              <Text style={cs.confirmText}>Confirm</Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
-    </Modal>
   );
 }
 
@@ -351,6 +324,7 @@ const rc = StyleSheet.create({
   sugList: { gap: 0 },
   sugRow: { flexDirection: 'row', gap: space.sm, paddingVertical: 6, borderTopWidth: 1, borderTopColor: color.haze },
   sugDot: { width: dot.s6, height: dot.s6, borderRadius: dot.s6 / 2, backgroundColor: color.signal, marginTop: 6 },
+  sugAdd: { alignSelf: 'center' },
   sugTitle: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
   sugReason: { ...t.small, color: color.mute, fontSize: 11, lineHeight: 16 },
   sugMeta: { ...t.stamp, fontFamily: 'Courier', color: color.faint, fontSize: 10 },
@@ -359,18 +333,4 @@ const rc = StyleSheet.create({
   actionText: { ...t.small, color: color.signal, fontWeight: '700', fontSize: 12 },
   dismiss: { alignSelf: 'flex-end', marginTop: space.sm },
   dismissText: { ...t.small, color: color.faint, fontSize: 11 },
-});
-
-const cs = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: color.paperRaised, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space.xl, paddingBottom: space.xxxl, gap: space.md },
-  handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: color.haze, alignSelf: 'center', marginBottom: space.sm },
-  title: { ...t.title, color: color.ink, fontSize: 18 },
-  body: { ...t.bodyStrong, color: color.ink },
-  sub: { ...t.small, color: color.mute, lineHeight: 18 },
-  btnRow: { flexDirection: 'row', gap: space.md, marginTop: space.sm },
-  cancelBtn: { flex: 1, paddingVertical: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, alignItems: 'center' },
-  cancelText: { ...t.body, color: color.ink, fontWeight: '600' },
-  confirmBtn: { flex: 1, paddingVertical: space.md, borderRadius: radius.md, backgroundColor: color.signal, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
-  confirmText: { ...t.body, color: color.onInk, fontWeight: '700' },
 });

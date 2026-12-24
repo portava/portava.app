@@ -267,7 +267,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
                     key={sug.id}
                     suggestion={sug}
                     tripId={tripId}
-                    onSave={() => setToKeep(adviceToKeep(sug))}
+                    onSave={sug.forGapDay ? undefined /* a day without plans, not a place */ : () => setToKeep(adviceToKeep(sug))}
                     onDismiss={() => {
                       void dismissSuggestion(tripId, sug, reads);
                       /* TM-live COMP-F14: the row goes only once the server has recorded the dismissal */
@@ -516,7 +516,7 @@ function EventSuggestionRow({ suggestion, tripId, onDismiss, onSave }: { suggest
   );
 }
 
-function SuggestionRow({ suggestion, tripId, onDismiss, onSave }: { suggestion: any; tripId: string; onDismiss: () => void; onSave: () => void }) {
+function SuggestionRow({ suggestion, tripId, onDismiss, onSave }: { suggestion: any; tripId: string; onDismiss: () => void; onSave?: () => void }) {
   return (
     <View style={s.sugRow}>
       <View style={{ flex: 1 }}>

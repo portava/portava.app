@@ -539,7 +539,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
       {meetupDate && userId && (
         <MeetupCreationSheet
           circleOwnerId={userId}
-          initialTitle={`Meetup — ${meetupDate}`}
+          initialTitle="Meetup" initialDate={meetupDate}
           onDismiss={() => setMeetupDate(null)}
           onCreated={(_, closed) => { if (!closed) setMeetupDate(null); }} // closed: another sheet may be open now
         />

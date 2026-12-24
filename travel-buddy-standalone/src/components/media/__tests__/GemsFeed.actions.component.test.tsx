@@ -66,7 +66,7 @@ const gem = {
   viewerState: { hasLiked: false, hasSaved: false, isFollowingCreator: false, hasFollowRequestPending: false },
 };
 const feed = (items: unknown[]) => ({ items, loading: false, loadingMore: false, error: null, errorKind: null, hasMore: false, manual: false, refresh: jest.fn(), loadMore: jest.fn() });
-const trip = (id: string, startDate: string | null, endDate: string | null, more: object = {}) => ({ id, destinationCity: 'Porto', startDate, endDate, status: 'planning', timezone: 'UTC', ...more });
+const trip = (id: string, startDate: string | null, endDate: string | null, more: object = {}) => ({ id, destinationCity: 'Porto', startDate, endDate, status: 'planning' as const, timezone: 'UTC', ...more });
 const asked = () => mockFeed.mock.calls.at(-1)![0] as { areaMode: string; city: string | null; tripId: string | null };
 const inCity = (city: string) => ({ place: { city }, coords: null, source: 'home', freshness: 'stale' }) as never;
 const show = async (city = 'Lisbon') => { await render(<ResolvedLocationContext.Provider value={inCity(city)}><GemsFeed /></ResolvedLocationContext.Provider>); };
