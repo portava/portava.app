@@ -17,6 +17,8 @@ export const discovery: Translation<typeof en> = {
   illustrative: "Hình minh họa — không phải ảnh thật của địa điểm này.",
   mayNotShowPlace: "Ảnh này có thể không phải là địa điểm thật.",
   representative: "Hình ảnh minh họa — không phải ảnh chụp địa điểm thật.",
+  noReferenceImages: "Chưa tạo ảnh: địa điểm có thật cần có ảnh tham chiếu đã xác minh.",
+  noReferenceImagesAgain: "Chưa tạo lại ảnh: địa điểm có thật cần có ảnh tham chiếu đã xác minh.",
   groupTravelers: "Du khách",
   groupCities: "Thành phố",
   groupGems: "Viên ngọc ẩn",

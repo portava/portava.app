@@ -27,7 +27,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
 import { StampArtwork } from '../StampArtwork.tsx';
 import { resolveArtwork } from '../../lib/stampArtworkResolver.ts';
-import type { PassportStamp } from '../../types/models.ts'; import { tr } from '../../i18n/index.ts';
+import type { PassportStamp } from '../../types/models.ts'; import { codeText, tr } from '../../i18n/index.ts';
 
 interface Props {
   activeArtworkUrl?: string | null;
@@ -70,7 +70,7 @@ export function UniversalStampArtwork({
 
   // Build accessibility label from resolved artwork descriptor.
   const art = resolveArtwork(stamp);
-  const artLabel = stamp.locked ? tr('stamps.stampLocked', { label: stamp.label ?? art.categoryLabel, rarity: art.rarity }) : tr('stamps.stamp4', { label: stamp.label ?? art.categoryLabel, rarity: art.rarity });
+  const artLabel = tr(stamp.locked ? 'stamps.stampLocked' : 'stamps.stamp4', { label: stamp.label ?? art.categoryLabel, rarity: codeText(art.rarity) });
 
   if (hasArtwork) {
     return (

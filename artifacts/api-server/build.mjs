@@ -21,7 +21,7 @@ const runtimeAssets = [
   ["../../tools/media-vision/worker.py", "runtime/media-vision/worker.py"],
   ["../../tools/media-vision/model-manifest.json", "runtime/media-vision/model-manifest.json"],
   ["../../tools/media-visual-index/clip_worker.py", "runtime/media-visual-index/clip_worker.py"],
-  ["scripts/translation-runtime.py", "runtime/translation-runtime.py"],
+  ["scripts/translation-runtime.py", "runtime/translation-runtime.py"], ...["PortavaPreview-Regular.ttf", "PortavaPreview-Bold.ttf", "PortavaPreviewArabic-Regular.ttf", "PortavaPreviewArabic-Bold.ttf", "OFL.txt"].map(name => ["assets/preview-fonts/" + name, "preview-fonts/" + name]),
 ];
 
 const relocateVisionAsset = {
@@ -198,12 +198,12 @@ async function buildAll() {
     ],
     banner: CJS_BANNER,
   });
-  await esbuild({
-    entryPoints: [path.resolve(artifactDir, "src/lib/media/imageVariants/encoderChild.ts")],
+  for (const child of ["src/lib/media/imageVariants/encoderChild.ts", "src/lib/previewPictureChild.ts"]) await esbuild({
+    entryPoints: [path.resolve(artifactDir, child)],
     platform: "node",
     bundle: true,
     format: "esm",
-    outfile: path.join(distDir, "encoderChild.js"),
+    outfile: path.join(distDir, path.basename(child, ".ts") + ".js"),
     logLevel: "info",
     sourcemap: "linked",
     external: EXTERNAL,

@@ -13,7 +13,7 @@
  * the SERVER said, never what was asked.
  */
 import { readDiscoveryJson, sendDiscoveryWrite, type ApiRead, type ApiWrite } from '../shared/discoveryApi.ts';
-import { isConfigured, apiBase, bearerToken } from '../../trips/shared/auth.ts'; import { tr } from '../../../i18n/index.ts';
+import { isConfigured, apiBase, bearerToken } from '../../trips/shared/auth.ts'; import { tr, errorText } from '../../../i18n/index.ts';
 
 export interface Trail {
   id: string;
@@ -210,7 +210,7 @@ export async function proposeTrail(input: {
       }),
     });
   } catch (e: unknown) {
-    return { state: 'unavailable', detail: e instanceof Error ? e.message : tr('gems.networkError') };
+    return { state: 'unavailable', detail: errorText(e, tr('gems.networkError')) };
   }
   const parsed: unknown = await res.json().catch(() => null);
   const body = parsed === null ? null : rec(parsed);

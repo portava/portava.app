@@ -62,7 +62,7 @@ const HOME_TIMEZONE_READERS: Record<string, string> = {
   "artifacts/api-server/src/routes/trips.ts":
     "PATCH /trips/:id, owner-only (canEditTrip), echoes what the owner sent",
   "artifacts/api-server/src/domain/trips/contracts/tripReasonCodes.ts":
-    "a comment naming the column in the availability marker's description",
+    "a comment naming the column in the availability marker's description", "artifacts/api-server/src/i18n/errors/vi/trips.ts": "translates the refusal of a zone name the database does not know", "artifacts/api-server/src/i18n/errors/ar/trips.ts": "as vi/trips.ts",
 };
 
 describe("1. the home zone has one reader", () => {

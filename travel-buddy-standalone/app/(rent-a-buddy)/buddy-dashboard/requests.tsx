@@ -15,11 +15,11 @@ import {
 } from '../../../src/components/primitives';
 import { DatePickerField } from '../../../src/components/DateTimePickerField';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
-import { formatISODay, toISODate, fromISODate } from '../../../src/lib/dateTime/formatters';
+import { formatISODay, toISODate, fromHHmm, fromISODate } from '../../../src/lib/dateTime/formatters';
 import { color, space, radius, type as t, icon, avatar, dot } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyBooking } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, changeNotice, findLate, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote'; import { asTyped, codeText, formatDate, formatSpan, formatStoredClock, formatUsd, parseTypedNumber, tr } from '../../../src/i18n/index.ts';
+import { bookingErrorCopy, changeNotice, findLate, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote'; import { asTyped, codeText, formatDate, formatSpan, formatStoredClock, formatUsd, numberProblem, parseTypedNumber, tr } from '../../../src/i18n/index.ts';
 
 const DECLINE_REASONS = { // what is sent: what the Buddy reads
   'Unavailable on this date': tr('buddyHost.declineUnavailable'),
@@ -108,7 +108,7 @@ function SuggestSheet({
 }) {
   'use no memo'; const [date, setDate] = useState(typed?.proposedDate ?? booking.bookingDate.slice(0, 10));
   const [time, setTime] = useState(typed?.proposedTime ?? booking.startTime ?? '');
-  const [duration, setDuration] = useState(asTyped(typed?.proposedDurationH ?? booking.durationH));
+  const [duration, setDuration] = useState(asTyped(typed?.proposedDurationH ?? booking.durationH, 2));
   const [location, setLocation] = useState(typed?.proposedLocation ?? booking.city);
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
@@ -182,7 +182,7 @@ function SuggestSheet({
               <Text style={modal.fieldLabel}>{tr('buddyHost.startTime')}</Text>
               <DatePickerField
                 mode="time"
-                value={time ? new Date(`1970-01-01T${time.length === 5 ? time : time.slice(0,5)}:00`) : null}
+                value={fromHHmm(time.slice(0, 5))}
                 onChange={(d) => setTime(`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`)}
                 placeholder={tr('buddyHost.selectStartTime')}
               />
@@ -230,11 +230,11 @@ function SuggestSheet({
             variant={canSend() ? 'primary' : 'ghost'}
             full
             onPress={() => {
-              if (!canSend()) return;
+              if (!canSend()) return; const unread = numberProblem([tr('buddyHost.durationHours'), duration, 2]); if (unread) { Alert.alert(tr('common.error'), unread); return; }
               onConfirm({
                 proposedDate: date,
                 proposedTime: time || undefined,
-                proposedDurationH: parseTypedNumber(duration) || undefined,
+                proposedDurationH: parseTypedNumber(duration, 2) || undefined,
                 proposedLocation: location || undefined,
                 message: message || undefined,
               });

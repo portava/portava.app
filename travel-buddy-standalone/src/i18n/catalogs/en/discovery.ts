@@ -227,7 +227,6 @@ export const discovery = {
   account: 'Account',
   privacy: 'Privacy',
   notifications: 'Notifications',
-  language: 'Language',
   translation: 'Translation',
   accessibility: 'Accessibility',
   dataAndStorage: 'Data and Storage',

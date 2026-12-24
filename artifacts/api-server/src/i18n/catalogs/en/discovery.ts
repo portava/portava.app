@@ -17,6 +17,8 @@ export const discovery = {
   illustrative: "Illustrative image — this does not show the actual location.",
   mayNotShowPlace: "This image may not show the actual location.",
   representative: "Representative image — not a photo of the actual location.",
+  noReferenceImages: "Generation skipped: specific real places require verified reference images.",
+  noReferenceImagesAgain: "Regeneration skipped: specific real places require verified reference images.",
   // Search
   groupTravelers: "Travelers",
   groupCities: "Cities",

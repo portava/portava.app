@@ -15,7 +15,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { Zap, ChevronDown, ChevronUp, Clock, AlertTriangle, Calendar, Sparkles, RefreshCw, Ticket, Cloud, CloudRain, Sun, MapPin, Globe } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, dot} from '../theme/tokens.ts';
 import { fetchDailyBrief, refreshDailyBrief, dismissBriefRecommendation, executeBriefAction, briefAccessLost, briefAccessUnreadable } from '../services/intelligence.ts';
-import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useSession } from '../context/SessionContext.tsx'; import { meetupWallDate } from '../lib/meetupTime.ts'; import { planTimeKind, planTimeText } from '../lib/planTime.ts'; import { formatDate as dateText, formatTime as timeText, formatAgo, formatDecimal, tr } from '../i18n/index.ts';
+import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useSession } from '../context/SessionContext.tsx'; import { meetupWallDate } from '../lib/meetupTime.ts'; import { planTimeKind, planTimeText } from '../lib/planTime.ts'; import { appLocale, codeLabel, formatDate as dateText, formatTime as timeText, formatAgo, formatDecimal, formatStoredClock, joinDateTime, tr } from '../i18n/index.ts'; import { clauses, dotted, fromTo } from '../lib/inLine.ts';
 
 interface BriefAction {
   id: string;
@@ -202,7 +202,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
                 {brief.openWindows.map((w: any, i: number) => (
                   <View key={i} style={s.chip}>
                     <Clock size={10} color={color.deep} />
-                    <Text style={s.chipText}>{w.label} · {w.startTime}–{w.endTime}</Text>
+                    <Text style={s.chipText}>{dotted(w.label, fromTo(formatStoredClock(w.startTime), formatStoredClock(w.endTime), '–'))}</Text>
                   </View>
                 ))}
               </ScrollView>
@@ -380,7 +380,7 @@ function CompactBriefCard({ brief, tripId }: { brief: any; tripId: string }) {
       </View>
       {brief.planPreview?.[0] && (
         <Text style={sc.next} numberOfLines={1}>
-          {brief.planPreview[0].startsAt && planTimeKind(brief.planPreview[0]) === 'unsettled' ? tr('compass.inThePlan') : tr('common.next')}: {brief.planPreview[0].title}
+          {tr(brief.planPreview[0].startsAt && planTimeKind(brief.planPreview[0]) === 'unsettled' ? 'compass.inThePlan' : 'compass.next', { title: brief.planPreview[0].title })}
         </Text>
       )}
       {topSuggestion && (
@@ -471,7 +471,7 @@ function PlanRow({ item }: { item: any }) {
         {item.warnings?.length > 0 && (
           <View style={s.planWarnRow}>
             <AlertTriangle size={10} color={color.warn} />
-            <Text style={s.planWarnText}>{item.warnings.join(', ')}</Text>
+            <Text style={s.planWarnText}>{clauses(item.warnings.map(friendlyWarning))}</Text>
           </View>
         )}
       </View>
@@ -480,7 +480,7 @@ function PlanRow({ item }: { item: any }) {
 }
 
 function EventSuggestionRow({ suggestion, tripId, onDismiss }: { suggestion: any; tripId: string; onDismiss: () => void }) {
-  const categoryLabel = suggestion.category === 'nightlife' ? 'Music' : suggestion.category === 'outdoor' ? 'Sports' : 'Event';
+  const categoryLabel = codeLabel(suggestion.category === 'nightlife' ? 'music' : suggestion.category === 'outdoor' ? 'sports' : 'event');
   return (
     <View style={s.eventRow}>
       <View style={s.eventIconCol}>
@@ -494,7 +494,7 @@ function EventSuggestionRow({ suggestion, tripId, onDismiss }: { suggestion: any
           </View>
         </View>
         <Text style={s.eventReason} numberOfLines={2}>{suggestion.reason}</Text>
-        <Text style={s.eventMeta}>{suggestion.estimatedTime} · {suggestion.priceLevel}</Text>
+        <Text style={s.eventMeta}>{dotted(suggestion.estimatedTime, suggestion.priceLevel)}</Text>
       </View>
       <TelegraphFeedbackMenu
         recommendationId={suggestion.id}
@@ -607,7 +607,7 @@ function formatGeneratedAt(ms: number): string {
   const now = new Date();
   const isToday = d.toDateString() === now.toDateString();
   const time = timeText(d);
-  return isToday ? time : `${dateText(d, { month: 'short', day: 'numeric' })} ${time}`;
+  const day = dateText(d, { month: 'short', day: 'numeric' }); return isToday ? time : appLocale() === 'en' ? `${day} ${time}` : joinDateTime(day, time);
 }
 
 function formatDate(iso: string): string {
@@ -732,7 +732,7 @@ async function dismissSuggestion(tripId: string, sug: any, reads: BriefReads): P
   const r = await dismissBriefRecommendation(tripId, sug.id, sug.category);
   if (reads.visit.current !== visit) return;
   if (briefAccessLost(r.status, r.data)) { reads.refuse(NOT_MEMBER); return; }
-  if (!r.ok) { reads.setNote(tr('compass.couldntDismissTryAgain', { title: sug.title ?? tr('compass.that') })); return; }
+  if (!r.ok) { reads.setNote(sug.title ? tr('compass.couldntDismissTryAgain', { title: sug.title }) : tr('compass.couldntDismissThat')); return; }
   reads.setNote(null);
   reads.drop(sug.id, reads.asked.current);
 }

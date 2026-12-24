@@ -113,7 +113,6 @@ export const memories: Translation<typeof en> = {
   sharedMomentsNotAvailableBuild: 'اللحظات المشتركة غير متاحة في هذا الإصدار من التطبيق.',
   actionFailed: 'تعذّر تنفيذ الإجراء',
   useMyMemoriesCompassSuggestions: 'استخدام ذكرياتي في اقتراحات البوصلة',
-  withCompassCanLookPlacesOwnMemories: 'عند تفعيل هذا الإعداد، يمكن للبوصلة الاطلاع على الأماكن الموجودة في ذكرياتك أنت، مثل مدينة زرتها، لاقتراح أسئلة يمكنك طرحها، كالتخطيط لرحلة أخرى إليها. أنت وحدك من يرى هذه الاقتراحات، ولا يحفظ هذا الإعداد أي شيء جديد ولا يشاركه. يمكنك أن ترى أدناه بالضبط ما قد تستخدمه البوصلة، وإيقاف هذا الإعداد يوقف ذلك فورًا.',
   lifeChaptersCouldNotLoadedPleaseTry: 'تعذّر تحميل فصول الحياة. يُرجى إعادة المحاولة.',
   pleaseSignSeeLifeChapters: 'يُرجى تسجيل الدخول لعرض فصول حياتك.',
   thisChangedWhileWereLookingReloadTry: 'تغيّر هذا المحتوى أثناء عرضه. يُرجى إعادة التحميل ثم المحاولة مجددًا.',

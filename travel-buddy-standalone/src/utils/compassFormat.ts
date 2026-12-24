@@ -6,7 +6,7 @@
  * defensive: they accept null/undefined values and fall back to empty strings
  * or generic labels only when no real data is present.
  */
-import { formatDate, formatTime, tr } from '../i18n/index.ts';
+import { codeLabel, codeText, formatDate, formatTime, tr } from '../i18n/index.ts'; import { dotted, fromTo } from '../lib/inLine.ts';
 /**
  * Minimal shape shared by every Compass payload the UI handles.
  * Concrete types (CompassFeedItem, CompassRecommendation, etc.) may have extra
@@ -28,15 +28,15 @@ function itemData(item: CompassItemLike): Record<string, unknown> {
 }
 
 const DEFAULT_TYPE_LABEL: Record<string, string> = {
-  event: 'Event',
-  place: 'Place',
+  event: codeLabel('event'),
+  place: codeLabel('place'),
   hidden_gem: tr('compass.hiddenGem'),
-  traveler: 'Traveler',
-  buddy: 'Buddy',
-  post: 'Post',
-  trip: 'Trip',
+  traveler: codeLabel('traveler'),
+  buddy: codeLabel('buddy'),
+  post: codeLabel('post'),
+  trip: codeLabel('trip'),
   suggestion: tr('compass.compassSuggestion'),
-};
+}; const UPCOMING = codeLabel('upcoming');
 
 /** Resolve a human-readable title from the item and its embedded data. */
 export function resolveCompassTitle(item: CompassItemLike): string {
@@ -47,19 +47,19 @@ export function resolveCompassTitle(item: CompassItemLike): string {
     ?? d.name as string | undefined
     ?? d.displayName as string | undefined
     ?? (item.type && DEFAULT_TYPE_LABEL[item.type])
-    ?? 'Compass Pick';
-  return String(raw).trim() || 'Compass Pick';
+    ?? tr('compass.compassPick');
+  return String(raw).trim() || tr('compass.compassPick');
 }
 
 /** Resolve a real category label from the item or its data. */
 export function resolveCompassCategory(item: CompassItemLike): string {
-  const d = itemData(item);
-  const raw =
-    d.category as string | undefined
-    ?? item.category
-    ?? (item.type && DEFAULT_TYPE_LABEL[item.type])
-    ?? '';
-  return String(raw).trim().replace(/[_-]/g, ' ');
+  const stored = storedCategory(item);
+  if (stored === null) {
+    // Nothing is stored: what kind of thing it is says enough.
+    return (item.type && DEFAULT_TYPE_LABEL[item.type]) || '';
+  }
+  // A category that this version has no word for is shown in its own.
+  return codeText(stored.replace(/-/g, '_'));
 }
 
 function parseIso(value: unknown): Date | null {
@@ -75,13 +75,13 @@ export function formatCompassEventDateRange(startsAt?: string | null, endsAt?: s
   const end = parseIso(endsAt);
   const datePart = formatDate(start, { weekday: 'short', month: 'short', day: 'numeric' });
   const timePart = formatTime(start, { hour: '2-digit', minute: '2-digit' });
-  if (!end || end.getTime() <= start.getTime()) return `${datePart} · ${timePart}`;
+  if (!end || end.getTime() <= start.getTime()) return dotted(datePart, timePart);
   const endDatePart = formatDate(end, { weekday: 'short', month: 'short', day: 'numeric' });
   const endTimePart = formatTime(end, { hour: '2-digit', minute: '2-digit' });
   if (start.toDateString() === end.toDateString()) {
-    return `${datePart} · ${timePart} – ${endTimePart}`;
+    return dotted(datePart, fromTo(timePart, endTimePart));
   }
-  return `${datePart} · ${timePart} – ${endDatePart} · ${endTimePart}`;
+  return fromTo(dotted(datePart, timePart), dotted(endDatePart, endTimePart));
 }
 
 /** Compute a status label for an event based on its start/end times. */
@@ -93,9 +93,9 @@ export function formatCompassEventStatus(startsAt?: string | null, endsAt?: stri
   const startMs = start.getTime();
   const endMs = end.getTime();
   const oneHour = 60 * 60 * 1000;
-  if (now < startMs - oneHour) return 'Upcoming';
+  if (now < startMs - oneHour) return UPCOMING;
   if (now < startMs) return tr('compass.startingSoon');
-  if (now < endMs - oneHour) return 'Ongoing';
+  if (now < endMs - oneHour) return codeLabel('ongoing');
   if (now < endMs) return tr('compass.endsSoon');
   return tr('compass.ended');
 }
@@ -111,16 +111,16 @@ export function formatCompassSubtitle(item: CompassItemLike): string {
     const dateRange = formatCompassEventDateRange(d.startsAt as string | undefined, d.endsAt as string | undefined);
     const status = formatCompassEventStatus(d.startsAt as string | undefined, d.endsAt as string | undefined);
     const parts = [dateRange];
-    if (status && status !== 'Upcoming') parts.push(status);
+    if (status && status !== UPCOMING) parts.push(status);
     if (city) parts.push(city);
-    if (category && category !== 'Event') parts.push(category);
-    return parts.join(' · ');
+    if (![null, 'Event'].includes(storedCategory(item))) parts.push(category); // i18n-ignore: a stored value
+    return dotted(...parts);
   }
 
   const parts = [];
-  if (category && category !== 'Compass Pick') parts.push(category);
+  if (storedCategory(item) !== 'Compass Pick') parts.push(category); // i18n-ignore: a stored value
   if (city) parts.push(city);
-  return parts.join(' · ');
+  return dotted(...parts);
 }
 
 /** Build a compact "why" context line from the reason and item type. */
@@ -159,5 +159,11 @@ export function formatCompassEventChip(startsAt?: string | null, endsAt?: string
   const status = formatCompassEventStatus(startsAt, endsAt);
   const datePart = formatDate(start, { month: 'short', day: 'numeric' });
   const timePart = formatTime(start, { hour: '2-digit', minute: '2-digit' });
-  return status && status !== 'Upcoming' ? `${status} · ${datePart} · ${timePart}` : `${datePart} · ${timePart}`;
+  return dotted(status !== UPCOMING && status, datePart, timePart);
+}
+
+/** The category the way the server names it; null when the item has none. */
+function storedCategory(item: CompassItemLike): string | null {
+  const own = itemData(item).category ?? item.category;
+  return own == null ? null : String(own).trim();
 }

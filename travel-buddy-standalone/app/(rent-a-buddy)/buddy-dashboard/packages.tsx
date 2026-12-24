@@ -15,7 +15,7 @@ import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyPackage, BuddyCategory } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { codeText, formatSpan, formatUsd, tr } from '../../../src/i18n/index.ts'; import { AmountInput } from '../../../src/components/ui/AmountInput';
+import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { codeText, formatSpan, formatUsd, numberNeeded, tr } from '../../../src/i18n/index.ts'; import { AmountInput } from '../../../src/components/ui/AmountInput';
 
 const CATEGORIES: { value: string; label: string }[] = [
   { value: 'arrival', label: tr('buddyHost.arrivalSupport') },
@@ -33,14 +33,14 @@ interface PackageForm {
   description: string;
   category: string;
   durationH: number;
-  priceUsd: number;
+  /** null: what stands in the field is no amount. */ priceUsd: number | null;
   maxGroup: number;
   stops: string[];
   meetupRules: string;
   isActive: boolean;
 }
 
-function emptyForm(): PackageForm {
+type PricedForm = PackageForm & { priceUsd: number }; function emptyForm(): PackageForm {
   return {
     title: '',
     description: '',
@@ -64,7 +64,7 @@ function EditSheet({
   /** What is happening to the last save, or null. */
   busy: string | null;
   onClose: () => void;
-  onSave: (form: PackageForm) => void;
+  onSave: (form: PricedForm) => void;
 }) {
   const [form, setForm] = useState<PackageForm>(pkg);
   const insets = useSafeAreaInsets();
@@ -74,7 +74,7 @@ function EditSheet({
   }
 
   function canSave() {
-    return form.title.trim().length > 0 && form.priceUsd > 0 && form.durationH > 0;
+    return form.title.trim().length > 0 && (form.priceUsd ?? 0) > 0 && form.durationH > 0;
   }
 
   return (
@@ -131,7 +131,7 @@ function EditSheet({
                 placeholder={tr('buddyHost.forExample', { value: 60 })}
                 placeholderTextColor={color.haze}
                 keyboardType="numeric"
-              />
+              />{form.priceUsd === null ? <Text accessibilityLiveRegion="polite" style={sh.problem}>{numberNeeded(tr('buddyHost.priceUsd'), 2)}</Text> : null}
             </View>
           </View>
 
@@ -191,7 +191,7 @@ function EditSheet({
         <View style={[sh.footer, { paddingBottom: insets.bottom + space.md }]}>
           <TravelButton
             label={busy ?? tr('buddyHost.savePackage')}
-            onPress={busy ? undefined : () => onSave(form)}
+            onPress={busy ? undefined : () => { const { priceUsd } = form; if (priceUsd === null) Alert.alert(tr('common.notSaved'), numberNeeded(tr('buddyHost.priceUsd'), 2)); else onSave({ ...form, priceUsd }); }}
             variant={canSave() && !busy ? 'primary' : 'ghost'}
             full
             icon={<Save size={14} color={canSave() ? color.onInk : color.mute} />}
@@ -258,7 +258,7 @@ export default function BuddyPackages() {
 
   useEffect(() => { load(); }, [load]);
 
-  async function handleSave(form: PackageForm) {
+  async function handleSave(form: PricedForm) {
     if (!editing) return;
     if (saveLockRef.current) return;
     saveLockRef.current = true;
@@ -401,7 +401,7 @@ const pc = StyleSheet.create({
   actionBtn: { padding: 4 },
 });
 
-const sh = StyleSheet.create({
+const sh = StyleSheet.create({ problem: { ...t.small, color: color.signal, marginTop: space.xs },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: space.lg, paddingBottom: space.lg,

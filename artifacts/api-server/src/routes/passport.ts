@@ -362,7 +362,7 @@ router.get("/users/:username/passport", async (req, res) => {
   const showRealName = isMe || privacySettings?.show_real_name === true; const profileForViewer = !isMe && (await ownerAvailabilityWithheld(targetId, sc)) ? { ...profile, open_to_meet: false } : profile; // lead ruling P-T1a: an invisible owner's open_to_meet reaches no other viewer; unreadable withholds
   const profilePayload =
     isMe || visibility === "followers_only"
-      ? toFullProfileView(isMe ? profileForViewer : { ...profileForViewer, default_language: null }, { showRealName }) // the language of the owner's app is nobody else's business
+      ? toFullProfileView(profileForViewer, { showRealName })
       : toPublicProfilePreview(profileForViewer, { showRealName });
 
   // Compute trust score + stamps earned count (both fail-open).
@@ -953,7 +953,7 @@ interface OgCardData {
 }
 
 /** Build the 1200x630 passport-cover SVG. Pass null data for the generic branded card. */
-function buildPassportOgSvg(card: OgCardData | null): string {
+function buildPassportOgSvg(card: OgCardData | null, look: PictureLook): string {
   const W = 1200;
   const H = 630;
   const navy = "#152642";
@@ -962,13 +962,13 @@ function buildPassportOgSvg(card: OgCardData | null): string {
   const goldSoft = "#E3C566";
   const cream = "#F5EFE0";
 
-  const name = card?.displayName?.trim() || "Portava Passport";
+  const name = card?.displayName?.trim() || look.say("sharePages.passport"); const serif = look.font("Georgia, serif"); const { at, gap, start } = look; const say = (key: MessageKey) => escapeXml(look.say(key));
   const handle = card?.username ? `@${card.username}` : null;
   const statsLine = card
-    ? `${card.tripCount} ${card.tripCount === 1 ? "trip" : "trips"}  ·  ${card.stampCount} ${card.stampCount === 1 ? "stamp" : "stamps"}`
-    : "A traveler's passport of trips, stamps & postcards";
+    ? `${look.say("sharePages.pictureTrips", { count: card.tripCount })}  ·  ${look.say("sharePages.pictureStamps", { count: card.stampCount })}`
+    : look.say("sharePages.pictureAbout");
 
-  const initials = (card?.displayName || card?.username || "TB")
+  const initials = (card?.displayName || card?.username || look.say("sharePages.pictureMark"))
     .trim()
     .split(/\s+/)
     .map((w) => w[0])
@@ -977,13 +977,13 @@ function buildPassportOgSvg(card: OgCardData | null): string {
     .toUpperCase();
 
   const avatar = card?.avatarDataUri
-    ? `<image href="${card.avatarDataUri}" x="96" y="195" width="240" height="240" clip-path="url(#avatarClip)" preserveAspectRatio="xMidYMid slice"/>`
-    : `<circle cx="216" cy="315" r="120" fill="${navyLight}"/>
-       <text x="216" y="345" text-anchor="middle" font-family="Georgia, serif" font-size="88" font-weight="bold" fill="${goldSoft}">${escapeXml(initials)}</text>`;
+    ? `<image href="${card.avatarDataUri}" x="${at(216) - 120}" y="195" width="240" height="240" clip-path="url(#avatarClip)" preserveAspectRatio="xMidYMid slice"/>`
+    : `<circle cx="${at(216)}" cy="315" r="120" fill="${navyLight}"/>
+       <text x="${at(216)}" y="345" text-anchor="middle" font-family="${serif}" font-size="88" font-weight="bold" fill="${goldSoft}">${escapeXml(initials)}</text>`;
 
   return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <clipPath id="avatarClip"><circle cx="216" cy="315" r="120"/></clipPath>
+    <clipPath id="avatarClip"><circle cx="${at(216)}" cy="315" r="120"/></clipPath>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="${navy}"/>
       <stop offset="1" stop-color="#0E1B31"/>
@@ -993,29 +993,29 @@ function buildPassportOgSvg(card: OgCardData | null): string {
   <rect x="28" y="28" width="${W - 56}" height="${H - 56}" fill="none" stroke="${gold}" stroke-width="3"/>
   <rect x="40" y="40" width="${W - 80}" height="${H - 80}" fill="none" stroke="${gold}" stroke-width="1" opacity="0.55"/>
   <!-- decorative stamp, bottom right -->
-  <g opacity="0.28" transform="translate(1010,470) rotate(-12)">
+  <g opacity="0.28" transform="translate(${at(1010)},470) rotate(-12)">
     <circle r="86" fill="none" stroke="${cream}" stroke-width="4" stroke-dasharray="6 5"/>
     <circle r="66" fill="none" stroke="${cream}" stroke-width="2"/>
-    <text y="12" text-anchor="middle" font-family="Georgia, serif" font-size="40" font-weight="bold" fill="${cream}">TB</text>
+    <text y="12" text-anchor="middle" font-family="${serif}" font-size="40" font-weight="bold" fill="${cream}">${say("sharePages.pictureMark")}</text>
   </g>
   <!-- header -->
-  <text x="96" y="122" font-family="Georgia, serif" font-size="30" letter-spacing="12" fill="${gold}">TRAVEL BUDDY</text>
-  <text x="96" y="162" font-family="Georgia, serif" font-size="22" letter-spacing="8" fill="${cream}" opacity="0.7">·  PASSPORT  ·</text>
+  <text x="${at(96)}" y="122"${start} font-family="${serif}" font-size="30" letter-spacing="12" fill="${gold}">${say("sharePages.pictureBrand")}</text>
+  <text x="${at(96)}" y="162"${start} font-family="${serif}" font-size="22" letter-spacing="${gap(8)}" fill="${cream}" opacity="0.7">·  ${say("sharePages.picturePassport")}  ·</text>
   ${avatar}
-  <circle cx="216" cy="315" r="124" fill="none" stroke="${gold}" stroke-width="4"/>
+  <circle cx="${at(216)}" cy="315" r="124" fill="none" stroke="${gold}" stroke-width="4"/>
   <!-- name block -->
-  <text x="392" y="300" font-family="Georgia, serif" font-size="${name.length > 22 ? 48 : 60}" font-weight="bold" fill="${cream}">${escapeXml(name.slice(0, 34))}</text>
-  ${handle ? `<text x="392" y="356" font-family="Georgia, serif" font-size="32" fill="${goldSoft}">${escapeXml(handle)}</text>` : ""}
-  <text x="392" y="${handle ? 424 : 372}" font-family="Georgia, serif" font-size="30" fill="${cream}" opacity="0.85">${escapeXml(statsLine)}</text>
+  <text x="${at(392)}" y="300"${start} font-family="${serif}" font-size="${name.length > 22 ? 48 : 60}" font-weight="bold" fill="${cream}">${escapeXml(isolate(look.locale, name.slice(0, 34)))}</text>
+  ${handle ? `<text x="${at(392)}" y="356"${start} font-family="${serif}" font-size="32" fill="${goldSoft}">${escapeXml(isolate(look.locale, handle))}</text>` : ""}
+  <text x="${at(392)}" y="${handle ? 424 : 372}"${start} font-family="${serif}" font-size="30" fill="${cream}" opacity="0.85">${escapeXml(statsLine)}</text>
   <!-- footer rule -->
-  <line x1="96" y1="524" x2="760" y2="524" stroke="${gold}" stroke-width="1.5" opacity="0.6"/>
-  <text x="96" y="562" font-family="Georgia, serif" font-size="22" letter-spacing="4" fill="${cream}" opacity="0.55">SCAN THE WORLD, ONE STAMP AT A TIME</text>
+  <line x1="${at(96)}" y1="524" x2="${at(760)}" y2="524" stroke="${gold}" stroke-width="1.5" opacity="0.6"/>
+  <text x="${at(96)}" y="562"${start} font-family="${serif}" font-size="22" letter-spacing="${gap(4)}" fill="${cream}" opacity="0.55">${escapeXml(look.say("sharePages.pictureMotto").toLocaleUpperCase(look.locale))}</text>
 </svg>`;
 }
 
-async function renderOgPng(card: OgCardData | null): Promise<Buffer> {
-  const sharp = (await import("sharp")).default;
-  return sharp(Buffer.from(buildPassportOgSvg(card))).png().toBuffer();
+async function renderOgPng(card: OgCardData | null, lang: unknown): Promise<Buffer> {
+  // In a process of its own when the language is not English.
+  return drawPicture(lang, OG_IMAGE_WIDTH, (look) => buildPassportOgSvg(card, look));
 }
 
 /* ===========================================================================
@@ -1158,7 +1158,7 @@ interface StampOgCardData {
  * instead of the old navy/gold passport styling. Falls back to a neutral
  * palette and a monogram when data is missing.
  */
-function buildStampOgSvg(card: StampOgCardData): string {
+function buildStampOgSvg(card: StampOgCardData, look: PictureLook): string {
   const W = 1200;
   const H = 630;
 
@@ -1170,29 +1170,29 @@ function buildStampOgSvg(card: StampOgCardData): string {
   const paper = p?.paper ?? "#F5EFE0";
   const highlight = p?.highlight ?? accent;
 
-  const label = card.stampLabel.trim().slice(0, 40) || "Travel Stamp";
+  const label = stampName(look.locale, null, card.stampLabel).trim().slice(0, 40) || look.say("sharePages.pictureTravelStamp");
   const owner = card.ownerName?.trim() || (card.ownerUsername ? `@${card.ownerUsername}` : null);
   let dateLine: string | null = null;
   if (card.earnedAt) {
     const d = new Date(card.earnedAt);
     if (!Number.isNaN(d.getTime())) {
-      dateLine = d.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+      dateLine = formatDate(look.locale, d, { year: "numeric", month: "long", day: "numeric" });
     }
   }
-  const subLine = [card.place, dateLine].filter(Boolean).join("  ·  ");
+  const subLine = [card.place && countryForReader(look.locale, card.place), dateLine].filter(Boolean).join("  ·  ");
 
   // The composited stamp already carries its own frame + transparent bg, so we
   // present it WHOLE (contain), never re-clipped. Monogram medallion fallback.
-  const STAMP_X = 74, STAMP_Y = 95, STAMP_S = 440;
+  const STAMP_S = 440, STAMP_X = look.at(74 + STAMP_S / 2) - STAMP_S / 2, STAMP_Y = 95;
   const cx = STAMP_X + STAMP_S / 2, cy = STAMP_Y + STAMP_S / 2;
   const art = card.artworkDataUri
     ? `<image href="${card.artworkDataUri}" x="${STAMP_X}" y="${STAMP_Y}" width="${STAMP_S}" height="${STAMP_S}" preserveAspectRatio="xMidYMid meet"/>`
     : `<circle cx="${cx}" cy="${cy}" r="180" fill="${primary}"/>
        <circle cx="${cx}" cy="${cy}" r="180" fill="none" stroke="${accent}" stroke-width="6"/>
-       <text x="${cx}" y="${cy + 60}" text-anchor="middle" font-family="Poppins, sans-serif" font-size="150" font-weight="bold" fill="${paper}">${escapeXml(label.slice(0, 1).toUpperCase() || "S")}</text>`;
+       <text x="${cx}" y="${cy + 60}" text-anchor="middle" font-family="${look.font("Poppins, sans-serif")}" font-size="150" font-weight="bold" fill="${paper}">${escapeXml(label.slice(0, 1).toUpperCase() || "S")}</text>`;
 
-  const F = "Poppins, sans-serif";
-  const TX = 560; // right-column text x
+  const F = look.font("Poppins, sans-serif"); const { at, gap, start } = look; const say = (key: MessageKey, params?: MessageParams) => escapeXml(look.say(key, params));
+  const TX = at(560); /* right-column text x; the left column in Arabic */ const labelSize = look.locale === SOURCE_LOCALE ? (label.length > 18 ? 52 : 66) : Math.min(66, Math.floor(1000 / label.length)); // our names of stamps are longer in other languages
 
   return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
   <defs>
@@ -1200,7 +1200,7 @@ function buildStampOgSvg(card: StampOgCardData): string {
       <stop offset="0" stop-color="${bgDark}"/>
       <stop offset="1" stop-color="${primary}"/>
     </linearGradient>
-    <radialGradient id="halo" cx="0.28" cy="0.5" r="0.5">
+    <radialGradient id="halo" cx="${at(1) === 1 ? 0.28 : 0.72}" cy="0.5" r="0.5">
       <stop offset="0" stop-color="${highlight}" stop-opacity="0.22"/>
       <stop offset="1" stop-color="${highlight}" stop-opacity="0"/>
     </radialGradient>
@@ -1211,21 +1211,21 @@ function buildStampOgSvg(card: StampOgCardData): string {
   <!-- hero: whole composited stamp -->
   ${art}
   <!-- header -->
-  <text x="${TX}" y="132" font-family="${F}" font-size="26" font-weight="700" letter-spacing="14" fill="${accent}">PORTAVA</text>
-  <text x="${TX}" y="168" font-family="${F}" font-size="19" font-weight="500" letter-spacing="7" fill="${paper}" opacity="0.6">PASSPORT STAMP</text>
+  <text x="${TX}" y="132"${start} font-family="${F}" font-size="26" font-weight="700" letter-spacing="14" fill="${accent}">PORTAVA</text>
+  <text x="${TX}" y="168"${start} font-family="${F}" font-size="19" font-weight="500" letter-spacing="${gap(7)}" fill="${paper}" opacity="0.6">${say("sharePages.pictureStamp")}</text>
   <!-- stamp label -->
-  <text x="${TX}" y="${subLine ? 318 : 336}" font-family="${F}" font-size="${label.length > 18 ? 52 : 66}" font-weight="700" fill="${paper}">${escapeXml(label)}</text>
-  ${subLine ? `<text x="${TX}" y="374" font-family="${F}" font-size="28" font-weight="500" fill="${highlight}">${escapeXml(subLine.slice(0, 60))}</text>` : ""}
-  ${owner ? `<text x="${TX}" y="${subLine ? 438 : 400}" font-family="${F}" font-size="26" font-weight="400" fill="${paper}" opacity="0.85">Earned by ${escapeXml(owner.slice(0, 40))}</text>` : ""}
+  <text x="${TX}" y="${subLine ? 318 : 336}"${start} font-family="${F}" font-size="${labelSize}" font-weight="700" fill="${paper}">${escapeXml(label)}</text>
+  ${subLine ? `<text x="${TX}" y="374"${start} font-family="${F}" font-size="28" font-weight="500" fill="${highlight}">${escapeXml(subLine.slice(0, 60))}</text>` : ""}
+  ${owner ? `<text x="${TX}" y="${subLine ? 438 : 400}"${start} font-family="${F}" font-size="26" font-weight="400" fill="${paper}" opacity="0.85">${say("sharePages.pictureEarnedBy", { name: owner.slice(0, 40) })}</text>` : ""}
   <!-- footer -->
-  <line x1="${TX}" y1="528" x2="${W - 74}" y2="528" stroke="${accent}" stroke-width="1.5" opacity="0.5"/>
-  <text x="${TX}" y="566" font-family="${F}" font-size="20" font-weight="500" letter-spacing="4" fill="${paper}" opacity="0.55">COLLECT THE WORLD, ONE STAMP AT A TIME</text>
+  <line x1="${TX}" y1="528" x2="${at(W - 74)}" y2="528" stroke="${accent}" stroke-width="1.5" opacity="0.5"/>
+  <text x="${TX}" y="566"${start} font-family="${F}" font-size="20" font-weight="500" letter-spacing="${gap(4)}" fill="${paper}" opacity="0.55">${escapeXml(look.say("sharePages.pictureCollect").toLocaleUpperCase(look.locale))}</text>
 </svg>`;
 }
 
-async function renderStampOgPng(card: StampOgCardData): Promise<Buffer> {
-  const sharp = (await import("sharp")).default;
-  return sharp(Buffer.from(buildStampOgSvg(card))).png().toBuffer();
+async function renderStampOgPng(card: StampOgCardData, lang: unknown): Promise<Buffer> {
+  // In a process of its own when the language is not English.
+  return drawPicture(lang, OG_IMAGE_WIDTH, (look) => buildStampOgSvg(card, look));
 }
 
 /* ===========================================================================
@@ -1273,7 +1273,7 @@ router.get("/users/:username/stamps/:stampId/preview", async (req, res) => {
       label: stampName(requestLocale(req), null, stamp.label),
       artworkUrl: stamp.artworkUrl,
       city: stamp.city,
-      country: stamp.country,
+      country: stamp.country && countryForReader(requestLocale(req), stamp.country),
       earnedAt: stamp.earnedAt,
       ownerDisplayName: ownerAllowName ? (profile.display_name ?? profile.name ?? null) : null,
       ownerUsername: profile.username ?? username,
@@ -1289,7 +1289,7 @@ router.get("/users/:username/og-image.png", async (req, res) => {
 
   const sendPng = async (card: OgCardData | null) => {
     try {
-      const png = await renderOgPng(card);
+      const png = await renderOgPng(card, req.query.lang);
       // Personalized renders (name/stats/avatar) must expire fast so a
       // visibility flip to private stops showing the old preview quickly.
       // Generic renders contain no personal data and can be cached longer.
@@ -1356,7 +1356,7 @@ router.get("/users/:username/og-image.png", async (req, res) => {
             earnedAt: stamp.earnedAt,
             artworkDataUri,
             palette: stamp.palette,
-          });
+          }, req.query.lang);
           res
             .status(200)
             // Personalized stamp preview (owner name, stamp label, artwork)
@@ -2109,5 +2109,5 @@ async function signedOutContext(sc: SupabaseClient, ownerId: string, viewerId: s
 import { isRestrictionRowInForce } from "../lib/accountStateGate.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { requestLocale } from "../i18n/index.js";
+import { isolate, requestLocale, SOURCE_LOCALE, type MessageKey, type MessageParams } from "../i18n/index.js"; import { countryForReader } from "../i18n/countries.js"; import { formatDate } from "../i18n/format.js"; import { OG_IMAGE_WIDTH } from "../lib/ogImage.js"; import { drawPicture, type PictureLook } from "../lib/previewPicture.js";
 import { passportForReader, stampName, yearbookForReader } from "../services/passport/passportTexts.js";

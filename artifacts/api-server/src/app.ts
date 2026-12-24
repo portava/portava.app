@@ -190,7 +190,7 @@ app.use("/api/static", express.static(path.join(__dirname, "../static"), {
 // content: the recorder's signature has no parameter a message body could
 // travel in. See src/middlewares/telegraphObservability.ts for why a refusal is
 // deliberately not counted as an availability failure.
-app.use(telegraphObservability()); app.use("/api", varyJsonByLanguage);
+app.use(telegraphObservability()); app.use("/api", varyJsonByLanguage); app.use(["/api/trips", "/api/route-plans"], slotTitlesInReadersLanguage);
 
 // §30A.17 internal support tooling: admin-gated, purpose-scoped, audit-logged
 // delivery and projection diagnostics. Mounted alongside the main router rather
@@ -267,4 +267,4 @@ import { publicRateLimit } from "./lib/publicRateLimit.js";
 import { replitDevOriginAllowed } from "./lib/corsOrigins.js";
 
 // ── Refusals in the app's language — appended at the foot so every cited line keeps its number ──
-import { translateFailureAnswers } from "./i18n/errors/failureAnswers.js";
+import { translateFailureAnswers } from "./i18n/errors/failureAnswers.js"; import { slotTitlesInReadersLanguage } from "./domain/trips/services/planTexts.js";

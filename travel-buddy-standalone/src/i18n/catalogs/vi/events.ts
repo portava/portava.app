@@ -669,7 +669,6 @@ export const events: Translation<typeof en> = {
   viewHostProfile: 'Xem hồ sơ của người tổ chức',
   attended: 'Đã tham dự',
   noShow: 'Vắng mặt',
-  eventPosts: 'bài viết sự kiện',
   tripsPlan: 'Chuyến đi/Kế hoạch',
   tripTimeNote: '(giờ của chuyến đi)',
   phoneTimeNote: '(giờ của điện thoại)',
@@ -692,4 +691,6 @@ export const events: Translation<typeof en> = {
   categorySocial: 'Giao lưu',
   categoryShopping: 'Mua sắm',
   categoryNature: 'Thiên nhiên',
+  maxAttendeesField: 'Số người tham dự tối đa',
+  minimumTrustScoreField: 'Điểm tin cậy tối thiểu',
 };

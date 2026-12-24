@@ -27,10 +27,10 @@ export const MEMORY_CONTEXT_TITLE = tr('memories.useMyMemoriesCompassSuggestions
  * it) and how to revoke (the switch, effective immediately).
  */
 export const MEMORY_CONTEXT_BODY =
-  tr('memories.withCompassCanLookPlacesOwnMemories'
-
-
-);
+  'With this on, Compass can look at the places in your own memories — like a city you visited — ' + // i18n-ignore: consent text under a version the server checks; its translation needs the owner's approval
+  'to suggest things to ask, such as planning another trip there. ' + // i18n-ignore: the same
+  'Only you see these suggestions, and this setting doesn’t save or share anything new. ' + // i18n-ignore: the same
+  'You can see below exactly what Compass may use, and turning this off stops it right away.'; // i18n-ignore: the same
 
 export interface MemoryContextFact {
   city: string;

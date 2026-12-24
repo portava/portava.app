@@ -22,7 +22,7 @@ export type NewStampVisibility = 'public' | 'friends_only' | 'private';
 import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import type { PassportStampNew, StampDefinition } from './passportStamps.ts';
-import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr, errorText } from '../i18n/index.ts';
 
 type ApiResult<T> = { ok: true; data: T } | { ok: false; message: string };
 
@@ -42,7 +42,7 @@ async function freshToken(): Promise<string | null> {
 async function apiGet<T>(path: string): Promise<ApiResult<T>> {
   return withServiceRequest<ApiResult<T>>(async (request) => {
     const token = await request.token(freshToken);
-    if (!token) return { ok: false, message: 'Not authenticated' };
+    if (!token) return { ok: false, message: tr('profile.notAuthenticated') };
     try {
       const res = await request.fetch(`${apiBase()}/api${path}`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -53,10 +53,10 @@ async function apiGet<T>(path: string): Promise<ApiResult<T>> {
       }
       return { ok: true, data: await res.json() };
     } catch (e) {
-      return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
+      return { ok: false, message: errorText(e, tr('common.networkError')) };
     }
 
-  }).catch((e: unknown): ApiResult<T> => { return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') }; });
+  }).catch((e: unknown): ApiResult<T> => { return { ok: false, message: errorText(e, tr('common.networkError')) }; });
 }
 
 function mapDefinition(d: any): StampDefinition | null {
@@ -239,7 +239,7 @@ export async function stampEntity(
     stampDebug('stampEntity() called', { entityType, entityId, hasToken: !!token, apiBase: apiBase() });
     if (!token) {
       stampDebug('stampEntity() — no auth token, aborting');
-      return { ok: false, message: 'Not authenticated' };
+      return { ok: false, message: tr('profile.notAuthenticated') };
     }
     try {
       const res = await request.fetch(`${apiBase()}/api/stamps`, {
@@ -260,10 +260,10 @@ export async function stampEntity(
       return { ok: true, data: { count: data.countUnavailable === true ? null : data.stampCount, isStamped: true } };
     } catch (e) {
       stampDebug('stampEntity() THREW', e);
-      return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
+      return { ok: false, message: errorText(e, tr('common.networkError')) };
     }
 
-  }).catch((e: unknown): ApiResult<EntityStampResult> => { return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') }; });
+  }).catch((e: unknown): ApiResult<EntityStampResult> => { return { ok: false, message: errorText(e, tr('common.networkError')) }; });
 }
 
 /**
@@ -277,7 +277,7 @@ export async function unstampEntity(
 ): Promise<ApiResult<EntityStampResult>> {
   return withServiceRequest<ApiResult<EntityStampResult>>(async (request) => {
     const token = await request.token(freshToken);
-    if (!token) return { ok: false, message: 'Not authenticated' };
+    if (!token) return { ok: false, message: tr('profile.notAuthenticated') };
     try {
       const res = await request.fetch(
         `${apiBase()}/api/stamps/${encodeURIComponent(entityType)}/${encodeURIComponent(entityId)}`,
@@ -296,10 +296,10 @@ export async function unstampEntity(
       }
       return { ok: true, data: { count: data.countUnavailable === true ? null : data.stampCount, isStamped: false } };
     } catch (e) {
-      return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
+      return { ok: false, message: errorText(e, tr('common.networkError')) };
     }
 
-  }).catch((e: unknown): ApiResult<EntityStampResult> => { return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') }; });
+  }).catch((e: unknown): ApiResult<EntityStampResult> => { return { ok: false, message: errorText(e, tr('common.networkError')) }; });
 }
 
 // ── Collections + catalog browse — TM-social PASS-F09 ─────────────────────────
@@ -343,7 +343,7 @@ export type StampBrowseResult<T> =
 async function stampBrowseGet<T>(path: string): Promise<StampBrowseResult<T>> {
   return withServiceRequest<StampBrowseResult<T>>(async (request) => {
     const token = await request.token(freshToken);
-    if (!token) return { ok: false, disabled: false, message: 'Not authenticated' };
+    if (!token) return { ok: false, disabled: false, message: tr('profile.notAuthenticated') };
     try {
       const res = await request.fetch(`${apiBase()}/api${path}`, { headers: { Authorization: `Bearer ${token}` } });
       const body = await res.json().catch(() => ({}));
@@ -356,17 +356,17 @@ async function stampBrowseGet<T>(path: string): Promise<StampBrowseResult<T>> {
       }
       return { ok: true, data: body as T };
     } catch (e) {
-      return { ok: false, disabled: false, message: e instanceof Error ? e.message : tr('common.networkError') };
+      return { ok: false, disabled: false, message: errorText(e, tr('common.networkError')) };
     }
 
-  }).catch((e: unknown): StampBrowseResult<T> => { return { ok: false, disabled: false, message: e instanceof Error ? e.message : tr('common.networkError') }; });
+  }).catch((e: unknown): StampBrowseResult<T> => { return { ok: false, disabled: false, message: errorText(e, tr('common.networkError')) }; });
 }
 
 /** GET /stamps/me/collections — each active collection with my earned/total. */
 export async function getMyStampCollections(): Promise<StampBrowseResult<StampCollectionProgress[]>> {
   const res = await stampBrowseGet<{ collections?: any[] }>('/stamps/me/collections');
   if (!res.ok) return res;
-  if (!Array.isArray(res.data?.collections)) return { ok: false, disabled: false, message: 'Unexpected response' };
+  if (!Array.isArray(res.data?.collections)) return { ok: false, disabled: false, message: 'Unexpected response' }; // i18n-ignore: the screen has a text of its own
   return {
     ok: true,
     data: res.data.collections.map((c) => ({
@@ -386,7 +386,7 @@ export async function getMyStampCollections(): Promise<StampBrowseResult<StampCo
 export async function getStampCatalog(): Promise<StampBrowseResult<StampCatalogEntry[]>> {
   const res = await stampBrowseGet<{ definitions?: any[] }>('/stamps/definitions');
   if (!res.ok) return res;
-  if (!Array.isArray(res.data?.definitions)) return { ok: false, disabled: false, message: 'Unexpected response' };
+  if (!Array.isArray(res.data?.definitions)) return { ok: false, disabled: false, message: 'Unexpected response' }; // i18n-ignore: the screen has a text of its own
   return {
     ok: true,
     data: res.data.definitions.map((d) => ({

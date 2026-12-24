@@ -53,7 +53,7 @@ import {
   unarchiveHighlight,
   type Highlight,
   type HighlightErrorKind,
-} from '../../src/services/highlights'; import { tr } from '../../src/i18n/index.ts';
+} from '../../src/services/highlights'; import { placeWithCountry, tr } from '../../src/i18n/index.ts';
 
 /**
  * What the owner is told, per refusal reason. `degraded_unavailable` is the
@@ -156,7 +156,7 @@ export default function ArchivedHighlightsScreen() {
                 <View style={s.body}>
                   <Text style={s.rowTitle} numberOfLines={1}>{h.caption ?? tr('stories.highlight')}</Text>
                   <Text style={s.rowNote} numberOfLines={1}>
-                    {[h.locationName, h.locationCity, h.locationCountry].filter(Boolean).join(', ') || tr('stories.noLocation')}
+                    {placeWithCountry([h.locationName, h.locationCity].filter(Boolean).join(', '), h.locationCountry) || tr('stories.noLocation')}
                   </Text>
                 </View>
                 {busyId === h.id ? (

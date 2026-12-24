@@ -29,7 +29,7 @@ import { hydrateCompassItems } from "../compass/CompassItemHydrator.js";
 import { buildSection } from "../compass/CompassFeedBuilder.js";
 import { getWhosAround } from "../compass/CompassSocialEngine.js";
 import { getWeatherContext } from "../lib/weatherCache.js";
-import type { CompassProfile } from "../compass/types.js"; import { requestLocale, tr, type ServerLocale } from "../i18n/index.js"; import { storedText } from "../i18n/stored.js"; import { placeWord } from "../lib/placeWords.js";
+import type { CompassProfile } from "../compass/types.js"; import { requestLocale, tr, type ServerLocale } from "../i18n/index.js"; import { storedText } from "../i18n/stored.js"; import { placeWord, placeWordInside } from "../lib/placeWords.js";
 import {
   localHourFor,
   parseTzOffsetParam,
@@ -551,12 +551,14 @@ function homeForReader(locale: ServerLocale, payload: unknown): unknown {
   if (locale === "en") return payload;
   const home = payload as CompassHomeProjection;
   const word = (text: string) => storedText(locale, "compass", text, (name, value) =>
-    name === "weather" ? storedText(locale, "weather", value) : name === "category" ? placeWord(locale, value) : value);
+    name === "weather" ? storedText(locale, "weather", value) : name === "category" ? placeWordInside(locale, value) : value);
+  const kind = <T extends { category: string | null }>(of: T): T => ({ ...of, category: of.category && placeWord(locale, of.category) });
   return {
     ...home,
     circleActivity: home.circleActivity && {
       people: home.circleActivity.people.map((person) => (person.label === NAMELESS ? { ...person, label: tr(locale, "compass.aTraveler") } : person)),
     },
+    bestNextMove: home.bestNextMove && kind(home.bestNextMove), startingSoon: home.startingSoon && home.startingSoon.map(kind),
     tonightVibe: home.tonightVibe && { ...home.tonightVibe, headline: word(home.tonightVibe.headline) },
     weatherWindow: home.weatherWindow && {
       ...home.weatherWindow, summary: storedText(locale, "weather", home.weatherWindow.summary), headline: word(home.weatherWindow.headline),

@@ -422,7 +422,7 @@ describe("photos and videos", () => {
     const time = await inEveryLanguage(app.ask(`/media/timeline?placeId=${id(1)}`), NAMES);
     const bands = (answer: Answer) => Object.values<Row>(answer.bands).map((band) => [band.label, ...band.items.filter((item: Row) => item.itemKind !== "media").map((item: Row) => item.label)]);
     assert.deepEqual(bands(time.en), [["Earlier"], ["Now", "crowd.level"], ["Typically", "Typical pattern · crowd.level"], ["Likely next", "Portava prediction · queue.wait"]]);
-    assert.deepEqual(bands(time.vi), [["Trước đó"], ["Hiện tại", "mức độ đông"], ["Thường thấy", "Thông lệ thường thấy · mức độ đông"], ["Có thể tiếp theo", "Dự đoán của Portava · thời gian xếp hàng"]]);
+    assert.deepEqual(bands(time.vi), [["Trước đó"], ["Hiện tại", "mức độ đông"], ["Thường thấy", "Tình hình thường thấy · mức độ đông"], ["Có thể tiếp theo", "Dự đoán của Portava · thời gian xếp hàng"]]);
   });
 
   it("finds perspectives by the reader's words, for a category and for a city", async () => {

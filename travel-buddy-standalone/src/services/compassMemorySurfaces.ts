@@ -15,7 +15,7 @@
  * as "couldn't load", never as "nothing remembered".
  */
 import { detailSession, type MemoryDetailAccess } from './memoryOwnerRequest.ts';
-import { fetchOwnedApi } from './ownedApiRequest.ts'; import { tr } from '../i18n/index.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts'; import { codeLabel, tr } from '../i18n/index.ts';
 
 export type MemorySurfaceError = 'not_configured' | 'unauthenticated' | 'network' | 'server' | 'invalid';
 
@@ -299,5 +299,5 @@ export const SOURCE_LABELS: Record<string, string> = {
   saved_content: tr('compass.savedCreated'),
   saved_compass_memory: tr('compass.savedCompassMemories'),
   shared_moment: tr('compass.sharedMoments'),
-  availability: 'Availability',
+  availability: codeLabel('availability'),
 };

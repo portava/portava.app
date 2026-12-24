@@ -62,6 +62,7 @@ const WORDS = {
 describe.each(['en', 'vi', 'ar'] as const)('the Circle in %s', (locale) => {
   const app = inLanguage(locale, () => ({
     Circle: (require('../circle') as typeof import('../circle')).default,
+    Alert: (require('react-native') as typeof import('react-native')).Alert,
     ...require('../../src/services/__tests__/observedOwnerSessionFixture.ts') as typeof import('../../src/services/__tests__/observedOwnerSessionFixture.ts'),
     ...require('../../src/services/discoveryViewerScope.ts') as typeof import('../../src/services/discoveryViewerScope.ts'),
     ...require('../../src/components/circle/needHelpCopy.ts') as typeof import('../../src/components/circle/needHelpCopy.ts'),
@@ -105,6 +106,22 @@ describe.each(['en', 'vi', 'ar'] as const)('the Circle in %s', (locale) => {
     noEnglish();
     await fireEvent.press(screen.getByText(words.save));
     await waitFor(() => expect(sent.mock.calls).toEqual([['PUT', '/api/circle-age-settings', { ageLimitEnabled: true, minAge: 18, maxAge: null }]]));
+  });
+
+  it('reads "18+" as 18, and does not save an age that is no number as no limit', async () => {
+    const { Circle, render, screen, fireEvent, waitFor, Alert } = app();
+    const told = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<Circle />);
+    await fireEvent.press(await screen.findByText(words.limit));
+    await fireEvent.press((await screen.findByText(words.enable)).parent!.children[1] as never);
+    await fireEvent.changeText(screen.getByPlaceholderText(words.min), '18+');
+    await fireEvent.changeText(screen.getByPlaceholderText(words.max), '35y');
+    await fireEvent.press(screen.getByText(words.save));
+    expect(sent).not.toHaveBeenCalled();
+    expect(told.mock.calls[0]![1]).toMatch({ en: /^Max age: enter a number such as 20\.$/, vi: /^Tuổi tối đa: hãy nhập một số, ví dụ 20\.$/, ar: /الحد الأقصى للعمر.*: يُرجى إدخال رقم، مثل .*20/ }[locale]);
+    await fireEvent.changeText(screen.getByPlaceholderText(words.max), '35');
+    await fireEvent.press(screen.getByText(words.save));
+    await waitFor(() => expect(sent.mock.calls).toEqual([['PUT', '/api/circle-age-settings', { ageLimitEnabled: true, minAge: 18, maxAge: 35 }]]));
   });
 
   it('gives a new meetup a title in the words of its maker, without the marks that hold values in Arabic', async () => {

@@ -236,7 +236,7 @@ export function Schedule({
     }
   }
   function submit() {
-    const capacity = Number(plainNumber(form.capacity));
+    const capacity = Number(plainNumber(form.capacity, 0));
     const times = Object.fromEntries(
       Object.keys(dateLabels).map((k) => {
         const text = form[k as keyof typeof dateLabels].trim();
@@ -246,8 +246,8 @@ export function Schedule({
         return [k, Number.isFinite(time) ? new Date(time).toISOString() : ""];
       }),
     ) as Record<keyof typeof dateLabels, string>;
-    const holdSeconds = Number(plainNumber(form.holdSeconds)),
-      reconfirmSeconds = Number(plainNumber(form.reconfirmSeconds));
+    const holdSeconds = Number(plainNumber(form.holdSeconds, 0)),
+      reconfirmSeconds = Number(plainNumber(form.reconfirmSeconds, 0));
     if (
       !form.meeting.trim() ||
       [capacity, holdSeconds, reconfirmSeconds].some(
@@ -496,7 +496,7 @@ export function Outing({
   busy: boolean;
 }) {
   "use no memo"; const [size, setSize] = useState("1");
-  const qty = Number(plainNumber(size)),
+  const qty = Number(plainNumber(size, 0)),
     valid = Number.isSafeInteger(qty) && qty > 0 && qty <= row.capacity,
     mine = row.mine;
   const current =

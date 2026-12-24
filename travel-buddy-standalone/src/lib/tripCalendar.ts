@@ -1,7 +1,7 @@
 /** A trip ends after its entire last calendar date in its destination timezone.
  * Old trips without a usable zone follow the server's UTC fallback. */
 const formats = new Map<string, Intl.DateTimeFormat>();
-function calendarDay(timezone: string | null | undefined, now: number): string {
+export function calendarDay(timezone: string | null | undefined, now: number): string {
   const zone = timezone || 'UTC';
   let format = formats.get(zone);
   if (!format) {

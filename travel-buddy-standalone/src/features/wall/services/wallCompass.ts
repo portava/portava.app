@@ -19,7 +19,7 @@
 
 import { router } from 'expo-router';
 import { trackHandoff } from './wallAnalytics.ts';
-import type { WallProjection } from '../types/wallProjection.ts'; import { tr } from '../../../i18n/index.ts';
+import type { WallProjection } from '../types/wallProjection.ts'; import { tr, withoutMarks } from '../../../i18n/index.ts';
 
 /** The canonical Compass ask surface — the AI chat tab's prompt bar. */
 export const COMPASS_ROUTE = '/(tabs)/ai';
@@ -28,13 +28,13 @@ export const COMPASS_ROUTE = '/(tabs)/ai';
 function objectNoun(projection: WallProjection): string {
   switch (projection.objectType) {
     case 'postcard':
-      return 'postcard';
+      return tr('compass.wallPostcard');
     case 'video':
-      return 'video';
+      return tr('compass.wallVideo');
     case 'shared_moment':
-      return 'shared moment';
+      return tr('compass.wallSharedMoment');
     default:
-      return 'post';
+      return tr('compass.wallPost');
   }
 }
 
@@ -48,13 +48,13 @@ export function buildWallCompassPrompt(projection: WallProjection): string {
   const place = projection.place;
   if (place?.name) {
     const where = place.city ? tr('compass.in', { name: place.name, city: place.city }) : place.name;
-    return tr('compass.iSawAboutMyWallWhatCan', { noun, where });
+    return withoutMarks(tr('compass.iSawAboutMyWallWhatCan', { noun, where }));
   }
   const who = projection.actor?.displayName;
   if (who) {
-    return tr('compass.iSawFromMyWallCanHelp', { noun, who });
+    return withoutMarks(tr('compass.iSawFromMyWallCanHelp', { noun, who }));
   }
-  return tr('compass.iSawMyWallCanHelpMe', { noun });
+  return withoutMarks(tr('compass.iSawMyWallCanHelpMe', { noun }));
 }
 
 /**

@@ -1,4 +1,6 @@
 import type { SecureStoreAdapter } from './secureStore.ts'; import { tr } from '../i18n/index.ts';
+import { onOwnRestart } from '../i18n/ownRestart.ts';
+import { dropLoginHandOver, handLoginOver, takeLoginOver } from './loginHandOver.ts';
 
 // Only the credential exchange may choose how to store a new login. Keep the
 // provider UI, profile work, signup and recovery outside this short scope.
@@ -16,6 +18,8 @@ export async function duringLogin<T>(remember: boolean, exchange: () => Promise<
 
 // Keep the existing auth client, project key and refresh logic. Only the SDK's
 // session value can be held in memory. Its PKCE helper keys are independent.
+// Closing the app ends such a login. A restart that the app makes itself is not
+// a closing, so the login goes along then (loginHandOver.ts).
 export function sessionStorageFor(durable: typeof SecureStoreAdapter): typeof SecureStoreAdapter {
   const temporary = new Map<string, string>();
   let tail = Promise.resolve();
@@ -24,6 +28,22 @@ export function sessionStorageFor(durable: typeof SecureStoreAdapter): typeof Se
     tail = result.then(() => undefined, () => undefined);
     return result;
   }
+  // The restart that is on its way. Until it comes, what was handed over follows the login.
+  let restart: string | null = null;
+  // First in the line, so that nobody asks for the login before it is back.
+  void ordered(async () => { for (const [key, value] of await takeLoginOver()) temporary.set(key, value); });
+  onOwnRestart({
+    handOver: (id) => ordered(async () => {
+      if (temporary.size === 0) return true;
+      restart = id;
+      return handLoginOver(id, [...temporary]);
+    }),
+    takeBack: () => ordered(async () => {
+      const waiting = restart !== null;
+      restart = null;
+      if (waiting) await dropLoginHandOver();
+    }),
+  });
   return {
     getItem(key) {
       return ordered(async () => temporary.get(key) ?? durable.getItem(key));
@@ -42,6 +62,7 @@ export function sessionStorageFor(durable: typeof SecureStoreAdapter): typeof Se
             }
           }
           temporary.set(key, value);
+          if (restart) await handLoginOver(restart, [...temporary]);
           return;
         }
         await durable.setItem(key, value);
@@ -50,6 +71,7 @@ export function sessionStorageFor(durable: typeof SecureStoreAdapter): typeof Se
     removeItem(key) {
       return ordered(async () => {
         temporary.delete(key);
+        if (restart) await dropLoginHandOver().catch(() => {});
         await durable.removeItem(key);
       });
     },

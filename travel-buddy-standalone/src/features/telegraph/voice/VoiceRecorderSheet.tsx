@@ -52,7 +52,7 @@ import { tellSentAnyway } from '../kinds/otherShares.ts';
 import { showAlert } from '../../../lib/showAlert.ts';
 import { newClientEventId } from '../../../services/clientEventId.ts';
 import { currentAccountKey, onObservedLoginChange } from '../../../services/observedOwnerSnapshot.ts';
-import { applyPlaybackAudioMode } from '../../../services/audio/playbackAudioMode.ts';
+import { applyPlaybackAudioMode } from '../../../services/audio/playbackAudioMode.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** The slice of `expo-av`'s `Audio.Recording` this sheet uses. */
 export interface VoiceRecorderHandle {
@@ -126,16 +126,16 @@ const deleteUnlessHeld = (uri: string | null) => { if (uri) holdRecording(uri)()
 /** The press on Cancel stopped it, and has said so. */
 const stoppedIn = (turn: Turn) => turn.cancelled && !turn.left;
 
-const MAY_BE_THERE = 'We could not confirm it. Your voice message may be in the chat or still arrive.';
+const MAY_BE_THERE = tr('telegraph.weCouldNotConfirmVoiceMessageMay');
 /** In the sheet, which lies over the newest messages. */
-const LOST_HERE = `${MAY_BE_THERE} Close this and look in the chat before sending again. The recording is kept for this chat until you send it, discard it, sign out or close the app.`;
-const WAY_BACK = 'The recording is kept: open Voice in that chat to send it again or discard it. It is lost when you sign out or the app closes.';
+const LOST_HERE = tr('telegraph.closeLookChatBeforeSendingAgainRecording', { mayBeThere: MAY_BE_THERE });
+const WAY_BACK = tr('telegraph.theRecordingKeptOpenVoiceChatSend');
 /** The sheet was closed before that was known. */
-const LOST_AWAY = `${MAY_BE_THERE} Look in the chat before sending again. ${WAY_BACK}`;
-const KEPT = 'We could not confirm this voice message. If it is in the chat, discard this recording. If it is not, you can send it again.';
-const NOT_SENT = 'This voice message was not sent. You can send it again or discard it.';
-const HAS_LEFT = 'It has already left your phone. When we know whether it arrived, you can take it back.';
-const LEFT_APP = 'The recording ended when the app went to the background. What you said before that is here.';
+const LOST_AWAY = tr('telegraph.lookChatBeforeSendingAgain', { mayBeThere: MAY_BE_THERE, wayBack: WAY_BACK });
+const KEPT = tr('telegraph.weCouldNotConfirmVoiceMessageIf');
+const NOT_SENT = tr('telegraph.thisVoiceMessageNotSentCanSend');
+const HAS_LEFT = tr('telegraph.itHasAlreadyLeftPhoneWhenWe');
+const LEFT_APP = tr('telegraph.theRecordingEndedWhenAppWentBackground');
 /** Nobody touches the screen while speaking. A phone that locks itself sends the app to the background, and that ends the recording. */
 const SCREEN_ON = 'telegraph-voice-recording';
 /** A double tap on Cancel: its second tap falls on Discard, which has taken that place. */
@@ -258,7 +258,7 @@ export function VoiceRecorderSheet({
       const uri = rec.getURI();
       finalWaveRef.current = downsampleWaveform(peaksRef.current, WAVEFORM_MAX_PEAKS);
       if (!uri) {
-        setError('The recording could not be saved.');
+        setError(tr('telegraph.theRecordingCouldNotSaved'));
         setPhase('idle');
         return;
       }
@@ -267,7 +267,7 @@ export function VoiceRecorderSheet({
       if (words) setError(words);
     } catch {
       if (closedRef.current !== at) return;
-      setError('The recording could not be saved.');
+      setError(tr('telegraph.theRecordingCouldNotSaved'));
       setPhase('idle');
     } finally {
       if (closedRef.current === at) stoppingRef.current = false;
@@ -305,8 +305,8 @@ export function VoiceRecorderSheet({
     if (!started.ok) {
       setError(
         started.reason === 'permission'
-          ? 'Portava needs microphone access to record a voice message. You can turn it on in your device settings.'
-          : 'The microphone could not be started.',
+          ? tr('telegraph.portavaNeedsMicrophoneAccessRecordVoice')
+          : tr('telegraph.theMicrophoneCouldNotStarted'),
       );
       setPhase('idle');
       return;
@@ -314,7 +314,7 @@ export function VoiceRecorderSheet({
     const rec = started.recorder;
     if (inApp && AppState.currentState === 'background') {
       throwAway(rec);
-      setError('You left the app before the microphone was ready, so nothing was recorded.');
+      setError(tr('telegraph.youLeftAppBeforeMicrophoneReadySo'));
       return;
     }
     recorderRef.current = rec;
@@ -336,7 +336,7 @@ export function VoiceRecorderSheet({
     const seconds = Math.round(finalSecondsRef.current), waveform = finalWaveRef.current; // of this recording: the sheet can be closed, and another one made, during the upload
     if (!isSendableRecording(seconds)) {
       // A mis-tap on the mic button. Discard it rather than collecting a 400.
-      setError('That recording was too short to send.');
+      setError(tr('telegraph.thatRecordingTooShortSend'));
       setPhase('idle');
       setLocalUri(null);
       return;
@@ -363,7 +363,7 @@ export function VoiceRecorderSheet({
       if (open()) { tell(title, message); return; }
       if (currentAccountKey() !== account) return;
       keepRecording(threadId, attempt);
-      tell(title, `${message.replace(/[^.!?]$/, '$&.')} ${attempt.refused ? 'The recording is kept: open Voice in that chat to discard it.' : WAY_BACK}`);
+      tell(title, `${message.replace(/[^.!?]$/, '$&.')} ${attempt.refused ? tr('telegraph.theRecordingKeptOpenVoiceChatDiscard') : WAY_BACK}`);
     };
     try {
       const kept = await keptBack(threadId, encrypted);
@@ -379,7 +379,7 @@ export function VoiceRecorderSheet({
         const uploaded = await upload(localUri, 'audio/mp4', turn.upload.signal);
         if (stopped()) return;
         if (currentAccountKey() !== account) { if (open()) setPhase('review'); return; }
-        if (!uploaded.ok) { notSent('Voice message not sent', uploaded.message ?? 'The recording could not be uploaded.'); return; }
+        if (!uploaded.ok) { notSent(tr('telegraph.voiceMessageNotSent'), uploaded.message ?? tr('telegraph.theRecordingCouldNotUploaded')); return; }
         attempt.payload = {
           url: uploaded.data.url,
           durationSeconds: seconds,
@@ -401,14 +401,14 @@ export function VoiceRecorderSheet({
           onUnconfirmed?.();
           return;
         }
-        notSent('Voice message not sent', sent.message ?? 'The voice message could not be sent.');
+        notSent(tr('telegraph.voiceMessageNotSent'), sent.message ?? tr('telegraph.theVoiceMessageCouldNotSent'));
         // Nothing of it is on the server: the next try is a new one. One that is kept stays the same, so that it is forgotten when it is sent or discarded.
         if (open() && keptRecording(threadId) !== attempt) attemptRef.current = null;
         return;
       }
       forgetRecording(threadId, attempt);
       if (sent.data.deleted) {
-        tell('Voice message not sent', `This voice message was sent here before and then removed from the chat, so nothing was sent now.${open() ? ' To send it as a new message, press Send again.' : ''}`);
+        tell(tr('telegraph.voiceMessageNotSent'), open() ? tr('telegraph.thisVoiceMessageSentHereBeforeThen') : tr('telegraph.thisVoiceMessageSentHereBeforeThen2'));
         if (open()) attemptRef.current = null;
         onUnconfirmed?.();
         return;
@@ -431,7 +431,7 @@ export function VoiceRecorderSheet({
     if (turn.left) { setError(HAS_LEFT); return; }
     turn.upload.abort();
     cancelledAtRef.current = Date.now();
-    setError(attemptRef.current?.unconfirmed ? KEPT : 'Cancelled. Nothing was sent.');
+    setError(attemptRef.current?.unconfirmed ? KEPT : tr('telegraph.cancelledNothingWasSent'));
     setPhase('review');
   };
 
@@ -444,14 +444,14 @@ export function VoiceRecorderSheet({
   if (!visible) return null;
 
   // Closing does not stop a message that is on its way; Cancel does, as long as it can be stopped.
-  const closeLabel = phase === 'sending' ? 'Close, keep sending' : 'Close';
+  const closeLabel = phase === 'sending' ? tr('telegraph.closeKeepSending') : tr('common.close');
   const remaining = Math.max(0, VOICE_MAX_DURATION_SECONDS - Math.floor(elapsed));
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.sheet} testID="telegraph-voice-recorder">
-          <Text style={styles.title}>Voice message</Text>
+          <Text style={styles.title}>{tr('telegraph.voiceMessage')}</Text>
 
           {/*
             §11.3 — the state is a WORD, never a colour alone. And a LIVE
@@ -466,12 +466,12 @@ export function VoiceRecorderSheet({
             testID="telegraph-voice-recorder-phase"
           >
             {phase === 'idle'
-              ? 'Ready'
+              ? tr('telegraph.ready')
               : phase === 'recording'
-                ? `Recording · ${formatDuration(elapsed)} · ${formatDuration(remaining)} left`
+                ? tr('telegraph.recordingLeft', { duration: formatDuration(elapsed), duration2: formatDuration(remaining) })
                 : phase === 'review'
-                  ? `Ready to send · ${formatDuration(Math.round(finalSecondsRef.current))}`
-                  : 'Sending…'}
+                  ? tr('telegraph.readyToSend', { duration: formatDuration(Math.round(finalSecondsRef.current)) })
+                  : tr('common.sending')}
           </Text>
 
           {error ? (
@@ -495,11 +495,11 @@ export function VoiceRecorderSheet({
                 onPress={() => void startRecording()}
                 style={styles.primary}
                 accessibilityRole="button"
-                accessibilityLabel="Start recording"
+                accessibilityLabel={tr('telegraph.startRecording')}
                 testID="telegraph-voice-record"
               >
                 <Mic size={18} color={palette.operationalOn} />
-                <Text style={styles.primaryText}>Record</Text>
+                <Text style={styles.primaryText}>{tr('telegraph.record')}</Text>
               </Pressable>
             ) : null}
 
@@ -508,11 +508,11 @@ export function VoiceRecorderSheet({
                 onPress={() => void finishRecording()}
                 style={styles.primary}
                 accessibilityRole="button"
-                accessibilityLabel="Stop recording"
+                accessibilityLabel={tr('telegraph.stopRecording')}
                 testID="telegraph-voice-stop"
               >
                 <Square size={16} color={palette.operationalOn} />
-                <Text style={styles.primaryText}>Stop</Text>
+                <Text style={styles.primaryText}>{tr('telegraph.stop')}</Text>
               </Pressable>
             ) : null}
 
@@ -522,21 +522,21 @@ export function VoiceRecorderSheet({
                   onPress={discard}
                   style={styles.secondary}
                   accessibilityRole="button"
-                  accessibilityLabel="Discard recording"
+                  accessibilityLabel={tr('telegraph.discardRecording')}
                   testID="telegraph-voice-discard"
                 >
                   <Trash2 size={16} color={palette.mute} />
-                  <Text style={styles.secondaryText}>Discard</Text>
+                  <Text style={styles.secondaryText}>{tr('common.discard')}</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => void onSend()}
                   style={styles.primary}
                   accessibilityRole="button"
-                  accessibilityLabel="Send voice message"
+                  accessibilityLabel={tr('telegraph.sendVoiceMessage')}
                   testID="telegraph-voice-send"
                 >
                   <Send size={16} color={palette.operationalOn} />
-                  <Text style={styles.primaryText}>Send</Text>
+                  <Text style={styles.primaryText}>{tr('common.send')}</Text>
                 </Pressable>
               </>
             ) : null}
@@ -557,10 +557,10 @@ export function VoiceRecorderSheet({
                   onPress={cancelSending}
                   style={styles.secondary}
                   accessibilityRole="button"
-                  accessibilityLabel="Cancel sending"
+                  accessibilityLabel={tr('telegraph.cancelSending')}
                   testID="telegraph-voice-cancel"
                 >
-                  <Text style={styles.secondaryText}>Cancel</Text>
+                  <Text style={styles.secondaryText}>{tr('common.cancel')}</Text>
                 </Pressable>
               </>
             ) : null}

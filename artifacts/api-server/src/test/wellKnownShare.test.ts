@@ -969,13 +969,13 @@ describe("J: the pages speak the language the visitor's browser or chat app asks
     const vietnamese = Object.fromEntries(await Promise.all(SEGMENTS.map(async (segment) => [segment, shown((await getIn("vi-VN,vi;q=0.9,en;q=0.8", `/${segment}/${EID}`)).text)])));
     assert.deepEqual(vietnamese, {
       posts: ["Bài viết · Portava", "Một bài viết trên Portava.", "PORTAVA · BÀI VIẾT"],
-      trips: ["Chuyến đi · Portava", "Chuyến đi đến Da Nang, VN trên Portava.", "PORTAVA · CHUYẾN ĐI"],
+      trips: ["Chuyến đi · Portava", "Chuyến đi đến Da Nang, Việt Nam trên Portava.", "PORTAVA · CHUYẾN ĐI"],
       plan: ["Kế hoạch chuyến đi · Portava", "Kế hoạch của một chuyến đi trên Portava.", "PORTAVA · KẾ HOẠCH"],
-      event: ["Sự kiện · Portava", "Một sự kiện ở Da Nang, VN trên Portava.", "PORTAVA · SỰ KIỆN"],
-      place: ["Địa điểm · Portava", "Da Nang, VN — trên Portava.", "PORTAVA · ĐỊA ĐIỂM"],
-      memory: ["Kỷ niệm · Portava", "Một kỷ niệm từ Da Nang, VN.", "PORTAVA · KỶ NIỆM"],
+      event: ["Sự kiện · Portava", "Một sự kiện ở Da Nang, Việt Nam trên Portava.", "PORTAVA · SỰ KIỆN"],
+      place: ["Địa điểm · Portava", "Da Nang, Việt Nam — trên Portava.", "PORTAVA · ĐỊA ĐIỂM"],
+      memory: ["Kỷ niệm · Portava", "Một kỷ niệm từ Da Nang, Việt Nam.", "PORTAVA · KỶ NIỆM"],
       stamp: ["Con dấu · Hộ chiếu Portava", "Một con dấu hộ chiếu nhận được trên Portava.", "PORTAVA · CON DẤU"],
-      gems: ["Viên ngọc ẩn · Portava", "Một viên ngọc ẩn ở Da Nang, VN, trên Portava.", "PORTAVA · VIÊN NGỌC ẨN"],
+      gems: ["Viên ngọc ẩn · Portava", "Một viên ngọc ẩn ở Da Nang, Việt Nam, trên Portava.", "PORTAVA · VIÊN NGỌC ẨN"],
       buddy: ["Bạn đồng hành · Bạn đồng hành Portava", "Một bạn đồng hành địa phương trên Portava.", "PORTAVA · BẠN ĐỒNG HÀNH"],
       "shared-moments": ["Portava", "Mở liên kết này trong Portava để xem. Chuyến đi, con dấu, sự kiện và bưu thiếp của du khách khắp thế giới.", "PORTAVA"],
     });
@@ -984,7 +984,7 @@ describe("J: the pages speak the language the visitor's browser or chat app asks
   it("with nothing of ours left in English, from right to left in Arabic, and a cache that keeps the languages apart", async () => {
     _setTestServiceClient(makeEntitySc({ ...things, profiles: [publicProfile({ bio: null })] }) as any);
     // Every run of English words that stands between two values.
-    const english = Object.values(en.sharePages).flatMap((text) => text.split(/\{\w+\}/)).filter((piece) => /[a-z]{3} (.* )?[a-z]{2}/i.test(piece));
+    const english = Object.values(en.sharePages).flatMap((text) => (typeof text === "string" ? text : text.other).split(/\{\w+\}/)).filter((piece) => /[a-z]{3} (.* )?[a-z]{2}/i.test(piece));
     assert.ok(english.length > 40);
     for (const [language, direction] of [["vi", "ltr"], ["ar", "rtl"]] as const) {
       for (const path of [...SEGMENTS.map((segment) => `/${segment}/${EID}`), "/u/wanderer", "/u/nobody_here", "/invite/some-token"]) {
@@ -1008,5 +1008,66 @@ describe("J: the pages speak the language the visitor's browser or chat app asks
     const invite = await getIn("vi", "/invite/some-token");
     assert.deepEqual(shown(invite.text), ["Bạn được mời tham gia một chuyến đi · Portava", "Mở lời mời này trong Portava để xem chuyến đi và tham gia.", "PORTAVA · LỜI MỜI THAM GIA CHUYẾN ĐI"]);
     assert.equal((await getIn("fr-FR,fr;q=0.9", "/invite/some-token")).text, (await getReq("/invite/some-token")).text);
+  });
+
+  it("and name a country and a stamp of ours in it, but nothing a person has written", async () => {
+    const def = { id: "def-1", slug: "first_trip_created", name: "First Step" };
+    const stamp = { ...things.user_stamps[0], source_type: "gps", stamp_definition_id: def.id };
+    const of = async (language: string, path: string, over: object) => { _setTestServiceClient(makeEntitySc({ ...things, stamp_definitions: [def], user_stamps: [stamp], ...over }) as any); return shown((await getIn(language, `/${path}/${EID}`)).text).slice(0, 2); };
+    const event = { events: [{ ...things.events[0], country: "Vietnam" }] };
+    assert.deepEqual(await of("en", "event", event), ["Event · Portava", "An event in Da Nang, Vietnam on Portava."]);
+    assert.deepEqual(await of("vi", "event", event), ["Sự kiện · Portava", "Một sự kiện ở Da Nang, Việt Nam trên Portava."]);
+    // The city stands first for a reader who starts at the right, though its letters are Latin.
+    assert.deepEqual(await of("ar", "event", event), ["فعالية · Portava", "فعالية في \u2068\u200F\u2068Da Nang\u2069، \u2068فيتنام\u2069\u2069 على Portava."]);
+    assert.equal((await of("vi", "trips", { trips: [{ ...things.trips[0], destination_city: null, destination_country: "Vietnam" }] }))[1], "Chuyến đi đến Việt Nam trên Portava.");
+    assert.equal((await of("en", "stamp", {}))[0], "First Step · Portava Passport");
+    assert.equal((await of("vi", "stamp", {}))[0], "Bước đầu tiên · Hộ chiếu Portava");
+    assert.equal((await of("ar", "stamp", {}))[0], "\u2068الخطوة الأولى\u2069 · جواز سفر Portava");
+    assert.equal((await of("vi", "stamp", { user_stamps: [{ ...stamp, title_override: "First Step" }] }))[0], "First Step · Hộ chiếu Portava");
+  });
+
+  it("with a picture in the same language, and texts of people in the direction of their own letters", async () => {
+    _setTestServiceClient(makeEntitySc({ ...things, profiles: [publicProfile()] }) as any);
+    for (const path of ["/u/wanderer", `/posts/${EID}`, "/invite/some-token"]) {
+      const pictures = async (language: string) => [...(await getIn(language, path)).text.matchAll(/(?:og|twitter):image" content="([^"]*)"/g)].map(([, url]) => url);
+      const [plain] = await pictures("en");
+      assert.match(plain!, /\/og-image\.png$/);
+      assert.deepEqual(await pictures("vi"), [`${plain}?lang=vi`, `${plain}?lang=vi`]);
+      assert.deepEqual(await pictures("ar"), [`${plain}?lang=ar`, `${plain}?lang=ar`]);
+    }
+    assert.match((await getIn("ar", "/u/wanderer")).text, /h1,p\{unicode-bidi:plaintext\}/);
+  });
+
+  it("and are as careful as the English ones with markup and with what is not public", async () => {
+    const evil = '<img src=x onerror="steal()">';
+    const own = { ...publicProfile({ bio: evil, display_name: evil }) };
+    const loud = Object.fromEntries(Object.entries(things).map(([table, [row]]) => [table, [{
+      ...row, ...Object.fromEntries(["content", "title", "description", "name", "caption", "title_override", "tagline"].filter((column) => column in row!).map((column) => [column, evil])),
+    }]]));
+    // One at a time, whatever makes a thing not public. The destination of a trip can be hidden alone.
+    const hidden: [string, string, object][] = [
+      ["posts", "posts", { visibility: "followers" }], ["posts", "posts", { deleted_at: "2026-01-01" }], ["trips", "trips", { visibility: "private" }], ["trips", "trips", { status: "draft" }], ["plan", "trips", { visibility: "private" }],
+      ["event", "events", { visibility: "invite_only" }], ["event", "events", { state: "cancelled" }], ["place", "places", { status: "merged" }], ["memory", "memories", { visibility: "private" }], ["stamp", "user_stamps", { visibility: "private" }],
+      ["stamp", "user_stamps", { is_revoked: true }], ["gems", "hidden_gems", { sensitivity_level: "protected" }], ["buddy", "rent_buddy_profiles", { risk_hold: true }],
+    ];
+    for (const language of ["vi", "ar"]) {
+      _setTestServiceClient(makeEntitySc({ ...loud, profiles: [own], profile_privacy_settings: [{ user_id: USER_ID, show_real_name: true }] }) as any);
+      for (const path of [...SEGMENTS.map((segment) => `/${segment}/${EID}`), "/u/wanderer"]) {
+        const { text } = await getIn(language, path);
+        assert.ok(!text.includes("<img"), `${language} ${path}`);
+        if (!path.startsWith("/shared-moments") && !path.startsWith("/buddy")) assert.ok(text.includes("&lt;img src=x onerror=&quot;"), `${language} ${path}: shows the text`);
+      }
+      const generic = shown((await getIn(language, `/shared-moments/${EID}`)).text);
+      for (const [segment, table, over] of hidden) {
+        _setTestServiceClient(makeEntitySc({ ...things, [table]: [{ ...(things as Record<string, object[]>)[table]![0], ...over }] }) as any);
+        const { text } = await getIn(language, `/${segment}/${EID}`);
+        assert.deepEqual(shown(text), generic, `${language} ${segment} ${JSON.stringify(over)}`);
+        assert.match(text, /noindex/);
+      }
+      _setTestServiceClient(makeEntitySc({ ...things, trips: [{ ...things.trips[0], show_destination_city: false }] }) as any);
+      assert.doesNotMatch((await getIn(language, `/trips/${EID}`)).text, /Da Nang|VN|Việt Nam|فيتنام/);
+      _setTestServiceClient(makeFakeSc({ profile: publicProfile({ display_name: "Secret Name", bio: "Secret bio", passport_visibility: "private", is_private: true }) }) as any);
+      assert.doesNotMatch((await getIn(language, "/u/wanderer")).text, /Secret/);
+    }
   });
 });

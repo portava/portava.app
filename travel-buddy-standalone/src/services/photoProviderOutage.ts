@@ -137,8 +137,8 @@ const outageKey = (provider: PhotoProvider, reason: string) => `${provider}|${re
 function announce(rec: PhotoOutageRecord): void {
   const detail =
     rec.kind === 'outage'
-      ? 'PROVIDER UNAVAILABLE — this says nothing about the place. No photo will load for ANY place until it is resolved, and the card falls back to category artwork, which looks identical to a place that has no photo.'
-      : 'unrecognised reason — this build does not know whether it means "no photo" or "could not look". Classify it in photoProviderOutage.ts before drawing any conclusion from the artwork.';
+      ? 'PROVIDER UNAVAILABLE — this says nothing about the place. No photo will load for ANY place until it is resolved, and the card falls back to category artwork, which looks identical to a place that has no photo.' // i18n-ignore: for the log, read by developers
+      : 'unrecognised reason — this build does not know whether it means "no photo" or "could not look". Classify it in photoProviderOutage.ts before drawing any conclusion from the artwork.'; // i18n-ignore: the same
 
   // console.warn rather than a silent counter: this must reach anyone looking
   // at a device log or a browser console without opting in first.

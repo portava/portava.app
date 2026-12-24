@@ -343,9 +343,9 @@ const CROWD_PROGRESSIVE =
   /\b(?:everyone|everybody|the whole place|the place|the crowd|the room|the bar|the floor)\s+(?:is|are|'s)\s+\w+ing\b/i;
 
 /** Split into sentences so a hedge on one sentence does not excuse another. */
-function sentencesOf(answer: string): string[] {
+function sentencesOf(answer: string, locale: ServerLocale): string[] {
   return answer
-    .split(/(?<=[.!?؟\n])\s+/)
+    .split(locale === "en" ? /(?<=[.!?\n])\s+/ : /(?<=[.!?؟\n])\s+/)
     .map((s) => s.trim())
     .filter(Boolean);
 }
@@ -505,8 +505,8 @@ export function enforceCompassGroundingEnvelope(
     ? turnEvidence.sourceClasses.join(", ")
     : "no source class in any tool result";
 
-  for (const [language, words] of checkedIn(locale)) for (const s of sentencesOf(answer)) {
-    const plain = withoutVowelMarks(s); if (words.hedge.test(plain)) continue; const before = violations.length;
+  for (const [language, words] of checkedIn(locale)) for (const s of sentencesOf(answer, locale)) {
+    const plain = language === "en" ? s : withoutVowelMarks(s); if (words.hedge.test(plain)) continue; const before = violations.length;
 
     // CCL-12 — `evidence` is the band THIS SENTENCE may be checked against,
     // not the turn's pooled one. A sentence that names subjects is checked
@@ -562,7 +562,7 @@ export function enforceCompassGroundingEnvelope(
         stated: s.slice(0, 200),
         available: `truth class ${evidence.truthClass}`,
       });
-    } if (violations.length > before) noteLanguage = language; // the note follows the language of the sentence it is about
+    } if (violations.length > before) noteLanguage = remarkLanguage(language, locale, s); // the note follows the language of the sentence it is about
   }
 
   if (violations.length === 0) return { ok: true, text: answer, correction: null, violations };
@@ -583,7 +583,7 @@ export function enforceCompassGroundingEnvelope(
   return { ok: false, text, correction, violations };
 }
 
-import { CLAIM_WORDS, withoutVowelMarks, type ClaimWords } from "./answerWords.js";
+import { CLAIM_WORDS, remarkLanguage, withoutVowelMarks, type ClaimWords } from "./answerWords.js";
 import { tr, type MessageKey, type ServerLocale } from "../i18n/index.js";
 
 const ENGLISH: ClaimWords = {

@@ -4,7 +4,7 @@ import { recoveryLinkAction, routeOf, RECOVERY_ROUTE } from '../lib/recoveryLink
 import { messagingSessionIdentity as identity } from './messagingOwnerRequest.ts';
 import { matchesCurrentSession, sessionBoundAuth } from './apiToken.ts';
 import { changePassword } from './auth.ts';
-import { unregisterPushDeviceOnSignOut, requestPushRegistration } from './pushTokenService.ts'; import { tr } from '../i18n/index.ts';
+import { unregisterPushDeviceOnSignOut, requestPushRegistration } from './pushTokenService.ts'; import { tr } from '../i18n/index.ts'; import { onOwnRestart } from '../i18n/ownRestart.ts';
 
 type Identity = NonNullable<ReturnType<typeof identity>>;
 type Recovery = Identity & { readonly expiresAt: number };
@@ -87,7 +87,7 @@ export function observeRecovery(requestPresentation: () => void) {
       return;
     }
     const pending: Exchange = { seen: null, conflict: false, recovery: false };
-    exchange = pending;
+    exchange = pending; exchanging = true;
     publish('waiting');
     try {
       const result = action.kind === 'pkce'
@@ -103,7 +103,7 @@ export function observeRecovery(requestPresentation: () => void) {
     } catch {
       if (observing) publish('expired');
     } finally {
-      exchange = null;
+      exchange = null; exchanging = false;
     }
   }
   return { handleLink, dispose() {
@@ -155,3 +155,7 @@ export async function submitRecovery(grant: Recovery, password: string) {
     if (snapshot.grant === grant) publish('ready', grant, tr('auth.couldNotVerifySessionPleaseTryAgain'));
   }
 }
+
+// A reset lives in memory alone, and its link works only once: the app does not restart by itself meanwhile.
+let exchanging = false;
+onOwnRestart({ busy: () => exchanging || snapshot.grant !== null });

@@ -28,7 +28,7 @@ import Animated, {
 import { router, useFocusEffect } from 'expo-router';
 import type { CityEvent } from '../types/models.ts';
 import { pv } from '../theme/pulseTheme.ts';
-import { type as t, dot} from '../theme/tokens.ts'; import { codeText, formatHoursMinutes, formatSpan, tr } from '../i18n/index.ts'; import { readingSign } from '../i18n/direction.ts';
+import { type as t, dot} from '../theme/tokens.ts'; import { appLocale, codeLabel, formatHoursMinutes, formatSpan, tr } from '../i18n/index.ts'; import { readingSign } from '../i18n/direction.ts';
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -238,7 +238,7 @@ function CarouselInner({
               <Text style={styles.liveText}>{tr('posts.live')}</Text>
             </View>
             <Text style={styles.eventTitle} numberOfLines={2}>{ev.title}</Text>
-            <Text style={styles.categoryText} numberOfLines={1}>{codeText(ev.category)}</Text>
+            <Text style={styles.categoryText} numberOfLines={1}>{codeLabel(ev.category)}</Text>
           </View>
 
           {/* Right: ends-in + attendees */}
@@ -333,7 +333,7 @@ const styles = StyleSheet.create({
     lineHeight: 13,
     fontWeight: '600',
     color: pv.textMute,
-    textTransform: 'capitalize',
+    textTransform: appLocale() === 'en' ? 'capitalize' : 'none',
   },
   cardRight: {
     alignItems: 'flex-end',

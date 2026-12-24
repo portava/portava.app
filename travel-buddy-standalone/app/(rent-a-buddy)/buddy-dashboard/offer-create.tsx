@@ -15,7 +15,7 @@ import {
   getMyBuddyProfile, type BuddyRequest, type PricingSuggestion, bookingErrorCopy, findSentOffer
 } from '../../../src/services/rentABuddy';
 import { changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
-import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck'; import { codeText, formatSpan, formatUsd, plainNumber, parseTypedNumber, tr } from '../../../src/i18n/index.ts'; import { factsLine } from '../../../src/lib/factsLine';
+import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck'; import { codeText, formatSpan, formatUsd, numberProblem, plainNumber, parseTypedNumber, tr } from '../../../src/i18n/index.ts'; import { factsLine } from '../../../src/lib/factsLine';
 
 const EXPIRY_OPTIONS = [
   { label: formatSpan(6, 'hour', 'long'), value: 6 },
@@ -39,9 +39,9 @@ export default function OfferCreate() {
 
   const [route,setRoute]=useState({start:'',end:'',required:'',optional:'',fallback:'',expenses:''});
   const [effort,setEffort]=useState('');const effortId=useRef('');
-  const recordEffort=async(outcome:'submitted'|'abandoned')=>{if(!request?.gap||!effort.trim())return;effortId.current||=uuid.v4();return rabProduct('proposal-effort',{id:effortId.current,request:requestId,seconds:Math.round(Number(plainNumber(effort))*60),outcome});};
-  const [proposedPriceUsd, setProposedPriceUsd] = useState(''); const price = parseTypedNumber(proposedPriceUsd);
-  const [depositAmountUsd, setDepositAmountUsd] = useState(''); const deposit = parseTypedNumber(depositAmountUsd) ?? 0;
+  const recordEffort=async(outcome:'submitted'|'abandoned')=>{if(!request?.gap||!effort.trim())return;effortId.current||=uuid.v4();return rabProduct('proposal-effort',{id:effortId.current,request:requestId,seconds:Math.round(Number(plainNumber(effort, 2))*60),outcome});};
+  const [proposedPriceUsd, setProposedPriceUsd] = useState(''); const price = parseTypedNumber(proposedPriceUsd, 2);
+  const [depositAmountUsd, setDepositAmountUsd] = useState(''); const deposit = depositAmountUsd.trim() === '' ? 0 : parseTypedNumber(depositAmountUsd, 2); // null: typed, and no amount
   const [meetupLocation, setMeetupLocation] = useState('');
   const [message, setMessage] = useState('');
   const [includedServices, setIncludedServices] = useState('');
@@ -78,8 +78,8 @@ export default function OfferCreate() {
   }, [requestId, attempt]);
 
   const submit = useCallback(async () => {
-    if (submitLockRef.current) return;
-    if (!requestId || price === null) {
+    if (submitLockRef.current) return; const unread = numberProblem([tr('buddyHost.proposedPriceUsd'), proposedPriceUsd, 2], ...(paymentMode === 'deposit_plus_cash' ? [[tr('buddyHost.depositAmount'), depositAmountUsd, 2] as const] : []), ...(request?.gap ? [[tr('buddyHost.preparationMinutes'), effort, 2] as const, [tr('buddyHost.estimatedExternalExpensesUsd'), route.expenses, 2] as const] : [])); if (unread) { Alert.alert(tr('buddyHost.missingInfo'), unread); return; }
+    if (!requestId || price === null || deposit === null && paymentMode === 'deposit_plus_cash') {
       Alert.alert(tr('buddyHost.missingInfo'), tr('buddyHost.pleaseEnterProposedPrice'));
       return;
     }
@@ -87,12 +87,12 @@ export default function OfferCreate() {
     setSubmitting(true); clear();
     try {
       const offer = {
-        ...(request?.gap?{proposedStart:route.start,proposedEnd:route.end,gapPlan:{finishArea:request.gap.shared.finishArea,expensesMinor:Math.round(Number(plainNumber(route.expenses))*100),fallback:route.fallback,
-          stops:[...[...route.required.split('\n')].filter(Boolean).map(v=>({v,required:true})),...route.optional.split('\n').filter(Boolean).map(v=>({v,required:false}))].map(({v,required})=>{const i=v.lastIndexOf('|');return {area:i<0?'':v.slice(0,i).trim(),minutes:Number(plainNumber(v.slice(i+1))),required};})}}:{}),
+        ...(request?.gap?{proposedStart:route.start,proposedEnd:route.end,gapPlan:{finishArea:request.gap.shared.finishArea,expensesMinor:Math.round(Number(plainNumber(route.expenses, 2))*100),fallback:route.fallback,
+          stops:[...[...route.required.split('\n')].filter(Boolean).map(v=>({v,required:true})),...route.optional.split('\n').filter(Boolean).map(v=>({v,required:false}))].map(({v,required})=>{const i=v.lastIndexOf('|');return {area:i<0?'':v.slice(0,i).trim(),minutes:Number(plainNumber(v.slice(i+1), 0)),required};})}}:{}),
         proposedPriceUsd: price,
-        depositAmountUsd: paymentMode === 'deposit_plus_cash' ? deposit : undefined,
+        depositAmountUsd: paymentMode === 'deposit_plus_cash' ? deposit! : undefined,
         cashBalanceDue: paymentMode === 'deposit_plus_cash'
-          ? Math.max(0, price - deposit)
+          ? Math.max(0, price - deposit!)
           : 0,
         meetupLocation: meetupLocation.trim() || undefined,
         message: message.trim() || undefined,
@@ -127,7 +127,7 @@ export default function OfferCreate() {
     </View>
   );
 
-  const cashDue = paymentMode === 'deposit_plus_cash'
+  const cashDue = paymentMode === 'deposit_plus_cash' && deposit !== null
     ? Math.max(0, (price ?? 0) - deposit)
     : 0;
 

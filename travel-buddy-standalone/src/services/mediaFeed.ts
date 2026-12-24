@@ -37,7 +37,7 @@ import type {
   MediaGridItem,
   GridFeedPage,
   GridFilter,
-} from '../types/media.ts'; import { tr } from '../i18n/index.ts';
+} from '../types/media.ts'; import { tr, errorText } from '../i18n/index.ts';
 
 // ── API base URL ──────────────────────────────────────────────────────────────
 
@@ -374,7 +374,7 @@ export async function fetchGridFeed(
       ok: false,
       data: null,
       errorKind: 'unknown',
-      message: err instanceof Error ? err.message : tr('media.unknownError'),
+      message: errorText(err, tr('media.unknownError')),
     };
   }
 }
@@ -430,7 +430,7 @@ export async function fetchMediaFeedItemById(
       ok: false,
       data: null,
       errorKind: 'unknown',
-      message: err instanceof Error ? err.message : tr('media.unknownError'),
+      message: errorText(err, tr('media.unknownError')),
     };
   }
 }
@@ -508,7 +508,7 @@ export async function fetchWatchFeed(
       ok: false,
       data: null,
       errorKind: 'unknown',
-      message: err instanceof Error ? err.message : tr('media.unknownError'),
+      message: errorText(err, tr('media.unknownError')),
     };
   }
 }

@@ -722,14 +722,14 @@ export async function updateOffer(patch: Partial<Pick<BuddyProfile,
 }
 
 export async function getDashboardPackages(): Promise<ApiResult<{ packages: BuddyPackage[] }>> {
-  return apiFetch('/api/rent-a-buddy/dashboard/packages');
+  return withRows(await apiFetch<{ packages: BuddyPackage[] }>('/api/rent-a-buddy/dashboard/packages'), (d) => ({ ...d, packages: (d.packages ?? []).map(inAppNames) }));
 }
 
 export async function createPackage(pkg: Omit<BuddyPackage, 'id' | 'buddyId' | 'isActive' | 'createdAt' | 'updatedAt'>): Promise<ApiResult<{ pkg: BuddyPackage | null }>> {
-  return apiFetch('/api/rent-a-buddy/dashboard/packages', {
+  return withRows(await apiFetch<{ pkg: BuddyPackage | null }>('/api/rent-a-buddy/dashboard/packages', {
     method: 'POST',
     body: JSON.stringify(pkg),
-  });
+  }), (d) => ({ ...d, pkg: d.pkg && inAppNames(d.pkg) }));
 }
 
 export async function updatePackage(packageId: string, patch: Partial<BuddyPackage>): Promise<ApiResult<{ ok: boolean }>> {
@@ -744,14 +744,14 @@ export async function deletePackage(packageId: string): Promise<ApiResult<{ ok: 
 }
 
 export async function getDashboardAddons(): Promise<ApiResult<{ addons: BuddyAddon[] }>> {
-  return apiFetch('/api/rent-a-buddy/dashboard/addons');
+  return withRows(await apiFetch<{ addons: BuddyAddon[] }>('/api/rent-a-buddy/dashboard/addons'), (d) => ({ ...d, addons: (d.addons ?? []).map(inAppNames) }));
 }
 
 export async function createAddon(addon: Pick<BuddyAddon, 'title' | 'description' | 'priceUsd'>): Promise<ApiResult<{ addon: BuddyAddon | null }>> {
-  return apiFetch('/api/rent-a-buddy/dashboard/addons', {
+  return withRows(await apiFetch<{ addon: BuddyAddon | null }>('/api/rent-a-buddy/dashboard/addons', {
     method: 'POST',
     body: JSON.stringify(addon),
-  });
+  }), (d) => ({ ...d, addon: d.addon && inAppNames(d.addon) }));
 }
 
 export async function updateAddon(addonId: string, patch: Partial<BuddyAddon>): Promise<ApiResult<{ ok: boolean }>> {
@@ -2464,3 +2464,10 @@ export async function listMyBuddyBookings(statuses: readonly BookingStatus[]): P
   if (failed && !failed.ok) return failed;
   return { ok: true, data: { bookings: lists.flatMap((r) => (r.ok ? r.data : [])) } };
 }
+
+/** The Buddy dashboard answers its packages and add-ons as rows of the table (price_usd); the app says priceUsd. Names that are right already stay. */
+const inAppNames = <T extends BuddyPackage | BuddyAddon>(row: T): T => {
+  const named = Object.fromEntries(Object.entries(row).map(([k, v]) => [k.replace(/_([a-z])/g, (_all, letter: string) => letter.toUpperCase()), v])) as T;
+  return { ...named, priceUsd: Number(named.priceUsd) };
+};
+const withRows = <T>(res: ApiResult<T>, map: (data: T) => T): ApiResult<T> => (res.ok ? { ...res, data: map(res.data) } : res);

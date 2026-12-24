@@ -30,7 +30,7 @@ const messages: Record<VideoSegmentFailureKind, string> = {
 };
 
 function milliseconds(value: string): number | null {
-  const typed = plainNumber(value); if (!/^\d+(?:\.\d{1,3})?$/.test(typed)) return null;
+  const typed = plainNumber(value, 3); if (!/^\d+(?:\.\d{1,3})?$/.test(typed)) return null;
   const amount = Math.round(Number(typed) * 1000);
   return Number.isSafeInteger(amount) && amount <= 2147483647 ? amount : null;
 }

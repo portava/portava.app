@@ -7,6 +7,7 @@
  * one restart. A run has one language, so another one needs a restart too.
  */
 import { LOCALES, isAppLocale, matchLocale, type AppLocale, type LocaleInfo } from './locales.ts';
+import type { RestartNote } from './ownRestart.ts';
 
 type Direction = LocaleInfo['direction'];
 /** 'phone' follows the phone: the first language on its own list that the app comes in. */
@@ -17,15 +18,18 @@ export interface StoredLanguage {
   choice: LanguageChoice;
   /** The language the app has restarted into, until a run finds everything right. It keeps a restart from repeating. */
   restartedInto: AppLocale | null;
+  /** For the run right after a restart, which takes it out again (ownRestart.ts). */
+  note?: RestartNote;
 }
 
 /** Reads what was stored. Anything else, such as a language of a newer version, counts as no choice. */
 export function parseStored(text: string | null): StoredLanguage {
-  let value: { choice?: unknown; restartedInto?: unknown } | null = null;
+  let value: { choice?: unknown; restartedInto?: unknown; note?: RestartNote } | null = null;
   try { value = JSON.parse(text ?? 'null'); } catch { /* half a file: no choice */ }
   return {
     choice: isAppLocale(value?.choice) ? value.choice : 'phone',
     restartedInto: isAppLocale(value?.restartedInto) ? value.restartedInto : null,
+    ...(value?.note ? { note: value.note } : null),
   };
 }
 
@@ -71,14 +75,17 @@ export function planRun(facts: PhoneFacts & {
   const asItIs: LanguagePlan = { locale, phoneTag, setDirection: null, restart: false, remember: null };
   // Without the choice the language is a guess, and nothing is changed or restarted on a guess.
   if (!stored) return asItIs;
+  const { choice, restartedInto } = stored;
+  // Only by the run that begins with it: one that is just being restarted would take it away from the next.
+  const takeOutNote = running === null && stored.note !== undefined;
   const setDirection = directionToSet(locale, nativeRTL);
   if (!setDirection && (running ?? locale) === locale) {
-    return stored.restartedInto ? { ...asItIs, remember: { ...stored, restartedInto: null } } : asItIs;
+    return restartedInto || takeOutNote ? { ...asItIs, remember: { choice, restartedInto: null } } : asItIs;
   }
   // Still wrong after its restart: the direction is set once more for the next start, and this run carries on.
   // A restart in the background would cut off the task that the run was started for.
-  if (inBackground || stored.restartedInto === locale) return { ...asItIs, setDirection };
-  return { ...asItIs, setDirection, restart: true, remember: { ...stored, restartedInto: locale } };
+  if (inBackground || restartedInto === locale) return { ...asItIs, setDirection, remember: takeOutNote ? { choice, restartedInto } : null };
+  return { ...asItIs, setDirection, restart: true, remember: { choice, restartedInto: locale } };
 }
 
 /**

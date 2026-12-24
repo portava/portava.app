@@ -160,7 +160,7 @@ export const SECTIONS: DirectorySection[] = [
       { key: 'acc-settings',    label: tr('common.settings'),           Icon: Settings,     iconColor: '#4A4A48', route: '/profile/edit' },
       { key: 'acc-privacy',     label: tr('discovery.privacy'),            Icon: Lock,         iconColor: '#3B7DED', route: '/profile/edit/privacy' },
       { key: 'acc-notifs',      label: tr('discovery.notifications'),      Icon: Bell,         iconColor: '#D97706', route: '/profile/edit/notifications' },
-      { key: 'acc-language',    label: tr('discovery.language'),           Icon: Languages,    iconColor: '#27AE71', route: '/profile/edit/languages' },
+      { key: 'acc-language',    label: tr('settings.appLanguage'),         Icon: Languages,    iconColor: '#27AE71', route: '/settings/language' }, { key: 'acc-spoken', label: tr('profile.languagesISpeak'), Icon: MessageCircle, iconColor: '#0891B2', route: '/profile/edit/languages' },
       { key: 'acc-translation', label: tr('discovery.translation'),        Icon: Globe,        iconColor: '#059669', route: '/profile/edit/content-language' },
       { key: 'acc-a11y',        label: tr('discovery.accessibility'),      Icon: Accessibility, iconColor: '#7C3AED', disabled: true },
       { key: 'acc-data',        label: tr('discovery.dataAndStorage'),   Icon: Database,     iconColor: '#4F46E5', disabled: true },

@@ -61,14 +61,14 @@ const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
 export const SCOPE_POLICY: Readonly<Record<MediaCacheScope, ScopePolicy>> = {
-  trip_media: { requirement: 'Cache Trip media', ttlMs: 14 * DAY, maxEntries: 12 },
-  saved_places: { requirement: 'Saved Places', ttlMs: 7 * DAY, maxEntries: 60 },
-  hidden_gems: { requirement: 'Hidden Gems where permitted', ttlMs: 3 * DAY, maxEntries: 6 },
-  event_checkpoints: { requirement: 'Event checkpoint visuals', ttlMs: 2 * DAY, maxEntries: 12 }, // Events are over quickly; their checkpoint visuals stop being useful fast.
+  trip_media: { requirement: 'Cache Trip media', ttlMs: 14 * DAY, maxEntries: 12 }, // i18n-ignore: a note for developers, here and below
+  saved_places: { requirement: 'Saved Places', ttlMs: 7 * DAY, maxEntries: 60 }, // i18n-ignore: the same
+  hidden_gems: { requirement: 'Hidden Gems where permitted', ttlMs: 3 * DAY, maxEntries: 6 }, // i18n-ignore: the same
+  event_checkpoints: { requirement: 'Event checkpoint visuals', ttlMs: 2 * DAY, maxEntries: 12 }, // Events are over quickly; their checkpoint visuals stop being useful fast. i18n-ignore: the same
   // "Recent relevant": a short life and least-recently-read eviction ARE the definition.
-  place_perspectives: { requirement: 'Recent relevant Place perspectives', ttlMs: 1 * DAY, maxEntries: 30 },
-  crew_media: { requirement: 'Crew-relevant permitted media', ttlMs: 3 * DAY, maxEntries: 12 },
-  map_thumbnails: { requirement: 'Map thumbnails', ttlMs: 1 * DAY, maxEntries: 6 }, // one entry per city map; the pins are recent perspectives, so a day, like them
+  place_perspectives: { requirement: 'Recent relevant Place perspectives', ttlMs: 1 * DAY, maxEntries: 30 }, // i18n-ignore: the same
+  crew_media: { requirement: 'Crew-relevant permitted media', ttlMs: 3 * DAY, maxEntries: 12 }, // i18n-ignore: the same
+  map_thumbnails: { requirement: 'Map thumbnails', ttlMs: 1 * DAY, maxEntries: 6 }, // one entry per city map; the pins are recent perspectives, so a day, like them. i18n-ignore: the same
 };
 
 /** Images stored per cached entry — a cover per item, not a whole library. */

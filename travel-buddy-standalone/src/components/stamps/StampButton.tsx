@@ -110,7 +110,7 @@ export function StampButton({
   entityId,
   initialCount = 0,
   initialIsStamped = false,
-  theme = 'Default',
+  theme = 'Default', // i18n-ignore: the name of a theme
   iconSize = 22,
   iconBoxSize,
   style,
@@ -245,7 +245,7 @@ export function StampButton({
         onPress={handlePress}
         hitSlop={layout.hitSlop}
         accessibilityRole="button"
-        accessibilityLabel={visualIsStamped ? tr('stamps.removeStamp') : tr('stamps.stamp')}
+        accessibilityLabel={visualIsStamped ? tr('stamps.removeStamp') : tr('stamps.toStamp')}
         accessibilityState={{ selected: visualIsStamped }}
         disabled={isLoading || isAnimating}
       >

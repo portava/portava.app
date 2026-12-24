@@ -682,7 +682,7 @@ export const profile: Translation<typeof en> = {
   openToAny: 'أي خيار يناسبني',
   lateNight: 'آخر الليل',
   relaxed: 'هادئة',
-  packed: 'حافلة',
+  packed: 'مكثّفة',
   smallGroup24: 'مجموعة صغيرة (2 إلى 4)',
   largeGroup5: 'مجموعة كبيرة (5 فأكثر)',
   mixedFlexible: 'متنوع / مرن',

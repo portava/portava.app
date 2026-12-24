@@ -1,6 +1,5 @@
 /** Words that mean the same everywhere. A word whose meaning depends on its place belongs in that place's file. */
 export const common = {
-  appName: 'Portava',
   cancel: 'Cancel',
   error: 'Error',
   loading: 'Loading…',
@@ -113,4 +112,6 @@ export const common = {
   removing: 'Removing…',
   none: 'None',
   reject: 'Reject',
+  chooseOne: 'Choose…',
+  enterNumberSuchAs: '{field}: enter a number such as {example}.',
 } as const;

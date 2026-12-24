@@ -96,5 +96,15 @@ describe('TripBudgetSection — the sandbox request matches the server schema', 
     const sent = m.runBudgetSandbox.mock.calls[0][1];
     expect(Number.isInteger(sent.extraDays)).toBe(true);
     for (const c of sent.protectedCategories) expect(SERVER_CATEGORIES).toContain(c);
+
+    // An amount that cannot be read is told, not left out of the scenario; one below zero is a smaller budget.
+    m.runBudgetSandbox.mockClear();
+    await fireEvent.changeText(view.getByLabelText('Budget delta'), '-200 USD');
+    await fireEvent.press(view.getByText('Run scenario'));
+    expect(view.getByText('Budget delta: enter a number such as 12.50.')).toBeTruthy();
+    expect(m.runBudgetSandbox).not.toHaveBeenCalled();
+    await fireEvent.changeText(view.getByLabelText('Budget delta'), '-1.500');
+    await fireEvent.press(view.getByText('Run scenario'));
+    await waitFor(() => expect(m.runBudgetSandbox).toHaveBeenCalledWith('trip-1', expect.objectContaining({ budgetDelta: -1500 })));
   });
 });

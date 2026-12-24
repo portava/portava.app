@@ -1,4 +1,4 @@
-import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts'; import { markSignInMissing, signInMissing } from './signInMissing.ts'; import { answeredElsewhere } from '../lib/answerAddress.ts'; import { tr } from '../i18n/index.ts';
+import { captureMessagingOwnerRequest, messagingOwnerToken, type MessagingOwnerRequest } from './messagingOwnerRequest.ts'; import { markSignInMissing, signInMissing } from './signInMissing.ts'; import { answeredElsewhere } from '../lib/answerAddress.ts'; import { tr, errorText } from '../i18n/index.ts';
 
 export interface OwnedApiContext {
   owner?: MessagingOwnerRequest;
@@ -85,7 +85,7 @@ export async function fetchOwnedApi(path: string, options: OwnedApiContext & { m
     });
   } catch (error) {
     if (dispatchedAt !== undefined) throw error;
-    const unsent = new RequestNotSentError(error instanceof Error ? error.message : tr('ui.requestFailed')); if (error instanceof Error) unsent.name = error.name; // who asks whether it was a time-out looks at the name, not at the words
+    const unsent = new RequestNotSentError(errorText(error, tr('ui.requestFailed'))); if (error instanceof Error) unsent.name = error.name; // who asks whether it was a time-out looks at the name, not at the words
     throw signInMissing(error) ? markSignInMissing(unsent) : unsent;
   }
   // Compare the transport's final URL directly with the exact URL we sent; a

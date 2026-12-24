@@ -39,7 +39,9 @@ export const isolate = (locale: ServerLocale, value: string) => (value && isRtlL
 
 export function render(catalogByLocale: Record<ServerLocale, Catalog>, locale: ServerLocale, key: string, params: MessageParams = {}): string {
   const dot = key.indexOf(".");
-  const read = (from: ServerLocale) => catalogByLocale[from][key.slice(0, dot)]?.[key.slice(dot + 1)];
+  const name = key.slice(dot + 1);
+  // The name can be a word somebody typed (names.ts): "constructor" is not one of ours.
+  const read = (from: ServerLocale) => { const namespace = catalogByLocale[from][key.slice(0, dot)]; return namespace && Object.hasOwn(namespace, name) ? namespace[name] : undefined; };
   const translated = read(locale);
   const entry = translated ?? read(SOURCE_LOCALE);
   if (entry === undefined) return key;

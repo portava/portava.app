@@ -299,7 +299,7 @@ export async function tellCrewOfAbort(
     if (own.kind === "none") return untold("not_in_a_crew");
     if (own.others.length === 0) return untold("no_crewmate_to_tell");
 
-    const otherIds = own.others.map((m) => m.userId);
+    const otherIds = own.others.map((m) => m.userId), languages = noticeLocales(db, otherIds); // as in tellCrewOfAbortAuthorized
     const blocked = await readBlockExclusions(db, userId, { among: otherIds });
     if (!blocked.ok) return untold("blocks_unreadable");
 
@@ -314,7 +314,7 @@ export async function tellCrewOfAbort(
 
     const actor = await senderLabel(db, userId);
     const sourceId = crewAbortNoticeSourceId(own.crewId, sessionId);
-    const [prior, locales] = await Promise.all([priorNotices(db, recipients.map((m) => m.userId), sourceId), noticeLocales(db, recipients.map((m) => m.userId))]);
+    const [prior, locales] = await Promise.all([priorNotices(db, recipients.map((m) => m.userId), sourceId), languages]);
     // Past the bound the caller has answered the traveller: no notice STARTS now. Notices started before it (below,
     // all at once) may still land after the answer; the answer says "could not confirm", not "not told".
     if (input.cancelled?.()) return untold("notify_timed_out");
@@ -532,7 +532,7 @@ export async function tellCrewOfAbortAuthorized(
   const others: CrewMemberRow[] = [];
   for (const m of members.value) { if (!seen.has(m.userId)) { seen.add(m.userId); others.push(m); } }
   if (others.length === 0) return told(request.requested ? "no_crewmate_to_tell" : "not_requested");
-  const otherIds = others.map((m) => m.userId);
+  const otherIds = others.map((m) => m.userId), languages = noticeLocales(db, otherIds); // read beside everything below: this notice has no time to wait for them at the end. Never rejects.
 
   const blocked = await readBlockExclusions(db, userId, { among: otherIds });
   if (!blocked.ok) return told("blocks_unreadable");
@@ -572,7 +572,7 @@ export async function tellCrewOfAbortAuthorized(
 
   const actor = await senderLabel(db, userId);
   const sourceId = crewAbortNoticeSourceId(mine.value.crew.id, sessionId);
-  const [prior, locales] = await Promise.all([priorNotices(db, recipients.map((r) => r.m.userId), sourceId), noticeLocales(db, recipients.map((r) => r.m.userId))]);
+  const [prior, locales] = await Promise.all([priorNotices(db, recipients.map((r) => r.m.userId), sourceId), languages]);
   if (input.cancelled?.()) return told("notify_timed_out");
   const service = new NotificationService(db);
   const crewId = mine.value.crew.id;

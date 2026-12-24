@@ -41,8 +41,8 @@ export function GroupCallScreen({
   onMinimize: () => void;
 }) {
   const statusLine =
-    phase === 'connecting' ? 'Connecting…'
-    : phase === 'reconnecting' ? 'Reconnecting…'
+    phase === 'connecting' ? tr('calls.connecting')
+    : phase === 'reconnecting' ? tr('calls.reconnecting')
     : phase === 'connected' ? fmtElapsed(elapsedSec)
     : '';
   const count = Math.max(participantCount, 1);
@@ -53,7 +53,7 @@ export function GroupCallScreen({
       <View style={s.root}>
         <View style={s.top}>
           <Text style={s.title}>{tr('calls.crewCall')}</Text>
-          <Text style={s.count}>{count} {tr('calls.people', { count })}</Text>
+          <Text style={s.count}>{tr('calls.people', { count })}</Text>
           <View style={s.statusRow}>
             {(phase === 'connecting' || phase === 'reconnecting') ? (
               <ActivityIndicator size="small" color="#D1D5DB" />
@@ -70,7 +70,7 @@ export function GroupCallScreen({
           renderItem={({ item }) => {
             const isSpeaking = speaking.has(item.userId);
             return (
-              <View style={s.row} accessibilityLabel={`${participantLabel(item)}${isSpeaking ? tr('calls.speaking') : ''}`}>
+              <View style={s.row} accessibilityLabel={isSpeaking ? tr('calls.personSpeaking', { name: participantLabel(item) }) : participantLabel(item)}>
                 <View style={[s.avatarWrap, isSpeaking && s.avatarSpeaking]}>
                   <CallAvatar uri={item.avatarUrl} name={participantLabel(item)} size={46} initialsSize={16} />
                 </View>

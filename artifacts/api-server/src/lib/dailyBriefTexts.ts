@@ -8,7 +8,7 @@
 import { formatDate, formatList, withUnit } from "../i18n/format.js";
 import { SOURCE_LOCALE, tr, type MessageKey, type ServerLocale } from "../i18n/index.js";
 import { storedText } from "../i18n/stored.js";
-import { placeWord } from "./placeWords.js";
+import { placeWordInside } from "./placeWords.js";
 import type { BriefSuggestion, TripDailyBrief } from "./dailyBriefEngine.js";
 
 const weekday = (locale: ServerLocale, isoDay: string): string => formatDate(locale, `${isoDay}T00:00:00Z`, { weekday: "long", timeZone: "UTC" });
@@ -34,7 +34,7 @@ export function briefForReader<T extends Partial<TripDailyBrief> | null>(locale:
       : name === "city" ? text(value) // "the area" where no city is known
         : name === "day" || name === "days" ? daysText(locale, value, year)
           : name === "sky" ? lowerFirst(locale, storedText(locale, "weather", value))
-            : name === "category" ? placeWord(locale, value)
+            : name === "category" ? placeWordInside(locale, value)
               : name === "hours" ? withUnit(locale, value, "hour") : name === "min" ? withUnit(locale, value, "minute")
                 : name === "cities" ? formatList(locale, value.split(" or "), " or ", "disjunction") : value);
 
@@ -45,7 +45,8 @@ export function briefForReader<T extends Partial<TripDailyBrief> | null>(locale:
     let title = idea.title;
     if (idea.forGapDay) title = tr(locale, city ? "brief.gapDayIn" : "brief.gapDay", { day: weekday(locale, idea.forGapDay), city });
     else if (own !== key) title = city && idea.title.endsWith(` in ${city}`) ? tr(locale, "brief.titleIn", { title: own, city }) : own;
-    return { ...idea, title: upperFirst(locale, title), reason: upperFirst(locale, text(idea.reason)), estimatedTime: text(idea.estimatedTime) };
+    return { ...idea, title: title === idea.title ? title : upperFirst(locale, title), reason: upperFirst(locale, text(idea.reason)), // an event keeps its own spelling: "iPhone photo walk"
+      estimatedTime: text(idea.estimatedTime) };
   };
 
   return {

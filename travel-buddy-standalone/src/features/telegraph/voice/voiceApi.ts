@@ -17,7 +17,7 @@
  * recorded in `docs/BUILD-BACKLOG.md` rather than quietly matched.
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
-import { freshToken } from '../../../services/apiToken.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts'; import { CHANGE_ANSWER_MS, UPLOAD_ANSWER_MS, answerWithin } from '../../../lib/answerWithin.ts';
+import { freshToken } from '../../../services/apiToken.ts'; import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts'; import { mayHaveRun } from '../../../services/mayHaveRun.ts'; import { CHANGE_ANSWER_MS, UPLOAD_ANSWER_MS, answerWithin } from '../../../lib/answerWithin.ts'; import { tr, errorText } from '../../../i18n/index.ts';
 
 export interface VoiceUploadResult {
   url: string;
@@ -77,7 +77,7 @@ export async function uploadVoiceRecording(
   cancel?: AbortSignal,
 ): Promise<VoiceResult<VoiceUploadResult>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'unconfigured' };
-  const late: VoiceResult<VoiceUploadResult> = { ok: false, error: 'network', message: 'The upload took too long, so nothing was sent. Please try again.' };
+  const late: VoiceResult<VoiceUploadResult> = { ok: false, error: 'network', message: tr('telegraph.theUploadTookTooLongSoNothing') };
   const account = currentAccountKey();
   const ready = await answerWithin(UPLOAD_ANSWER_MS, () => tokenAndFile(localUri), late);
   if ('ok' in ready) return ready;
@@ -103,7 +103,7 @@ async function tokenAndFile(localUri: string): Promise<{ token: string; blob: Bl
     return {
       ok: false,
       error: 'read_failed',
-      message: e instanceof Error ? e.message : 'Could not read the recording',
+      message: errorText(e, tr('telegraph.couldNotReadRecording')),
     };
   }
 }

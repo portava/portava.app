@@ -22,8 +22,8 @@ import { rowLineLimit } from './overlayFit.ts';
 import { EntityIcon } from './entityIcon.tsx';
 import { freshnessDisplay } from './freshnessDisplay.ts';
 import { suggestionBadges } from './suggestionBadges.ts';
-import { rowSubtitle } from './suggestionBadges.ts';
-import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts'; import { isRTL } from '../../../i18n/index.ts';
+import { rowSubtitle, rowTitle } from './suggestionBadges.ts';
+import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts'; import { codeText, isRTL } from '../../../i18n/index.ts';
 
 export interface EntitySuggestionRowProps {
   suggestion: InputSuggestion;
@@ -49,8 +49,8 @@ function EntitySuggestionRowBase({ suggestion, onPress, active, leading, testID,
   // with the scale and the overlay's internal ScrollView absorbs the height.
   const lines = rowLineLimit(PixelRatio.getFontScale());
   const a11yLabel = [
-    suggestion.label,
-    suggestion.entityType,
+    rowTitle(suggestion),
+    suggestion.entityType && codeText(suggestion.entityType),
     rowSubtitle(suggestion),
     ...badges.map((b) => b.label),
     fresh,
@@ -104,7 +104,7 @@ function EntitySuggestionRowBase({ suggestion, onPress, active, leading, testID,
       <View style={styles.body}>
         <View style={styles.titleLine}>
           <Text style={styles.title} numberOfLines={lines} testID="ia-row-title">
-            {suggestion.label}
+            {rowTitle(suggestion)}
           </Text>
           {fresh ? (
             <View style={styles.freshBadge}>

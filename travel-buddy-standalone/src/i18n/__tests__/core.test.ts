@@ -20,12 +20,12 @@ afterEach(() => setActiveLocale('en', null));
 
 describe('tr', () => {
   it('uses the active language, and English for a text that is not translated yet', () => {
-    setActiveLocale('ar', { common: {} });
-    assert.equal(tr('common.appName'), 'Portava');
-    setActiveLocale('ar', { common: { appName: 'بورتافا' } });
-    assert.equal(tr('common.appName'), 'بورتافا');
+    setActiveLocale('ar', { stamps: {} });
+    assert.equal(tr('stamps.portava'), 'PORTAVA');
+    setActiveLocale('ar', { stamps: { portava: 'بورتافا' } });
+    assert.equal(tr('stamps.portava'), 'بورتافا');
     setActiveLocale('en', null);
-    assert.equal(tr('common.appName'), 'Portava');
+    assert.equal(tr('stamps.portava'), 'PORTAVA');
   });
 
   it('keeps a value in its own direction inside right-to-left text only', () => {

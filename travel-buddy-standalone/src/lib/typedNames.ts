@@ -21,10 +21,10 @@ function spellings(name: string): string[] {
 type Names = Readonly<Record<string, readonly string[]>>;
 /** The cities the app starts in, by their stored names, as they are written in Vietnamese and in Arabic. */
 const CITIES: Names = {
-  'Da Nang': ['Đà Nẵng', 'دا نانغ', 'دا نانج'],
-  Hanoi: ['Hà Nội', 'هانوي'],
-  'Hoi An': ['Hội An', 'هوي آن'],
-  'Ho Chi Minh City': ['Hồ Chí Minh', 'Thành phố Hồ Chí Minh', 'TP Hồ Chí Minh', 'TPHCM', 'Sài Gòn', 'هو تشي منه', 'مدينة هو تشي منه', 'سايغون'],
+  'Da Nang': ['Đà Nẵng', 'دا نانغ', 'دا نانج'], // i18n-ignore: compared with what was typed, here and below
+  Hanoi: ['Hà Nội', 'هانوي'], // i18n-ignore: the same
+  'Hoi An': ['Hội An', 'هوي آن'], // i18n-ignore: the same
+  'Ho Chi Minh City': ['Hồ Chí Minh', 'Thành phố Hồ Chí Minh', 'TP Hồ Chí Minh', 'TPHCM', 'Sài Gòn', 'هو تشي منه', 'مدينة هو تشي منه', 'سايغون'], // i18n-ignore: the same
 };
 const BUDDY_CATEGORIES: readonly BuddyCategory[] = ['arrival', 'city', 'nightlife', 'language', 'content', 'food', 'nature', 'culture', 'adventure', 'shopping', 'wellness', 'other', 'layover'];
 /** What the list of languages does not know: the everyday names of Chinese. */

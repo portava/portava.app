@@ -33,7 +33,7 @@ import type {
   WallProjection,
   WallResponse,
 } from '../types/wallProjection.ts';
-import type { LiveForYouItem } from '../types/liveForYou.ts'; import { tr } from '../../../i18n/index.ts';
+import type { LiveForYouItem } from '../types/liveForYou.ts'; import { tr, errorText } from '../../../i18n/index.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -159,7 +159,7 @@ export async function fetchWall(opts: FetchWallOptions): Promise<FetchWallResult
       return { ok: false, error: err?.message ?? tr('common.networkError') };
     }
 
-  }, { signal: opts.signal }).catch((e: unknown): FetchWallResult => { return { ok: false, error: e instanceof Error ? e.message : tr('common.networkError') }; });
+  }, { signal: opts.signal }).catch((e: unknown): FetchWallResult => { return { ok: false, error: errorText(e, tr('common.networkError')) }; });
 }
 
 // ── GET /wall/live ───────────────────────────────────────────────────────────
@@ -200,7 +200,7 @@ export async function fetchLiveForYou(opts: {
       return { ok: false, error: err?.message ?? tr('common.networkError') };
     }
 
-  }, { signal: opts.signal }).catch((e: unknown): FetchLiveResult => { return { ok: false, error: e instanceof Error ? e.message : tr('common.networkError') }; });
+  }, { signal: opts.signal }).catch((e: unknown): FetchLiveResult => { return { ok: false, error: errorText(e, tr('common.networkError')) }; });
 }
 
 // ── GET /wall/quick-media (spec §18) ─────────────────────────────────────────
@@ -246,7 +246,7 @@ export async function fetchQuickMedia(opts: {
       return { ok: false, error: err?.message ?? tr('common.networkError') };
     }
 
-  }, { signal: opts.signal }).catch((e: unknown): FetchQuickMediaResult => { return { ok: false, error: e instanceof Error ? e.message : tr('common.networkError') }; });
+  }, { signal: opts.signal }).catch((e: unknown): FetchQuickMediaResult => { return { ok: false, error: errorText(e, tr('common.networkError')) }; });
 }
 
 // ── POST /wall/session-intent ────────────────────────────────────────────────
@@ -276,7 +276,7 @@ export async function setSessionIntent(text: string): Promise<SessionIntentResul
       return { ok: false, error: err?.message ?? tr('common.networkError') };
     }
 
-  }).catch((e: unknown): SessionIntentResult => { return { ok: false, error: e instanceof Error ? e.message : tr('common.networkError') }; });
+  }).catch((e: unknown): SessionIntentResult => { return { ok: false, error: errorText(e, tr('common.networkError')) }; });
 }
 
 // ── DELETE /wall/session-intent ──────────────────────────────────────────────

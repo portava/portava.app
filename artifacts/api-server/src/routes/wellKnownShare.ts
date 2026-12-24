@@ -50,7 +50,7 @@
  */
 
 import { mayShowCollectedStamps } from "../services/passport/PassportPrivacyGuard.js"; import { visitorLocale, tr, type MessageKey, type ServerLocale } from "../i18n/index.js"; import { isRtlLocale } from "../i18n/locale.js";
-import { Router } from "express";
+import { Router } from "express"; import { pictureUrl } from "../lib/previewPicture.js"; import { sharePlace } from "../lib/sharePlace.js"; import { stampName } from "../services/passport/passportTexts.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { resolveProfileVisibility } from "../lib/profileVisibility.js"; import { readStampPresenceView } from "../services/passport/stampPresenceView.js";
@@ -182,7 +182,7 @@ function buildSharePageHtml(d: SharePageData): string {
   const safeTitle = escapeHtml(d.title);
   const safeDesc = escapeHtml(d.description);
   const safeUrl = escapeHtml(d.pageUrl);
-  const safeImage = escapeHtml(d.imageUrl);
+  const safeImage = escapeHtml(pictureUrl(d.imageUrl, d.locale));
   const safeDeepLink = escapeHtml(d.deepLink);
   const say = (key: MessageKey) => escapeHtml(tr(d.locale, key)); const robots = d.noindex ? '<meta name="robots" content="noindex, nofollow"/>' : "";
   return `<!DOCTYPE html>
@@ -209,7 +209,7 @@ ${robots}
   body{margin:0;font-family:Georgia,serif;background:#0E1B31;color:#F5EFE0;display:flex;min-height:100vh;align-items:center;justify-content:center}
   .card{max-width:420px;margin:24px;padding:40px 32px;border:2px solid #C9A227;background:#152642;text-align:center}
   .kicker{letter-spacing:6px;font-size:12px;color:#C9A227;margin-bottom:6px}[dir=rtl] .kicker{letter-spacing:0}
-  h1{font-size:26px;margin:10px 0 6px}
+  h1{font-size:26px;margin:10px 0 6px}h1,p{unicode-bidi:plaintext}
   p{opacity:.8;font-size:15px;line-height:1.5}
   a.btn{display:inline-block;margin-top:18px;padding:12px 28px;background:#C9A227;color:#152642;text-decoration:none;font-weight:bold}
   .store{font-size:13px;opacity:.6;margin-top:14px}
@@ -268,7 +268,7 @@ const shareHandler = asyncHandler(async (req: any, res: any) => {
 
   const sc = getServiceClient();
   if (!sc) {
-    res.status(503).type("text").send("Service unavailable");
+    res.vary("Accept-Language").status(503).type("text").send(tr(visitorLocale(req), "sharePages.unavailable"));
     return;
   }
 
@@ -355,7 +355,7 @@ router.get("/passport/:username", shareHandler);
 //
 // og:image is the same generic branded render for every entity. Per-entity OG
 // images are explicitly out of scope; /api/users/_/og-image.png resolves no
-// profile and so returns renderOgPng(null), the brand card, cached 600s.
+// profile and so returns renderOgPng(null), the brand card, cached 600s. Its words are in the page's language (pictureUrl).
 
 /** Anonymous-visible facts about an entity. Absent ⇒ render the generic card. */
 interface ResolvedEntity {
@@ -389,10 +389,10 @@ function isUuid(s: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 }
 
-/** "Lisbon, PT" from the parts that are present; "" when none are. */
-function joinPlace(...parts: Array<string | null | undefined>): string {
-  return parts.map((p) => (p ?? "").trim()).filter(Boolean).join(", ");
-}
+// Where something is, "Lisbon, PT" from the parts that are present and "" when
+// none are, comes from sharePlace() (lib/sharePlace.ts), as in og.ts. There the
+// country is the first argument, and the last part of the text: it alone is
+// translated.
 
 const ENTITY_SPECS: EntitySpec[] = [
   {
@@ -439,7 +439,7 @@ const ENTITY_SPECS: EntitySpec[] = [
       // are going; honour it here rather than routing around it.
       const where = data.show_destination_city === false
         ? ""
-        : joinPlace(data.destination_city, data.destination_country);
+        : sharePlace(locale, data.destination_country, data.destination_city);
       return {
         title: `${clamp(data.title, 60) || tr(locale, "sharePages.trip")} · ${APP_NAME}`,
         description: where ? tr(locale, "sharePages.tripTo", { place: where }) : tr(locale, "sharePages.tripAbout"),
@@ -490,7 +490,7 @@ const ENTITY_SPECS: EntitySpec[] = [
       if (!data) return null;
       if (data.visibility !== "public") return null;
       if (["draft", "cancelled", "archived"].includes(String(data.state))) return null;
-      const where = joinPlace(data.city, data.country);
+      const where = sharePlace(locale, data.country, data.city);
       const blurb = clamp(data.description, 200);
       return {
         title: `${clamp(data.title, 60) || tr(locale, "sharePages.event")} · ${APP_NAME}`,
@@ -513,7 +513,7 @@ const ENTITY_SPECS: EntitySpec[] = [
         .maybeSingle();
       if (!data) return null;
       if (data.status !== "active" || data.merged_into_place_id) return null;
-      const where = joinPlace(data.city, data.country_code);
+      const where = sharePlace(locale, data.country_code, data.city);
       return {
         title: `${clamp(data.name, 60) || tr(locale, "sharePages.place")} · ${APP_NAME}`,
         description: where ? tr(locale, "sharePages.placeIn", { place: where }) : tr(locale, "sharePages.placeAbout"),
@@ -540,7 +540,7 @@ const ENTITY_SPECS: EntitySpec[] = [
       if (data.state !== "published") return null;
       if (data.visibility !== "public") return null;
       const place = memoryPlaceLabelsForNonOwner(data, precisionClampApplies(precisionGate));
-      const where = joinPlace(place.city, place.country);
+      const where = sharePlace(locale, place.country, place.city);
       const name = clamp(data.title, 60) || clamp(data.caption, 60);
       return {
         title: `${name || tr(locale, "sharePages.memory")} · ${APP_NAME}`,
@@ -570,12 +570,12 @@ const ENTITY_SPECS: EntitySpec[] = [
         // One extra primary-key lookup, only for stamps already proven public.
         const { data: def } = await sc
           .from("stamp_definitions")
-          .select("name")
+          .select("name, slug")
           .eq("id", data.stamp_definition_id)
           .maybeSingle();
-        name = clamp(def?.name, 60);
+        name = clamp(def?.name && stampName(locale, def.slug, def.name), 60);
       }
-      const view = await readStampPresenceView(sc, [data as any]); if (!view.presenceClaimHolds(data as any)) return null; const placed = view.place(data as any); const where = joinPlace(placed.city, placed.country); // H4: "a stamp earned in <place>" only with occurrence evidence, and no public page for an unevidenced presence claim (stampPresenceView.ts)
+      const view = await readStampPresenceView(sc, [data as any]); if (!view.presenceClaimHolds(data as any)) return null; const placed = view.place(data as any); const where = sharePlace(locale, placed.country, placed.city); // H4: "a stamp earned in <place>" only with occurrence evidence, and no public page for an unevidenced presence claim (stampPresenceView.ts)
       if (!name) name = where;
       return {
         title: tr(locale, "sharePages.stampOf", { stamp: name || tr(locale, "sharePages.stamp") }),
@@ -607,7 +607,7 @@ const ENTITY_SPECS: EntitySpec[] = [
       if (data.visibility !== "public") return null;
       if (data.moderation_status !== "approved") return null;
       if (data.sensitivity_level === "protected") return null;
-      const where = joinPlace(data.neighborhood, data.city, data.country);
+      const where = sharePlace(locale, data.country, data.neighborhood, data.city);
       return {
         title: `${clamp(data.name, 60) || tr(locale, "sharePages.gem")} · ${APP_NAME}`,
         description:
@@ -635,7 +635,7 @@ const ENTITY_SPECS: EntitySpec[] = [
       if (data.admin_status !== "active") return null;
       if (data.risk_hold === true) return null;
 
-      const where = joinPlace(data.city, data.country);
+      const where = sharePlace(locale, data.country, data.city);
       let name = "";
       if (data.user_id) {
         const allowName = await nameVisibleFor(sc, data.user_id as string);

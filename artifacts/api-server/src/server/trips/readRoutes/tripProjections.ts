@@ -79,7 +79,7 @@ import { computeReplan, computeMeetingPoint } from "../../../domain/trips/servic
 import { planRescue, RESCUE_PROBLEMS, type RescueProblem } from "../../../domain/trips/services/TripRescue.js";
 import { getCrewMap, CrewMapUnavailableError } from "../../../domain/trips/services/TripCrewLocationService.js";
 import { executeTripCommand } from "../../../domain/trips/commands/tripKernel.js";
-import { incrementTripMetric } from "../../../domain/trips/services/tripMetrics.js";
+import { incrementTripMetric } from "../../../domain/trips/services/tripMetrics.js"; import { rescueForReader, timelineDayForReader } from "../../../domain/trips/services/planTexts.js"; import { requestLocale } from "../../../i18n/index.js";
 import { createHash, randomUUID } from "node:crypto";
 import { recordNotificationActed } from "../../../domain/trips/policies/tripPush.js";
 import { verifyTripReplay } from "../../../domain/trips/replay/tripReplayVerify.js";
@@ -218,7 +218,7 @@ router.get("/trips/:tripId/timeline", asyncHandler(async (req, res) => {
     tripEndDate,
     canEdit: editAllowed === true,
     itemCount: rows.length,
-    days,
+    days: days.map((day) => timelineDayForReader(requestLocale(req), day)),
     undated: timeline.undated.map((i) => i.item),
     tripDayCount: timeline.tripDayCount,
     tripTimezone,
@@ -654,7 +654,7 @@ router.post("/trips/:tripId/rescue", asyncHandler(async (req, res) => {
     });
     declared = r.ok ? { ok: true, disruptionId: String((r.result as any)?.id ?? ""), duplicate: r.duplicate, reason: null, skipped: null } : { ok: false, disruptionId: null, duplicate: false, reason: r.reason, skipped: null };
   }
-  res.status(201).json({ tripId: ctx.tripId, unread: loaded.unread, plan, declared });
+  res.status(201).json({ tripId: ctx.tripId, unread: loaded.unread, plan: rescueForReader(requestLocale(req), plan), declared });
 }));
 
 // ── POST /trips/:tripId/notifications/acted — §21.1 notification_actionability_rate

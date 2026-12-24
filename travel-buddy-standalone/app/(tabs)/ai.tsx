@@ -32,7 +32,7 @@ import {
   COMPASS_FIELD_IDS,
 } from '../../src/platform/input-assistance';
 import { useInputAssistance } from '../../src/platform/input-assistance/hooks/useInputAssistance.ts';
-import { color, space, radius, type as t, shadow, avatar } from '../../src/theme/tokens'; import { tr } from '../../src/i18n/index.ts';
+import { color, space, radius, type as t, shadow, avatar } from '../../src/theme/tokens'; import { tr, withoutMarks } from '../../src/i18n/index.ts';
 
 type ChatEntry =
   | { kind: 'user';    id: string; text: string }
@@ -330,7 +330,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
         });
         break;
       case 'buildItinerary':
-        send(tr('compass.build3DayItineraryBased', { message: rec.message.slice(0, 80) }));
+        send(withoutMarks(tr('compass.build3DayItineraryBased', { message: rec.message.slice(0, 80) })));
         break;
       case 'askCommunity':
       case 'startPoll':

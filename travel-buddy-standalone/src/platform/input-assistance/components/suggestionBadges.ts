@@ -22,7 +22,7 @@
  *
  * Pure module — no React, no network, no RN — unit-testable under node:test.
  */
-import type { InputSuggestion } from '../types/inputSuggestion.ts'; import { formatDecimal, formatDistance } from '../../../i18n/format.ts'; import { tr } from '../../../i18n/index.ts';
+import type { InputSuggestion } from '../types/inputSuggestion.ts'; import { formatDecimal, formatDistance } from '../../../i18n/format.ts'; import { codeText, countryName, tr } from '../../../i18n/index.ts';
 
 /** A badge to render on a suggestion row, and to announce to a screen reader. */
 export interface SuggestionBadge {
@@ -86,7 +86,7 @@ export function rowSubtitle(s: Pick<InputSuggestion, 'subtitle' | 'distanceBand'
  */
 export function relationshipBadge(rel: unknown): SuggestionBadge | null {
   if (rel === 'in_trip') return { id: 'in_trip', label: tr('input.inYourTrip') };
-  if (rel === 'saved') return { id: 'saved', label: 'Saved' };
+  if (rel === 'saved') return { id: 'saved', label: tr('input.saved') };
   return null;
 }
 
@@ -99,7 +99,16 @@ export function relationshipBadge(rel: unknown): SuggestionBadge | null {
  * guess.
  */
 export function availabilityBadge(value: unknown): SuggestionBadge | null {
-  if (value === 'full') return { id: 'full', label: 'Full' };
+  if (value === 'full') return { id: 'full', label: tr('input.full') };
   if (value === 'waitlist') return { id: 'waitlist', label: tr('input.waitlistOpen') };
   return null;
+}
+
+/**
+ * The name of a row as it is read. Languages, interests and countries come as the English words that are stored; the
+ * row itself keeps them, so what a pick stores stays the same in every language.
+ */
+export function rowTitle(s: Pick<InputSuggestion, 'label' | 'entityType'>): string {
+  if (s.entityType === 'country') return countryName(s.label);
+  return s.entityType === 'language' || s.entityType === 'interest' ? codeText(s.label) : s.label;
 }

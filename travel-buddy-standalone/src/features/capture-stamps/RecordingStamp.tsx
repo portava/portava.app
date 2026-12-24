@@ -11,7 +11,7 @@ export function RecordingStampOption({ selected, onChange, disabled }: { selecte
   return <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: selected, disabled: !!disabled }} disabled={disabled}
     onPress={() => onChange(!selected)} style={s.option}>
     <BadgeCheck color={selected ? color.deep : color.mute} size={20} />
-    <Text style={s.optionLabel}>{tr('stamps.addPortavaRecordingStamp', { value: selected ? '✓ ' : '' })}</Text>
+    <Text style={s.optionLabel}>{selected ? '✓ ' : ''}{tr('stamps.addPortavaRecordingStamp')}</Text>
   </Pressable>;
 }
 
@@ -57,7 +57,7 @@ function CurrentBadge({ targetType, targetId, onInspectChange }: BadgeProps) {
       if (inspection.current !== done || !owner.isCurrent() || !activity.isCurrent()) { done(); return; }
       setChecking(false);
       setStamp(result);
-      if (result) Alert.alert(tr('stamps.portavaRecordingStamp'), tr('stamps.portavaIssuedCodeRecordingUploadedIssued', { code: result.code, targetType, date: formatDate(result.issuedAt) }),
+      if (result) Alert.alert(tr('stamps.portavaRecordingStamp'), tr(targetType === 'post' ? 'stamps.recordingStampOnPost' : 'stamps.recordingStampOnStory', { code: result.code, date: formatDate(result.issuedAt) }),
         [{ text: tr('common.done'), onPress: done }], { cancelable: true, onDismiss: done });
       else { done(); Alert.alert(tr('stamps.recordingStampUnavailable')); }
     } catch {

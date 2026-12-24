@@ -594,6 +594,9 @@ import type { ServerLocale } from "../i18n/index.js";
 import { storedText } from "../i18n/stored.js";
 
 /** A stored suggestion waits for up to a day and its person may change the language, so it is translated when it is read. */
+/** The same as a title of something new. It is kept, and shown to a whole crew: the invisible marks of an Arabic sentence stay out of it. */
+export const suggestionTitle = (locale: ServerLocale, english: string): string => suggestionText(locale, english).replace(/[\u2068\u2069]/g, "");
+
 export const suggestionText = (locale: ServerLocale, english: string): string =>
   storedText(locale, "chatSuggestion", english, (name, value) => (name === "place" ? storedText(locale, "chatSuggestion", value) : value));
 

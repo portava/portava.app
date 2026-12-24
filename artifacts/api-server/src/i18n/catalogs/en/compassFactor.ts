@@ -40,7 +40,6 @@ export const compassFactor = {
   rhythmNight: "{day} night",
   // The sentence made of them
   whyThis: "Recommended for you: {reasons}.",
-  withDetail: "{factor} ({detail})",
   // Words inside a reason: what the person is after, and what kind of chance it is
   intent_quiet: "quiet",
   intent_social: "social",

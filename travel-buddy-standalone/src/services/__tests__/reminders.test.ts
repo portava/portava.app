@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 
 import {
   createReminder, editReminder, snoozeReminder, completeReminder, reopenReminder,
-  deleteReminder, getReminder, loadReminders, _setTestNotifier,
+  deleteReminder, getReminder, loadReminders, reconcileReminderNotifications, _setTestNotifier,
   type StorageLike, type NotifierLike,
 } from '../reminders.ts';
 
@@ -202,5 +202,45 @@ describe('reminders service', () => {
     assert.equal(await completeReminder('missing', storage), null);
     assert.equal(await reopenReminder('missing', storage), null);
     await deleteReminder('missing', storage); // must not throw
+  });
+
+  it('after a change of language the start of the app gives the phone the new word, once, and never leaves it without one', async () => {
+    const words = new Map<string, string>();
+    let refuse = false;
+    _setTestNotifier({ ...fake.notifier, scheduleAt: async (date, content) => {
+      const id = refuse ? null : await fake.notifier.scheduleAt(date, content);
+      if (id) words.set(id, `${date.toISOString()} ${content.title}`);
+      return id;
+    } });
+    const onPhone = () => [...fake.scheduled.keys()].map((id) => words.get(id));
+    const r = await createReminder({ title: 'Pack bags', remindAt: FUTURE, targetType: 'custom' }, storage);
+    // As a version without languages has written it: its word is in English.
+    const [row] = JSON.parse((await storage.getItem('@travel_buddy/reminders_v1'))!);
+    delete row.notificationLanguage;
+    await storage.setItem('@travel_buddy/reminders_v1', JSON.stringify([row]));
+    assert.equal(await reconcileReminderNotifications('owner', storage), true);
+    assert.deepEqual([...fake.scheduled.keys()], [r.notificationId]);
+
+    refuse = true;
+    assert.equal(await speaking('vi', () => reconcileReminderNotifications('owner', storage)), true);
+    assert.deepEqual(onPhone(), [`${FUTURE} Reminder`]);
+    refuse = false;
+    for (const [locale, word] of [['vi', 'Lời nhắc'], ['ar', 'تذكير']] as const) {
+      assert.equal(await speaking(locale, () => reconcileReminderNotifications('owner', storage)), true);
+      assert.deepEqual(onPhone(), [`${FUTURE} ${word}`]);
+      const [{ notificationId, ...shown }] = await loadReminders(storage);
+      assert.deepEqual([...fake.scheduled], [[notificationId, r.id]]);
+      assert.deepEqual({ ...shown, notificationId: r.notificationId }, r); // the screens see no difference
+      const before = words.size;
+      await speaking(locale, () => reconcileReminderNotifications('owner', storage));
+      assert.equal(words.size, before);
+    }
+  });
+
+  it('a new word that cannot be recorded does not cost the reminder its alert', async () => {
+    const r = await createReminder({ title: 'Pack bags', remindAt: FUTURE, targetType: 'custom' }, storage);
+    const full: StorageLike = { ...storage, setItem: async () => { throw new Error('disk full'); } };
+    assert.equal(await speaking('vi', () => reconcileReminderNotifications('owner', full)), false);
+    assert.deepEqual([...fake.scheduled], [[r.notificationId, r.id]]);
   });
 });

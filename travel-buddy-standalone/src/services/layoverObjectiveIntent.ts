@@ -16,10 +16,10 @@ export async function objectiveIntentRequest(sessionId: string, intent?: Objecti
     const parsed = schema.safeParse(body.intent); return parsed.success ? { ok: true, intent: parsed.data } : { ok: false, reason: 'intent_unreadable' };
   } catch { return { ok: false, reason: 'unavailable' }; }
 }
-export function budgetAmount(currency: string, typed: string): { currency: string; amountMinor: number } | null { const text = plainNumber(typed);
-  if (!/^[A-Z]{3}$/.test(currency) || !/^\d+(?:\.\d+)?$/.test(text)) return null;
+export function budgetAmount(currency: string, typed: string): { currency: string; amountMinor: number } | null {
+  if (!/^[A-Z]{3}$/.test(currency)) return null;
   try {
-    const digits = currencyDecimals(currency);
+    const digits = currencyDecimals(currency), text = plainNumber(typed, digits); if (!/^\d+(?:\.\d+)?$/.test(text)) return null;
     // More decimals than the currency has: what is meant is not known, so nothing is rounded.
     if ((text.split('.')[1]?.length ?? 0) > digits) return null;
     const amountMinor = Math.round(Number(text) * 10 ** digits);
@@ -29,5 +29,5 @@ export function budgetAmount(currency: string, typed: string): { currency: strin
 export function displayBudget(budget: NonNullable<ObjectiveIntent['budget']>): string {
   const digits = currencyDecimals(budget.currency);
   // For the field, so the way that budgetAmount() reads it back.
-  return asTyped((budget.amountMinor / 10 ** digits).toFixed(digits));
+  return asTyped((budget.amountMinor / 10 ** digits).toFixed(digits), digits);
 }

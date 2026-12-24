@@ -16,20 +16,20 @@ import { knowledgeFor } from '../data/knowledge.ts'; import { tr } from '../i18n
 
 /* City slug -> signature icon + accent. Hand-seeded, provisional. */
 const CITY_MOTIF: Record<string, { iconKey: string; accent: string; caption: string }> = {
-  cebu: { iconKey: 'Fish', accent: '#0A3D4A', caption: tr('stamps.diving') },
-  manila: { iconKey: 'Landmark', accent: '#7A4DBF', caption: tr('stamps.history') },
+  cebu: { iconKey: 'Fish', accent: '#0A3D4A', caption: tr('stamps.diving') }, // i18n-ignore: iconKey is the name of an icon, here and below
+  manila: { iconKey: 'Landmark', accent: '#7A4DBF', caption: tr('stamps.history') }, // i18n-ignore: the same
   tokyo: { iconKey: 'TorusIcon', accent: '#C0392B', caption: tr('stamps.temples') },
-  bangkok: { iconKey: 'Soup', accent: '#C8851A', caption: tr('stamps.streetFood') },
+  bangkok: { iconKey: 'Soup', accent: '#C8851A', caption: tr('stamps.streetFood') }, // i18n-ignore: the same
 };
 
 /* Category fallback motif by stamp kind. Never provisional. */
 const KIND_MOTIF: Record<StampKind, { iconKey: string; accent: string }> = {
   city: { iconKey: 'MapPin', accent: '#0A3D4A' },
-  plan: { iconKey: 'Users', accent: '#FF4D2E' },
-  gem: { iconKey: 'Gem', accent: '#7A4DBF' },
+  plan: { iconKey: 'Users', accent: '#FF4D2E' }, // i18n-ignore: the same
+  gem: { iconKey: 'Gem', accent: '#7A4DBF' }, // i18n-ignore: the same
   safe: { iconKey: 'ShieldCheck', accent: '#2E7D5B' },
-  host: { iconKey: 'Crown', accent: '#11110F' },
-  perk: { iconKey: 'Ticket', accent: '#C8851A' },
+  host: { iconKey: 'Crown', accent: '#11110F' }, // i18n-ignore: the same
+  perk: { iconKey: 'Ticket', accent: '#C8851A' }, // i18n-ignore: the same
 };
 
 /**

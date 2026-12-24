@@ -236,7 +236,7 @@ export function CompassFeedbackMenu({
       if (!sameLogin()) return;
       if (key === 'report' && reportTarget !== null) {
         const target = reportTarget;
-        const detail = tr('compass.compassCardReportSection', { sectionName: sectionName ?? tr('compass.unknown') });
+        const detail = `Compass card report — section ${sectionName ?? 'unknown'}`; // i18n-ignore: the moderators read it
         let refusal = failed;
         const confirmed = itemType === 'hidden_gem'
           ? (await reportGem(target, 'other', detail, login)).ok

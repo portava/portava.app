@@ -33,7 +33,7 @@
  */
 
 import { createHmac } from "node:crypto";
-import type { SupabaseClient } from "@supabase/supabase-js"; import { tr, type MessageKey, type ServerLocale } from "../i18n/index.js"; import { placeWord } from "../lib/placeWords.js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { tr, type MessageKey, type ServerLocale } from "../i18n/index.js"; import { placeWordInside } from "../lib/placeWords.js";
 
 // ── Explanation key constants ─────────────────────────────────────────────────
 // Use these instead of raw string literals to avoid typos and enable
@@ -336,7 +336,7 @@ const WITHOUT_CITY: Record<string, string> = { local: "localYourCity", returning
 /** The built-in templates in another language, looked up the same way: what set the pick apart, then its section. */
 function explanationForReader(locale: ServerLocale, explanationKey: string, city: string | null): string {
   const { section, itemType, modifier } = extractParts(explanationKey);
-  const type = TYPE_KEYS[itemType] ? tr(locale, TYPE_KEYS[itemType]!) : placeWord(locale, itemType);
+  const type = TYPE_KEYS[itemType] ? tr(locale, TYPE_KEYS[itemType]!) : placeWordInside(locale, itemType);
   for (const part of [modifier, section]) {
     const key = `compassWhy.${(!city && WITHOUT_CITY[part]) || part}` as MessageKey;
     const text = tr(locale, key, { type, city });

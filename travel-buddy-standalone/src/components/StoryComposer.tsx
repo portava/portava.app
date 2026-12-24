@@ -36,7 +36,7 @@ import {
   composerRetentionLine,
   retentionUnavailableLine,
   type StoryRetentionResult,
-} from '../services/storyRetentionPolicy.ts'; import { readingSign } from '../i18n/direction.ts'; import { tr } from '../i18n/index.ts';
+} from '../services/storyRetentionPolicy.ts'; import { readingSign } from '../i18n/direction.ts'; import { formatStoredDay, tr } from '../i18n/index.ts'; import { dotted } from '../lib/inLine.ts';
 
 interface Props {
   visible: boolean;
@@ -575,7 +575,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
             <selectedVis.Icon size={16} color={color.deep} />
             <View style={{ flex: 1 }}>
               <Text style={s.visLabel}>{selectedVis.label}</Text>
-              <Text style={s.visSub}>{visibility === 'trip_crew' && crewTrip ? crewTrip.title + (crewTrip.startDate ? ' · ' + crewTrip.startDate : '') : selectedVis.sub}</Text>
+              <Text style={s.visSub}>{visibility === 'trip_crew' && crewTrip ? dotted(crewTrip.title, crewTrip.startDate && formatStoredDay(crewTrip.startDate)) : selectedVis.sub}</Text>
             </View>
             <ChevronDown size={16} color={color.mute} />
           </Pressable>
@@ -623,7 +623,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
                             }}>
                             <View>
                               <Text style={s.visOptionLabel}>{trip.title}</Text>
-                              <Text style={s.visOptionSub}>{[trip.destinationCity, trip.startDate, trip.endDate].filter(Boolean).join(' · ')}</Text>
+                              <Text style={s.visOptionSub}>{dotted(trip.destinationCity, ...[trip.startDate, trip.endDate].map(day => day && formatStoredDay(day)))}</Text>
                             </View>
                           </Pressable>
                         ))}

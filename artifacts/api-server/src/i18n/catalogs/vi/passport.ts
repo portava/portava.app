@@ -6,7 +6,7 @@ export const passport: Translation<typeof en> = {
   travelingIn: "Đang du lịch · {city}",
   traveling: "Đang du lịch",
   exploring: "Đang khám phá",
-  openToPlans: "Sẵn sàng nhập hội",
+  openToPlans: "Sẵn sàng tham gia",
   atEventIn: "Đang ở sự kiện · {city}",
   atEvent: "Đang ở sự kiện",
   withCrew: "Đang đi cùng nhóm",

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -8,8 +8,10 @@ import {
   TextInput,
   Modal,
   ActivityIndicator,
+  Platform,
 } from 'react-native';
 import { showAlert } from '../../lib/showAlert.ts';
+import { currentWebAlert } from '../../lib/webAlert.ts';
 import { endSafeReturnCheck } from '../safeReturn/useSafeReturnSetup.ts';
 import { KeyboardSafeView } from '../ui/KeyboardSafeView.tsx';
 import { MapPin, ExternalLink, Edit2, X, Check, Search } from 'lucide-react-native';
@@ -17,7 +19,7 @@ import type { MeetingPoint } from '../../services/circle.ts';
 import { postMeetingPoint, patchMeetingPoint } from '../../services/circle.ts';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import type { Place } from '../../lib/location/placeTypes.ts';
-import { color, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { color, radius, type as t, avatar } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   meetingPoint: MeetingPoint | null;
@@ -53,6 +55,14 @@ export function MeetingPointCard({
     lat: null,
     lng: null,
   });
+
+  // A browser takes the focus from a button that is disabled. After a refused save it has to be back before
+  // the notice opens: otherwise it ends up on Close, and the next Enter loses what was typed. When the sheet
+  // closes, Save stays disabled and cannot take it.
+  const saveButton = useRef<View>(null);
+  useLayoutEffect(() => {
+    if (Platform.OS === 'web' && !saving && document.activeElement === document.body) saveButton.current?.focus();
+  }, [saving]);
 
   if (!meetingPoint && !showUpdateAction) return null;
 
@@ -91,11 +101,12 @@ export function MeetingPointCard({
       url = `https://maps.google.com/?q=${encodeURIComponent(query)}`;
     }
     Linking.openURL(url).catch(() =>
-      showAlert('Could not open maps', 'Please open your maps app manually.'),
+      showAlert(tr('circle.couldNotOpenMaps'), tr('circle.pleaseOpenMapsAppManually')),
     );
   }
 
   async function handleSave() {
+    if (currentWebAlert()) return; // an Enter still held in a browser gets here before the notice has the focus
     setSaving(true);
     try {
       const payload = {
@@ -112,20 +123,21 @@ export function MeetingPointCard({
         onUpdate({ ...res.data, lat: editState.lat, lng: editState.lng });
         setEditOpen(false);
       } else if (res.status === 403) {
-        showAlert('Not allowed', 'Only the host can update the meeting point.');
+        showAlert(tr('circle.notAllowed'), tr('circle.onlyHostCanUpdateMeetingPoint'));
         setEditOpen(false);
       } else {
-        showAlert('Could not save', 'Please try again.');
+        showAlert(tr('circle.couldNotSave'), tr('common.pleaseTryAgain'));
       }
     } catch {
-      showAlert('Could not save', 'Network error. Please try again.');
+      showAlert(tr('circle.couldNotSave'), tr('common.networkErrorPleaseTryAgain'));
     } finally {
       setSaving(false);
     }
   }
 
-  const hasDirections =
+  const destination =
     meetingPoint && (meetingPoint.venueLabel || meetingPoint.approximateLabel);
+  const sheetTitle = meetingPoint ? tr('circle.updateMeetingPoint') : tr('circle.setMeetingPoint');
 
   return (
     <>
@@ -134,7 +146,7 @@ export function MeetingPointCard({
           <MapPin size={18} color="#F57F17" />
         </View>
         <View style={s.body}>
-          <Text style={s.heading}>Meeting point</Text>
+          <Text style={s.heading}>{tr('circle.meetingPoint')}</Text>
           {meetingPoint ? (
             <>
               {meetingPoint.venueLabel ? (
@@ -148,18 +160,30 @@ export function MeetingPointCard({
               ) : null}
             </>
           ) : (
-            <Text style={s.noMeeting}>No meeting point set yet</Text>
+            <Text style={s.noMeeting}>{tr('circle.noMeetingPointSetYet')}</Text>
           )}
         </View>
         <View style={s.actions}>
-          {hasDirections ? (
-            <Pressable style={s.actionBtn} onPress={openDirections} hitSlop={8}>
-              <ExternalLink size={16} color={color.signal} />
+          {destination ? (
+            <Pressable
+              style={s.actionBtn}
+              onPress={openDirections}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={tr('circle.directionsTo', { destination })}
+            >
+              <ExternalLink size={16} color={color.signal} aria-hidden />
             </Pressable>
           ) : null}
           {showUpdateAction ? (
-            <Pressable style={s.actionBtn} onPress={openEdit} hitSlop={8}>
-              <Edit2 size={16} color={color.mute} />
+            <Pressable
+              style={s.actionBtn}
+              onPress={openEdit}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={sheetTitle}
+            >
+              <Edit2 size={16} color={color.mute} aria-hidden />
             </Pressable>
           ) : null}
         </View>
@@ -174,17 +198,28 @@ export function MeetingPointCard({
       >
         <KeyboardSafeView>
           <View style={m.header}>
-            <Pressable onPress={() => setEditOpen(false)} hitSlop={8}>
-              <X size={22} color={color.ink} />
+            <Pressable
+              onPress={() => setEditOpen(false)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={tr('circle.closeMeetingPointEditor')}
+            >
+              <X size={22} color={color.ink} aria-hidden />
             </Pressable>
-            <Text style={m.title}>
-              {meetingPoint ? 'Update meeting point' : 'Set meeting point'}
-            </Text>
-            <Pressable onPress={handleSave} disabled={saving} hitSlop={8}>
+            <Text style={m.title}>{sheetTitle}</Text>
+            <Pressable
+              ref={saveButton}
+              onPress={handleSave}
+              disabled={saving || !editOpen} // until the sheet is gone: a second press would save again
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={tr('circle.saveMeetingPoint')}
+              aria-busy={saving} // accessibilityState does not reach a browser
+            >
               {saving ? (
-                <ActivityIndicator size="small" color={color.signal} />
+                <ActivityIndicator size="small" color={color.signal} aria-hidden />
               ) : (
-                <Check size={22} color={color.signal} />
+                <Check size={22} color={color.signal} aria-hidden />
               )}
             </Pressable>
           </View>
@@ -192,38 +227,44 @@ export function MeetingPointCard({
           <View style={m.body}>
             {/* Venue search — tapping opens GlobalPlacePicker */}
             <View style={m.field}>
-              <Text style={m.fieldLabel}>Venue</Text>
-              <Pressable style={m.searchRow} disabled={saving} onPress={() => setPlacePickerOpen(true)}>
-                <Search size={15} color={color.mute} />
+              <Text style={m.fieldLabel}>{tr('circle.venue')}</Text>
+              <Pressable
+                style={m.searchRow}
+                disabled={saving}
+                onPress={() => setPlacePickerOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel={editState.venueLabel ? tr('circle.changeVenue', { venueLabel: editState.venueLabel }) : tr('circle.searchForAVenue')}
+              >
+                <Search size={15} color={color.mute} aria-hidden />
                 <Text
                   style={[m.searchText, !editState.venueLabel && m.searchPlaceholder]}
                   numberOfLines={1}
                 >
-                  {editState.venueLabel || 'Search for a venue…'}
+                  {editState.venueLabel || tr('circle.searchForAVenue2')}
                 </Text>
               </Pressable>
               {editState.lat !== null && editState.lng !== null && (
-                <Text style={m.coordHint}>📍 Coordinates saved — directions will open to exact pin.</Text>
+                <Text style={m.coordHint}>{tr('circle.coordinatesSavedDirectionsWillOpenExact')}</Text>
               )}
             </View>
 
             <View style={m.field}>
-              <Text style={m.fieldLabel}>Area or landmark (optional)</Text>
+              <Text style={m.fieldLabel}>{tr('circle.areaOrLandmarkOptional')}</Text>
               <TextInput
                 style={m.input}
                 value={editState.approximateLabel}
                 onChangeText={(v) => setEditState((p) => ({ ...p, approximateLabel: v }))}
-                placeholder="e.g. Makati CBD, near the fountain"
+                placeholder={tr('circle.eGMakatiCbdNearFountain')}
                 placeholderTextColor={color.faint}
               />
             </View>
             <View style={m.field}>
-              <Text style={m.fieldLabel}>Notes (optional)</Text>
+              <Text style={m.fieldLabel}>{tr('circle.notesOptional')}</Text>
               <TextInput
                 style={[m.input, m.textarea]}
                 value={editState.description}
                 onChangeText={(v) => setEditState((p) => ({ ...p, description: v }))}
-                placeholder="Extra directions or context…"
+                placeholder={tr('circle.extraDirectionsOrContext')}
                 placeholderTextColor={color.faint}
                 multiline
                 numberOfLines={3}
@@ -238,9 +279,9 @@ export function MeetingPointCard({
             visible
             onSelect={handlePlaceSelect}
             onClose={() => setPlacePickerOpen(false)}
-            title="Search meeting point venue"
+            title={tr('circle.searchMeetingPointVenue')}
             allowGPS={false}
-            placeholder="Search bar, café, landmark…"
+            placeholder={tr('circle.searchBarCafeLandmark')}
             usedFor="circle_meeting_point"
           />
         )}

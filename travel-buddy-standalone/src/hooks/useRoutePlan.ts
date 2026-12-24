@@ -19,7 +19,7 @@ import {
 } from '../services/routePlan.ts';
 import { deriveRouteProgress } from './routeProgress.ts';
 import { useAccountKey } from './useAccountKey.ts';
-import { isDefiniteRefusal } from '../lib/refreshFailure.ts'; import { tr } from '../i18n/index.ts';
+import { isDefiniteRefusal } from '../lib/refreshFailure.ts'; import { tr, errorText } from '../i18n/index.ts';
 
 const POLL_INTERVAL_MS    = 10_000;
 const MEMBERS_POLL_MS     = 30_000;
@@ -79,7 +79,7 @@ export function useRoutePlan({ planId, pollingEnabled = true }: UseRoutePlanOpti
       const data = await fetchRoutePlan(planId);
       answer((old) => ({ scope, plan: data, error: null, refreshFailed: false, members: old?.members ?? null }));
     } catch (e: unknown) {
-      const error = e instanceof Error ? e.message : tr('itinerary.couldNotLoadRoutePleaseTryAgain');
+      const error = errorText(e, tr('itinerary.couldNotLoadRoutePleaseTryAgain'));
       const refused = isDefiniteRefusal((e as { status?: number } | null)?.status);
       answer((old) => old?.plan && !refused
         ? { ...old, refreshFailed: true }

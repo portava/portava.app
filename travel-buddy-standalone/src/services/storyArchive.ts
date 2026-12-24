@@ -15,7 +15,7 @@
  * for exactly this reason; throwing that distinction away on the client would
  * waste it.
  */
-import { formatSpan, tr } from '../i18n/index.ts'; function apiBase(): string {
+import { formatSpan, tr } from '../i18n/index.ts'; import { networkText } from '../lib/tripEventWords.ts'; function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 }
 
@@ -107,7 +107,7 @@ async function list(path: string, limit: number): Promise<ArchiveResult> {
     }
     return { ok: true, stories: body.stories as ArchivedStory[] };
   } catch (e: any) {
-    return { ok: false, message: e?.message ?? tr('common.networkError') };
+    return { ok: false, message: networkText(e) };
   }
 }
 
@@ -160,7 +160,7 @@ export async function recoverStory(id: string): Promise<RecoverResult> {
       purgeImminent: body?.purgeImminent === true,
     };
   } catch (e: any) {
-    return { ok: false, windowClosed: false, message: e?.message ?? tr('common.networkError') };
+    return { ok: false, windowClosed: false, message: networkText(e) };
   }
 }
 
@@ -177,7 +177,7 @@ export async function repostStory(id: string): Promise<RepostResult> {
     if (!res.ok) return { ok: false, message: body?.message ?? tr('stories.couldNotRePostStory') };
     return { ok: true, expiresAt: body?.expiresAt ?? '' };
   } catch (e: any) {
-    return { ok: false, message: e?.message ?? tr('common.networkError') };
+    return { ok: false, message: networkText(e) };
   }
 }
 

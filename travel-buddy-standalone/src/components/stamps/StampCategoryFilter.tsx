@@ -16,10 +16,10 @@ export type StampCategory =
   | 'rent_buddy';
 
 const CATEGORIES: { value: StampCategory; label: string }[] = [
-  { value: '',           label: 'All' },
+  { value: '',           label: tr('common.all') },
   { value: 'location',   label: tr('stamps.location') },
-  { value: 'trips',      label: 'Trips' },
-  { value: 'events',     label: 'Events' },
+  { value: 'trips',      label: tr('stamps.trips') },
+  { value: 'events',     label: tr('stamps.events') },
   { value: 'social',     label: tr('stamps.social') },
   { value: 'safety',     label: tr('stamps.safety') },
   { value: 'rent_buddy', label: tr('stamps.rentABuddy') },

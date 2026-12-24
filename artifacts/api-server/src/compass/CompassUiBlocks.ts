@@ -24,7 +24,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ToolExecution } from "./CompassTools.js";
-import { isTruthClass, type TruthClass } from "../lib/truthClass.js";
+import { isTruthClass, type TruthClass } from "../lib/truthClass.js"; import { SOURCE_LOCALE, type ServerLocale } from "../i18n/index.js"; import { storedText } from "../i18n/stored.js"; import { placeWord } from "../lib/placeWords.js"; import { confidenceForReader } from "./readerTexts.js";
 
 // ── Wire types (shared shape with the mobile client) ──────────────────────────
 
@@ -506,4 +506,33 @@ async function hydrateBlockCoordinates(
       }
     } catch { /* non-fatal — blocks ship without coordinates */ }
   }
+}
+
+// ── The cards, for their reader ───────────────────────────────────────────────────────
+
+function cardForReader<T extends UiPlace | UiEvent>(locale: ServerLocale, card: T): T {
+  return {
+    ...card, confidence: confidenceForReader(locale, card.confidence),
+    ...(card.category ? { words: { [card.category]: placeWord(locale, card.category) } } : {}),
+  };
+}
+
+/** The assistant wrote its own columns and values in the reader's language already; what the server fills in is ours. */
+export function uiBlocksForReader(locale: ServerLocale, blocks: CompassUiBlock[]): CompassUiBlock[] {
+  if (locale === SOURCE_LOCALE) return blocks;
+  return blocks.map((block): CompassUiBlock => {
+    if (block.type === "place_cards" || block.type === "map") return { ...block, places: block.places.map((place) => cardForReader(locale, place)) };
+    if (block.type === "event_cards") return { ...block, events: block.events.map((event) => cardForReader(locale, event)) };
+    if (block.type !== "comparison") return block;
+    return {
+      ...block,
+      columns: block.columns.map((column) => storedText(locale, "confidence", column)),
+      rows: block.rows.map((row) => ({
+        ...row,
+        values: row.values.map((value) => (value === row.place?.category || value === row.event?.category ? placeWord(locale, value) : value)),
+        ...(row.place ? { place: cardForReader(locale, row.place) } : {}),
+        ...(row.event ? { event: cardForReader(locale, row.event) } : {}),
+      })),
+    };
+  });
 }

@@ -30,6 +30,17 @@ describe('regional format', () => {
     assert.equal(formatDate(day, full), '24 thg 12, 2026');
   });
 
+  it('writes a date in figures in the order of the phone where the app is in English for lack of its language', () => {
+    const moment = new Date(2026, 11, 4, 19, 0);
+    const shown = (tag: string | null) => { setActiveLocale('en', null, tag); return [formatDate(moment), f.formatDateTime(moment), formatDate(moment, { month: 'short', day: 'numeric' }), formatDate(moment, { month: 'numeric', day: 'numeric' })].map(plain); };
+    const american = ['12/4/2026', '12/4/2026, 7:00:00 PM', 'Dec 4', '12/4'];
+    for (const tag of [null, 'en-US', 'fil-PH', 'xx']) assert.deepEqual(shown(tag), american, String(tag));
+    for (const tag of ['de-DE', 'fr-FR', 'vi-VN', 'ar-SA', 'th-TH']) assert.deepEqual(shown(tag), ['04/12/2026', '04/12/2026, 7:00:00 pm', 'Dec 4', '04/12'], tag);
+    assert.equal(shown('ja-JP')[0], '2026-12-04');
+    setPhoneClock(true);
+    assert.equal(shown('de-DE')[1], '04/12/2026, 19:00:00');
+  });
+
   it('shows the Gregorian year and 0-9 digits for a phone set to Saudi Arabia or Egypt', () => {
     for (const phone of ['ar-SA', 'ar-EG', 'ar-SA-u-ca-islamic', 'ar-SA-u-nu-arab']) {
       inLanguage('ar', phone);
@@ -127,6 +138,55 @@ describe('days in different time zones', () => {
   });
 });
 
+/**
+ * Runs something on a phone whose engine counts the local time of every date with one distance from UTC, the one the zone
+ * has today. That is what Hermes does; Intl beside it knows what the zone did in other years.
+ */
+function onHermes<T>(zone: string, hoursToday: number, run: (Phone: DateConstructor) => T): T {
+  const Real = Date, before = process.env.TZ, shift = hoursToday * 3_600_000;
+  class Phone extends Real {
+    constructor(...parts: number[]) {
+      if (parts.length > 1) super(Real.UTC(...parts as [number, number]) - shift);
+      else if (typeof parts[0] === 'string' && /T[\d:]+$/.test(parts[0])) super(Real.parse(`${parts[0]}Z`) - shift);
+      else super(...parts as []);
+    }
+    private get here() { return new Real(this.getTime() + shift); }
+    getFullYear() { return this.here.getUTCFullYear(); }
+    getMonth() { return this.here.getUTCMonth(); }
+    getDate() { return this.here.getUTCDate(); }
+    getHours() { return this.here.getUTCHours(); }
+    getMinutes() { return this.here.getUTCMinutes(); }
+  }
+  process.env.TZ = zone; globalThis.Date = Phone as unknown as DateConstructor;
+  try { return run(globalThis.Date); } finally { globalThis.Date = Real; if (before === undefined) delete process.env.TZ; else process.env.TZ = before; }
+}
+
+describe('on the engine of the phone', () => {
+  const long = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' } as const;
+
+  it('a day without a time stays the day it is', () => {
+    // Singapore was 7:30 ahead of UTC until 1982 and is 8 ahead today.
+    const [birthday, stored, range] = onHermes('Asia/Singapore', 8, (Phone) => [
+      formatDate(new Phone('1975-05-12T00:00:00'), long), formatDate(new Phone(1975, 4, 12), long),
+      f.formatDateRange(new Phone(1975, 4, 12), new Phone(1975, 4, 14), { month: 'short', day: 'numeric' }),
+    ]);
+    assert.deepEqual([birthday, stored, range], ['Monday, May 12, 1975', 'Monday, May 12, 1975', 'May 12–14']);
+  });
+
+  it('months, weekdays and hours have their own names', () => {
+    // Vancouver has stayed 7 behind UTC since the autumn of 2026; that January it was 8 behind.
+    const names = onHermes('America/Vancouver', -7, () => [monthName(0), f.monthTitle(2026, 0), weekdayName(0, 'long'), f.formatHour(...f.atHour(22)), String(f.uses24HourClock())]);
+    assert.deepEqual(names, ['January', 'January 2026', 'Sunday', '10 PM', 'false']);
+  });
+
+  it('a stored day is the same one on both sides of the date line, and a moment is not', () => {
+    for (const zone of ['Pacific/Honolulu', 'UTC', 'Asia/Ho_Chi_Minh', 'Pacific/Auckland']) onHermes(zone, { 'Pacific/Honolulu': -10, UTC: 0, 'Asia/Ho_Chi_Minh': 7, 'Pacific/Auckland': 13 }[zone]!, () => {
+      assert.equal(formatDate('2026-12-24', long), 'Thursday, December 24, 2026', zone);
+    });
+    assert.equal(onHermes('Asia/Ho_Chi_Minh', 7, () => formatDate('2026-12-24T18:30:00Z', long)), 'Friday, December 25, 2026');
+  });
+});
+
 describe('what cannot be read', () => {
   it('is never "Invalid Date", in any language', () => {
     for (const locale of ['en', 'vi', 'ar'] as const) {
@@ -211,14 +271,14 @@ describe('money', () => {
       assert.equal(f.formatUsd(usd.toFixed(2)).replace('-$', '$-'), `$${usd.toFixed(2)}`);
       assert.equal(f.formatWithCode(usd.toFixed(2), 'USD'), `USD ${usd.toFixed(2)}`);
     }
-    assert.deepEqual([f.formatUsd(25), f.formatUsd(12.5)], ['$25', '$12.5']);
+    assert.deepEqual([f.formatUsd(25), f.formatUsd(12.5), f.formatUsd('4.5')], ['$25', '$12.50', '$4.5']); // nobody writes half the cents, unless the caller cut them
     inLanguage('vi');
     assert.deepEqual([f.formatUsd('1234.50'), f.formatUsd(25), f.formatWithCode('1234.50', 'USD'), f.formatWithCode(150000, 'VND')].map(plain), ['1.234,50 US$', '25 US$', '1.234,50 USD', '150.000 VND']);
   });
 
   it('knows which currencies have no cents', () => {
     assert.deepEqual(['USD', 'VND', 'JPY', 'KWD'].map(f.currencyDecimals), [2, 0, 0, 3]);
-    assert.throws(() => f.currencyDecimals('dollars'));
+    assert.equal(f.currencyDecimals('XXX'), 2); // one table for app and server: lib/currencyDigits.ts
   });
 });
 

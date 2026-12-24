@@ -10,7 +10,7 @@
  * Three buttons or fewer go to React Native as before; on an iPhone and in a browser
  * nothing is replaced.
  */
-import { Alert, Platform, TurboModuleRegistry, type AlertButton, type AlertOptions, type TurboModule } from 'react-native';
+import { Alert, Platform, TurboModuleRegistry, type AlertButton, type AlertOptions, type TurboModule } from 'react-native'; import { tr } from '../i18n/index.ts';
 
 /** React Native's own module behind Alert.alert, as far as it is used here. A pressed row of `items` answers with its index. */
 interface DialogManager extends TurboModule {
@@ -27,7 +27,7 @@ const FIT = 3;
 /** For so long after the list was asked for, a press was still meant for what was there before. */
 const QUIET_MS = 400;
 
-const label = (button: AlertButton) => button.text || (button.style === 'cancel' ? 'Cancel' : 'OK');
+const label = (button: AlertButton) => button.text || (button.style === 'cancel' ? tr('common.cancel') : tr('common.ok'));
 let installed = false;
 
 export function installAndroidAlert(): void {
@@ -41,7 +41,7 @@ export function installAndroidAlert(): void {
     const list = () => showList(title, choices, cancel, options);
     // One dialog holds a message or a list, not both. So the message comes first, and leads to the list.
     if (!message) list();
-    else phoneAlert(title, message, [...(cancel ? [{ ...cancel, text: label(cancel) }] : []), { text: 'Choose…', onPress: list }], options);
+    else phoneAlert(title, message, [...(cancel ? [{ ...cancel, text: label(cancel) }] : []), { text: tr('common.chooseOne'), onPress: list }], options);
   };
 }
 

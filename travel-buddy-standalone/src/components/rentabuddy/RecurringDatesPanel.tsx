@@ -22,7 +22,7 @@ export function RecurringDatesPanel({
   const zone = anchor.timeZone,
     civil = appointmentCivilTime(Date.parse(anchor.startsAt) / 1000, zone);
   if (!civil) return null;
-  const dates = recurringDates(civil.date, unit, Number(plainNumber(count)), Number(plainNumber(step)));
+  const dates = recurringDates(civil.date, unit, Number(plainNumber(count, 0)), Number(plainNumber(step, 0)));
   const items = dates.slice(1).map((date) => {
     const offers = choices.filter((b) => {
       if (

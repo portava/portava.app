@@ -27,10 +27,11 @@ import assert from 'node:assert/strict';
 
 import {
   localAnswerSuffices,
-  sufficientLocalRows,
+  sufficientLocalRows, offlineLocalRows,
   type LocalSufficiencyFacts,
   type LocalDictionaryPolicy,
-} from '../localDictionary.ts';
+} from '../localDictionary.ts'; import { setActiveLocale } from '../../../../i18n/core.ts'; import { rowTitle } from '../../components/suggestionBadges.ts';
+import { ar } from '../../../../i18n/catalogs/ar/index.ts'; import { vi } from '../../../../i18n/catalogs/vi/index.ts';
 
 // The registry's real shape for `language` (policyRegistry.ts, after the parity raise).
 const GRANTED: LocalSufficiencyFacts = {
@@ -134,4 +135,26 @@ test('verifier D1: only at the server\'s own cap — a field with any other maxS
   for (const maxSuggestions of [1, 3, 7, 9, 12]) {
     assert.deepEqual(sufficientLocalRows({ ...LANGUAGE, maxSuggestions }, GRANTED, 'in'), [], `max ${maxSuggestions}`);
   }
+});
+
+test('a word typed in the language of the app finds the stored one, which is what a pick keeps', () => {
+  const COUNTRY: LocalDictionaryPolicy = { ...LANGUAGE, context: 'country_picker', privacyClass: 'public', entityTypes: ['country'] };
+  const cases = [
+    { locale: 'vi', catalog: vi, language: ['tiếng việt', 'Tieng Viet'], shown: 'Tiếng Việt', country: 'nhật' },
+    { locale: 'ar', catalog: ar, language: ['الفيتنامية', 'فيتنام'], shown: 'الفيتنامية', country: 'يابان' },
+  ] as const;
+  try {
+    for (const { locale, catalog, language, shown, country } of cases) {
+      setActiveLocale(locale, catalog);
+      for (const typed of language) {
+        const [row] = sufficientLocalRows(LANGUAGE, GRANTED, typed);
+        assert.equal(row?.label, 'Vietnamese', typed);
+        assert.equal(rowTitle(row!), shown);
+      }
+      assert.equal(sufficientLocalRows(LANGUAGE, GRANTED, 'span')[0]?.label, 'Spanish', 'the English word still works');
+      assert.deepEqual(sufficientLocalRows(LANGUAGE, { ...GRANTED, localSufficient: false }, language[0]), []);
+      assert.equal(offlineLocalRows(COUNTRY, country, [])[0]?.label, 'Japan');
+    }
+  } finally { setActiveLocale('en', null); }
+  assert.deepEqual(sufficientLocalRows(LANGUAGE, GRANTED, 'tieng viet'), [], 'the English app asks the server, as before');
 });

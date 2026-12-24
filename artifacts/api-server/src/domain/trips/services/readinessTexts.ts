@@ -5,7 +5,7 @@
  * languages, so each is translated when it is read. The headline is not stored: it is said again from the same
  * categories and items (explainReadiness in tripReadiness.ts says it in English).
  */
-import { formatDate, formatList, formatNumber } from "../../../i18n/format.js";
+import { formatDate, formatList, formatNumber, semicolon } from "../../../i18n/format.js";
 import { SOURCE_LOCALE, tr, type MessageKey, type ServerLocale } from "../../../i18n/index.js";
 import { storedText } from "../../../i18n/stored.js";
 import { READINESS_CATEGORIES, type ReadinessCategory, type ReadinessItem, type ReadinessSummary } from "./tripReadiness.js";
@@ -41,7 +41,7 @@ function headline(locale: ServerLocale, items: ReadinessItem[], summary: Readine
   const critical = items.filter((item) => item.severity === "critical" && item.status !== "ready");
   const parts: string[] = [];
   if (critical.length > 0) {
-    const named = critical.slice(0, 3).map((item) => item.title).join("; ");
+    const named = critical.slice(0, 3).map((item) => item.title).join(semicolon(locale));
     const titles = critical.length > 3 ? tr(locale, "readiness.andMore", { titles: named, count: critical.length - 3 }) : named;
     parts.push(tr(locale, "readiness.criticalItems", { count: critical.length, titles }));
   } else {
@@ -51,7 +51,7 @@ function headline(locale: ServerLocale, items: ReadinessItem[], summary: Readine
     if (parts.length === 0) parts.push(tr(locale, measured === 0 ? "readiness.nothingChecked" : unmeasuredCategories.length > 0 ? "readiness.allMeasuredReady" : "readiness.allReady"));
   }
   if (unmeasuredCategories.length > 0 && measured > 0) parts.push(tr(locale, "readiness.couldNotCheck", { checks: checks(unmeasuredCategories) }));
-  const sentence = parts.join(locale === "ar" ? "؛ " : "; ");
+  const sentence = parts.join(semicolon(locale));
   return sentence.charAt(0).toLocaleUpperCase(locale) + sentence.slice(1);
 }
 

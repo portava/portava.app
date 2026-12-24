@@ -17,17 +17,17 @@ import { NavigationRouteContext } from '@react-navigation/native';
 import { singleQueryText } from '../lib/routeParams.ts';
 import { Zap, ChevronDown, ChevronUp, Sparkles, CheckCircle } from 'lucide-react-native'; import { Send } from './icons/directional.tsx';
 import { color, space, radius, type as t, icon, avatar, dot} from '../theme/tokens.ts';
-import { sendConciergeCommand, confirmCommandAction, declineCommandAction } from '../services/intelligence.ts'; import { tr } from '../i18n/index.ts';
+import { sendConciergeCommand, confirmCommandAction, declineCommandAction } from '../services/intelligence.ts'; import { appLocale, tr } from '../i18n/index.ts'; import { dotted } from '../lib/inLine.ts';
 
-const PROMPT_CHIPS = [
-  'Plan tonight',
-  'Fill free time',
-  'Find food',
-  'Find nightlife',
-  'Create meetup',
-  'Fix conflicts',
-  'Add to plan',
-  tr('compass.whatsMissing'),
+const PROMPT_CHIPS = [ // `command` is what the server reads, the same in every language
+  { command: 'Plan tonight', label: tr('compass.planTonight') }, // i18n-ignore: the command
+  { command: 'Fill free time', label: tr('compass.fillFreeTime') }, // i18n-ignore: the command
+  { command: 'Find food', label: tr('compass.findFood') }, // i18n-ignore: the command
+  { command: 'Find nightlife', label: tr('compass.findNightlife') }, // i18n-ignore: the command
+  { command: 'Create meetup', label: tr('compass.createMeetup') }, // i18n-ignore: the command
+  { command: 'Fix conflicts', label: tr('compass.fixConflicts') }, // i18n-ignore: the command
+  { command: 'Add to plan', label: tr('compass.addToPlan') }, // i18n-ignore: the command
+  { command: "What's missing?", label: tr('compass.whatsMissing') }, // i18n-ignore: the command
 ];
 
 export interface ConciergeCommandBarHandle {
@@ -96,7 +96,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
     setLoading(false);
 
     if (!res.ok || !res.data) {
-      setError(res.error ?? tr('compass.telegraphUnavailablePleaseTryAgain'));
+      setError((appLocale() === 'en' && res.error) || tr('compass.telegraphUnavailablePleaseTryAgain')); // `error` is a code or the phone's own English
       return;
     }
     setResponse(res.data);
@@ -196,8 +196,8 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
         {!response && !loading && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
             {PROMPT_CHIPS.map((chip) => (
-              <Pressable key={chip} style={s.chip} onPress={() => submit(chip)}>
-                <Text style={s.chipText}>{chip}</Text>
+              <Pressable key={chip.command} style={s.chip} onPress={() => submit(chip.command)}>
+                <Text style={s.chipText}>{chip.label}</Text>
               </Pressable>
             ))}
           </ScrollView>
@@ -265,7 +265,7 @@ function ResponseCard({
               <View style={{ flex: 1 }}>
                 <Text style={rc.sugTitle} numberOfLines={1}>{sg.title}</Text>
                 <Text style={rc.sugReason} numberOfLines={2}>{sg.reason}</Text>
-                <Text style={rc.sugMeta}>{sg.estimatedTime} · {sg.priceLevel}</Text>
+                <Text style={rc.sugMeta}>{dotted(sg.estimatedTime, sg.priceLevel)}</Text>
               </View>
             </View>
           ))}

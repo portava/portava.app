@@ -36,7 +36,7 @@ import { postCompassAnalyticsEvent, reportCompassViewed, reportCompassPlaceSaved
 import type { CompassFeedItem } from '../../services/compass.ts';
 import { resolveCompassTitle, formatCompassSubtitle, formatCompassContext, resolveCompassCategory, resolveCompassImageUrl } from '../../utils/compassFormat.ts';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
-import { checkSaved, checkSavedPlaces, saveItem, unsaveItem } from '../../services/collections.ts'; import { tr } from '../../i18n/index.ts';
+import { checkSaved, checkSavedPlaces, saveItem, unsaveItem } from '../../services/collections.ts'; import { codeText, tr } from '../../i18n/index.ts';
 
 // ── Where a pick opens, and what its button says ──────────────────────────────
 
@@ -64,7 +64,7 @@ function destinationOf(item: CompassFeedItem): Destination {
     return { path: `/event/${encodeURIComponent(item.id)}`, hint: tr('compass.opensTheEvent'), action: tr('compass.viewEvent2') };
   }
   if (type === 'hidden_gem') {
-    return { path: `/gems/${encodeURIComponent(compassDestinationId(item))}`, hint: tr('compass.opensTheHiddenGem'), action: 'View' };
+    return { path: `/gems/${encodeURIComponent(compassDestinationId(item))}`, hint: tr('compass.opensTheHiddenGem'), action: tr('compass.view') };
   }
   if (type === 'place') return { path: compassPlaceRoute(item), hint: tr('compass.opensPlaceDetails'), action: tr('compass.viewPlace2') };
   if (type === 'traveler' || type === 'user') {
@@ -80,7 +80,7 @@ function destinationOf(item: CompassFeedItem): Destination {
     // booking stays on those screens with their own rules.
     return { path: `/u/${encodeURIComponent(item.id)}`, hint: tr('compass.opensTheirProfile'), action: tr('common.viewProfile') };
   }
-  if (type === 'post') return { path: `/post/${encodeURIComponent(item.id)}`, hint: tr('compass.opensThePost'), action: 'View' };
+  if (type === 'post') return { path: `/post/${encodeURIComponent(item.id)}`, hint: tr('compass.opensThePost'), action: tr('compass.view') };
   return { path: '/(tabs)/ai', hint: tr('compass.opensCompass'), action: tr('compass.openCompass') };
 }
 
@@ -208,14 +208,14 @@ function PickSaveButton({ page, placeId, title, viewer, readPlace, canAct, live,
     void read(ticket, adding);
   }
 
-  const words = pending === 'save' ? 'Saving…' : pending === 'remove' ? 'Removing…' : saved ? 'Saved' : 'Save';
+  const words = pending === 'save' ? tr('common.saving') : pending === 'remove' ? tr('common.removing') : saved ? tr('compass.saved2') : tr('common.save');
   return (
     <>
       <Pressable
         style={[s.actionBtn, saved && !pending ? s.actionBtnSaved : null]}
         {...pressed(() => { void press(); })}
         accessibilityRole="button"
-        accessibilityLabel={`${saved ? tr('compass.saved2') : tr('common.save')} ${title}`}
+        accessibilityLabel={saved ? tr('compass.saved', { title }) : tr('compass.saveTitle', { title })}
         accessibilityHint={saved ? tr('compass.removesFromSavedPlaces') : tr('compass.addsSavedPlaces')}
         accessibilityState={{ selected: saved, busy: pending !== null }}
       >
@@ -379,7 +379,7 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
       {/* Row 1: type chip + overflow menu */}
       <View style={s.typeRow}>
         <View style={s.typeChip}>
-          <Text style={s.typeText}>{resolveCompassCategory(item) || (item.type ?? tr('compass.pick'))}</Text>
+          <Text style={s.typeText}>{resolveCompassCategory(item) || (item.type ? codeText(item.type) : tr('compass.pick'))}</Text>
         </View>
         <View style={{ flex: 1 }} />
         <CompassFeedbackMenu
@@ -479,7 +479,7 @@ function CompassPickCard({ page, readPlace, item, sectionName, onWhyPress, onDis
           style={s.actionBtn}
           {...actionPress(handleActionTap)}
           accessibilityRole="button"
-          accessibilityLabel={`${destination.action} ${title}`}
+          accessibilityLabel={tr('compass.actionOn', { action: destination.action, title })}
           accessibilityHint={destination.hint}
         >
           <Text style={s.actionText}>{destination.action}</Text>

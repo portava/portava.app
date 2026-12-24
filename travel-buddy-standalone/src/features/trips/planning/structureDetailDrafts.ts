@@ -52,7 +52,7 @@ export function stageBoundsDraft(v: StageBoundsValue, zone: string | null): Draf
 
 /** Whole minutes as typed, or 'bad'. '' is not stated. */
 function minutes(text: string): number | null | 'bad' {
-  const t = plainNumber(text);
+  const t = plainNumber(text, 0);
   if (!t) return null;
   return /^\d{1,5}$/.test(t) ? Number(t) : 'bad';
 }

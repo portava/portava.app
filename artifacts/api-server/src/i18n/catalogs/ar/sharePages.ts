@@ -3,7 +3,7 @@ import type { Translation } from "../../index.js";
 
 export const sharePages: Translation<typeof en> = {
   openInApp: "الفتح في Portava",
-  getApp: "أليس التطبيق لديك بعد؟ يمكن تنزيل Portava من App Store أو Google Play، ثم فتح هذا الرابط من جديد.",
+  getApp: "ليس لديك التطبيق بعد؟ يمكن تنزيل Portava من App Store أو Google Play، ثم فتح هذا الرابط من جديد.",
   anything: "يُرجى فتح هذا الرابط في Portava لعرضه. رحلات وأختام وفعاليات وبطاقات بريدية من مسافرين حول العالم.",
   notFoundTitle: "غير موجود · Portava",
   notFound: "لم يتم العثور على هذا المسافر",
@@ -69,4 +69,19 @@ export const sharePages: Translation<typeof en> = {
   privateEventAbout: "حضور هذه الفعالية على Portava بدعوة فقط.",
   privateTrip: "رحلة خاصة على Portava",
   privateTripAbout: "هذه الرحلة خاصة على Portava.",
+
+  notFoundPlain: "غير موجود",
+  unavailable: "الخدمة غير متاحة حاليًا",
+
+  pictureBrand: "PORTAVA",
+  pictureMark: "P",
+  picturePassport: "جواز السفر",
+  pictureAbout: "رحلات وأختام وبطاقات بريدية من مسافر",
+  pictureTrips: { zero: "لا رحلات", one: "رحلة واحدة", two: "رحلتان", few: "{count} رحلات", many: "{count} رحلة", other: "{count} رحلة" },
+  pictureStamps: { zero: "لا أختام", one: "ختم واحد", two: "ختمان", few: "{count} أختام", many: "{count} ختمًا", other: "{count} ختم" },
+  pictureMotto: "العالم بين يديك، ختمًا بعد ختم",
+  pictureStamp: "ختم جواز السفر",
+  pictureTravelStamp: "ختم سفر",
+  pictureEarnedBy: "ختم {name}",
+  pictureCollect: "العالم في مجموعتك، ختمًا بعد ختم",
 };

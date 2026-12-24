@@ -19,7 +19,7 @@ import { View, Share, Platform } from 'react-native';
 import * as ExpoSharing from 'expo-sharing';
 import { captureRef } from 'react-native-view-shot';
 import type { PassportStampNew } from '../services/passportStamps.ts';
-import { makeStampShareMessage, toFileUri } from '../services/stampShareUtils.ts'; import { countryName, tr } from '../i18n/index.ts';
+import { makeStampShareMessage, toFileUri } from '../services/stampShareUtils.ts'; import { countryName, tr, withoutMarks } from '../i18n/index.ts';
 
 export interface StampShareState {
   sharing: boolean;
@@ -75,7 +75,7 @@ export function useStampShare(stamp: PassportStampNew | null, username: string |
 
     const name =
       stamp.titleOverride ?? stamp.definition?.name ?? stamp.city ?? (stamp.country && countryName(stamp.country));
-    const title = name ? tr('system.shareStampTitle', { stamp: name }) : tr('system.shareStampTitleNoName');
+    const title = withoutMarks(name ? tr('system.shareStampTitle', { stamp: name }) : tr('system.shareStampTitleNoName'));
     const message = makeStampShareMessage(stamp, username);
 
     try {

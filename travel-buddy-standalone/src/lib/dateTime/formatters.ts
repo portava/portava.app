@@ -51,12 +51,12 @@ export function toHHmm(d: Date): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-/** Parse "HH:mm" → Date (today's date at that time) */
+/** Parse "HH:mm" → Date: today at that time, or tomorrow when today's clocks skip it. Not a day long ago: then the engine of the phone and its own clock may be an hour apart. */
 export function fromHHmm(s: string): Date | null {
   if (!s || !/^\d{2}:\d{2}$/.test(s)) return null;
   const [h, m] = s.split(':').map(Number);
   const d = new Date();
-  d.setHours(h, m, 0, 0);
+  d.setHours(h, m, 0, 0); if (d.getHours() !== h) { d.setDate(d.getDate() + 1); d.setHours(h, m, 0, 0); }
   return d;
 }
 

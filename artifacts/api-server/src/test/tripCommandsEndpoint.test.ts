@@ -83,7 +83,7 @@ describe("every kernel command is reachable somewhere, and nothing falls between
     // receipt table. The client requires the caller to supply one.
     assert.ok(!/randomUUID|uuidv4|Math\.random/.test(clientService),
       "the client mints an idempotency key, which turns every retry into a new command");
-    assert.match(clientService, /idempotencyKey is required/);
+    assert.match(sourceInEnglish(clientService), /idempotencyKey is required/);
   });
 
   it("the two sets do not overlap", () => {
@@ -306,3 +306,4 @@ describe("POST /trips/:tripId/commands over HTTP, both Trips flags FALSE", () =>
     });
   });
 });
+import { sourceInEnglish } from "../../../../travel-buddy-standalone/src/i18n/testing/sourceInEnglish.ts";

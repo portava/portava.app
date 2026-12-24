@@ -15,7 +15,7 @@
  * contract without re-deriving anything. Uses the same fetch + freshToken
  * pattern as the other passport services (passportStamps.ts).
  */
-import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr, errorText } from '../i18n/index.ts';
 
 /** Keys mirror SharedContextService.SharedContextFact (TABLE 17). */
 export type SharedContextFactKey =
@@ -110,7 +110,7 @@ export async function getSharedContext(
     }
     return { ok: true, data: (await res.json()) as SharedContextResponse };
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
+    return { ok: false, message: errorText(e, tr('common.networkError')) };
   }
 }
 

@@ -946,7 +946,7 @@ router.post("/events", async (req, res) => {
   if (!flagEnabled) { sendError(res, "feature_disabled", "Events are not enabled"); return; }
 
   const parsed = CreateEventSchema.safeParse(req.body);
-  if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body"); return; }
+  if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body", aboutTicketLink(parsed.error)); return; }
   const b = parsed.data; if (namesAnotherPersonsFile(b.coverUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // the share image shows the cover to anyone; a new event has no generated image yet
 
   if (b.ageMin != null && b.ageMax != null && b.ageMax < b.ageMin) {
@@ -967,7 +967,7 @@ router.post("/events", async (req, res) => {
     }
 
     const ticketErr = checkTicketUrl((b as any).ticketUrl ?? (b as any).priceUrl);
-    if (ticketErr) { sendError(res, "invalid_payload", ticketErr); return; }
+    if (ticketErr) { sendError(res, "invalid_payload", ticketErr, TICKET_LINK); return; }
 
     const dup = await checkDuplicateEvent(sc, user.id, b.locationName, b.startsAt ?? null);
     if (dup === "unavailable") {
@@ -2236,7 +2236,7 @@ router.post("/events/drafts/:draftId/publish", async (req, res) => {
     sendError(
       res,
       "invalid_payload",
-      issue ? `${field ? `${field}: ` : ""}${issue.message}` : "Invalid event data",
+      issue ? `${field ? `${field}: ` : ""}${issue.message}` : "Invalid event data", aboutTicketLink(parsed.error),
     );
     return;
   }
@@ -2284,7 +2284,7 @@ router.post("/events/drafts/:draftId/publish", async (req, res) => {
       .then(undefined, () => {}); // non-fatal: log failure must not block the error response
     switch (publishRejectedReason.type) {
       case "content":     sendError(res, "invalid_payload", publishRejectedReason.detail); return;
-      case "ticket_url":  sendError(res, "invalid_payload", publishRejectedReason.detail); return;
+      case "ticket_url":  sendError(res, "invalid_payload", publishRejectedReason.detail, TICKET_LINK); return;
       case "duplicate":   sendError(res, "duplicate_event", "A similar event already exists"); return;
     }
   }
@@ -4938,7 +4938,7 @@ router.post("/events/:id/publish", async (req, res) => {
   const ticketErr = checkTicketUrl(e.ticket_url ?? e.price_url);
   if (ticketErr) {
     await logEventActivity(sc, id, user.id, "publish_rejected_ticket_url", { reason: ticketErr });
-    sendError(res, "invalid_payload", ticketErr); return;
+    sendError(res, "invalid_payload", ticketErr, TICKET_LINK); return;
   }
 
   const dup = await checkDuplicateEvent(sc, user.id, e.location_name, e.starts_at, id);
@@ -7419,8 +7419,8 @@ function safetySummaryFailedSources(req: any, eventId: string, reads: Record<str
  * `price_url = null` for that case); otherwise the body's value, or the stored
  * one. Clearing is always allowed.
  *
- * Same envelope as create: 400 `invalid_payload`, and every message begins
- * "Ticket URL" — the composer recognises a link refusal by that and shows it at
+ * Same envelope as create: 400 `invalid_payload` with the reason of TICKET_LINK
+ * (foot of this file) — the composer knows a link refusal by it and shows it at
  * the link field (travel-buddy-standalone/src/lib/ticketLink.ts).
  * Returns true when it has answered the request. Appended here, and called
  * from one line, so that no line this file is cited at moves.
@@ -7437,14 +7437,14 @@ function refuseTicketUrlOnUpdate(
 
   if (!clears && body.priceUrl !== undefined && body.priceUrl !== storedUrl) {
     const changeErr = checkTicketUrl(body.priceUrl);
-    if (changeErr) { sendError(res, "invalid_payload", changeErr); return true; }
+    if (changeErr) { sendError(res, "invalid_payload", changeErr, TICKET_LINK); return true; }
   }
 
   const publishesDraft = stored.state === "draft" && body.state === "open";
   if (publishesDraft) {
     const publishErr = checkTicketUrl(stored.ticket_url ?? nextUrl);
     if (publishErr) {
-      sendError(res, "invalid_payload", `${publishErr}. Remove the ticket link or replace it with an allowed one, then publish.`);
+      sendError(res, "invalid_payload", `${publishErr}. Remove the ticket link or replace it with an allowed one, then publish.`, TICKET_LINK);
       return true;
     }
   }
@@ -8206,3 +8206,15 @@ const approvalRefusal = (refused: EligibilityFail) => refused.unavailable
 
 /** The title its host gave the event; without one the notice says "the event". */
 const eventName = (l: ServerLocale, event: unknown): string => (event as { title?: string | null } | null)?.title ?? tr(l, "eventNotices.theEvent");
+
+/**
+ * What every refusal of a ticket link carries beside its sentence. The sentence is translated on its way out, so the app
+ * decides by this (travel-buddy-standalone/src/lib/ticketLink.ts).
+ */
+const TICKET_LINK = { reason: "TICKET_LINK_REFUSED" };
+
+/** The same for a body whose first mistake is our own rule for the link: the check beside `priceUrl` in CreateEventSchema and what extends it. */
+function aboutTicketLink(error: z.ZodError): typeof TICKET_LINK | undefined {
+  const first = error.issues[0];
+  return first?.code === "custom" && first.path[0] === "priceUrl" ? TICKET_LINK : undefined;
+}

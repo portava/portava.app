@@ -51,7 +51,7 @@ import {
   playedFraction,
   seekMillisForStep,
   seekMillisForTap,
-} from './voicePolicy.ts';
+} from './voicePolicy.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface VoiceMessagePlayerProps {
   /** The stored `post-media/<path>` reference. */
@@ -81,7 +81,7 @@ async function loadExpoAvSound(uri: string): Promise<VoiceSoundHandle> {
   const { Audio } = await import('expo-av');
   const { resolveMediaRequestSources } = await import('../../../services/mediaRequestSource.ts');
   const source = (await resolveMediaRequestSources({ voice: uri })).voice;
-  if (!source) throw new Error('Voice media is unavailable');
+  if (!source) throw new Error('Voice media is unavailable'); // i18n-ignore: caught by the player, which has words of its own
   const { sound } = await Audio.Sound.createAsync(source, { shouldPlay: false });
   return sound as unknown as VoiceSoundHandle;
 }
@@ -265,19 +265,19 @@ export function VoiceMessagePlayer({
   // the play/pause icon beside it; the label is that icon, in words.
   const showingRemaining = playing || positionMillis > 0;
   const durationLabel = showingRemaining
-    ? `${formatDuration(remaining)} remaining`
-    : `Length ${formatDuration(durationSeconds)}`;
+    ? tr('telegraph.remaining', { duration: formatDuration(remaining) })
+    : tr('telegraph.length', { duration: formatDuration(durationSeconds) });
 
   return (
     <View style={[styles.wrap, mine ? styles.wrapMine : null]} testID="telegraph-kind-voice">
-      <Text style={styles.kindWord}>VOICE</Text>
+      <Text style={styles.kindWord}>{tr('telegraph.tabVoice')}</Text>
 
       <View style={styles.row}>
         <Pressable
           onPress={onToggle}
           disabled={signing}
           accessibilityRole="button"
-          accessibilityLabel={playing ? 'Pause voice message' : 'Play voice message'}
+          accessibilityLabel={playing ? tr('telegraph.pauseVoiceMessage') : tr('telegraph.playVoiceMessage')}
           accessibilityState={{ disabled: signing, selected: playing }}
           hitSlop={8}
           style={styles.playButton}
@@ -298,7 +298,7 @@ export function VoiceMessagePlayer({
           onPress={(e) => void onSeek(e.nativeEvent.locationX)}
           accessible
           accessibilityRole="adjustable"
-          accessibilityLabel="Seek within voice message"
+          accessibilityLabel={tr('telegraph.seekWithinVoiceMessage')}
           // `adjustable` PROMISES a swipe-up/swipe-down adjustment. These three
           // props are that promise kept; without them the role was a lie and the
           // seek was reachable only by tapping a chosen pixel.
@@ -306,11 +306,11 @@ export function VoiceMessagePlayer({
             min: 0,
             max: Math.max(0, Math.round(durationSeconds)),
             now: positionSeconds,
-            text: `${formatDuration(positionSeconds)} of ${formatDuration(durationSeconds)}`,
+            text: tr('telegraph.of2', { duration: formatDuration(positionSeconds), duration2: formatDuration(durationSeconds) }),
           }}
           accessibilityActions={[
-            { name: 'increment', label: `Forward ${ACCESSIBILITY_SEEK_STEP_SECONDS} seconds` },
-            { name: 'decrement', label: `Back ${ACCESSIBILITY_SEEK_STEP_SECONDS} seconds` },
+            { name: 'increment', label: tr('telegraph.forwardSeconds', { value: ACCESSIBILITY_SEEK_STEP_SECONDS }) },
+            { name: 'decrement', label: tr('telegraph.backSeconds', { value: ACCESSIBILITY_SEEK_STEP_SECONDS }) },
           ]}
           onAccessibilityAction={(e) => void onAccessibilitySeek(e.nativeEvent.actionName)}
           testID="telegraph-voice-wave"
@@ -352,7 +352,7 @@ export function VoiceMessagePlayer({
         <Pressable
           onPress={() => void onCycleSpeed()}
           accessibilityRole="button"
-          accessibilityLabel={`Playback speed ${speed}x. Tap to change.`}
+          accessibilityLabel={tr('telegraph.playbackSpeedXTapChange', { speed })}
           hitSlop={8}
           style={styles.speed}
           testID="telegraph-voice-speed"
@@ -372,7 +372,7 @@ export function VoiceMessagePlayer({
           testID="telegraph-voice-error"
         >
           <AlertCircle size={13} color={palette.attention} />
-          <Text style={styles.errorText}>This voice message could not be played.</Text>
+          <Text style={styles.errorText}>{tr('telegraph.thisVoiceMessageCouldNotPlayed')}</Text>
         </View>
       ) : null}
     </View>

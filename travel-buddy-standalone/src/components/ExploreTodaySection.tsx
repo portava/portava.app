@@ -33,7 +33,7 @@ import { color, space, radius, type as t, dot} from '../theme/tokens.ts';
 import { FitsCard } from './PulseFits.tsx';
 import { sortEventsByStartTime } from '../hooks/cityPulseUtils.ts';
 import { useVisibleEvent } from '../features/eventMenu/useVisibleEvent.ts';
-import { eventHref } from '../lib/feedAttribution.ts'; import { formatHour, formatHours, tr } from '../i18n/index.ts';
+import { eventHref } from '../lib/feedAttribution.ts'; import { atHour, formatHour, formatHours, tr } from '../i18n/index.ts';
 
 // ── Types & constants ─────────────────────────────────────────────────────────
 
@@ -43,7 +43,7 @@ const BANDS: { key: TimeBand; label: string; sub: string }[] = [
   { key: 'morning',   label: tr('discovery.morning'),    sub: tr('discovery.untilNoon')  },
   { key: 'afternoon', label: tr('discovery.afternoon'),  sub: formatHours('12 – 5 PM', 12, 17)   },
   { key: 'evening',   label: tr('discovery.evening'),    sub: formatHours('5 – 10 PM', 17, 22)   },
-  { key: 'late',      label: tr('discovery.lateNight'), sub: tr('discovery.after', { hour: formatHour(new Date(2026, 0, 1, 22)) }) },
+  { key: 'late',      label: tr('discovery.lateNight'), sub: tr('discovery.after', { hour: formatHour(...atHour(22)) }) },
 ];
 
 // ── Pure helpers ──────────────────────────────────────────────────────────────

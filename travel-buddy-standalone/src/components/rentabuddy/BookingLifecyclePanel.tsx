@@ -37,7 +37,7 @@ import { describeGateRefusal, type GateRefusal } from '../../services/rentABuddy
 import { lifecycleActions, describeChangeRequest, type BookingParty } from '../../services/rentABuddyLifecycle.ts';
 import { RabGateRefusalState } from './RabGateRefusalState.tsx';
 import { GlobalCalendarPicker } from '../selectors/GlobalCalendarPicker.tsx';
-import { GlobalTimePicker } from '../selectors/GlobalTimePicker.tsx'; import { formatStoredClock, formatStoredDay, tr } from '../../i18n/index.ts';
+import { GlobalTimePicker } from '../selectors/GlobalTimePicker.tsx'; import { formatStoredClock, formatStoredDay, tr } from '../../i18n/index.ts'; import { localTodayKey } from '../../utils/localDate.ts';
 
 type Failure = { ok: false; error: string; gate?: string; transportFailed?: boolean; httpStatus?: number };
 
@@ -50,7 +50,7 @@ function SuggestTimeModal({ visible, onClose, onSend }: {
   const [time, setTime] = useState('');
   const [showDate, setShowDate] = useState(false);
   const [showTime, setShowTime] = useState(false);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localTodayKey();
   const ready = date.length > 0 || time.length > 0;
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>

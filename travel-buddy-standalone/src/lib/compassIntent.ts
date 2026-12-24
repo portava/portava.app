@@ -5,7 +5,7 @@
  * word-boundary keyword matching. Used to boost/filter search results
  * and surface the "Compass understood" summary pill.
  */
-
+import { appLocale, codeText } from '../i18n/index.ts'; import { dotted } from './inLine.ts'; import { readOtherLanguages } from './intentWords.ts';
 export interface SearchIntent {
   timeSignal?: 'tonight' | 'tomorrow' | 'this_weekend';
   category?: 'nightlife' | 'food' | 'beach' | 'adventure' | 'culture';
@@ -95,7 +95,7 @@ export function parseSearchIntent(query: string): SearchIntent {
       break;
     }
   }
-
+  readOtherLanguages(q, intent);
   return intent;
 }
 
@@ -109,10 +109,10 @@ export function parseSearchIntent(query: string): SearchIntent {
  *   "food this weekend"
  */
 export function intentSummary(intent: SearchIntent): string | null {
-  const parts: string[] = [];
-
-  if (intent.category)    parts.push(intent.category.replace('_', ' '));
-  if (intent.timeSignal)  parts.push(intent.timeSignal.replace(/_/g, ' '));
+  const parts: string[] = [], word = (code?: string) => code && codeText(code);
+  if (appLocale() !== 'en') return dotted(word(intent.category), word(intent.timeSignal), intent.locationHint, word(intent.social), intent.safetyBoost && codeText('verified')) || null;
+  if (intent.category)    parts.push(codeText(intent.category));
+  if (intent.timeSignal)  parts.push(codeText(intent.timeSignal));
   if (intent.locationHint) parts.push(`in ${intent.locationHint}`);
   if (intent.social)      parts.push(`· ${intent.social}`);
   if (intent.safetyBoost) parts.push('· verified');

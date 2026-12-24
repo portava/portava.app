@@ -29,12 +29,12 @@ import type { DuplicateCandidate } from './duplicateDetection.ts';
 import type { CreationValidationView } from './creationValidation.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface CreationAssistProps {
-  /** Existing-entity candidates surfaced for the current name/title (§20/§55). */
+  /** Existing-entity candidates surfaced for the current name/title (§20/§55).
+   *  The first one decides the words of the notice: "Did you mean an existing
+   *  Gem?", with a whole sentence for each kind. */
   duplicates: DuplicateCandidate[];
   /** The single §23 validation/correction to surface, or null. */
   validation: CreationValidationView | null;
-  /** Noun for the duplicate header. Auto-derived from the top candidate if omitted. */
-  entityNoun?: string;
   /** User confirms an existing entity instead of creating a new one (§55). Non-blocking. */
   onPickExisting?: (candidate: DuplicateCandidate) => void;
   /** User accepts a §23 canonical correction (only offered when one exists). */
@@ -45,10 +45,10 @@ export interface CreationAssistProps {
 /** How many candidates to show inline before offering the "see all" sheet. */
 const INLINE_CAP = 2;
 
-const NOUN_BY_KIND: Record<DuplicateCandidate['entityType'], string> = {
-  hidden_gem: 'Gem',
-  place: 'Place',
-  event: 'Event',
+const WORDS_BY_KIND: Record<DuplicateCandidate['entityType'], { question: string; title: string }> = {
+  hidden_gem: { question: tr('input.didMeanExistingGem'), title: tr('input.existingGems') },
+  place: { question: tr('input.didMeanExistingPlace'), title: tr('input.existingPlaces') },
+  event: { question: tr('input.didMeanExistingEvent'), title: tr('input.existingEvents') },
 };
 
 function dupKeyOf(duplicates: DuplicateCandidate[]): string {
@@ -62,10 +62,10 @@ function valKeyOf(validation: CreationValidationView | null): string | null {
 function CreationAssistBase({
   duplicates,
   validation,
-  entityNoun,
   onPickExisting,
   onAcceptCorrection,
-  testID, quietColor,
+  testID,
+  quietColor,
 }: CreationAssistProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [dismissedDupKey, setDismissedDupKey] = useState<string | null>(null);
@@ -85,7 +85,7 @@ function CreationAssistBase({
 
   if (!dupVisible && !valVisible) return null;
 
-  const noun = entityNoun ?? (duplicates[0] ? NOUN_BY_KIND[duplicates[0].entityType] : 'entry');
+  const words = duplicates[0] ? WORDS_BY_KIND[duplicates[0].entityType] : undefined;
   const inline = duplicates.slice(0, INLINE_CAP);
   const hasMore = duplicates.length > INLINE_CAP;
 
@@ -119,7 +119,7 @@ function CreationAssistBase({
           <View style={styles.dupHeader}>
             <Copy size={iconToken.s16} color={color.deep} />
             <Text style={styles.dupHeaderText} numberOfLines={2}>
-              {tr('input.didMeanExisting', { noun })}
+              {words?.question}
             </Text>
           </View>
 
@@ -170,7 +170,7 @@ function CreationAssistBase({
           setDismissedDupKey(dupKey);
         }}
         onClose={() => setSheetOpen(false)}
-        title={tr('input.existingS', { noun })}
+        title={words?.title}
       />
     </View>
   );

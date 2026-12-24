@@ -33,7 +33,7 @@ import type {
   OptInResult,
   ContributorReputation,
   ReputationDimension,
-} from '../types/viewRequest.ts'; import { formatPercent, tr } from '../../../i18n/index.ts';
+} from '../types/viewRequest.ts'; import { formatPercent, tr, errorText } from '../../../i18n/index.ts';
 
 // ── Token seam (mirrors services/mediaActions.ts) ─────────────────────────────
 let _testToken: string | null = null;
@@ -318,7 +318,7 @@ async function getJson<T>(
       ok: false,
       data: null,
       errorKind: classifyFetchError(err),
-      message: err instanceof Error ? err.message : tr('media.unknownError'),
+      message: errorText(err, tr('media.unknownError')),
     };
   }
 }

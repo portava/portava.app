@@ -15,7 +15,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { Brain, GraduationCap, Pencil, Trash2, Check, X, Users } from 'lucide-react-native';
 import type { CompassMemory, CompassMemoryScope } from '../../services/compass.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts'; import { sideSlop } from '../../i18n/direction.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { codeText, tr } from '../../i18n/index.ts'; import { sideSlop } from '../../i18n/direction.ts';
 
 const SCOPE_LABELS: Record<string, string> = {
   long_term: tr('compass.longTermPreference'),
@@ -32,7 +32,7 @@ const SOURCE_LABELS: Record<string, string> = {
 
 /** Scope filter tabs. `null` = all scopes. */
 const SCOPE_FILTERS: Array<{ key: CompassMemoryScope | null; label: string; a11yLabel: string }> = [
-  { key: null,        label: 'All',       a11yLabel: tr('compass.showAllMemories') },
+  { key: null,        label: tr('common.all'), a11yLabel: tr('compass.showAllMemories') },
   { key: 'long_term', label: tr('compass.longTerm'), a11yLabel: tr('compass.showLongTermMemories') },
   { key: 'trip',      label: tr('compass.thisTrip'), a11yLabel: tr('compass.showThisTripsMemories') },
   { key: 'circle',    label: tr('compass.circles'),   a11yLabel: tr('compass.showMemoriesFromCircles') },
@@ -295,7 +295,7 @@ export function CompassRemembers({
           <View key={m.id} style={styles.memCard} testID={`memory-${m.id}`}>
             <Text style={styles.memMeta}>
               {scopeMetaLabel(m).toUpperCase()}
-              {m.category && m.category !== 'general' ? ` · ${m.category.toUpperCase()}` : ''}
+              {m.category && m.category !== 'general' ? ` · ${codeText(m.category).toUpperCase()}` : ''}
             </Text>
             {editingId === m.id ? (
               <View style={{ gap: space.sm }}>

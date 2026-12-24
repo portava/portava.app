@@ -25,14 +25,14 @@ import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useI
 import { captureObservedOwnerSnapshot } from '../../services/observedOwnerSnapshot.ts';
 import type { OwnedApiContext } from '../../services/ownedApiRequest.ts';
 import { getFollowStatus, followUser, confirmedFollowStatus } from '../../services/follows.ts';
-import { resolveCompassTitle, formatCompassSubtitle } from '../../utils/compassFormat.ts'; import { tr } from '../../i18n/index.ts';
+import { resolveCompassTitle, formatCompassSubtitle } from '../../utils/compassFormat.ts'; import { codeText, tr } from '../../i18n/index.ts';
 
 type FollowState = 'none' | 'following' | 'requested' | 'friends' | 'loading' | 'readFailed' | 'writeFailed';
 
 // ── Action label + icon per type (base — follow state overrides for travelers) ─
 
 const EVENT_META  = { label: tr('compass.view'),    icon: <Calendar size={10} color={color.onInk} />,   bg: color.signal };
-const PLACE_META  = { label: 'Explore', icon: <MapPin size={10} color={color.onInk} />,     bg: color.deep };
+const PLACE_META  = { label: tr('compass.explore'), icon: <MapPin size={10} color={color.onInk} />,     bg: color.deep };
 const DEFAULT_META = { label: tr('compass.view'),   icon: <Sparkles size={10} color={color.onInk} />,   bg: color.signal };
 
 function getMeta(type: string) {
@@ -44,7 +44,7 @@ function getMeta(type: string) {
 function travelerMeta(state: FollowState): { label: string; icon: React.ReactNode; bg: string } {
   if (state === 'readFailed' || state === 'writeFailed') return { label: tr('common.retry'), icon: null, bg: color.ink };
   if (state === 'friends') return { label: tr('common.friends'), icon: <UserCheck size={10} color={color.onInk} />, bg: color.success };
-  if (state === 'following') return { label: 'Following', icon: <UserCheck size={10} color={color.onInk} />, bg: color.success };
+  if (state === 'following') return { label: tr('common.following'), icon: <UserCheck size={10} color={color.onInk} />, bg: color.success };
   if (state === 'requested') return { label: tr('compass.requested'), icon: <UserCheck size={10} color={color.onInk} />, bg: color.mute };
   if (state === 'loading')   return { label: '…',         icon: <ActivityIndicator size="small" color={color.onInk} />, bg: color.ink };
   return { label: tr('common.follow'), icon: <UserPlus size={10} color={color.onInk} />, bg: color.ink };
@@ -127,7 +127,7 @@ function SuggestionCard({ item, request }: { item: CompassRecommendation; reques
     <View style={s.card}>
       <View style={s.typeRow}>
         <View style={[s.typeChip, { backgroundColor: meta.bg + '20' }]}>
-          <Text style={[s.typeText, { color: meta.bg }]}>{item.type.replace('_', ' ')}</Text>
+          <Text style={[s.typeText, { color: meta.bg }]}>{codeText(item.type)}</Text>
         </View>
       </View>
       <Text style={s.cardTitle} numberOfLines={2}>{title}</Text>
@@ -151,7 +151,7 @@ function SuggestionCard({ item, request }: { item: CompassRecommendation; reques
       )}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${followState === 'loading' ? tr('compass.checking') : meta.label} ${title}`}
+        accessibilityLabel={tr('compass.actionOn', { action: followState === 'loading' ? tr('compass.checking') : meta.label, title })}
         accessibilityState={{ disabled: followState === 'loading', busy: followState === 'loading' }}
         style={[s.actionBtn, { backgroundColor: meta.bg }]}
         onPress={handlePress}

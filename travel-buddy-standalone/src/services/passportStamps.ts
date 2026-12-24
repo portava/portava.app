@@ -194,7 +194,7 @@ async function apiGet<T>(path: string, context?: OwnedApiContext): Promise<ApiRe
     return {ok:false, message:tr('stamps.couldNotVerifyRead')};
   }
   const token = await freshToken();
-  if (!token) return { ok: false, message: 'Not authenticated' };
+  if (!token) return { ok: false, message: tr('profile.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}/api${path}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -205,13 +205,13 @@ async function apiGet<T>(path: string, context?: OwnedApiContext): Promise<ApiRe
     }
     return { ok: true, data: await res.json() };
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
+    return { ok: false, message: errorText(e, tr('common.networkError')) };
   }
 }
 
 async function apiPost<T>(path: string, body: unknown): Promise<ApiResult<T>> {
   const token = await freshToken();
-  if (!token) return { ok: false, message: 'Not authenticated' };
+  if (!token) return { ok: false, message: tr('profile.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}/api${path}`, {
       method: 'POST',
@@ -225,7 +225,7 @@ async function apiPost<T>(path: string, body: unknown): Promise<ApiResult<T>> {
     if (res.status === 204) return { ok: true, data: {} as T };
     return { ok: true, data: await res.json() };
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
+    return { ok: false, message: errorText(e, tr('common.networkError')) };
   }
 }
 
@@ -239,7 +239,7 @@ async function apiPatch<T>(path: string, body: object, context?: OwnedApiContext
     return {ok:false, message:'unconfirmed'};
   }
   const token = await freshToken();
-  if (!token) return { ok: false, message: 'Not authenticated' };
+  if (!token) return { ok: false, message: tr('profile.notAuthenticated') };
   try {
     const res = await fetch(`${apiBase()}/api${path}`, {
       method: 'PATCH',
@@ -253,13 +253,13 @@ async function apiPatch<T>(path: string, body: object, context?: OwnedApiContext
     if (res.status === 204) return { ok: true, data: {} as T };
     return { ok: true, data: await res.json() };
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
+    return { ok: false, message: errorText(e, tr('common.networkError')) };
   }
 }
 
 export { mapStamp, mapDefinition } from './passportStampMappers.ts';
 import { mapStamp } from './passportStampMappers.ts';
-import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr, errorText } from '../i18n/index.ts';
 
 function mapMemory(r: any): PassportMemory {
   return {

@@ -666,7 +666,6 @@ export const events = {
   viewHostProfile: "View host's profile",
   attended: 'Attended',
   noShow: 'No-show',
-  eventPosts: 'event posts',
   tripsPlan: 'Trips/Plan',
   tripTimeNote: '(trip time)',
   phoneTimeNote: '(phone time)',
@@ -689,4 +688,6 @@ export const events = {
   categorySocial: 'Social',
   categoryShopping: 'Shopping',
   categoryNature: 'Nature',
+  maxAttendeesField: 'Max attendees',
+  minimumTrustScoreField: 'Minimum trust score',
 } as const;

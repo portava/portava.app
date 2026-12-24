@@ -3,7 +3,7 @@ import { View, type ViewProps } from 'react-native';
 import { useVisibleEvent } from '../../features/eventMenu/useVisibleEvent.ts';
 import { discoveryViewKey, livePulseViewKey, isLivePulseSession, publishView, retireLivePulseView } from '../../services/pendingVisibleEvidence.ts';
 import { fetchOwnedApi } from '../../services/ownedApiRequest.ts';
-import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts'; import { tr } from '../../i18n/index.ts';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 
 type Props = ViewProps & {
   item: string;
@@ -37,7 +37,7 @@ export function VisibleRecommendation({ item, token, session = null, surface = '
   const publish = useCallback(async (id: string, recommendation: string) => {
     const current = binding.current;
     if (!current || current.item !== id || current.token !== recommendation || current.surface !== surface
-        || current.session !== session || !current.owner.isCurrent()) throw new Error('Recommendation is no longer current');
+        || current.session !== session || !current.owner.isCurrent()) throw new Error('Recommendation is no longer current'); // i18n-ignore: useVisibleEvent catches it
     const send = async () => {
       const result = await fetchOwnedApi('/api/rank-events/visible', {
         owner: current.owner, method: 'POST',
@@ -48,7 +48,7 @@ export function VisibleRecommendation({ item, token, session = null, surface = '
     const key = surface === 'discovery' ? discoveryViewKey(id, recommendation)
       : surface === 'live_pulse' && session ? livePulseViewKey(id, recommendation, session) : null;
     const accepted = key ? await publishView(key, current.owner, send) : await send();
-    if (!accepted) throw new Error(tr('compass.visibleRecommendationCouldNotMatched'));
+    if (!accepted) throw new Error('Visible recommendation could not be matched'); // i18n-ignore: useVisibleEvent catches it
     if (binding.current === current && current.owner.isCurrent()) confirmation.current?.();
   }, [session, surface, page]);
 

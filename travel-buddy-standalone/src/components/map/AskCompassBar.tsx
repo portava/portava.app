@@ -37,17 +37,17 @@ import {
   emitMapEvent,
 } from '../../features/map/telemetry/mapTelemetry.ts';
 import { useOptionalMapStore } from '../../stores/mapStore.tsx';
-import { intentToRankingContext } from '../../features/map/intent/intentModel.ts'; import { tr } from '../../i18n/index.ts';
+import { intentToRankingContext } from '../../features/map/intent/intentModel.ts'; import { tr } from '../../i18n/index.ts'; import { MAP_QUESTIONS, questionToAsk } from '../../lib/mapQuestions.ts';
 
 // ── Prompt chips ──────────────────────────────────────────────────────────────
 
-const PROMPT_CHIPS = [
-  'Live events near me',
-  'Find a Buddy',
-  tr('compass.whereAreMyFriends'),
-  'Hidden gems nearby',
-  'Trips this weekend',
-];
+/**
+ * The map shows the question that it answers, so a chip
+ * hands over its own words. What is asked, of the server
+ * and of the geocoder, is the question behind them
+ * (questionToAsk), the same in every language.
+ */
+const PROMPT_CHIPS = MAP_QUESTIONS.map(({ label }) => label);
 
 
 /**
@@ -165,7 +165,7 @@ export function AskCompassBar({
     const intentCtx = intentToRankingContext(mapStore?.intent ?? null);
 
     const res = await fetchCompassRecommendations({
-      q: trimmed,
+      q: questionToAsk(trimmed),
       city: city || undefined,
       surface: 'map',
       limit: 30,

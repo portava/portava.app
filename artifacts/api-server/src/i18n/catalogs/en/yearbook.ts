@@ -15,6 +15,7 @@ export const yearbook = {
   firstStampIn: "{country} — first stamp \"{stamp}\"",
   tripStatus: "Trip status: {status}",
   travelledWith: "Travelled with {people}",
+  andOthers: { other: "{people} and {count} more" },
   fellowTraveller: "a fellow traveller",
   firstStamp: "First stamp earned",
   reachedStamps: { other: "Reached {count} stamps" },

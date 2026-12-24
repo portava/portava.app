@@ -38,7 +38,7 @@ import {
   type SuppressedNudge,
 } from "./CompassSenseEngine.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
-import { NotificationRouter } from "../services/notifications/NotificationRouter.js"; import { noticeLocale } from "../services/notifications/noticeLanguage.js"; import { tr, type ServerLocale } from "../i18n/index.js";
+import { NotificationRouter } from "../services/notifications/NotificationRouter.js"; import { noticeLocale } from "../services/notifications/noticeLanguage.js"; import { nudgeForReader } from "./readerTexts.js"; import type { ServerLocale } from "../i18n/index.js";
 import { RealtimeActivityService } from "../services/notifications/RealtimeActivityService.js";
 import { fetchUserTimezone, localHourFor, nowUtcInstant } from "../lib/localTime.js";
 import { resolveCurrentTrip } from "./CompassCurrentTrip.js";
@@ -443,7 +443,7 @@ export async function stopLiveSession(
 function liveOnlyCandidates(
   context: LiveRollingContext,
   nowMs: number,
-  hourUtc: number, locale: ServerLocale,
+  hourUtc: number,
 ): CandidateNudge[] {
   const out: CandidateNudge[] = [];
   const today = new Date(nowMs).toISOString().slice(0, 10);
@@ -455,8 +455,8 @@ function liveOnlyCandidates(
         type: "live_next_up" as any,
         category: "timing",
         dedupeKey: `live_next_up:${context.nextItem.id}`,
-        title: tr(locale, "nudges.nextUpTitle"),
-        body: tr(locale, "nudges.nextUpBody", { item: String(context.nextItem.title), count: Math.max(1, Math.round(gapMs / 60_000)) }),
+        title: "Next up on your plan",
+        body: `${context.nextItem.title} starts in about ${Math.max(1, Math.round(gapMs / 60_000))} min.`,
         actionUrl: LIVE_SURFACE_URL,
         confidence: makeConfidence("verified_live", "From your trip plan's scheduled times"),
       });
@@ -465,8 +465,8 @@ function liveOnlyCandidates(
         type: "live_arriving_early" as any,
         category: "timing",
         dedupeKey: `live_early:${context.nextItem.id}`,
-        title: tr(locale, "nudges.earlyTitle"),
-        body: tr(locale, "nudges.earlyBody", { item: String(context.nextItem.title), count: Math.round(gapMs / 60_000) }),
+        title: "You're ahead of schedule",
+        body: `About ${Math.round(gapMs / 60_000)} min until ${context.nextItem.title} — room for a detour nearby.`,
         actionUrl: LIVE_SURFACE_URL,
         confidence: makeConfidence("verified_live", "From your trip plan's scheduled times"),
       });
@@ -478,8 +478,8 @@ function liveOnlyCandidates(
       type: "live_ride_home" as any,
       category: "timing",
       dedupeKey: `live_ride_home:${today}`,
-      title: tr(locale, "nudges.rideHomeTitle"),
-      body: tr(locale, "nudges.rideHomeBody"),
+      title: "Heading back soon?",
+      body: "It's getting late — want a hand planning a safe way back?",
       actionUrl: LIVE_SURFACE_URL,
       confidence: makeConfidence("verified_live", "Based on the current time during your live session"),
     });
@@ -556,12 +556,12 @@ export async function runLiveCheck(
   const context = await buildLiveRollingContext(sc, userId, session.context, nowMs);
 
   // Phase 11 evaluators at live frequency + live-only session-aware signals.
-  const locale = opts.locale ?? await noticeLocale(sc, userId); const { candidates: senseCandidates, failedSources } = await evaluateSenseSignals(sc, userId, { nowMs, hourUtc, locale });
+  const { candidates: senseCandidates, failedSources } = await evaluateSenseSignals(sc, userId, { nowMs, hourUtc }); const locale = opts.locale ?? await noticeLocale(sc, userId);
   // Every nudge delivered during a live session taps through to the live
   // surface (AI tab) where the session and the nudge itself are visible —
   // including Sense-derived candidates that carry other deep links outside
   // live mode.
-  const candidates = [...senseCandidates, ...liveOnlyCandidates(context, nowMs, hourUtc, locale)].map(
+  const candidates = [...senseCandidates, ...liveOnlyCandidates(context, nowMs, hourUtc)].map(
     (n) => ({ ...n, actionUrl: LIVE_SURFACE_URL }),
   );
 
@@ -619,11 +619,11 @@ export async function runLiveCheck(
     } catch { /* best-effort */ }
 
     try {
-      const row = await notifSvc.create({
+      const { title, body } = nudgeForReader(locale, nudge); const row = await notifSvc.create({
         userId, locale,
         eventType: `compass.live.${nudge.type}`,
-        title: nudge.title,
-        body: nudge.body,
+        title,
+        body,
         category: "compass",
         priority: "normal",
         actionUrl: nudge.actionUrl,

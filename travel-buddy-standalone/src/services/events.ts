@@ -143,7 +143,7 @@ export interface JoinRequest {
 export interface ApiResult<T> {
   ok: boolean;
   data?: T;
-  message?: string; /** The server's error code and HTTP status. Decide by these: `message` is written for the reader, in the reader's language. */ code?: string; status?: number;
+  message?: string; /** The server's error code and HTTP status. Decide by these: `message` is written for the reader, in the reader's language. */ code?: string; status?: number; /** Which refusal it is, where the server says. */ reason?: string;
 }
 
 async function freshToken(): Promise<string | null> {
@@ -1255,6 +1255,6 @@ function normalizeEventReminder(row: Record<string, unknown>): EventReminder {
   };
 }
 
-function refusalOf(status: number, body: { error?: unknown } | null): Pick<ApiResult<never>, 'code' | 'status'> {
-  return { status, ...(typeof body?.error === 'string' ? { code: body.error } : {}) };
+function refusalOf(status: number, body: { error?: unknown; reason?: unknown } | null): Pick<ApiResult<never>, 'code' | 'status' | 'reason'> {
+  return { status, ...(typeof body?.error === 'string' ? { code: body.error } : {}), ...(typeof body?.reason === 'string' ? { reason: body.reason } : {}) };
 }

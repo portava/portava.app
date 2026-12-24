@@ -26,7 +26,7 @@ import { useLatestRead } from '../shared/latestRead.ts';
 import { fetchTripPlan, type TripPlanResult } from '../planning/tripPlan.ts';
 import { fetchTripStructure, type StructureRead } from '../planning/tripDecisions.ts';
 import { OFFERED_ATTENDANCE, myAttendance, goingCount, type AttendanceState, type OfferedAttendance } from './tripAttendancePayloads.ts';
-import { setAttendance, attendanceKey, type AttendanceResult } from './tripAttendance.ts'; import { tr } from '../../../i18n/index.ts'; import { TripPlanReadError } from '../shared/tripApi.ts'; import { noAnswerText } from '../shared/tripWords.ts';
+import { setAttendance, attendanceKey, type AttendanceResult } from './tripAttendance.ts'; import { tr, errorText } from '../../../i18n/index.ts'; import { TripPlanReadError } from '../shared/tripApi.ts'; import { noAnswerText } from '../shared/tripWords.ts';
 
 interface Props {
   tripId: string;
@@ -78,7 +78,7 @@ function ViewerAttendance({ tripId, currentUserId, loadPlans = fetchTripPlan, lo
     const p = beginPlans(); const st = beginStructure();
     void Promise.all([
       readPlans(loadPlans, tripId),
-      loadStructure(tripId).catch((e: unknown): StructureRead => ({ state: 'unavailable', detail: e instanceof Error ? e.message : tr('itinerary.unexpectedError') })),
+      loadStructure(tripId).catch((e: unknown): StructureRead => ({ state: 'unavailable', detail: errorText(e, tr('itinerary.unexpectedError')) })),
     ]).then(([pr, sr]) => { if (p()) setPlans(pr); if (st()) setStructure(sr); });
   }, [tripId, loadPlans, loadStructure, beginPlans, beginStructure]);
   useEffect(() => { fetchBoth(); }, [fetchBoth]);
@@ -88,7 +88,7 @@ function ViewerAttendance({ tripId, currentUserId, loadPlans = fetchTripPlan, lo
   const rereadAttendance = useCallback(async () => {
     const st = beginStructure();
     try { const r = await loadStructure(tripId); if (st()) setStructure(r); }
-    catch (e: unknown) { if (st()) setStructure({ state: 'unavailable', detail: e instanceof Error ? e.message : tr('itinerary.unexpectedError') }); }
+    catch (e: unknown) { if (st()) setStructure({ state: 'unavailable', detail: errorText(e, tr('itinerary.unexpectedError')) }); }
   }, [tripId, loadStructure, beginStructure]);
 
   const send = useCallback(async (planId: string, current: AttendanceState | null, target: Target, key: string) => {

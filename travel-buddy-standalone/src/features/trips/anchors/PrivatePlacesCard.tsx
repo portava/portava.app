@@ -43,7 +43,7 @@ import { getTripMembers, type FriendUser } from '../../../services/friends.ts'; 
 import {
   privatePlacesOf, fetchAnchorShares, grantAnchorShare, revokeAnchorShare, sharesAfter, toggleAllowed,
   placeLabel, type PrivatePlace, type AnchorShares,
-} from './privateAnchors.ts'; import { tr } from '../../../i18n/index.ts';
+} from './privateAnchors.ts'; import { tr, errorText } from '../../../i18n/index.ts';
 
 interface Props {
   tripId: string;
@@ -72,7 +72,7 @@ export function PrivatePlacesCard({
     try {
       setRead(await load(tripId));
     } catch (e: unknown) {
-      setRead({ state: 'unavailable', detail: e instanceof Error ? e.message : tr('itinerary.unexpectedError') });
+      setRead({ state: 'unavailable', detail: errorText(e, tr('itinerary.unexpectedError')) });
     }
   }, [tripId, load]);
 

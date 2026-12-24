@@ -26,6 +26,7 @@ export async function giveAndroidOurTexts(): Promise<void> {
   if (Platform.OS !== 'android') return;
   // Builds from before the app had languages lack the function; their notice stays in English.
   requireOptionalNativeModule<AndroidUploadModule>('PortavaBackgroundUpload')?.setLanguageAsync?.(appLocale()).catch(() => {});
-  // A channel that is created again takes the new name. Its sound and importance stay as the person has set them.
+  // A channel that is created again takes the new name. Its sound and importance stay as the person has set them. Never
+  // lower an importance above: until the person has changed a channel, Android takes a lower one over, and for good.
   for (const { id, options } of CHANNELS) if (await hasNotificationChannel(id)) await setNotificationChannelAsync(id, options);
 }

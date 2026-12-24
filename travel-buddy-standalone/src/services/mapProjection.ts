@@ -24,7 +24,7 @@ import { withServiceRequest } from './serviceRequest.ts';
  */
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
-import type { MapObject, MapObjectKind } from '../types/mapObjects.ts'; import { tr } from '../i18n/index.ts';
+import type { MapObject, MapObjectKind } from '../types/mapObjects.ts'; import { tr, errorText } from '../i18n/index.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -144,7 +144,7 @@ export async function fetchMapProjection(
       return { ok: false, error: err?.message ?? tr('common.networkError') };
     }
 
-  }, { signal: opts.signal }).catch((e: unknown): MapProjectionResult => { return { ok: false, error: e instanceof Error ? e.message : tr('common.networkError') }; });
+  }, { signal: opts.signal }).catch((e: unknown): MapProjectionResult => { return { ok: false, error: errorText(e, tr('common.networkError')) }; });
 }
 
 /**

@@ -8,7 +8,7 @@
  *   text  — foreground text colour on light backgrounds (darker)
  *   glow  — optional glow ring colour for epic/legendary only (alpha-blended)
  */
-
+import { codeLabel } from '../i18n/index.ts';
 export type StampRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 
 export interface RarityPalette {
@@ -26,11 +26,11 @@ export const RARITY_COLORS: Record<StampRarity, RarityPalette> = {
 };
 
 export const RARITY_LABEL: Record<StampRarity, string> = {
-  common:    'Common',
-  uncommon:  'Uncommon',
-  rare:      'Rare',
-  epic:      'Epic',
-  legendary: 'Legendary',
+  common:    codeLabel('common'),
+  uncommon:  codeLabel('uncommon'),
+  rare:      codeLabel('rare'),
+  epic:      codeLabel('epic'),
+  legendary: codeLabel('legendary'),
 };
 
 const VALID: ReadonlySet<string> = new Set([

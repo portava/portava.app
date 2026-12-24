@@ -66,7 +66,7 @@ import {
 } from '../services/inputTelemetry.ts';
 import { recordSuggestionSelection } from '../services/selectionRecorder.ts';
 import { recordLocalSelection } from '../services/localZeroState.ts'; import { bindLocally } from '../services/entityResolution.ts';
-import { color, space, radius, type as t } from '../../../theme/tokens.ts'; import { tr } from '../../../i18n/index.ts';
+import { color, space, radius, type as t } from '../../../theme/tokens.ts'; import { tr } from '../../../i18n/index.ts'; import { rowTitle } from './suggestionBadges.ts';
 
 export interface SmartInputProps extends Omit<TextInputProps, 'onChange'> {
   /** Registered field id (or a to-be-registered id used with `context`). */
@@ -121,7 +121,7 @@ export interface SmartInputProps extends Omit<TextInputProps, 'onChange'> {
  * Pure and exported so the sentence is testable without a screen reader.
  */
 export function selectionAnnouncement(s: InputSuggestion, applied: boolean): string {
-  const what = (s.label ?? '').trim() || 'Suggestion';
+  const what = rowTitle({ ...s, label: s.label ?? '' }).trim() || tr('input.suggestion');
   return applied ? tr('input.selectedFieldUpdated', { what }) : tr('input.selected', { what });
 }
 

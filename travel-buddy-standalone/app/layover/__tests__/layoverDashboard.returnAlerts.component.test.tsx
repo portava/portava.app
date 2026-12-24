@@ -344,3 +344,28 @@ describe('return alerts are as loud as the server ladder says', () => {
     expect(notifications.setNotificationChannelAsync).not.toHaveBeenCalled();
   });
 });
+
+it('"Remind me" without return alerts: the alert goes with the layover, also when an earlier run of the app has set it', async () => {
+  const phone = new Set<string>();
+  await mountWith({ granted: false, status: 'undetermined' });
+  notifications.scheduleLocalNotificationAt.mockImplementation(async (_at: Date, { identifier }: { identifier: string }) => { phone.add(identifier); return identifier; });
+  notifications.cancelScheduledNotification.mockImplementation(async (id: string) => { phone.delete(id); });
+  layoverService.setReturnDeadline.mockResolvedValue({ reminderAt: new Date(Date.parse(HARD_RETURN) - 30 * 60_000).toISOString(), hardReturnTime: HARD_RETURN });
+  for (let press = 0; press < 2; press++) {
+    await act(async () => { fireEvent.press(screen.getByTestId('layover-remind-me')); });
+    await waitFor(() => expect(notifications.scheduleLocalNotificationAt).toHaveBeenCalledTimes(press + 1));
+    expect(phone.size).toBe(1);
+  }
+  layoverService.setReturnDeadline.mockResolvedValue(null); // no connection: the one that is set must stay
+  await act(async () => { fireEvent.press(screen.getByTestId('layover-remind-me')); });
+  expect(phone.size).toBe(1);
+
+  await act(async () => { await screen.unmount(); });
+  await render(<LayoverDashboardScreen />); // nothing in memory knows of the alert any more
+  await waitFor(() => expect(screen.getByTestId('layover-end-open')).toBeTruthy());
+  await act(async () => { fireEvent.press(screen.getByTestId('layover-end-open')); });
+  await waitFor(() => expect(screen.getByTestId('layover-end-completed')).toBeTruthy());
+  await act(async () => { fireEvent.press(screen.getByTestId('layover-end-completed')); });
+  await waitFor(() => expect(phone.size).toBe(0));
+  (global as any).__bundle = undefined;
+});

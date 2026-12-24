@@ -170,7 +170,7 @@ jest.mock('../../../src/components/events/SharedEventLinkPreview.tsx', () => ({ 
 import EventDetailScreen from '../[id].tsx';
 import { canonicalUrl } from '../../../src/constants/canonicalUrl.ts';
 import { speaking } from '../../../src/i18n/testing/speaking.ts';
-import { scheduleLocalNotificationAt } from '../../../src/lib/safeNotifications.ts';
+import { cancelScheduledNotification, scheduleLocalNotificationAt } from '../../../src/lib/safeNotifications.ts';
 import { _setTestSupabase, _resetTestSupabase } from '../../../src/services/apiToken.ts';
 import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 import {
@@ -491,7 +491,7 @@ describe('Texts of the event page that leave the app', () => {
     await mountAs(LATER);
     await speaking(locale, async () => { await fireEvent.press(screen.getByLabelText('Share this event')); await settle(); });
     const url = canonicalUrl(`/event/${EVENT_ID}?share=guest%20token`);
-    expect(open.mock.calls).toEqual([[{ title: 'Rooftop supper club', message: `${text}\n${url}`, url }]]);
+    expect(open.mock.calls).toEqual([[{ title: 'Rooftop supper club', message: text, url }]]); // an iPhone sends the link beside the text (shareLink.ts)
   });
 
   it.each([
@@ -1130,4 +1130,28 @@ describe('6 · return from the background without navigating', () => {
     await act(async () => { await view.unmount(); });
     expect(listeners.size).toBe(0);
   });
+});
+
+it('"Remove reminder" removes the alert that an earlier run of the app has set on the phone', async () => {
+  const row = { id: 'r1', remind_at: '2026-12-18T18:00:00.000Z', sent: false };
+  const listed = () => server.plan('GET', /\/reminders$/, { kind: 'reply', reply: { status: 200, body: { reminders: [row] } } });
+  server.plan('POST', /\/reminders$/, { kind: 'reply', reply: { status: 201, body: row } });
+  server.plan('DELETE', /\/reminders\/r1$/, { kind: 'reply', reply: { status: 200, body: { ok: true } } });
+  jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation((_options, choose) => choose(1)); // one hour before
+  const phone = new Set<string>(['trip']);
+  jest.mocked(scheduleLocalNotificationAt).mockImplementation(async (_at, { identifier }) => { phone.add(identifier!); return identifier!; });
+  jest.mocked(cancelScheduledNotification).mockImplementation(async (id) => { phone.delete(id!); });
+  const first = await mountAs(LATER);
+  await fireEvent.press(screen.getByText('Reminders'));
+  await settle();
+  expect(phone.size).toBe(2);
+  await act(async () => { await first.unmount(); });
+
+  listed();
+  await mountAs(LATER); // nothing in memory knows of the alert any more
+  await fireEvent.press(screen.getByText('Reminder set'));
+  await act(async () => { alerts().at(-1)!.buttons.find((b: { text: string }) => b.text === 'Remove reminder').onPress(); });
+  await settle();
+  expect(screen.getByText('Reminders')).toBeTruthy();
+  expect([...phone]).toEqual(['trip']);
 });

@@ -160,7 +160,7 @@ export default function AvailabilityCalendar() {
             style={s.input}
             keyboardType="number-pad"
             value={settings.minNoticeHours != null ? String(settings.minNoticeHours) : ''}
-            onChangeText={(v) => patch('minNoticeHours', parseTypedInteger(v) ?? undefined)}
+            onChangeText={(v) => patch('minNoticeHours', v.trim() ? parseTypedInteger(v) ?? settings.minNoticeHours : undefined)}
             placeholder={tr('buddyHost.forExample', { value: 2 })}
             placeholderTextColor={color.mute}
           />
@@ -169,7 +169,7 @@ export default function AvailabilityCalendar() {
             style={s.input}
             keyboardType="number-pad"
             value={settings.bufferMinutes != null ? String(settings.bufferMinutes) : ''}
-            onChangeText={(v) => patch('bufferMinutes', parseTypedInteger(v) ?? undefined)}
+            onChangeText={(v) => patch('bufferMinutes', v.trim() ? parseTypedInteger(v) ?? settings.bufferMinutes : undefined)}
             placeholder={tr('buddyHost.forExample', { value: 30 })}
             placeholderTextColor={color.mute}
           />
@@ -178,7 +178,7 @@ export default function AvailabilityCalendar() {
             style={s.input}
             keyboardType="number-pad"
             value={settings.maxBookingsPerDay != null ? String(settings.maxBookingsPerDay) : ''}
-            onChangeText={(v) => patch('maxBookingsPerDay', parseTypedInteger(v) ?? undefined)}
+            onChangeText={(v) => patch('maxBookingsPerDay', v.trim() ? parseTypedInteger(v) ?? settings.maxBookingsPerDay : undefined)}
             placeholder={tr('buddyHost.forExample', { value: 3 })}
             placeholderTextColor={color.mute}
           />

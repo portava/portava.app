@@ -6,7 +6,7 @@
  */
 import type { PassportStampNew } from './passportStamps.ts';
 import type { PassportStamp } from '../types/models.ts';
-import { canonicalUrl } from '../constants/canonicalUrl.ts'; import { countryName, tr } from '../i18n/index.ts';
+import { canonicalUrl } from '../constants/canonicalUrl.ts'; import { codeText, countryName, tr, withoutMarks } from '../i18n/index.ts';
 
 /** Convert the new stamp shape to the legacy PassportStamp used by StampShareCard. */
 export function stampToLegacy(s: PassportStampNew): PassportStamp {
@@ -14,8 +14,8 @@ export function stampToLegacy(s: PassportStampNew): PassportStamp {
     s.titleOverride ??
     s.definition?.name ??
     s.city ??
-    s.country ??
-    s.stampType.replace(/_/g, ' ').toUpperCase();
+    (s.country != null ? countryName(s.country) :
+    codeText(s.stampType).toUpperCase());
   const kind = (
     s.stampType === 'city'          ? 'city'
     : s.stampType === 'plan'        ? 'plan'
@@ -96,12 +96,12 @@ export function makeStampShareMessage(stamp: PassportStampNew, username?: string
   const place = stamp.city ?? (stamp.country && countryName(stamp.country));
   const handle = username ? `@${username}` : null;
   const { deepLink, webUrl } = makeStampShareLinks(stamp, username);
-  return [
+  return withoutMarks([ // it leaves the app
     earned(name, handle, place),
     '',
     `${tr('system.shareOpenInApp')} ${deepLink}`,
     `${tr('system.shareViewOnline')} ${webUrl}`,
-  ].join('\n');
+  ].join('\n'));
 }
 
 /** Ensure the URI has exactly one file:// prefix regardless of what captureRef returns. */

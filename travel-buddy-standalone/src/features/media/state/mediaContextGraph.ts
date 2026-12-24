@@ -79,7 +79,7 @@ export function captureTimeLabel(iso: string | null | undefined): string | null 
   if (!Number.isFinite(t)) return null;
   const d = new Date(t);
   // The clock of the reader's phone; in English with 24 hours, as on the trip screens.
-  const day = formatDayFirst(d, { year: 'numeric' });
+  const day = formatDayFirst(d, { year: 'numeric', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }); // a moment, not a day: the zone says so
   const time = formatClock(d);
   return joinDateTime(day, time);
 }

@@ -30,7 +30,7 @@ import { getHighlightActions, type HighlightActionMenu, type HighlightActionName
 type State = { s: 'loading' } | { s: 'error'; message: string } | { s: 'ok'; menu: HighlightActionMenu };
 
 const SHOWN: readonly HighlightActionName[] = ['DO_THIS', 'ADD_TO_TRIP', 'VIEW_PLACE', 'SAVE'];
-const LABEL: Record<string, string> = { DO_THIS: tr('stories.doThis'), ADD_TO_TRIP: tr('stories.addToTrip'), VIEW_PLACE: tr('stories.viewPlace'), SAVE: 'Save' };
+const LABEL: Record<string, string> = { DO_THIS: tr('stories.doThis'), ADD_TO_TRIP: tr('stories.addToTrip'), VIEW_PLACE: tr('stories.viewPlace'), SAVE: tr('common.save') };
 /** Refusals that mean "could not check", not "no": each is said, with Try again. */
 export const UNCHECKED_REASONS: ReadonlySet<string> = new Set([
   'SOURCE_UNREADABLE', 'SOURCE_STORE_UNAVAILABLE', 'PLACE_UNREADABLE', 'PRIVACY_UNREADABLE',

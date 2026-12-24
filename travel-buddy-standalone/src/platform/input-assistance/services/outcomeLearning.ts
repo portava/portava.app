@@ -48,11 +48,11 @@ export const OUTCOME_DISCLOSURE_TITLE = tr('input.learnFromWhatComplete');
  * called anonymous.
  */
 export const OUTCOME_DISCLOSURE_BODY =
-  tr('input.whenFinishSomethingUsedSuggestionLike'
-
-
-
-);
+  'When you finish something you used a suggestion for — like saving a trip with a destination you picked — ' + // i18n-ignore: consent text under a version the server checks; its translation needs the owner's approval
+  'Portava can remember that, so the places you actually use come first in your own suggestions. ' + // i18n-ignore: the same
+  'We keep this for 30 days, then delete it, and use it only to order your suggestions. ' + // i18n-ignore: the same
+  'We also note whether the task finished, without your account attached, to check that suggestions help. ' + // i18n-ignore: the same
+  'Suggestions work the same if you leave this off, and turning it off deletes what we kept.'; // i18n-ignore: the same
 
 // ── The tasks ─────────────────────────────────────────────────────────────────
 

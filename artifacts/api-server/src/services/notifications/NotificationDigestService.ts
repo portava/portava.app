@@ -37,7 +37,7 @@ import { NotificationRouter } from "./NotificationRouter.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
 import { isDigestible } from "../../domain/telegraph/policies/attentionLadder.js";
 import { readAcceptedTripIds } from "../../lib/http.js";
-import { readBlockExclusions, isExcluded } from "../../lib/exclusionSet.js"; import { noticeTripId } from "./noticeAudience.js"; import { localesForUsers, tr, type MessageKey, type ServerLocale } from "../../i18n/index.js"; import { noticeList } from "./noticeLanguage.js";
+import { readBlockExclusions, isExcluded } from "../../lib/exclusionSet.js"; import { noticeTripId } from "./noticeAudience.js"; import { tr, type MessageKey, type ServerLocale } from "../../i18n/index.js"; import { noticeList, noticeLocales } from "./noticeLanguage.js";
 
 interface DigestSource {
   title: string;
@@ -118,7 +118,7 @@ export class NotificationDigestService {
       const users = (prefs ?? []).map((r: any) => r.user_id as string);
       logger.info({ count: users.length }, 'DigestService: processing daily digests');
 
-      const locales = await localesForUsers(this.db, users); await Promise.allSettled(users.map((uid) => this.sendDailyDigest(uid, locales.get(uid)))); // a digest can wait for the languages
+      const locales = await noticeLocales(this.db, users); await Promise.allSettled(users.map((uid) => this.sendDailyDigest(uid, locales.get(uid))));
       return { usersProcessed: users.length, recipientsUnreadable: false };
     } catch (err) {
       logger.error({ err }, 'DigestService.runForAllUsers: failed');

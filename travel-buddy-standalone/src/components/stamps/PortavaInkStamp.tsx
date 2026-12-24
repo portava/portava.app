@@ -130,7 +130,7 @@ interface Props {
  */
 export function PortavaInkStamp({
   animatedStyle,
-  theme = 'Default',
+  theme = 'Default', // i18n-ignore: the name of a theme
   size = 140,
   style,
 }: Props) {

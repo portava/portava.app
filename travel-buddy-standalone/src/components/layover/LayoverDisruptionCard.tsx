@@ -191,7 +191,7 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
   }, [busy, onReported, sessionId, serverDisruption]);
 
   const sendMinutes = useCallback(() => {
-    const raw = plainNumber(minutesText);
+    const raw = plainNumber(minutesText, 0);
     const n = /^\d{1,4}$/.test(raw) ? Number(raw) : NaN;
     if (!Number.isInteger(n) || n > MAX_DELAY_MINUTES) {
       setError(tr('layover.enterTotalDelayWholeMinutesFrom0', { maxDelayMinutes: MAX_DELAY_MINUTES }));

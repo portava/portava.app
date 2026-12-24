@@ -21,7 +21,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { isAbsentTableError } from "../../lib/absentTableError.js"; import { isExcluded, readBlockExclusions } from "../../lib/exclusionSet.js";
-import { gemItemClosedTo, gemsUndecided, planItemVisibility, redactWithheldPlanItem, WITHHELD_PLAN_TITLE, type PlanItemAccess } from "../../domain/trips/policies/privateAnchorAccess.js"; import { mayCopyGem } from "../../services/hiddenGems/gemPlanItems.js";
+import { gemItemClosedTo, gemsUndecided, planItemVisibility, redactWithheldPlanItem, type PlanItemAccess } from "../../domain/trips/policies/privateAnchorAccess.js"; import { isSlotTitle } from "../../domain/trips/services/planTexts.js"; import { mayCopyGem } from "../../services/hiddenGems/gemPlanItems.js";
 import {
   planScopeChangeRefusal, privacyScopeRefusal, PLAN_AUDIENCE_AUTHOR_ONLY_REASON, type TripPlanPrivacyScope,
 } from "../../domain/trips/policies/tripPlanPrivacy.js";
@@ -295,7 +295,7 @@ export async function leaveOutWithheldValues(
   const shown = redactWithheldPlanItem(stored, viewerId);
   let left = false;
   for (const [column, name] of SLOT_FIELDS) {
-    if (!(column in dbPatch) || ((dbPatch[column] === "" ? null : dbPatch[column]) !== (shown[column] ?? null) && !(column === "title" && dbPatch[column] === UNCHECKED_PLAN_TITLE))) continue;
+    if (!(column in dbPatch) || ((dbPatch[column] === "" ? null : dbPatch[column]) !== (shown[column] ?? null) && !(column === "title" && isSlotTitle(dbPatch[column])))) continue;
     delete dbPatch[column]; delete patch[name]; left = true;
   }
   return { ok: true, row: left ? stored : null };
@@ -304,7 +304,7 @@ export async function leaveOutWithheldValues(
 /** The slot an app still holds, sent back over an item that this caller may see by now. */
 function isHeldSlot(stored: Record<string, unknown>, dbPatch: Record<string, unknown>): boolean {
   const title = dbPatch.title;
-  if ((title !== WITHHELD_PLAN_TITLE && title !== UNCHECKED_PLAN_TITLE) || stored.title === title) return false;
+  if (!isSlotTitle(title) || stored.title === title) return false;
   return ("location_name" in dbPatch && !dbPatch.location_name) || ["category", "location_name", "notes"].every((column) => column in dbPatch);
 }
 

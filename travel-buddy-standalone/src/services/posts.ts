@@ -225,7 +225,7 @@ function isNetworkError(e: unknown): boolean {
   const m = (e instanceof Error ? e.message : String(e)).toLowerCase();
   return (
     m.includes('failed to fetch') ||
-    m.includes('network request failed') ||
+    m.includes('network request failed') || m.includes('network request timed out') ||
     m.includes('err_address_unreachable') ||
     m.includes('networkerror') ||
     m.includes('load failed')
@@ -329,7 +329,7 @@ export async function createPost(input: CreatePostInput, owner?: MessagingOwnerR
     return { ok: true, data: mapPost(data) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', message: tr('posts.networkUnavailable') };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('posts.unknownError') };
+    return { ok: false, data: null, errorKind: 'db_error', message: tr('common.somethingWentWrongPleaseTryAgain') };
   }
 }
 

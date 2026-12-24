@@ -97,7 +97,7 @@ function AppointmentForm() {
     [tr('buddyBooking.maximumPartyTotalInUsd'), budget, setBudget],
   ];
   async function submit() {
-    if (busy) return; const [hours, travelers, metres, limit, latest, step] = [duration, party, radiusM, budget, windowMinutes, stepMinutes].map(plainNumber) as [string, string, string, string, string, string];
+    if (busy) return; const [travelers, metres, latest, step] = [party, radiusM, windowMinutes, stepMinutes].map((typed) => plainNumber(typed, 0)) as [string, string, string, string]; const hours = plainNumber(duration, 1), limit = plainNumber(budget, 2);
     if (
       !place?.canonicalId ||
       !date ||

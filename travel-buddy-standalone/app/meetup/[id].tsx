@@ -32,7 +32,7 @@ import { addMeetupToCalendar, phoneZone, readMeetupZone } from '../../src/servic
 import { ageRefusalPresentation } from '../../src/lib/ageRefusal';
 import { showAlert } from '../../src/lib/showAlert.ts'; import { answerWithin } from '../../src/lib/answerWithin.ts'; const CALENDAR_READ_MS = 5_000; // somebody waits for the entry: a request can hang for minutes
 import {
-  DATE_NEEDED, afterShowing, changedParts, meetupEditForm, meetupPatch, needsDate, overwrittenParts,
+  DATE_NEEDED, afterShowing, ageProblem, changedParts, meetupEditForm, meetupPatch, needsDate, overwrittenParts,
   type MeetupEditForm, type MeetupEditPart,
 } from '../../src/lib/meetupEditForm.ts';
 import { meetupWallTime, showClock, showMeetupDay, showMeetupDayTime } from '../../src/lib/meetupTime.ts';
@@ -282,7 +282,7 @@ export default function MeetupScreen() {
       date: editDate, exactTime: editExactTime, timeBlock: editTimeBlock,
       ageLimitEnabled: editAgeLimitEnabled, minAge: editMinAge, maxAge: editMaxAge,
     };
-    const parts = changedParts(opened, form);
+    const unread = ageProblem(form); if (unread) { showAlert(tr('common.notSaved'), unread); return; } const parts = changedParts(opened, form);
     if (parts.length === 0) { setEditing(false); return; }
     if (needsDate(form)) { // the hint under the time says it too
       showAlert(tr('meetups.chooseADate'), DATE_NEEDED);

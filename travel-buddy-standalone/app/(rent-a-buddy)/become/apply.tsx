@@ -16,7 +16,7 @@ import { color, space, radius, type as t, icon, aspect, avatar } from '../../../
 import { useMediaComposer } from '../../../src/hooks/useMediaComposer';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyCategory, TrainingItem, ChecklistItem, ProfileSubmitResult } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, bookingRefusalAction, changeNotice, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { describeGateRefusal } from '../../../src/services/rentABuddyGates'; import { answerWithin, UPLOAD_ANSWER_MS } from '../../../src/lib/answerWithin'; import { TravelErrorState } from '../../../src/components/primitives'; import { codeText, countryName, inWeekOrder, weekdayColumn, formatHours, asTyped, parseTypedNumber, tr } from '../../../src/i18n/index.ts'; import { storedCity, storedCountry, storedLanguage } from '../../../src/lib/typedNames';
+import { bookingErrorCopy, bookingRefusalAction, changeNotice, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { describeGateRefusal } from '../../../src/services/rentABuddyGates'; import { answerWithin, UPLOAD_ANSWER_MS } from '../../../src/lib/answerWithin'; import { TravelErrorState } from '../../../src/components/primitives'; import { codeText, countryName, inWeekOrder, weekdayColumn, formatHours, asTyped, numberProblem, parseTypedNumber, tr } from '../../../src/i18n/index.ts'; import { storedCity, storedCountry, storedLanguage } from '../../../src/lib/typedNames';
 
 // census-trust TV-2a. Both verification refusals below told the applicant to
 // verify — one of them to "contact support to begin the verification process" —
@@ -174,7 +174,7 @@ export default function ApplyToBeBuddy() {
         if (prefillCategories.length) setCategories(prefillCategories as BuddyCategory[]);
 
         const prefillRate = profile?.hourlyRateUsd ?? application?.hourlyRateUsd ?? null;
-        if (prefillRate !== null) setHourlyRate(asTyped(prefillRate));
+        if (prefillRate !== null) setHourlyRate(asTyped(prefillRate, 2));
 
         const prefillMotivation = application?.motivation || '';
         if (prefillMotivation) setMotivation(prefillMotivation);
@@ -305,8 +305,8 @@ export default function ApplyToBeBuddy() {
     return true;
   }
 
-  async function handleSubmit() {
-    if (!canAdvance()) return;
+  const rateProblem = numberProblem([tr('buddyHost.hourlyRateUsd'), hourlyRate, 2]); async function handleSubmit() {
+    if (!canAdvance()) return; if (rateProblem) { Alert.alert(tr('buddyHost.couldNotSubmit'), rateProblem); return; }
     if (submitLockRef.current) return;
     submitLockRef.current = true;
     setSubmitting(true);
@@ -382,7 +382,7 @@ export default function ApplyToBeBuddy() {
         motivation: motivation || undefined,
         displayName: displayName.trim() || undefined,
         bio: bio.trim() || undefined,
-        hourlyRateUsd: parseTypedNumber(hourlyRate) ?? undefined,
+        hourlyRateUsd: parseTypedNumber(hourlyRate, 2) ?? undefined,
         availability: availabilityBlocks.length ? availabilityBlocks : undefined,
         zones: zones.filter((z) => z.trim()).map((z) => z.trim()).length
           ? zones.filter((z) => z.trim()).map((z) => z.trim())
@@ -990,7 +990,7 @@ export default function ApplyToBeBuddy() {
         {step < TOTAL_STEPS ? (
           <TravelButton
             label={tr('common.continue')}
-            onPress={() => { if (!canAdvance()) return; setStep((s) => s + 1); }}
+            onPress={() => { if (!canAdvance()) return; if (step === 4 && rateProblem) { Alert.alert(tr('common.error'), rateProblem); return; } setStep((s) => s + 1); }}
             variant={canAdvance() ? 'primary' : 'ghost'}
             full
             icon={<ArrowRight size={16} color={canAdvance() ? color.onInk : color.mute} />}

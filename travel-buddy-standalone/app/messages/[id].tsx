@@ -21,7 +21,7 @@ import {
 } from 'react-native';
 import { closeThenNavigate } from '../../src/lib/deferredNavigate.ts';
 import { Avatar } from '../../src/components/ui/Avatar';
-import { localDateKey, localTodayKey } from '../../src/utils/localDate';
+import { localDateKey, localTodayKey, localYesterdayKey } from '../../src/utils/localDate';
 import { useThreadPreferences } from '../../src/features/telegraph/translation/useThreadPreferences.ts';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
@@ -127,7 +127,7 @@ function formatDayLabel(isoDay: string): string {
   // LOCAL calendar day, not UTC — see src/utils/localDate. toISOString() here
   // mislabels dividers by a day for most of the world and permanently in scrollback.
   const today = localTodayKey();
-  const yest = localDateKey(new Date(Date.now() - 86400000));
+  const yest = localYesterdayKey();
   if (isoDay === today) return dayWord(0);
   if (isoDay === yest) return dayWord(-1);
   return formatDate(isoDay + 'T12:00:00', {

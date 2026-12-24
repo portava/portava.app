@@ -5,7 +5,7 @@
  * Mirrors the pattern from posts.ts: never call supabase directly.
  */
 import { isSupabaseConfigured } from '../lib/supabase.ts';
-import { fetchOwnedApi } from './ownedApiRequest.ts'; import { tr } from '../i18n/index.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts'; import { tr, errorText } from '../i18n/index.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -100,7 +100,7 @@ async function apiCall<T>(
     return { ok: true, data: (await res.json()) as T };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, message: tr('gems.networkUnavailable') };
-    return { ok: false, message: e instanceof Error ? e.message : tr('gems.unknownError') };
+    return { ok: false, message: errorText(e, tr('gems.unknownError')) };
   }
 }
 

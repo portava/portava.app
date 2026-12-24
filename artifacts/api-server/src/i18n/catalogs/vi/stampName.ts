@@ -44,7 +44,7 @@ export const stampName: Translation<typeof en> = {
   popular_traveler: "Du khách được yêu mến",
   travel_influencer: "Người truyền cảm hứng du lịch",
   trip_planner: "Người lên kế hoạch",
-  good_host: "Chủ nhà tốt bụng",
+  good_host: "Người tổ chức tận tâm",
   safe_traveler: "Du khách an toàn",
   safety_advocate: "Người cổ vũ an toàn",
   verified_identity: "Danh tính đã xác minh",

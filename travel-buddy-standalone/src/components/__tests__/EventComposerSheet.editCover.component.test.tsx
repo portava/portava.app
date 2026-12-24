@@ -172,3 +172,15 @@ it.each([
   await waitFor(() => expect(onUpdated).toHaveBeenCalledTimes(1));
   expect(mockUpdate).not.toHaveBeenCalled();
 });
+
+it('a refused ticket link is shown at its field with the way out, whatever language the sentence is in', async () => {
+  const said = 'Liên kết vé phải là liên kết https';
+  mockUpdate.mockResolvedValueOnce({ ok: false, status: 400, code: 'invalid_payload', reason: 'TICKET_LINK_REFUSED', message: said });
+  await mountEdit({ priceType: 'external', priceUrl: 'http://tickets.example/1' });
+  await fireEvent.press(remove());
+  await save();
+  expect(await screen.findByTestId('event-ticket-link-refusal')).toHaveTextContent(new RegExp(said));
+  expect(screen.getAllByText(said)).toHaveLength(1);
+  await fireEvent.press(screen.getByTestId('event-ticket-link-remove'));
+  expect(screen.queryByText(said)).toBeNull();
+});

@@ -37,6 +37,7 @@ run_check "lint:dev-proxy-not-shipped" pnpm run lint:dev-proxy-not-shipped
 run_check "lint:orphan-tests" pnpm run lint:orphan-tests
 run_check "check:rtl-layout" pnpm run check:rtl-layout
 run_check "check:locale-formatting" pnpm run check:locale-formatting
+run_check "check:translations" pnpm run check:translations
 
 echo ""
 echo "──────────────────────────────────────────────────────────"

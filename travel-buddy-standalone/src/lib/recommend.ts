@@ -11,9 +11,9 @@
  *      interacts with recommendations and feedback signals are recorded.
  *   5. Items with unknown availability stay visible (openNearby), not penalized.
  */
-import type { Availability, CityEvent, Interest, PulseBuckets, PulseFeedItem, PulseFilter } from '../types/models.ts';
+import type { Availability, CityEvent, PulseBuckets, PulseFeedItem, PulseFilter } from '../types/models.ts';
 import { isWithinAvailability } from './availability.ts';
-import { safeStartMs } from '../hooks/cityPulseUtils.ts'; import { tr } from '../i18n/index.ts';
+import { safeStartMs } from '../hooks/cityPulseUtils.ts';
 
 export function filterPulse(
   events: CityEvent[],
@@ -77,14 +77,6 @@ export function filterPulse(
   return { fitsAvailability, openNearby, flexible };
 }
 
-/** Honest reason string — only states what the simple filter actually proved. */
-export function plainReason(e: CityEvent, interests: Interest[] = [], currentCitySlug?: string): string {
-  const bits: string[] = [];
-  if (currentCitySlug && e.citySlug === currentCitySlug) bits.push('in your city');
-  if (interests.includes(e.category)) bits.push(`matches ${e.category}`);
-  return bits.length ? tr('compass.shownBecauseIts', { bits: bits.join(' and ') }) : tr('compass.openPlanNearYou');
-}
-
 /* ───────────────────────────────────────────────────────────────────────
  * Pulse Wall feed filtering + ordering. Deterministic, no fake scores.
  * Availability-first, then recency. Filters narrow the mixed feed by type/tag.
@@ -95,7 +87,7 @@ const TYPE_FOR_FILTER: Partial<Record<PulseFilter, PulseFeedItem['type']>> = {
   'Hidden Gems': 'hidden_gem', Itineraries: 'itinerary', Circle: 'circle_activity',
 };
 
-const CATEGORY_FILTERS: PulseFilter[] = ['Food', 'Nightlife', 'Beach', 'Culture'];
+const CATEGORY_FILTERS: PulseFilter[] = ['Food', 'Nightlife', 'Beach', 'Culture']; // i18n-ignore: filter values, compared with the tags of a post
 
 /** Filter the mixed feed by active filters (AND across filter groups). */
 export function filterPulseFeed(items: PulseFeedItem[], active: PulseFilter[]): PulseFeedItem[] {

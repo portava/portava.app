@@ -28,7 +28,7 @@ import { RARITY_COLORS, normalizeRarity } from '../../lib/stampRarity.ts';
 // fail-closed) and the PRESENTATION are imported — this view derives neither, so
 // it cannot disagree with the stamp strip about what a stamp's provenance is.
 import { deriveStampVerification } from '../../services/passportStampMappers.ts';
-import { VERIFICATION_META } from '../../features/passport/stampVerificationPresentation.ts'; import { formatDate, tr } from '../../i18n/index.ts';
+import { VERIFICATION_META } from '../../features/passport/stampVerificationPresentation.ts'; import { codeText, formatDate, placeWithCountry, tr } from '../../i18n/index.ts';
 
 const SOURCE_LABELS: Record<string, string> = {
   trip:        tr('stamps.completedATrip'),
@@ -39,7 +39,7 @@ const SOURCE_LABELS: Record<string, string> = {
   check_in:    tr('stamps.gpsVerifiedCheckIn'),
   system:      tr('stamps.awardedByPortava'),
   manual:      tr('stamps.manuallyAwarded'),
-  event:       'Attended an event',
+  event:       tr('stamps.attendedAnEvent'),
   rent_buddy:  tr('stamps.rentABuddyActivity'),
 };
 
@@ -129,7 +129,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
             {rarity && rarityColor && (
               <View style={[styles.rarityBadge, { backgroundColor: rarityColor + '25' }]}>
                 <Text style={[styles.rarityText, { color: RARITY_COLORS[rarity].text }]}>
-                  {rarity.toUpperCase()}
+                  {codeText(rarity).toUpperCase()}
                 </Text>
               </View>
             )}
@@ -146,7 +146,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
               <View style={styles.row}>
                 <Text style={styles.rowKey}>{tr('stamps.location')}</Text>
                 <Text style={styles.rowVal}>
-                  {[stamp.city, stamp.country].filter(Boolean).join(', ')}
+                  {placeWithCountry(stamp.city, stamp.country)}
                 </Text>
               </View>
             )}
@@ -154,7 +154,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
             <View style={styles.row}>
               <Text style={styles.rowKey}>{tr('stamps.howEarned')}</Text>
               <Text style={styles.rowVal}>
-                {SOURCE_LABELS[stamp.sourceType] ?? stamp.sourceType.replace(/_/g, ' ')}
+                {SOURCE_LABELS[stamp.sourceType] ?? codeText(stamp.sourceType)}
               </Text>
             </View>
 

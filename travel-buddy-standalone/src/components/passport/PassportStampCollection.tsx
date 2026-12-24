@@ -29,7 +29,7 @@ interface Props {
 }
 
 const FILTERS: { key: StampFilter; label: string }[] = [
-  { key: 'all',     label: 'All' },
+  { key: 'all',     label: tr('common.all') },
   { key: 'cities',  label: tr('stamps.cities') },
   { key: 'special', label: tr('stamps.special') },
 ];

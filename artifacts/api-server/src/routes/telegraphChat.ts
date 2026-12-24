@@ -473,7 +473,7 @@ router.post(
     }
 
     if (await answerWithPlannedCard(client, res, suggestionId, threadId, user.id, tripId)) return;
-    const itemTitle = title ?? suggestionText(requestLocale(req), (suggestion as any).title ?? "Telegraph suggestion");
+    const itemTitle = title ?? suggestionTitle(requestLocale(req), (suggestion as any).title ?? "Telegraph suggestion");
 
     // Trip Kernel path (§4.1 ADD_PLAN, capability crew). The thread-member and
     // trip-member checks above are the authorization; the kernel re-checks
@@ -591,7 +591,7 @@ router.post(
 
     // Return prefill data — actual meetup created by the meetup endpoint after user confirms
     const prefill = {
-      title: suggestionText(requestLocale(req), (suggestion as any).title ?? ""),
+      title: suggestionTitle(requestLocale(req), (suggestion as any).title ?? ""),
       location: (suggestion as any).location_context ?? "",
       suggestedTime: (suggestion as any).time_context ? suggestionText(requestLocale(req), (suggestion as any).time_context) : null,
       tripId: verdict.canUseTripContext ? verdict.tripId : null,
@@ -689,7 +689,7 @@ router.post(
     const guard = await guardTelegraphThreadWrite(client, threadId, user.id, { groupSend: { text: textOfPayload({ question, options, title: (suggestion as { title?: unknown }).title }) } }); if (!guard.ok) { sendThreadWriteRefusal(res, guard); return; } // census-telegraph §42: the shared send guard — the messaging stop, the 1:1 block and the burst limit this door lacked — run last, so a refused or invalid request never spends a send. Then post the poll card (body is JSON-encoded).
     const pollBody = JSON.stringify({
       type: "time_poll",
-      question: question ?? tr(requestLocale(req), "chatSuggestion.pollQuestion", { title: suggestionText(requestLocale(req), (suggestion as any).title) }),
+      question: question ?? tr(requestLocale(req), "chatSuggestion.pollQuestion", { title: suggestionTitle(requestLocale(req), (suggestion as any).title) }).replace(/[\u2068\u2069]/g, ""),
       options,
       votes: {},
       createdBy: user.id,
@@ -848,4 +848,4 @@ async function answerWithPlannedCard(
 }
 
 import { requestLocale, tr } from "../i18n/index.js";
-import { suggestionForReader, suggestionText } from "../services/telegraphChatSuggestions.js";
+import { suggestionForReader, suggestionText, suggestionTitle } from "../services/telegraphChatSuggestions.js";

@@ -3,7 +3,7 @@ import type { Translation } from "../../index.js";
 
 export const liveReading: Translation<typeof en> = {
   verified_firsthand: "مباشر من زائر موثّق",
-  firsthand_unverified: "بلاغ مسافر — غير موثّق",
+  firsthand_unverified: "تقرير مسافر — غير موثّق",
   official_signed: "تحديث رسمي",
   sponsored: "مموَّل",
   imported_owned: "مصدر مستورد",
@@ -27,8 +27,8 @@ export const liveReading: Translation<typeof en> = {
   crowdTrend: "الازدحام {trend}",
   crowdTrendReported: "وردت معلومات عن اتجاه الازدحام",
   claimReported: "ورد بلاغ: {claim}",
-  likelyStill: "توقّع Portava: على الأرجح {value} عند وصولك (بعد نحو {min})",
-  mayHaveChanged: "توقّع Portava: قد يتغيّر الوضع قبل وصولك (بعد نحو {min})",
+  likelyStill: "توقّع Portava: على الأرجح {value} عند وصولك (الوقت المتبقي: {min} تقريبًا)",
+  mayHaveChanged: "توقّع Portava: قد يتغيّر الوضع قبل وصولك (الوقت المتبقي: {min} تقريبًا)",
   noWalkIns: "لا يُقبل الدخول دون حجز الآن",
   lineTooLong: "ورد {line} — أكثر من حدّك البالغ {limit}",
   unsafeCrowding: "ورد ازدحام غير آمن الآن — السلامة قبل أي اقتراح",

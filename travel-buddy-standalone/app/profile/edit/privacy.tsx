@@ -29,7 +29,7 @@ import {
   SaveBar, ChipGrid, useUnsavedGuard, type SaveState,
 } from '../../../src/components/settings/SettingsUI';
 import { TrailOpenHistorySettings } from '../../../src/components/privacy/TrailOpenHistorySettings';
-import { ContributorViewOptInToggle } from '../../../src/features/media/components/ContributorViewOptInToggle'; import { tr } from '../../../src/i18n/index.ts';
+import { ContributorViewOptInToggle } from '../../../src/features/media/components/ContributorViewOptInToggle'; import { tr, errorText } from '../../../src/i18n/index.ts';
 
 /**
  * The five Passport visibility preferences, saved as one batch. Held as a
@@ -234,7 +234,7 @@ export default function PrivacyVisibilityScreen() {
       if (userId) _clearSnapshot(AsyncStorage, 'passport-v2', userId);
     } catch (e) {
       setPassportSave('error');
-      setPassportError(e instanceof Error ? e.message : tr('profile.saveFailed'));
+      setPassportError(errorText(e, tr('profile.saveFailed')));
     }
   }, [apiBase, passport, userId]);
 

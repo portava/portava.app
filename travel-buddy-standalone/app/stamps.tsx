@@ -12,10 +12,10 @@ import type { PassportStampNew, SettableStampVisibility } from '../src/services/
 import type { PassportStamp } from '../src/types/models';
 import { color, space, radius, type as t, avatar } from '../src/theme/tokens';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { formatDate, tr } from '../src/i18n/index.ts';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { codeLabel, codeText, countryName, formatDate, placeWithCountry, tr } from '../src/i18n/index.ts';
 
 const FILTERS: { label: string; kind?: string }[] = [
-  { label: 'All' },
+  { label: tr('common.all') },
   { label: tr('stamps.cities'),       kind: 'city' },
   { label: tr('stamps.areas'),        kind: 'neighborhood' },
   { label: tr('stamps.plans'),        kind: 'plan' },
@@ -42,11 +42,11 @@ const SOURCE_LABELS: Record<string, string> = {
   check_in:    tr('stamps.gpsVerifiedCheckIn'),
   system:      tr('stamps.awardedByPortava'),
   manual:      tr('stamps.manuallyAwarded'),
-  event:       'Attended an event',
+  event:       tr('stamps.attendedAnEvent'),
 };
 
 function toLegacy(s: PassportStampNew): PassportStamp {
-  const label = s.titleOverride ?? s.definition?.name ?? s.city ?? s.country ?? s.stampType;
+  const label = s.titleOverride ?? s.definition?.name ?? s.city ?? (s.country != null ? countryName(s.country) : codeText(s.stampType));
   const kind = (
     s.stampType === 'city' ? 'city'
     : s.stampType === 'plan' ? 'plan'
@@ -56,7 +56,7 @@ function toLegacy(s: PassportStampNew): PassportStamp {
     : 'city'
   ) as any;
   const sub: string[] = [];
-  if (s.country && s.city) sub.push(s.country);
+  if (s.country && s.city) sub.push(countryName(s.country));
   if (s.earnedAt) sub.push(new Date(s.earnedAt).getFullYear().toString());
   return {
     id: s.id, kind, label,
@@ -78,7 +78,7 @@ function StampList() {
   const [writes, setWrites] = useState<Record<string, {pending?: SettableStampVisibility; error?: string}>>({});
   const [stamps, setStamps]       = useState<PassportStampNew[]>([]);
   const [loading, setLoading]     = useState(true);
-  const [filter, setFilter]       = useState('All');
+  const [filter, setFilter]       = useState(FILTERS[0]);
   const [selected, setSelected]   = useState<PassportStampNew | null>(null);
   const {pending, error:visError} = selected && writes[selected.id] || {};
   const visUpdating = !!pending;
@@ -101,9 +101,9 @@ function StampList() {
 
   useEffect(() => { load(); }, [load]);
 
-  const active = FILTERS.find((f) => f.label === filter);
-  const shown = active?.kind
-    ? stamps.filter((s) => s.stampType === active.kind)
+  // The rail knows a filter only by its words; the stamps are chosen by the kind.
+  const shown = filter.kind
+    ? stamps.filter((s) => s.stampType === filter.kind)
     : stamps;
 
   async function handleVisChange(stampId: string, vis: SettableStampVisibility) {
@@ -151,8 +151,8 @@ function StampList() {
 
       <PulseFilterRail
         filters={FILTERS.map((f) => f.label)}
-        active={[filter]}
-        onPress={(label) => setFilter(label)}
+        active={[filter.label]}
+        onPress={(label) => setFilter(FILTERS.find((f) => f.label === label) ?? FILTERS[0])}
       />
 
       {loading ? (
@@ -216,7 +216,7 @@ function StampList() {
                   {selected.definition?.rarity && (
                     <View style={[styles.rarityBadge, { backgroundColor: (RARITY_COLORS[selected.definition.rarity] ?? '#6B7280') + '25' }]}>
                       <Text style={[styles.rarityText, { color: RARITY_COLORS[selected.definition.rarity] ?? '#6B7280' }]}>
-                        {selected.definition.rarity.toUpperCase()}
+                        {codeText(selected.definition.rarity).toUpperCase()}
                       </Text>
                     </View>
                   )}
@@ -226,7 +226,7 @@ function StampList() {
                 {(selected.city || selected.country) && (
                   <View style={styles.row}>
                     <Text style={styles.rowKey}>{tr('stamps.location')}</Text>
-                    <Text style={styles.rowVal}>{[selected.city, selected.country].filter(Boolean).join(', ')}</Text>
+                    <Text style={styles.rowVal}>{placeWithCountry(selected.city, selected.country)}</Text>
                   </View>
                 )}
 
@@ -234,7 +234,7 @@ function StampList() {
                 <View style={styles.row}>
                   <Text style={styles.rowKey}>{tr('stamps.howEarned')}</Text>
                   <Text style={styles.rowVal}>
-                    {SOURCE_LABELS[selected.sourceType] ?? selected.sourceType.replace(/_/g, ' ')}
+                    {SOURCE_LABELS[selected.sourceType] ?? codeText(selected.sourceType)}
                   </Text>
                 </View>
 
@@ -277,7 +277,7 @@ function StampList() {
                           disabled={visUpdating}
                         >
                           <Text style={[styles.visBtnText, selected.visibility === v && styles.visBtnTextActive]}>
-                            {v === 'friends_only' ? tr('common.friends') : v.charAt(0).toUpperCase() + v.slice(1)}
+                            {v === 'friends_only' ? tr('common.friends') : codeLabel(v)}
                           </Text>
                         </Pressable>
                       ))}

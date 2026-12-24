@@ -1083,9 +1083,9 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
               {ageFilter === 'custom' && (
                 <View style={styles.customRangeRow}>
                   <Text style={styles.customRangeLabel}>{tr('discovery.minAge')}</Text>
-                  <TextInput style={styles.customRangeInput} value={customAgeRange.min != null ? String(customAgeRange.min) : ''} onChangeText={(v) => setCustomAgeRange((p) => ({ ...p, min: parseTypedInteger(v) || null }))} keyboardType="number-pad" placeholder={tr('discovery.egAge', { age: 18 })} placeholderTextColor={color.mute} maxLength={3} />
+                  <TextInput style={styles.customRangeInput} value={customAgeRange.min != null ? String(customAgeRange.min) : ''} onChangeText={(v) => setCustomAgeRange((p) => ({ ...p, min: v.trim() ? (parseTypedInteger(v) ?? p.min) || null : null }))} keyboardType="number-pad" placeholder={tr('discovery.egAge', { age: 18 })} placeholderTextColor={color.mute} maxLength={3} />
                   <Text style={styles.customRangeLabel}>{tr('discovery.maxAge')}</Text>
-                  <TextInput style={styles.customRangeInput} value={customAgeRange.max != null ? String(customAgeRange.max) : ''} onChangeText={(v) => setCustomAgeRange((p) => ({ ...p, max: parseTypedInteger(v) || null }))} keyboardType="number-pad" placeholder={tr('discovery.egAge', { age: 35 })} placeholderTextColor={color.mute} maxLength={3} />
+                  <TextInput style={styles.customRangeInput} value={customAgeRange.max != null ? String(customAgeRange.max) : ''} onChangeText={(v) => setCustomAgeRange((p) => ({ ...p, max: v.trim() ? (parseTypedInteger(v) ?? p.max) || null : null }))} keyboardType="number-pad" placeholder={tr('discovery.egAge', { age: 35 })} placeholderTextColor={color.mute} maxLength={3} />
                 </View>
               )}
 

@@ -34,6 +34,8 @@ const WORDS = {
     onApp: "{stats} on {app}.",
     kicker: "TRAVEL BUDDY · PASSPORT",
     openInApp: "Open in {app}",
+    notFound: "Not Found",
+    serverError: "Internal Server Error",
   },
   vi: {
     installOnPhone: "Cài ứng dụng Portava trên điện thoại của bạn",
@@ -65,6 +67,8 @@ const WORDS = {
     onApp: "{stats} trên {app}.",
     kicker: "PORTAVA · HỘ CHIẾU",
     openInApp: "Mở trong {app}",
+    notFound: "Không tìm thấy trang này",
+    serverError: "Đã xảy ra lỗi",
   },
   ar: {
     installOnPhone: "تثبيت تطبيق Portava على هاتفك",
@@ -96,11 +100,13 @@ const WORDS = {
     onApp: "{stats} على {app}.",
     kicker: "PORTAVA · جواز السفر",
     openInApp: "الفتح في {app}",
+    notFound: "هذه الصفحة غير موجودة",
+    serverError: "حدث خطأ ما",
   },
 };
 const RTL = new Set(["ar"]);
 
-/** The language a browser asks for first among these; English when it names none. As requestLocale() in the API server does. */
+/** The language a browser asks for first among these; English when it names none. As visitorLocale() in the API server does. */
 function visitorLanguage(req) {
   const wanted = String(req.headers["accept-language"] || "").split(",").map((part) => {
     const [tag, ...options] = part.split(";");
@@ -110,12 +116,15 @@ function visitorLanguage(req) {
   return wanted.sort((a, b) => b.q - a.q)[0]?.language ?? "en";
 }
 
-/** A text with its values. In Arabic, two invisible marks keep each value in its own direction. */
+/** In Arabic, two invisible marks keep a value, or what a person has written, in its own direction. */
+const isolate = (language, value) => (RTL.has(language) ? `\u2068${value}\u2069` : String(value));
+
+/** A text with its values. */
 function say(language, key, values = {}) {
   const entry = WORDS[language][key];
   const text = typeof entry === "string" ? entry : entry[new Intl.PluralRules(language).select(values.count)] ?? entry.other;
   return text.replace(/\{(\w+)\}/g, (_, name) =>
-    RTL.has(language) && typeof values[name] !== "number" ? `\u2068${values[name]}\u2069` : String(values[name]));
+    typeof values[name] === "number" ? String(values[name]) : isolate(language, values[name]));
 }
 
-module.exports = { WORDS, visitorLanguage, say, direction: (language) => (RTL.has(language) ? "rtl" : "ltr") };
+module.exports = { WORDS, visitorLanguage, say, isolate, direction: (language) => (RTL.has(language) ? "rtl" : "ltr") };

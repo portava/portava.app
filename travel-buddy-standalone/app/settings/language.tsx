@@ -21,43 +21,53 @@ function nameInList(locale: AppLocale): string {
   return direction === LOCALES[appLocale()].direction ? nativeName : `${isRTL() ? '\u200f' : '\u200e'}${nativeName}`;
 }
 
+type Question = 'settings.changeLanguageBody' | 'settings.changeLanguageSignsOutBody';
+
 export default function LanguageScreen() {
   const { isAuthed } = useSession();
   const [choice, setChoice] = useState<LanguageChoice>(currentChoice);
   const [busy, setBusy] = useState(false);
 
-  async function change(next: LanguageChoice, language: string) {
+  async function change(next: LanguageChoice, locale: AppLocale, loginMayEnd = false) {
     setBusy(true);
-    const result = await changeLanguage(next); // no answer when it restarts: the rows stay locked until the app is gone
+    const result = await changeLanguage(next, loginMayEnd); // no answer when it restarts: the rows stay locked until the app is gone
     setBusy(false);
-    if (result === 'notSaved') {
+    if (result === 'signsOut') {
+      ask(locale, tr('settings.changeLanguageSignsOutTitle'), 'settings.changeLanguageSignsOutBody', () => change(next, locale, true));
+      return;
+    }
+    if (result === 'notSaved' || result === 'notNow') {
       Alert.alert(tr('settings.languageNotSavedTitle'), tr('settings.languageNotSavedBody'));
       return;
     }
     setChoice(next);
-    if (result === 'restartFailed') Alert.alert(tr('settings.languageSavedTitle'), tr('settings.languageSavedBody', { language }));
+    if (result === 'restartFailed') Alert.alert(tr('settings.languageSavedTitle'), tr('settings.languageSavedBody', { language: LOCALES[locale].nativeName }));
+  }
+
+  /** The question before the restart, in the present language and in the one that was picked. */
+  function ask(locale: AppLocale, title: string, body: Question, restart: () => Promise<void>) {
+    const both = (key: Question | 'common.cancel' | 'settings.changeLanguageButton', between: string) => {
+      const [now, then] = [tr(key), textIn(locale, key)];
+      return now === then ? now : `${now}${between}${then}`;
+    };
+    Alert.alert(title, both(body, '\n\n'), [
+      { text: both('common.cancel', ' / '), style: 'cancel' },
+      { text: both('settings.changeLanguageButton', ' / '), onPress: () => { void restart(); } },
+    ]);
   }
 
   function pick(next: LanguageChoice) {
     if (next === choice) return;
     const { locale, restarts } = preview(next);
-    const language = LOCALES[locale].nativeName;
-    if (!restarts) { void change(next, language); return; }
-    const both = (now: string, then: string, between: string) => (now === then ? now : `${now}${between}${then}`);
-    Alert.alert(
-      tr('settings.changeLanguageTitle', { language }),
-      both(tr('settings.changeLanguageBody'), textIn(locale, 'settings.changeLanguageBody'), '\n\n'),
-      [
-        { text: both(tr('common.cancel'), textIn(locale, 'common.cancel'), ' / '), style: 'cancel' },
-        { text: both(tr('settings.changeLanguageButton'), textIn(locale, 'settings.changeLanguageButton'), ' / '), onPress: () => { void change(next, language); } },
-      ],
-    );
+    if (restarts) ask(locale, tr('settings.changeLanguageTitle', { language: LOCALES[locale].nativeName }), 'settings.changeLanguageBody', () => change(next, locale));
+    else void change(next, locale);
   }
 
   const row = (option: LanguageChoice, title: string, subtitle?: string) => (
     <SettingsRow
       title={title}
       subtitle={subtitle}
+      wholeSubtitle
       onPress={() => pick(option)}
       disabled={busy}
       right={option === choice ? <Check size={18} color={PP.inkLight} /> : null}

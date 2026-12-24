@@ -15,7 +15,7 @@
  */
 import { partsInZone } from '../platform/input-assistance/paste/itineraryTimes.ts';
 import { localDateKey } from '../utils/localDate.ts';
-import { meetupMoment, meetupWallDate, meetupWallTime, meetupWallUtc, showMeetupDay, showMeetupTime, usableZone } from './meetupTime.ts'; import { formatDate, joinDateTime } from '../i18n/format.ts'; import { tr } from '../i18n/index.ts';
+import { meetupMoment, meetupWallDate, meetupWallTime, meetupWallUtc, showMeetupDay, showMeetupTime, usableZone } from './meetupTime.ts'; import { formatDate, joinDateTime } from '../i18n/format.ts'; import { fromHHmm } from './dateTime/formatters.ts'; import { tr } from '../i18n/index.ts';
 
 export type PlanTimeKind = 'moment' | 'written' | 'day' | 'unsettled';
 
@@ -212,7 +212,7 @@ export function whenOf(day: string | null, wall: string | null): PlanWhen {
   const at = meetupWallUtc(wall);
   return {
     day: meetupWallTime(day) ? new Date(`${day!.slice(0, 10)}T12:00:00`) : null,
-    hour: at && new Date(2000, 0, 1, at.getUTCHours(), at.getUTCMinutes()),
+    hour: at && fromHHmm(at.toISOString().slice(11, 16)),
   };
 }
 

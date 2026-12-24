@@ -72,7 +72,7 @@ import {
   type LocationPrecisionRung,
   type PrivacyErrorKind,
   type ConsentValue,
-} from './privacyControlsApi.ts'; import { tr } from '../../i18n/index.ts';
+} from './privacyControlsApi.ts'; import { formatList, tr } from '../../i18n/index.ts'; import { controlNote } from './highlightWords.ts';
 
 /**
  * The four server calls, injectable.
@@ -166,10 +166,10 @@ const CONSENT_LABELS: Record<string, string> = {
 
 /** Plain-language names for the surfaces the server names in `bySurface`. */
 const SURFACE_LABELS: Record<string, string> = {
-  proactive_resurfacing: 'memories we resurface',
-  public_projection: 'the public version of this highlight',
-  recap: 'recaps',
-  personalization: 'personalisation',
+  proactive_resurfacing: tr('stories.surfaceResurfaced'),
+  public_projection: tr('stories.surfacePublic'),
+  recap: tr('stories.surfaceRecaps'),
+  personalization: tr('stories.surfacePersonalisation'),
 };
 
 function surfaceLabel(surface: string): string {
@@ -179,7 +179,7 @@ function surfaceLabel(surface: string): string {
 const PRECISION_LABELS: Record<LocationPrecisionRung, string> = {
   EXACT: tr('stories.exactSpot'),
   VENUE: tr('stories.theVenue'),
-  NEIGHBORHOOD: 'Neighbourhood',
+  NEIGHBORHOOD: tr('gems.neighbourhood'),
   CITY: tr('stories.cityOnly'),
   COUNTRY: tr('stories.countryOnly'),
   HIDDEN: tr('stories.noLocation'),
@@ -333,7 +333,7 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
                 >
                   <View style={s.info}>
                     <Text style={s.rowTitle}>{CONTROL_LABELS[entry.control] ?? entry.control}</Text>
-                    <Text style={s.rowNote} numberOfLines={3}>{entry.note}</Text>
+                    <Text style={s.rowNote} numberOfLines={3}>{controlNote(entry)}</Text>
                     {unenforceable && (
                       <View style={s.warnRow} testID={`highlight-privacy-unenforceable-${entry.control}`}>
                         <AlertTriangle size={12} color={color.mute} />
@@ -413,7 +413,7 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
                       <Text style={s.rowTitle}>{label}</Text>
                       {surfaces.length > 0 && (
                         <Text style={s.rowNote} testID={`highlight-privacy-consent-surfaces-${dimension}`}>
-                          {tr('stories.appliesTo', { surfaces: surfaces.join(' and ') })}
+                          {tr('stories.appliesTo', { surfaces: formatList(surfaces) })}
                         </Text>
                       )}
                       {/* The three states are named, because "no answer" and

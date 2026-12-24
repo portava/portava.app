@@ -35,7 +35,7 @@ import { useSafeReturnSetup } from '../../src/components/safeReturn/useSafeRetur
 import { useLocationContext } from '../../src/context/LocationContext';
 import type { RouteStop, RouteLeg } from '../../src/services/routePlan';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { useStickyBarInset } from '../../src/hooks/useBottomInset'; import { formatDistance as distanceText, formatHoursMinutes, formatSpan, tr, withoutMarks } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts';
+import { useStickyBarInset } from '../../src/hooks/useBottomInset'; import { formatDistance as distanceText, formatHoursMinutes, formatSpan, tr, withoutMarks, errorText } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -282,7 +282,7 @@ function ActiveRoute() {
     } catch (e) {
       Alert.alert(
         tr('itinerary.couldntStartThisRoute'),
-        e instanceof Error ? e.message : tr('common.pleaseTryAgain'),
+        errorText(e, tr('common.pleaseTryAgain')),
       );
     } finally {
       setStartingRoute(false);
@@ -312,7 +312,7 @@ function ActiveRoute() {
               .catch((e) => {
                 Alert.alert(
                   tr('itinerary.couldntEndThisRoute'),
-                  e instanceof Error ? e.message : tr('itinerary.itMayStillShowActive'),
+                  errorText(e, tr('itinerary.itMayStillShowActive')),
                 );
               })
               .finally(() => router.back());
@@ -551,7 +551,7 @@ function ActiveRoute() {
                         await requestRoundTripFare(plan.id, stops[0].id, stop.id);
                         Alert.alert(tr('itinerary.quoteRequestRecorded'), tr('itinerary.roundTripFromTo', { title: stops[0].title, title2: stop.title }));
                       } catch (error) {
-                        Alert.alert(tr('itinerary.quoteUnavailable'), error instanceof Error ? error.message : tr('common.pleaseTryAgain'));
+                        Alert.alert(tr('itinerary.quoteUnavailable'), errorText(error, tr('common.pleaseTryAgain')));
                       }
                     }}>
                     <Text style={styles.legModeText}>{tr('itinerary.requestRoundTripFareFrom', { title: stops[0].title })}</Text>

@@ -69,4 +69,19 @@ export const sharePages: Translation<typeof en> = {
   privateEventAbout: "Sự kiện này trên Portava chỉ dành cho người được mời.",
   privateTrip: "Chuyến đi riêng tư trên Portava",
   privateTripAbout: "Chuyến đi này ở chế độ riêng tư trên Portava.",
+
+  notFoundPlain: "Không tìm thấy",
+  unavailable: "Dịch vụ tạm thời không hoạt động",
+
+  pictureBrand: "PORTAVA",
+  pictureMark: "P",
+  picturePassport: "HỘ CHIẾU",
+  pictureAbout: "Chuyến đi, con dấu và bưu thiếp của du khách",
+  pictureTrips: { other: "{count} chuyến đi" },
+  pictureStamps: { other: "{count} con dấu" },
+  pictureMotto: "Khám phá thế giới qua từng con dấu",
+  pictureStamp: "CON DẤU HỘ CHIẾU",
+  pictureTravelStamp: "Con dấu du lịch",
+  pictureEarnedBy: "Con dấu của {name}",
+  pictureCollect: "Sưu tầm thế giới qua từng con dấu",
 };

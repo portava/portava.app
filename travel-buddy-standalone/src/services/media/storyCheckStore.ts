@@ -41,10 +41,10 @@ export function storyCheckStore<T extends Item>(
     const sqlite = require('@op-engineering/op-sqlite') as { open(options: { name: string; encryptionKey: string }): Database };
     const db = sqlite.open({ name: `story_recovery_v2_${owner.ownerId}.db`, encryptionKey: key });
     try {
-      const cipher = db.executeSync('PRAGMA cipher_version').rows[0];
+      const cipher = db.executeSync('PRAGMA cipher_version').rows[0]; // i18n-ignore: SQL
       if (!cipher || !Object.values(cipher).some(value => typeof value === 'string' && value)) throw failure();
       // The first read proves the key. It fails if an existing file has another key.
-      db.executeSync('SELECT count(*) AS n FROM sqlite_master');
+      db.executeSync('SELECT count(*) AS n FROM sqlite_master'); // i18n-ignore: SQL
       return db;
     } catch (error) { db.close(); throw error; }
   }
@@ -77,8 +77,8 @@ export function storyCheckStore<T extends Item>(
     }
     const db = open(key);
     try {
-      db.executeSync('PRAGMA secure_delete = ON');
-      db.executeSync('CREATE TABLE IF NOT EXISTS story_checks (trip TEXT PRIMARY KEY, value TEXT NOT NULL)');
+      db.executeSync('PRAGMA secure_delete = ON'); // i18n-ignore: SQL
+      db.executeSync('CREATE TABLE IF NOT EXISTS story_checks (trip TEXT PRIMARY KEY, value TEXT NOT NULL)'); // i18n-ignore: SQL
       return step(db);
     } finally { db.close(); }
   }
@@ -90,13 +90,13 @@ export function storyCheckStore<T extends Item>(
     return saved.item;
   };
   const select = (db: Database) => {
-    const row = db.executeSync('SELECT value FROM story_checks WHERE trip = ?', [trip]).rows[0];
+    const row = db.executeSync('SELECT value FROM story_checks WHERE trip = ?', [trip]).rows[0]; // i18n-ignore: SQL
     return row ? parse(row.value, saved => saved.owner === owner.ownerId && saved.trip === trip) : null;
   };
   const insert = (db: Database, item: T) => {
     const value = JSON.stringify({ owner: owner.ownerId, trip, item });
-    db.executeSync('INSERT OR REPLACE INTO story_checks (trip, value) VALUES (?, ?)', [trip, value]);
-    if (db.executeSync('SELECT value FROM story_checks WHERE trip = ?', [trip]).rows[0]?.value !== value) throw failure();
+    db.executeSync('INSERT OR REPLACE INTO story_checks (trip, value) VALUES (?, ?)', [trip, value]); // i18n-ignore: SQL
+    if (db.executeSync('SELECT value FROM story_checks WHERE trip = ?', [trip]).rows[0]?.value !== value) throw failure(); // i18n-ignore: SQL
   };
   const parseLegacy = (raw: string) => parse(raw, saved => saved.key === legacyKey);
 
@@ -149,8 +149,8 @@ export function storyCheckStore<T extends Item>(
       // First, or the older copy would bring a settled check back.
       await removeLegacy(item.id);
       await withDatabase(db => {
-        db.executeSync('DELETE FROM story_checks WHERE trip = ?', [trip]);
-        if (db.executeSync('SELECT value FROM story_checks WHERE trip = ?', [trip]).rows.length) throw failure();
+        db.executeSync('DELETE FROM story_checks WHERE trip = ?', [trip]); // i18n-ignore: SQL
+        if (db.executeSync('SELECT value FROM story_checks WHERE trip = ?', [trip]).rows.length) throw failure(); // i18n-ignore: SQL
       });
     }),
   };

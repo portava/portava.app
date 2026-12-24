@@ -330,7 +330,7 @@ export function ServicePlanPanel({
       ),
     );
   }
-  const typed = plainNumber(share), retained = /^\d+(\.\d{1,2})?$/.test(typed) ? Math.round(Number(typed) * 100) : null;
+  const typed = plainNumber(share, 2), retained = /^\d+(\.\d{1,2})?$/.test(typed) ? Math.round(Number(typed) * 100) : null;
   return (
     <View style={{ paddingHorizontal: space.lg, gap: space.xs }}>
       {plans.map((plan) => (

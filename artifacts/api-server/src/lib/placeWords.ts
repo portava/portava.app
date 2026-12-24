@@ -6,11 +6,23 @@
  * the translations beside it, in `words`, and the app shows `words[word] ?? word`. English answers are unchanged.
  */
 import { SOURCE_LOCALE, tr, type ServerLocale } from "../i18n/index.js";
+import { formatList } from "../i18n/format.js";
+import { languageForReader } from "../i18n/languages.js";
 import { trName } from "../i18n/names.js";
 
-/** "fast_food", "Fast food" and "fast food" are one word. */
+/** "fast_food", "Fast food" and "fast food" are one word, and so are "Food & Drinks" and "food_drinks". */
 export const placeWord = (locale: ServerLocale, word: string): string =>
-  trName(locale, "placeType", word.trim().toLowerCase().replace(/[\s-]+/g, "_"), word);
+  trName(locale, "placeType", word.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "_"), word);
+
+/** The same inside a sentence. The words are written for chips, with a capital that Vietnamese does not have there. */
+export function placeWordInside(locale: ServerLocale, word: string): string {
+  const own = placeWord(locale, word);
+  return own === word ? word : own.replace(/^\p{Lu}(?=\p{Ll}|\s)/u, (first) => first.toLocaleLowerCase(locale));
+}
+
+/** Several of them as a value of its own: "Ẩm thực, nhiếp ảnh và âm nhạc". */
+export const placeWordList = (locale: ServerLocale, words: readonly string[]): string =>
+  formatList(locale, words.map((word, i) => (i === 0 ? placeWord : placeWordInside)(locale, word)));
 
 /** What to say under a picture that is not a photo of the place. Null for every other accuracy status. */
 export function imageNotice(locale: ServerLocale, accuracyStatus: string | null | undefined): string | null {
@@ -56,6 +68,13 @@ export function searchResultForReader<T extends SearchWords>(locale: ServerLocal
       translated.subtitle = placeWord(locale, result.subtitle);
     }
   }
+  const slug = (result.metadata as { slug?: string } | null)?.slug;
+  if (result.type === "stamps") {
+    translated.title = trName(locale, "stampName", slug, result.title);
+    translated.subtitle = result.subtitle && trName(locale, "stampAbout", slug, result.subtitle);
+  }
+  if (result.type === "interests" || result.type === "vibes") translated.title = placeWord(locale, result.title);
+  if (result.type === "languages") translated.title = languageForReader(locale, result.title);
   if (result.type === "posts" && result.title === MEDIA_POST_TITLE) translated.title = tr(locale, "discovery.mediaPost");
   if (result.type === "saved" && result.matchedReason) translated.matchedReason = tr(locale, "discovery.matchedSaved");
   if (meta.disclaimerText) translated.metadata = { ...meta, disclaimerText: imageNotice(locale, meta.accuracyStatus) ?? meta.disclaimerText };

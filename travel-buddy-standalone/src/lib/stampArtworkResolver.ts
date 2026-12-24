@@ -33,12 +33,12 @@ interface CategoryTheme {
 }
 
 const CATEGORY_THEME: Record<StampKind, CategoryTheme> = {
-  city:  { accent: '#0A3D4A', background: '#EFF5F5', iconKey: 'MapPin',      label: 'CITY',  pattern: 'radial'   },
-  plan:  { accent: '#FF4D2E', background: '#FFF0F3', iconKey: 'Users',       label: 'PLAN',  pattern: 'diagonal' },
-  gem:   { accent: '#7A4DBF', background: '#F5F0FF', iconKey: 'Gem',         label: tr('stamps.gem'),   pattern: 'dots'     },
-  safe:  { accent: '#2E7D5B', background: '#F0F8F5', iconKey: 'ShieldCheck', label: 'SAFE',  pattern: 'grid'     },
-  host:  { accent: '#11110F', background: '#F0F0EE', iconKey: 'Crown',       label: tr('stamps.host'),  pattern: 'solid'    },
-  perk:  { accent: '#C8851A', background: '#FFF8F0', iconKey: 'Ticket',      label: tr('stamps.perk'),  pattern: 'diagonal' },
+  city:  { accent: '#0A3D4A', background: '#EFF5F5', iconKey: 'MapPin',      label: tr('stamps.city'),  pattern: 'radial'   },
+  plan:  { accent: '#FF4D2E', background: '#FFF0F3', iconKey: 'Users',       label: tr('stamps.plan'),  pattern: 'diagonal' }, // i18n-ignore: iconKey is the name of an icon, here and below
+  gem:   { accent: '#7A4DBF', background: '#F5F0FF', iconKey: 'Gem',         label: tr('stamps.gem'),   pattern: 'dots'     }, // i18n-ignore: the same
+  safe:  { accent: '#2E7D5B', background: '#F0F8F5', iconKey: 'ShieldCheck', label: tr('stamps.safe'),  pattern: 'grid'     },
+  host:  { accent: '#11110F', background: '#F0F0EE', iconKey: 'Crown',       label: tr('stamps.host'),  pattern: 'solid'    }, // i18n-ignore: the same
+  perk:  { accent: '#C8851A', background: '#FFF8F0', iconKey: 'Ticket',      label: tr('stamps.perk'),  pattern: 'diagonal' }, // i18n-ignore: the same
 };
 
 /* ── Rarity mapping ──────────────────────────────────────────────────────── */
@@ -92,15 +92,15 @@ const KIND_SHAPE: Record<StampKind, StampShape> = {
 /* ── City caption lookup ─────────────────────────────────────────────────── */
 
 const CITY_CAPTIONS: Record<string, string> = {
-  cebu:    'DIVING',
-  manila:  'HISTORY',
-  tokyo:   'TEMPLES',
+  cebu:    tr('stamps.diving'),
+  manila:  tr('stamps.history'),
+  tokyo:   tr('stamps.temples'),
   bangkok: tr('stamps.streetFood'),
-  bali:    'CULTURE',
-  paris:   'ROMANCE',
-  london:  'CULTURE',
-  dubai:   'LUXURY',
-  seoul:   'K-CULTURE',
+  bali:    tr('stamps.culture'),
+  paris:   tr('stamps.romance'),
+  london:  tr('stamps.culture'),
+  dubai:   tr('stamps.luxury'),
+  seoul:   tr('stamps.kCulture'),
   bkk:     tr('stamps.streetFood'),
 };
 

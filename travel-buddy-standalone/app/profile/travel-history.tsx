@@ -15,7 +15,7 @@ import { listMyTrips, type TripRow } from '../../src/services/trips';
 import { getMyPassportStamps } from '../../src/services/passportStamps';
 import { PP, PP_LABEL } from '../../src/theme/passportTokens';
 import { space, color, avatar } from '../../src/theme/tokens';
-import { formatISODay, toISODate } from '../../src/lib/dateTime/formatters.ts'; import { tr } from '../../src/i18n/index.ts';
+import { formatISODay, toISODate } from '../../src/lib/dateTime/formatters.ts'; import { placeWithCountry, tr } from '../../src/i18n/index.ts'; import { fromTo } from '../../src/lib/inLine.ts';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -30,7 +30,7 @@ function isPastTrip(trip: TripRow): boolean {
 
 function formatDateRange(startDate: string | null, endDate: string | null): string {
   if (!startDate && !endDate) return tr('stories.datesUnknown');
-  if (startDate && endDate) return `${fmtDate(startDate)} – ${fmtDate(endDate)}`;
+  if (startDate && endDate) return fromTo(fmtDate(startDate), fmtDate(endDate));
   if (startDate) return fmtDate(startDate);
   if (endDate) return fmtDate(endDate);
   return '';
@@ -50,7 +50,7 @@ interface VisitedPlace {
 
 function TripHistoryRow({ trip }: { trip: TripRow }) {
   const dest = trip.destinationCountry
-    ? `${trip.destinationCity}, ${trip.destinationCountry}`
+    ? placeWithCountry(trip.destinationCity, trip.destinationCountry)
     : trip.destinationCity;
   return (
     <Pressable
@@ -76,7 +76,7 @@ function TripHistoryRow({ trip }: { trip: TripRow }) {
 }
 
 function PlaceRow({ place }: { place: VisitedPlace }) {
-  const label = [place.city, place.country].filter(Boolean).join(', ') || 'Unknown';
+  const label = placeWithCountry(place.city, place.country) || tr('common.unknown');
   return (
     <View style={r.placeRow}>
       <View style={r.placeIcon}>

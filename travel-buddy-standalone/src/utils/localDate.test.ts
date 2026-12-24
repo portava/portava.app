@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { localDateKey, localTodayKey } from './localDate.ts';
+import { localDateKey, localTodayKey, localYesterdayKey } from './localDate.ts';
 
 describe('localDate — LOCAL calendar day, not UTC', () => {
   it('keys a late-evening LOCAL instant to its local day (TZ-independent)', () => {
@@ -20,6 +20,16 @@ describe('localDate — LOCAL calendar day, not UTC', () => {
     const now = new Date(2026, 5, 15, 12, 0, 0);
     assert.equal(localTodayKey(now), '2026-06-15');
     assert.equal(localTodayKey(now), localDateKey(now));
+  });
+
+  it('yesterday is the day before, also after a night in which the clocks went forward', () => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'America/Los_Angeles';
+    try {
+      assert.equal(localYesterdayKey(new Date(2026, 2, 9, 0, 30)), '2026-03-08'); // 24 hours earlier it was still the 7th
+      assert.equal(localYesterdayKey(new Date(2026, 10, 2, 0, 30)), '2026-11-01');
+      assert.equal(localYesterdayKey(new Date(2027, 0, 1, 12)), '2026-12-31');
+    } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
   });
 
   it('accepts an ISO string and epoch ms, and is empty on invalid input', () => {

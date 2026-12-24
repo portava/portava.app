@@ -16,7 +16,7 @@ import {
   type TripOutingChoice,
   type TripPartyReview,
 } from "../../services/roamOutings.ts";
-import { Button, DeadlineButton } from "../sharedMoments/RoamOutingsPanel.tsx"; import { codeText, formatDateTime, ltrText, tr } from '../../i18n/index.ts'; import { listed } from './shared/tripWords.ts';
+import { Button, DeadlineButton } from "../sharedMoments/RoamOutingsPanel.tsx"; import { codeText, formatDateTime, ltrText, tr, errorText } from '../../i18n/index.ts'; import { listed } from './shared/tripWords.ts';
 
 // Match 4384. These request outcomes never created a party. Unknown receipts
 // and admitted parties (including a later withdrawal) keep their reservation.
@@ -142,7 +142,7 @@ export function TripRoamPanel({
       setAgain([]);
       setMembers([]);
       setMessage(
-        err instanceof Error ? err.message : tr('itinerary.refreshCheckTrip'),
+        errorText(err, tr('itinerary.refreshCheckTrip')),
       );
     } finally {
       pending.current = false;

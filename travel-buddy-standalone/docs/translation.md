@@ -10,6 +10,7 @@ reads is written into the code.
 | Reading them: `tr`, `isRTL`, dates, numbers, money | `src/i18n/index.ts` |
 | `trx`, for elements inside a sentence (needs React) | `src/i18n/rich.ts` |
 | Which language a run is in | `src/i18n/boot.ts`, decided in `startPlan.ts` |
+| What goes along when the app restarts itself | `src/i18n/ownRestart.ts` |
 | Choosing it | `app/settings/language.tsx`, carried out by `changeLanguage.ts` |
 | Permission questions of iOS | `locales/<language>.json`, named in `app.json` |
 | What the server writes: notifications, errors | `artifacts/api-server/src/i18n/`, built the same way |
@@ -37,6 +38,8 @@ another order elsewhere.
   Countries are stored by their English names and shown with `countryName(value)`.
 - **A text that leaves the screen** (copied, sent, used as a file name): `withoutMarks(text)`. In Arabic `tr` puts
   invisible marks around each value, so that a Latin name does not mix up the sentence.
+- **A notification for later:** the phone keeps its words, also when the app has started again in another language.
+  Give it a name, store what its words are made of, and make them again at the start, as `src/lib/ownAlerts.ts` does.
 
 `tr()` is a plain function and also works in services and in tables outside of components, because a run of the app has
 one language.
@@ -82,9 +85,31 @@ Another language needs a restart, because the phone reads the direction of the l
 app restarts itself once at most: the attempt is remembered, and a run in the background is never restarted. In a
 browser the page is loaded again.
 
-Every request to our API carries the language (`Accept-Language`, added around `fetch` in `apiLanguage.ts`). After
-sign-in it is also stored in the profile (`src/services/appLanguageProfile.ts`), for notifications and e-mails to that
-person. The server tells it to nobody else.
+A restart ends everything that lives only in memory. `ownRestart.ts` knows who has something there, and each of them
+registers itself with `onOwnRestart()`:
+
+- **`handOver`**, for what can go along. A login without "Remember me" is the case today: `src/lib/loginHandOver.ts`
+  writes it down right before the restart, in the phone's secure storage or, in a browser, in the memory of that one
+  tab. The next start deletes it before using it, and uses it only in the run that this restart began and within half a
+  minute. When it cannot be written, the language screen says that the person has to sign in again, and asks.
+- **`busy`**, for what cannot: a password reset, a call, a voice message that is not sent yet. The language screen says
+  that unsent things are lost. The app itself, which restarts unasked when Android's language was changed, then does not
+  restart: that run stays in its language and the next start is right.
+
+The phone hands a restarted app the link and the push tap that once opened it, as if they were new. `firstOpened()` and
+`lastOpenedTap()` tell that they are not. Whoever reads the launch link or the last tap has to ask them.
+
+Every request to our API that goes through `fetch` carries the language (`Accept-Language`, added in `apiLanguage.ts`).
+A request that does not, such as an XMLHttpRequest, a stream of `expo/fetch` or a native upload, adds it itself with
+`withApiLanguage()` or `appLocale()`; without it the server answers in English. Images, videos and downloads go without.
+
+After sign-in the language is also stored in the profile (`src/services/appLanguageProfile.ts`), for notifications and
+e-mails to that person. Every start compares, so they come in the language of the device that was started last. Our API
+tells it to nobody else. Reading the table directly is closed by migration 4399, which therefore has to be on a database
+before an app that stores the language is released for it.
+
+The permission questions of iOS are asked by the phone: they follow the language that the phone has for the app, not a
+choice made in the app.
 
 Do not set `supportsRTL` or `forcesRTL` of the `expo-localization` plugin: on iOS they undo the direction at every
 start.

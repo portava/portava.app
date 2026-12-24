@@ -1,4 +1,5 @@
 import React from 'react';
+import { Alert } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import NotificationsScreen from '../notifications.tsx';
 
@@ -84,6 +85,16 @@ it('discards a cancelled draft, reopens at the confirmed time and saves only the
   await fireEvent.changeText(screen.getByLabelText('Quiet hours end, hours'), '6');
   await press('Save');
   expect(mockSave).toHaveBeenCalledWith({quietEnd:'06:00'});
+});
+
+it('does not save an hour that cannot be read as midnight', async () => {
+  const told = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await render(<NotificationsScreen />);
+  await press('End');
+  await fireEvent.changeText(screen.getByLabelText('Quiet hours end, hours'), '7h');
+  await press('Save');
+  expect(mockSave).not.toHaveBeenCalled();
+  expect(told).toHaveBeenCalledWith('Not saved', 'Quiet hours end, hours: enter a number such as 20.');
 });
 
 it('never takes an open time draft into another account', async () => {

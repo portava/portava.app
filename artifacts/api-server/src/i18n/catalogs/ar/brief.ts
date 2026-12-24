@@ -92,7 +92,7 @@ export const brief: Translation<typeof en> = {
   rainThroughoutShort: "طقس ممطر متوقع طوال الرحلة",
   sunnyThroughout: "سماء مشمسة طوال الرحلة وأقصى حرارة نحو {high}°م — ظروف رائعة للأنشطة الخارجية.",
   sunnyThroughoutShort: "سماء مشمسة طوال الرحلة وأقصى حرارة نحو {high}°م",
-  weatherToday: "يُتوقع {sky} ودرجات حرارة {low}–{high}°م.",
+  weatherToday: "الطقس المتوقع: {sky}، ودرجات الحرارة {low}–{high}°م.",
   askFreeTimeIn: "ماذا أفعل في وقت فراغي في {city}؟",
   askFreeTime: "ماذا أفعل في وقت فراغي؟",
   askPlanTodayIn: "ساعدني في تخطيط اليوم في {city}",

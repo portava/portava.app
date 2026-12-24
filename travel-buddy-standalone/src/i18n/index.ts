@@ -3,9 +3,10 @@ export { tr, isRTL, appLocale, isolate, ltrText, inOrder, forwardArrow, forwardC
 export { codeLabel, codeText } from './codes.ts';
 export { countryName, placeWithCountry } from './countries.ts';
 export {
-  formatDate, formatDateTime, formatTime, formatHour, formatHours, formatDateRange, formatStoredDay, formatStoredClock, formatStoredInstant, formatClock, formatDayFirst, formatUtc, formatNumber, formatMoney, formatList, monthName, weekdayName, intlLocale, clockOptions,
+  formatDate, formatDateTime, formatTime, formatHour, formatHours, atHour, formatDateRange, formatStoredDay, formatStoredClock, formatStoredInstant, formatClock, formatDayFirst, formatUtc, formatNumber, formatMoney, formatList, monthName, weekdayName, intlLocale, clockOptions,
   dayWord, monthTitle, firstWeekday, weekdayOrder, weekdayColumn, daysBefore, inWeekOrder, uses24HourClock, pickerLocale, type DateParts,
   formatSpan, formatSpanRange, formatAgo, formatAhead, formatMinutesAway, joinDateTime, formatLeft, formatHoursMinutes, formatCountdown, justNow,
   formatDecimal, formatPercent, formatCompact, formatDistance, formatAway, formatUsd, formatAmount, formatWithCode, currencyDecimals, formatMinorUnits,
 } from './format.ts';
-export { latinDigits, asTyped, plainNumber, parseTypedNumber, parseTypedInteger, parseTypedCoordinate } from './typedNumbers.ts';
+export { latinDigits, asTyped, plainNumber, parseTypedNumber, parseTypedInteger, parseTypedCoordinate, lowerLimit, numberProblem, numberNeeded } from './typedNumbers.ts';
+export { errorText } from './errorText.ts';

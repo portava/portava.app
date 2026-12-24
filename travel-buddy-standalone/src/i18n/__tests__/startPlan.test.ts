@@ -214,3 +214,13 @@ describe('the regional format', () => {
     assert.equal(tagFor('vi', []), null);
   });
 });
+
+it('what a restart leaves for the next run is taken out by that run, whatever it finds, and not by the one before', () => {
+  const note = { id: 'r1', at: 1, links: [], tap: null };
+  const facts = { phoneTags: ['en-US'], stored: { choice: 'ar', restartedInto: 'ar', note } } as const;
+  for (const [nativeRTL, inBackground] of [[true, false], [true, true], [false, false], [false, true]]) {
+    const { restart, remember } = planRun({ ...facts, running: null, nativeRTL, inBackground });
+    assert.deepEqual([restart, remember && 'note' in remember, remember?.choice], [false, false, 'ar'], `${nativeRTL} ${inBackground}`);
+  }
+  assert.equal(planRun({ ...facts, running: 'en', nativeRTL: false, inBackground: false }).remember, null);
+});

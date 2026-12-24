@@ -9,7 +9,7 @@ import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from './mess
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import type { OwnProfile, PublicProfile, PassportPostcard, PassportStamp, PostcardMediaItem } from '../types/models.ts';
-import { freshToken as freshApiToken } from './apiToken.ts'; import { appLocale, formatList, tr } from '../i18n/index.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { appLocale, formatList, tr, errorText } from '../i18n/index.ts';
 
 function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -87,7 +87,7 @@ export async function getMyProfile(): Promise<ProfileResult<OwnProfile>> {
       return { ok: true, data: await limit.run(() => res.json()) };
     } catch (e) {
       if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', message: tr('profile.networkUnavailable') };
-      return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
+      return { ok: false, data: null, errorKind: 'db_error', message: errorText(e, tr('profile.unknownError')) };
     }
   })();
   profileReads.set(key, request);
@@ -201,7 +201,7 @@ export async function updateMyProfile(patch: UpdateProfileInput, layoutOwnerId?:
     return { ok: true, data };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
+    return { ok: false, data: null, errorKind: 'db_error', message: errorText(e, tr('profile.unknownError')) };
   } finally {
     profileReadGeneration += 1;
   }
@@ -264,7 +264,7 @@ export async function uploadAvatar(uri: string, mimeType = 'image/jpeg'): Promis
     return { ok: true, data: { url: body.url, path: body.path ?? null, width: body.width ?? null, height: body.height ?? null } };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'upload_failed', message: e instanceof Error ? e.message : tr('profile.unknownError') };
+    return { ok: false, data: null, errorKind: 'upload_failed', message: errorText(e, tr('profile.unknownError')) };
   }
 }
 
@@ -303,7 +303,7 @@ export async function uploadCover(uri: string, mimeType = 'image/jpeg'): Promise
     return { ok: true, data: { url: body.url, path: body.path ?? null, width: body.width ?? null, height: body.height ?? null } };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'upload_failed', message: e instanceof Error ? e.message : tr('profile.unknownError') };
+    return { ok: false, data: null, errorKind: 'upload_failed', message: errorText(e, tr('profile.unknownError')) };
   }
 }
 
@@ -378,7 +378,7 @@ export async function getPublicProfile(username: string): Promise<ProfileResult<
     return { ok: true, data: await res.json() };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
+    return { ok: false, data: null, errorKind: 'db_error', message: errorText(e, tr('profile.unknownError')) };
   }
 }
 
@@ -399,7 +399,7 @@ export async function getPublicPassport(username: string): Promise<ProfileResult
     return { ok: true, data: await res.json() };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
+    return { ok: false, data: null, errorKind: 'db_error', message: errorText(e, tr('profile.unknownError')) };
   }
 }
 
@@ -450,7 +450,7 @@ export async function getPublicPostcards(username: string): Promise<PublicPostca
     return { ok: true, data: raw.map(enrichPostcard) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
+    return { ok: false, data: null, errorKind: 'db_error', message: errorText(e, tr('profile.unknownError')) };
   }
 }
 
@@ -507,7 +507,7 @@ export async function updatePostcard(id: string, patch: PostcardPatch): Promise<
     return { ok: true, data: await res.json() };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
+    return { ok: false, data: null, errorKind: 'db_error', message: errorText(e, tr('profile.unknownError')) };
   }
 }
 
@@ -526,7 +526,7 @@ export async function removePostcard(id: string): Promise<ProfileResult<null>> {
     return { ok: false, data: null, errorKind: (body as any)?.error ?? 'db_error', message: (body as any)?.message };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
+    return { ok: false, data: null, errorKind: 'db_error', message: errorText(e, tr('profile.unknownError')) };
   }
 }
 
@@ -570,7 +570,7 @@ export async function getPrivacySettings(): Promise<ProfileResult<PrivacySetting
     return { ok: true, data: await res.json() };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
+    return { ok: false, data: null, errorKind: 'db_error', message: errorText(e, tr('profile.unknownError')) };
   }
 }
 
@@ -594,7 +594,7 @@ export async function updatePrivacySettings(
     return { ok: true, data: await res.json() };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
+    return { ok: false, data: null, errorKind: 'db_error', message: errorText(e, tr('profile.unknownError')) };
   }
 }
 
@@ -669,7 +669,7 @@ export async function getAccountStatus(): Promise<ProfileResult<AccountStatusRes
     return { ok: true, data: await limit.run(() => res.json()) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', message: tr('profile.networkUnavailable') };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
+    return { ok: false, data: null, errorKind: 'db_error', message: errorText(e, tr('profile.unknownError')) };
   }
 }
 
@@ -692,7 +692,7 @@ export async function deactivateAccount(owner?: MessagingOwnerRequest): Promise<
     return { ok: true, data };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
+    return { ok: false, data: null, errorKind: 'db_error', message: errorText(e, tr('profile.unknownError')) };
   }
 }
 
@@ -724,7 +724,7 @@ export async function getProfileAnalytics(): Promise<ProfileResult<ProfileAnalyt
     return { ok: true, data: await res.json() };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable', message: tr('profile.networkUnavailable') };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
+    return { ok: false, data: null, errorKind: 'db_error', message: errorText(e, tr('profile.unknownError')) };
   }
 }
 
@@ -745,7 +745,7 @@ export async function reactivateAccount(owner?: MessagingOwnerRequest): Promise<
     return { ok: true, data };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
+    return { ok: false, data: null, errorKind: 'db_error', message: errorText(e, tr('profile.unknownError')) };
   }
 }
 
@@ -766,7 +766,7 @@ export async function requestAccountDeletion(owner?: MessagingOwnerRequest): Pro
     return { ok: true, data };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
+    return { ok: false, data: null, errorKind: 'db_error', message: errorText(e, tr('profile.unknownError')) };
   }
 }
 
@@ -795,7 +795,7 @@ export async function getAccountDeletionRequest(owner?: MessagingOwnerRequest): 
     };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
+    return { ok: false, data: null, errorKind: 'db_error', message: errorText(e, tr('profile.unknownError')) };
   }
 }
 
@@ -817,7 +817,7 @@ export async function cancelAccountDeletion(owner?: MessagingOwnerRequest): Prom
     return { ok: true, data };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : tr('profile.unknownError') };
+    return { ok: false, data: null, errorKind: 'db_error', message: errorText(e, tr('profile.unknownError')) };
   }
 }
 

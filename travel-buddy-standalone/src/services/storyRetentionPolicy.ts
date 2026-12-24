@@ -165,7 +165,7 @@ export async function fetchStoryRetentionPolicy(
 
 /** "365 days" / "about a year" — whichever reads better at this magnitude. */
 function days(n: number): string {
-  if (n === 365) return 'a year';
+  if (n === 365) return tr('stories.aYear');
   if (n % 365 === 0) return formatSpan(n / 365, 'year', 'long');
   if (n % 30 === 0 && n >= 60) return formatSpan(n / 30, 'month', 'long');
   return formatSpan(n, 'day', 'long');

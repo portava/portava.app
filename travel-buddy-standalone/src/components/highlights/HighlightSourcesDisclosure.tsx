@@ -50,7 +50,7 @@ const PROVENANCE_LABEL: Record<HighlightSourceProvenance, string> = {
   USER_ASSERTED: tr('stories.youSaidSo'),
   SYSTEM_OBSERVED: tr('stories.observedByPortava'),
   MUTUALLY_CONFIRMED: tr('stories.confirmedByEveryoneInvolved'),
-  INFERRED: 'Inferred',
+  INFERRED: tr('media.inferred'),
   UNKNOWN: tr('stories.sourceRecordedWithoutProvenance'),
 };
 

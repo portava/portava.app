@@ -259,7 +259,7 @@ export async function deleteStory(id: string): Promise<{ ok: boolean; message?: 
     const res = await fetch(`${apiBase()}/api/stories/${id}`, { method: 'DELETE', headers });
     return { ok: res.status === 204 };
   } catch (e: any) {
-    return { ok: false, message: e?.message ?? tr('common.networkError') };
+    return { ok: false, message: networkText(e) };
   }
 }
 
@@ -334,7 +334,7 @@ export async function getCloseFriends(): Promise<{ ok: true; closeFriends: Close
     if (!res.ok) return { ok: false, message: `HTTP ${res.status}` };
     return { ok: true, ...(await res.json()) };
   } catch (e: any) {
-    return { ok: false, message: e?.message ?? tr('common.networkError') };
+    return { ok: false, message: networkText(e) };
   }
 }
 
@@ -350,7 +350,7 @@ export async function addCloseFriend(userId: string): Promise<{ ok: boolean; mes
     }
     return { ok: true };
   } catch (e: any) {
-    return { ok: false, message: e?.message ?? tr('common.networkError') };
+    return { ok: false, message: networkText(e) };
   }
 }
 
@@ -370,7 +370,7 @@ import { postLocalBinary } from './media/postLocalBinary.ts';
 import { extractVideoPoster } from './media/mediaProcessing.ts';
 import { attachPosterInBackground, deviceGeneralPosterDeps } from './media/generalVideoPoster.ts';
 // §37 MD282 (census-media §37): the device compression seam. At the TAIL for the same reason.
-import { videoUriForUpload } from './media/videoCompression.ts'; import { tr } from '../i18n/index.ts';
+import { videoUriForUpload } from './media/videoCompression.ts'; import { tr } from '../i18n/index.ts'; import { networkText } from '../lib/tripEventWords.ts';
 
 // ── Your own live stories (PLAT-F33) ──────────────────────────────────────────
 // GET /me/stories. The feed never includes the viewer's own stories, so this is

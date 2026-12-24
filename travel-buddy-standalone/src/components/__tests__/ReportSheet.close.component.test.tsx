@@ -10,7 +10,7 @@
  * failed submission stays on the details step for a retry (existing rule).
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Linking } from 'react-native';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
 import { ReportSheet } from '../ReportSheet.tsx';
@@ -233,4 +233,24 @@ it('keeps the selected category, draft and busy submit action identifiable until
   await sending;
   expect(mockSubmit).toHaveBeenCalledTimes(1);
   expect(spies.onReported).toHaveBeenCalledTimes(1);
+});
+
+it('after a safety report, the emergency help opens inside the sheet and leads back to it', async () => {
+  jest.clearAllMocks();
+  const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  mockSubmit.mockResolvedValueOnce({ ok: true });
+  const spies = await open();
+  await fireEvent.press(screen.getByText('Safety concern'));
+  await fireEvent.press(screen.getByText('Next'));
+  await fireEvent.press(await screen.findByText('Submit report'));
+  await fireEvent.press(await screen.findByText('Emergency resources →'));
+  expect(await screen.findByTestId('emergency-number-unknown')).toBeTruthy(); // no country is known here, so no number is offered
+  await fireEvent(modalHost(), 'requestClose');
+  expect(await screen.findByText('Report submitted')).toBeTruthy();
+  expect(spies.onClose).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Emergency resources →'));
+  await fireEvent.press(await screen.findByText("I'm okay — close"));
+  expect(screen.getByText('Report submitted')).toBeTruthy();
+  expect(openURL).not.toHaveBeenCalled();
+  openURL.mockRestore();
 });

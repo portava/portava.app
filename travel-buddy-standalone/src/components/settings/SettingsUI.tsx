@@ -176,11 +176,11 @@ export function SettingsDivider() {
 
 export function SettingsRow({
   icon, title, subtitle, onPress, right, chevron = true, danger, disabled, testID,
-  accessibilityRole: arole, accessibilityState: astate, accessibilityLabel: alabel,
+  accessibilityRole: arole, accessibilityState: astate, accessibilityLabel: alabel, wholeSubtitle,
 }: {
   icon?: React.ReactNode;
   title: string;
-  subtitle?: string;
+  subtitle?: string; /** For a text that must be read to its end, however large the letters are. */ wholeSubtitle?: boolean;
   onPress?: () => void;
   /** Right-side control (e.g. Switch, value text). Replaces the chevron. */
   right?: React.ReactNode;
@@ -197,7 +197,7 @@ export function SettingsRow({
       {icon ? <View style={[st.rowIcon, danger && st.rowIconDanger]}>{icon}</View> : null}
       <View style={{ flex: 1 }}>
         <Text style={[st.rowTitle, danger && st.rowTitleDanger]} numberOfLines={1}>{title}</Text>
-        {subtitle ? <Text style={st.rowSubtitle} numberOfLines={2}>{subtitle}</Text> : null}
+        {subtitle ? <Text style={st.rowSubtitle} numberOfLines={wholeSubtitle ? undefined : 2}>{subtitle}</Text> : null}
       </View>
       {right !== undefined
         ? right
@@ -212,7 +212,7 @@ export function SettingsRow({
       disabled={disabled}
       accessibilityRole={arole ?? 'button'}
       accessibilityLabel={alabel ?? title}
-      accessibilityState={astate}
+      accessibilityState={astate} aria-checked={astate?.checked} {...pressedBySpace(arole, onPress)}
       testID={testID}
     >
       {body}
@@ -492,3 +492,9 @@ const st = StyleSheet.create({
   chipText: { ...t.small, color: PP.ink, fontSize: 12, fontWeight: '600' },
   chipTextOn: { color: PP.paper },
 });
+
+/** In a browser the space bar chooses a radio button. react-native-web listens for Enter only (and ignores the checked state). */
+function pressedBySpace(role: string | undefined, onPress: () => void): object | null {
+  if (Platform.OS !== 'web' || (role !== 'radio' && role !== 'checkbox')) return null;
+  return { onKeyDown: (event: { key: string; preventDefault(): void }) => { if (event.key === ' ') { event.preventDefault(); onPress(); } } };
+}

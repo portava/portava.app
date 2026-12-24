@@ -30,7 +30,7 @@ import {
   fetchLifetimeClasses,
   type LifetimeClassesView,
   type HighlightLifetimeClass,
-} from './lifetimeApi.ts'; import { tr } from '../../i18n/index.ts';
+} from './lifetimeApi.ts'; import { tr } from '../../i18n/index.ts'; import { lifetimeWords } from './highlightWords.ts';
 
 interface Props {
   value: HighlightLifetimeClass | null;
@@ -66,7 +66,7 @@ export function HighlightLifetimePicker({ value, onChange, load = fetchLifetimeC
       <Text style={s.label}>{tr('stories.kindOfHighlight')}</Text>
       <View style={s.chipRow}>
         {(view?.classes ?? []).map((opt) => {
-          const on = value === opt.cls;
+          const on = value === opt.cls; const { example } = lifetimeWords(opt);
           return (
             <Pressable
               key={opt.cls}
@@ -77,16 +77,16 @@ export function HighlightLifetimePicker({ value, onChange, load = fetchLifetimeC
               testID={`highlight-lifetime-${opt.cls}${on ? '-on' : '-off'}`}
               accessibilityRole="radio"
               accessibilityState={{ selected: on }}
-              accessibilityLabel={opt.example}
+              accessibilityLabel={example}
             >
-              <Text style={[s.chipText, on && s.chipTextOn]}>{opt.example}</Text>
+              <Text style={[s.chipText, on && s.chipTextOn]}>{example}</Text>
             </Pressable>
           );
         })}
       </View>
       {value && (
         <Text style={s.note} testID="highlight-lifetime-note">
-          {view?.classes.find((c) => c.cls === value)?.defaultBehavior}
+          {view?.classes.filter((c) => c.cls === value).map((c) => lifetimeWords(c).defaultBehavior)}
         </Text>
       )}
       {value && view?.classes.find((c) => c.cls === value)?.mayNotBeStorable && (

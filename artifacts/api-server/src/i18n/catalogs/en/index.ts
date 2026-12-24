@@ -50,11 +50,13 @@ import { passport } from "./passport.js";
 import { people } from "./people.js";
 import { placeDecision } from "./placeDecision.js";
 import { placeType } from "./placeType.js";
+import { planFinding } from "./planFinding.js";
 import { pulse } from "./pulse.js";
 import { readiness } from "./readiness.js";
 import { refundRequest } from "./refundRequest.js";
 import { remembers } from "./remembers.js";
 import { report } from "./report.js";
+import { rescue } from "./rescue.js";
 import { route } from "./route.js";
 import { safety } from "./safety.js";
 import { searchWords } from "./searchWords.js";
@@ -80,8 +82,8 @@ export const en = {
   eventNotices, gemCategory, heartbeat, help, inputLive, inputPaste, inputPrompt, inputReason,
   inputRow, layover, layoverIdea, layoverIdeaAbout, layoverIdeaPlace, layoverWord, liveReading, map,
   media, memoryAction, memoryClaim, memorySuggestion, memoryText, nextStep, notifications, nudges,
-  passport, people, placeDecision, placeType, pulse, readiness, refundRequest, remembers,
-  report, route, safety, searchWords, sense, sharePages, sharedCard, stampAbout,
+  passport, people, placeDecision, placeType, planFinding, pulse, readiness, refundRequest, remembers,
+  report, rescue, route, safety, searchWords, sense, sharePages, sharedCard, stampAbout,
   stampName, trailStatus, trend, tripInfo, tripNotices, trust, untitled, wall,
   weather, yearbook,
 } as const;

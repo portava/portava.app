@@ -9,4 +9,10 @@ export const tripInfo: Translation<typeof en> = {
   entryRules: "Quy định nhập cảnh và thị thực có thể thay đổi mà không báo trước. Portava hiển thị dữ liệu chọn lọc kèm ngày kiểm tra gần nhất — luôn xác nhận với nguồn chính thức của chính phủ trước khi đi.",
   addLanding: "Hãy thêm vé máy bay có giờ hạ cánh để bảng đến nơi hiển thị thông tin.",
   reviewDraft: "Hãy xem lại và xác nhận để tạo chuyến đi này.",
+  privatePlan: "Kế hoạch riêng tư",
+  planNotLoaded: "Chưa tải được kế hoạch",
+  beforeTrip: "Trước chuyến đi",
+  afterTrip: "Sau chuyến đi",
+  tripDay: "Ngày {number}",
+  theDestination: "điểm đến",
 };

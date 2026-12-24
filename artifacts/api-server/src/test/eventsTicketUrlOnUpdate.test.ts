@@ -211,7 +211,7 @@ function assertTicketRefusal(r: { status: number; body: any }, message: RegExp =
   assert.match(String(r.body?.message), message);
   // …and what the app recognises a link refusal by (travel-buddy-standalone/src/lib/ticketLink.ts).
   assert.ok(String(r.body?.message).startsWith("Ticket URL"), r.body?.message);
-  assert.deepEqual(Object.keys(r.body).sort(), ["error", "message"], "the envelope carries the two fields create's does");
+  assert.deepEqual(r.body, { error: "invalid_payload", message: r.body.message, reason: "TICKET_LINK_REFUSED" });
 }
 
 const eventWrites = (writes: Write[]) => writes.filter((w) => w.table === "events");
@@ -513,5 +513,30 @@ describe("PATCH /events/:id — publishing a draft never exposes a link the allo
       assert.equal(rows.events[0]!.state, "open");
       assert.equal(rows.events[0]!.price_url, stored);
     }
+  });
+});
+
+describe("the two publish routes refuse the link with the same reason", () => {
+  it("POST /events/:id/publish, for a draft whose stored link is refused", async () => {
+    for (const url of [UNLISTED, ...NOT_HTTPS]) {
+      const rows = baseRows("draft", url);
+      install(rows);
+      assertTicketRefusal(await post(`/events/${EVENT}/publish`, {}), /^Ticket URL /);
+      assert.equal(rows.events[0]!.state, "draft");
+    }
+  });
+
+  it("POST /events/drafts/:draftId/publish, by its schema and by the list of ticket sellers; another mistake in the body has no such reason", async () => {
+    const DRAFT = "77777777-7777-4777-8777-777777777777";
+    const rows = baseRows("open", null);
+    const publish = (priceUrl: string, more: object = {}) => {
+      rows.event_drafts = [{ id: DRAFT, host_id: HOST, data: { title: "Rooftop set", startsAt: new Date(Date.now() + 86_400_000).toISOString(), locationName: "The Roof", priceType: "external", priceUrl, ...more } }];
+      install(rows);
+      return post(`/events/drafts/${DRAFT}/publish`, {});
+    };
+    assertTicketRefusal(await publish(UNLISTED));
+    assert.deepEqual((await publish(NOT_HTTPS[0]!)).body, { error: "invalid_payload", message: "priceUrl: Ticket URL must be an https link", reason: "TICKET_LINK_REFUSED" });
+    assert.equal((await publish(LISTED, { title: "" })).body.reason, undefined);
+    assert.equal(rows.events.length, 1);
   });
 });

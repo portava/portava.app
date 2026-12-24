@@ -3,30 +3,33 @@
  * nobody is asking: notifications and e-mails. Not `preferred_language`: that is the language posts and messages are
  * translated into (LanguagePreferenceContext).
  *
- * Written once for each account on this phone, and again when the language is another one. A failure stays silent and
+ * An account can be used on several devices, so each start reads what the profile says and writes only when that is
+ * another language: the notices come in the language of the device that was started last. A failure stays silent and
  * is tried again at the next start.
  */
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { appLocale } from '../i18n/index.ts';
 import { captureMessagingLogin } from './messagingOwnerRequest.ts';
 import { onObservedLoginChange } from './observedOwnerSnapshot.ts';
 import { fetchOwnedApi } from './ownedApiRequest.ts';
 
-const storedKey = (userId: string) => `@travel_buddy/app_language_v1:${userId}`;
 const onItsWay = new Set<string>();
 
-async function storeAppLanguage(): Promise<void> {
-  // The login that this is for. Its request ends when somebody else signs in, and never carries another token.
+/** `settled`: the logins whose profile is known to say this language. */
+async function storeAppLanguage(settled: Set<string>): Promise<void> {
+  // The login that this is for. Its requests end when somebody else signs in, and never carry another token.
   const owner = captureMessagingLogin();
-  if (!owner || onItsWay.has(owner.sessionId)) return;
+  if (!owner || settled.has(owner.sessionId) || onItsWay.has(owner.sessionId)) return;
   const language = appLocale();
+  /** Only the profile that comes back proves anything. A refusal has none. */
+  const inProfile = async (change?: object): Promise<unknown> => {
+    const answer = await fetchOwnedApi('/api/me/profile', { owner, ...(change ? { method: 'PATCH', body: change } : null) });
+    const profile = await answer.json() as { id?: unknown; defaultLanguage?: unknown };
+    if (!answer.ok || profile.id !== owner.ownerId) throw new Error('no profile');
+    return profile.defaultLanguage;
+  };
   onItsWay.add(owner.sessionId);
   try {
-    if (await AsyncStorage.getItem(storedKey(owner.ownerId)) === language) return;
-    const answer = await fetchOwnedApi('/api/me/profile', { owner, method: 'PATCH', body: { defaultLanguage: language } });
-    // Only the profile that comes back proves it. A refusal has none.
-    const profile = await answer.json() as { id?: unknown; defaultLanguage?: unknown };
-    if (profile.id === owner.ownerId && profile.defaultLanguage === language) await AsyncStorage.setItem(storedKey(owner.ownerId), language);
+    if (await inProfile() === language || await inProfile({ defaultLanguage: language }) === language) settled.add(owner.sessionId);
   } catch { /* the next start tries again */ } finally {
     onItsWay.delete(owner.sessionId);
   }
@@ -34,7 +37,8 @@ async function storeAppLanguage(): Promise<void> {
 
 /** For the root of the app, once somebody is signed in. Returns the way to stop it. */
 export function keepAppLanguageInProfile(): () => void {
-  const store = () => { void storeAppLanguage(); };
+  const settled = new Set<string>();
+  const store = () => { void storeAppLanguage(settled); };
   store();
   return onObservedLoginChange(store); // the login may be known a moment later than the account
 }

@@ -2,7 +2,6 @@ import type { common as en } from '../en/common.ts';
 import type { Translation } from '../../core.ts';
 
 export const common: Translation<typeof en> = {
-  appName: 'Portava',
   cancel: 'Hủy',
   error: 'Lỗi',
   loading: 'Đang tải…',
@@ -115,4 +114,6 @@ export const common: Translation<typeof en> = {
   removing: 'Đang gỡ…',
   none: 'Không có',
   reject: 'Từ chối',
+  chooseOne: 'Chọn…',
+  enterNumberSuchAs: '{field}: hãy nhập một số, ví dụ {example}.',
 };

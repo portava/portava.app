@@ -32,7 +32,7 @@ import { color, space, radius, type as t } from '../src/theme/tokens';
 import {
   fetchProjectedMemories, postMemoryFeedback, fetchMemoryExport, postMemoryReset,
   type ProjectedMemory, type MemoryFeedbackKind,
-} from '../src/services/compass'; import { tr } from '../src/i18n/index.ts';
+} from '../src/services/compass'; import { codeLabel, codeText, tr } from '../src/i18n/index.ts';
 import { PlainBottomFiller } from '../src/hooks/useBottomInset';
 
 // The five feedback actions, in the order they read most naturally on a card.
@@ -51,11 +51,11 @@ const FEEDBACK_ACTIONS: Array<{
 ];
 
 const MEMORY_TYPE_LABELS: Record<string, string> = {
-  episodic: 'Moment',
-  semantic: 'Preference',
-  social:   'Person',
-  place:    'Place',
-  intent:   'Intent',
+  episodic: tr('compass.memoryMoment'),
+  semantic: tr('compass.memoryPreference'),
+  social:   tr('compass.memoryPerson'),
+  place:    codeLabel('place'),
+  intent:   tr('compass.memoryIntent'),
 };
 
 export default function CompassMemoryScreen() {
@@ -107,7 +107,7 @@ export default function CompassMemoryScreen() {
       Alert.alert(tr('compass.couldNotSave'), tr('compass.thatFeedbackCouldNotRecordedTryAgain'));
       return;
     }
-    flashNotice(kind === 'forget' ? 'Forgotten' : tr('compass.thanksCompassUpdated'));
+    flashNotice(kind === 'forget' ? tr('compass.forgotten') : tr('compass.thanksCompassUpdated'));
   }
 
   async function handleExport() {
@@ -217,7 +217,7 @@ export default function CompassMemoryScreen() {
             <View key={m.id} style={styles.memCard} testID={`memory-${m.id}`}>
               <Text style={styles.memMeta}>
                 {(MEMORY_TYPE_LABELS[m.memory_type] ?? m.memory_type).toUpperCase()}
-                {m.subject_type ? ` · ${m.subject_type.toUpperCase()}` : ''}
+                {m.subject_type ? ` · ${codeText(m.subject_type).toUpperCase()}` : ''}
               </Text>
               <Text style={styles.memContent}>{m.content}</Text>
               <View style={styles.feedbackRow}>

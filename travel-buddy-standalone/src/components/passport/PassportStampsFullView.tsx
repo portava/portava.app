@@ -50,7 +50,7 @@ export function PassportStampsFullView({
           <View style={s.titleBlock}>
             <Text style={s.title}>{tr('stamps.myPassportStamps')}</Text>
             {totalCount != null && totalCount > 0 ? (
-              <Text style={s.count}>{tr('stamps.collected', { totalCount })}</Text>
+              <Text style={s.count}>{tr('stamps.collected', { count: totalCount })}</Text>
             ) : null}
           </View>
           <View style={{ width: 60 }} />

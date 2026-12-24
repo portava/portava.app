@@ -38,7 +38,7 @@
  * anything it refuses renders the generic branded card instead.
  */
 
-import { appStorageUrlInfo } from "./mediaUrl.js";
+import { appStorageUrlInfo } from "./mediaUrl.js"; import { drawPicture, type PictureLook } from "./previewPicture.js";
 
 /** Standard Open Graph card size. iMessage and Slack both expect 1.91:1. */
 export const OG_IMAGE_WIDTH = 1200;
@@ -97,7 +97,7 @@ export async function resolveOgImageBytes(
  * private, blocked, missing or unresolvable entity returns, and those cases
  * must be byte-identical so the image response never leaks which one it was.
  */
-function buildGenericOgSvg(): string {
+function buildGenericOgSvg(look: PictureLook): string {
   const navy = "#152642";
   const gold = "#C9A227";
   const cream = "#F5EFE0";
@@ -112,16 +112,16 @@ function buildGenericOgSvg(): string {
   <rect width="${OG_IMAGE_WIDTH}" height="${OG_IMAGE_HEIGHT}" fill="url(#bg)"/>
   <rect x="28" y="28" width="${OG_IMAGE_WIDTH - 56}" height="${OG_IMAGE_HEIGHT - 56}" fill="none" stroke="${gold}" stroke-width="3"/>
   <rect x="40" y="40" width="${OG_IMAGE_WIDTH - 80}" height="${OG_IMAGE_HEIGHT - 80}" fill="none" stroke="${gold}" stroke-width="1" opacity="0.55"/>
-  <text x="${OG_IMAGE_WIDTH / 2}" y="300" text-anchor="middle" font-family="Georgia, serif" font-size="72" letter-spacing="14" fill="${gold}">${escapeXml("PORTAVA")}</text>
+  <text x="${OG_IMAGE_WIDTH / 2}" y="300" text-anchor="middle" font-family="${look.font("Georgia, serif")}" font-size="72" letter-spacing="14" fill="${gold}">${escapeXml("PORTAVA")}</text>
   <line x1="360" y1="350" x2="840" y2="350" stroke="${gold}" stroke-width="1.5" opacity="0.6"/>
-  <text x="${OG_IMAGE_WIDTH / 2}" y="410" text-anchor="middle" font-family="Georgia, serif" font-size="30" fill="${cream}" opacity="0.8">${escapeXml("Scan the world, one stamp at a time")}</text>
+  <text x="${OG_IMAGE_WIDTH / 2}" y="410" text-anchor="middle" font-family="${look.font("Georgia, serif")}" font-size="30" fill="${cream}" opacity="0.8">${escapeXml(look.say("sharePages.pictureMotto"))}</text>
 </svg>`;
 }
 
-/** Render the generic branded 1200×630 card. */
-export async function renderGenericOgPng(): Promise<Buffer> {
-  const sharp = (await import("sharp")).default;
-  return sharp(Buffer.from(buildGenericOgSvg())).png().toBuffer();
+/** Render the generic branded 1200×630 card, in the language its address names. */
+export async function renderGenericOgPng(lang?: unknown): Promise<Buffer> {
+  // In a process of its own when the language is not English.
+  return drawPicture(lang, OG_IMAGE_WIDTH, buildGenericOgSvg);
 }
 
 /**
@@ -133,8 +133,8 @@ export async function renderGenericOgPng(): Promise<Buffer> {
  * user uploads — a truncated or malformed object must produce the branded card,
  * not a 500 that teaches the scraper to cache a failure.
  */
-export async function renderOgImagePng(bytes: Buffer | null): Promise<Buffer> {
-  if (!bytes) return renderGenericOgPng();
+export async function renderOgImagePng(bytes: Buffer | null, lang?: unknown): Promise<Buffer> {
+  if (!bytes) return renderGenericOgPng(lang);
 
   try {
     const sharp = (await import("sharp")).default;
@@ -143,6 +143,6 @@ export async function renderOgImagePng(bytes: Buffer | null): Promise<Buffer> {
       .png()
       .toBuffer();
   } catch {
-    return renderGenericOgPng();
+    return renderGenericOgPng(lang);
   }
 }

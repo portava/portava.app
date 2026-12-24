@@ -330,7 +330,7 @@ export function buildCautionZoneBody(f: CautionZoneForm): { ok: true; body: Caut
   const lat = parseTypedCoordinate(f.centerLat); const lng = parseTypedCoordinate(f.centerLng);
   if (lat === null || lat < -90 || lat > 90) return { ok: false, error: 'Latitude must be a number from -90 to 90.' };
   if (lng === null || lng < -180 || lng > 180) return { ok: false, error: 'Longitude must be a number from -180 to 180.' };
-  const radius = f.radiusMeters.trim() === '' ? 1000 : num(plainNumber(f.radiusMeters));
+  const radius = f.radiusMeters.trim() === '' ? 1000 : num(plainNumber(f.radiusMeters, 0));
   if (radius === null || !Number.isInteger(radius) || radius < 50 || radius > 50000) return { ok: false, error: 'Radius must be a whole number of metres from 50 to 50000.' };
   const body: CautionZoneBody = { iataCode: iata, name: f.name.trim(), zoneType: f.zoneType, centerLat: lat, centerLng: lng, radiusMeters: radius };
   if (f.note.trim()) body.note = f.note.trim();

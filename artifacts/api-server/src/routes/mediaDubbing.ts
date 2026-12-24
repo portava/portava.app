@@ -6,7 +6,7 @@ import type { MediaJobQueue } from "../lib/media/jobs/queue.js";
 import { DUBBING_DISCLOSURE_VERSION, DUBBING_LABEL, DubbingError, languageSchema, validateDubbingInput, type SyntheticSpeechDescriptor, type TimedDubbingInput } from "../lib/media/dubbing/contracts.js";
 import { dubbingRevision, type DubbingManifest } from "../lib/media/dubbing/render.js";
 import { decodeWave } from "../lib/media/dubbing/wav.js";
-import type { DubbingPlaybackOptions } from "../lib/media/dubbing/options.js"; import { requestLocale } from "../i18n/index.js"; import { dubbingOptionsForReader } from "../services/media/mediaTexts.js";
+import { dubbingOptionsForReader, type DubbingPlaybackOptions } from "../lib/media/dubbing/options.js"; import { requestLocale } from "../i18n/index.js";
 
 const requestSchema = z.object({ targetLanguage: languageSchema, explicitOptIn: z.literal(true), disclosureVersion: z.literal(DUBBING_DISCLOSURE_VERSION), expectedConsentRevision: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
 const assetSchema = z.string().uuid();

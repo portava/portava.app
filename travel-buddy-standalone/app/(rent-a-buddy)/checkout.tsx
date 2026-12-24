@@ -276,7 +276,7 @@ export default function RentABuddyCheckout() {
   const reviewedCard = !!time && !params.layoverSessionId && params.rescueCash !== '1' &&
     (!params.marketOfferId || params.marketPayment === 'full_in_app');
   const fixedPrice = !!bookingPackage || !!params.marketOfferId;
-  const minor = (typed: string) => { const amount = plainNumber(typed); return /^\d{1,7}(?:\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount)*100) : -1; };
+  const minor = (typed: string) => { const amount = plainNumber(typed, 2); return /^\d{1,7}(?:\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount)*100) : -1; };
   const settlementTerms = reviewedCard && buddy && reviewedTotalMinor !== null ? {
     buddyId:buddy.id, currency:'USD' as const, serviceMinor:reviewedTotalMinor, tipMinor:minor(tip || '0'),
     milestones:fixedPrice ? milestones.map((m,i)=>({id:'m'+(i+1), label:m.label.trim(), amountMinor:minor(m.price)})) : [],

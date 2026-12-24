@@ -6,11 +6,12 @@
  * where an answer carries only that; everything else is found by its English text (i18n/stored.ts).
  */
 import { inFields } from "../../i18n/fields.js";
-import { formatDate, formatList } from "../../i18n/format.js";
-import { SOURCE_LOCALE, type ServerLocale } from "../../i18n/index.js";
+import { formatDate, formatList, semicolon } from "../../i18n/format.js";
+import { isLanguageName, languageForReader, languageInside } from "../../i18n/languages.js";
+import { SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";
 import { trName } from "../../i18n/names.js";
 import { storedText } from "../../i18n/stored.js";
-import { placeWord } from "../../lib/placeWords.js";
+import { placeWord, placeWordInside, placeWordList } from "../../lib/placeWords.js";
 import type { YearbookProjection } from "./PassportYearbookService.js";
 
 /** A stamp's name by its slug, else by the name our own definition has. A set of stamps has slugs of its own: "set_explorer". */
@@ -40,23 +41,30 @@ const list = (locale: ServerLocale, text: string, between: string, one: (part: s
 function identityText(locale: ServerLocale, english: string): string {
   const own = storedText(locale, "dna", english, (name, value) => {
     if (name === "choice" || name === "choices") return list(locale, value, ", ", (choice) => trName(locale, "dna", `choice_${choice.replace("-", "_")}`, choice));
-    if (name === "reasons") return value.split("; ").map((reason) => identityText(locale, reason)).join("; ");
+    if (name === "reasons") return value.split("; ").map((reason) => identityText(locale, reason)).join(semicolon(locale));
     return ["axis", "value", "before", "trait"].includes(name) ? identityText(locale, value) : value;
   });
-  // The axis "Interests" says "food, culture".
-  return own === english && /^[a-z_ ]+(, [a-z_ ]+)*$/.test(english) ? list(locale, english, ", ", (interest) => placeWord(locale, interest)) : own;
+  if (own !== english) return own;
+  // What the person picked: the axis "Interests" says "Food, Photography", the axis "Languages" "English, Vietnamese". A word of their own stays.
+  const picked = english.split(", ");
+  return picked.some(isLanguageName) ? formatList(locale, picked.map((one, i) => (i === 0 ? languageForReader : languageInside)(locale, one)))
+    : picked.some((one) => placeWord(locale, one) !== one) ? placeWordList(locale, picked) : english;
 }
 
 const IDENTITY_FIELDS = new Set(["label", "description", "value", "low", "high", "evidence"]);
 
+const EXPERTISE = new Set(["topExpertise"]);
 const FIELDS = new Set(["label", "trustLabel", "levelLabel", "domain", "presentation", "detail", "strengths", "recoveryHints", "hint", "durationLabel"]);
 
 /** Labels of a passport, of what two people share and of a trust summary, and its stamps. Titles, names and cities stay. */
 export function passportForReader<T>(locale: ServerLocale, answer: T): T {
   if (locale === SOURCE_LOCALE || !answer) return answer;
-  const own = stampsForReader(locale, inFields(answer, FIELDS, (english) => {
+  const own = stampsForReader(locale, inFields(inFields(answer, EXPERTISE, (kind) => placeWord(locale, kind)), FIELDS, (english) => {
     const trust = storedText(locale, "trust", english);
-    return trust === english ? storedText(locale, "passport", english) : trust;
+    if (trust !== english) return trust;
+    const passport = storedText(locale, "passport", english);
+    // What two people share: "food · photography".
+    return passport === english && english.includes(" · ") ? english.split(" · ").map((one, i) => (i === 0 ? placeWord : placeWordInside)(locale, one)).join(" · ") : passport;
   }));
   // How the person travels, in a passport and on the smaller cards made from it.
   const { travelIdentity, travelStyle } = answer as { travelIdentity?: unknown; travelStyle?: unknown };
@@ -72,11 +80,16 @@ function yearbookText(locale: ServerLocale, english: string): string {
     if (name === "day") return formatDate(locale, `${value}T00:00:00Z`, { dateStyle: "medium", timeZone: "UTC" });
     if (name === "status") return trName(locale, "yearbook", `status_${value}`, value);
     if (name === "title" && value === "untitled") return storedText(locale, "yearbook", value);
-    if (name === "people") return formatList(locale, value.split(", ").map((person) => storedText(locale, "yearbook", person)));
+    if (name === "people") {
+      const more = /, \+(\d+) more not listed$/.exec(value);
+      const people = (more ? value.slice(0, more.index) : value).split(", ").map((person) => (person === NAMELESS ? tr(locale, "yearbook.fellowTraveller") : person));
+      return more ? tr(locale, "yearbook.andOthers", { people: people.join(locale === "ar" ? "، " : ", "), count: Number(more[1]) }) : formatList(locale, people);
+    }
     return value;
   });
 }
 
+const NAMELESS = tr(SOURCE_LOCALE, "yearbook.fellowTraveller");
 const OURS_AMONG_MEMORIES = /^(Untitled memory( — |$)|\+\d+ more not listed$)/;
 
 /** A journey is headed by the trip's own title, and the list of memories holds their titles: those stay as they were written. */

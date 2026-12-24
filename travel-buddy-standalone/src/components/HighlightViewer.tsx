@@ -337,10 +337,10 @@ export function HighlightViewer({
     const result = await archiveHighlight(id);
     setArchiving(false);
     if (!result.ok) {
-      Alert.alert('Could not archive', result.message ?? 'Please try again.');
+      Alert.alert(tr('stories.couldNotArchive'), result.message ?? tr('common.pleaseTryAgain'));
       return;
     }
-    dropCurrentFromViewer(id, ownerId); Alert.alert('Highlight archived', "It's off your rings and kept in Archived highlights.", [{ text: 'Undo', onPress: () => { void unarchiveHighlight(id).then((r) => { if (r.ok) { invalidateHighlightCache(ownerId); onDeleted?.(); } else { Alert.alert('Could not undo', r.message ?? 'You can restore it from Archived highlights.'); } }); } }, { text: 'OK', style: 'cancel' }]); // an archive left without a word, one icon from Delete: the owner's highlight just vanished (owner's iPhone, 2026-10-23, archived 11 s after it was opened)
+    dropCurrentFromViewer(id, ownerId); Alert.alert(tr('stories.highlightArchived'), tr('stories.itsOffRingsKeptArchivedHighlights'), [{ text: tr('common.undo'), onPress: () => { void unarchiveHighlight(id).then((r) => { if (r.ok) { invalidateHighlightCache(ownerId); onDeleted?.(); } else { Alert.alert(tr('stories.couldNotUndo'), r.message ?? tr('stories.youCanRestoreFromArchivedHighlights')); } }); } }, { text: tr('common.ok'), style: 'cancel' }]); // an archive left without a word, one icon from Delete: the owner's highlight just vanished (owner's iPhone, 2026-10-23, archived 11 s after it was opened)
   }
 
   function goNext() {
@@ -357,12 +357,12 @@ export function HighlightViewer({
   async function handleDelete() {
     if (!current || !isOwner) return;
     Alert.alert(
-      'Delete Highlight',
-      'Remove this highlight? This can\u2019t be undone.',
+      tr('stories.deleteHighlight'),
+      tr('stories.removeHighlightCantUndone'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: tr('common.cancel'), style: 'cancel' },
         {
-          text: 'Delete',
+          text: tr('common.delete'),
           style: 'destructive',
           onPress: async () => {
             const ownerId = current.ownerId;
@@ -370,7 +370,7 @@ export function HighlightViewer({
             const result = await deleteHighlight(current.id);
             setDeleting(false);
             if (!result.ok) {
-              Alert.alert('Could not delete', result.message ?? 'Please try again.');
+              Alert.alert(tr('stories.couldNotDelete'), result.message ?? tr('common.pleaseTryAgain'));
               return;
             }
             dropCurrentFromViewer(current.id, ownerId);
@@ -398,9 +398,9 @@ export function HighlightViewer({
     setPinBusy(false);
     if (!result.ok) {
       Alert.alert(
-        currentlyPinned ? 'Could not unpin' : 'Could not pin',
+        currentlyPinned ? tr('stories.couldNotUnpin') : tr('stories.couldNotPin'),
         result.kind === 'not_available'
-          ? 'Pinning isn\u2019t available on this version of Portava yet.'
+          ? tr('stories.pinningIsntAvailableVersionPortavaYet')
           : result.detail,
       );
       return;
@@ -470,13 +470,13 @@ export function HighlightViewer({
     // control, the one place a false "done" is worst.
     const send = async (reason: string) => {
       const r = await reportHighlight(id, reason);
-      if (r.ok) Alert.alert('Reported', 'Thank you.');
-      else Alert.alert('Could not send report', r.message ?? 'Your report was not sent. Please try again.');
+      if (r.ok) Alert.alert(tr('stories.reported'), tr('stories.thankYou'));
+      else Alert.alert(tr('stories.couldNotSendReport'), r.message ?? tr('stories.yourReportNotSentPleaseTryAgain'));
     };
-    Alert.alert('Report Highlight', 'Why are you reporting this?', [
-      { text: 'Inappropriate', onPress: forThisAccount(() => send('inappropriate')) },
-      { text: 'Spam', onPress: forThisAccount(() => send('spam')) },
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(tr('stories.reportHighlight'), tr('stories.whyReporting'), [
+      { text: tr('stories.inappropriate'), onPress: forThisAccount(() => send('inappropriate')) },
+      { text: tr('stories.spam'), onPress: forThisAccount(() => send('spam')) },
+      { text: tr('common.cancel'), style: 'cancel' },
     ]);
   }
 
@@ -496,7 +496,7 @@ export function HighlightViewer({
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
       <View style={s.container}>
         {/* Media — web <video> on web, expo-av Video on native, Image for photos */}
-        {isReference ? <View style={[StyleSheet.absoluteFill, { justifyContent: 'center', padding: 24, zIndex: 6 }]} pointerEvents="box-none"><PostReferenceCard key={current.id} autoplay={!paused} active={visible} mediaType={current.mediaType} uri={current.mediaUrl} /><View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 }}><Pressable accessibilityRole="button" onPress={goPrev}><Text style={{ color: color.onInk, padding: 12 }}>Previous</Text></Pressable><Pressable accessibilityRole="button" onPress={goNext}><Text style={{ color: color.onInk, padding: 12 }}>Next</Text></Pressable></View></View> : isVideo && !playbackUri && !videoUnresolvable ? (<View testID="highlight-video-resolving" style={StyleSheet.absoluteFill} />) : isVideo && Platform.OS === 'web' ? (
+        {isReference ? <View style={[StyleSheet.absoluteFill, { justifyContent: 'center', padding: 24, zIndex: 6 }]} pointerEvents="box-none"><PostReferenceCard key={current.id} autoplay={!paused} active={visible} mediaType={current.mediaType} uri={current.mediaUrl} /><View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 }}><Pressable accessibilityRole="button" onPress={goPrev}><Text style={{ color: color.onInk, padding: 12 }}>{tr('stories.previous')}</Text></Pressable><Pressable accessibilityRole="button" onPress={goNext}><Text style={{ color: color.onInk, padding: 12 }}>{tr('common.next')}</Text></Pressable></View></View> : isVideo && !playbackUri && !videoUnresolvable ? (<View testID="highlight-video-resolving" style={StyleSheet.absoluteFill} />) : isVideo && Platform.OS === 'web' ? (
           // Web video fallback: HTML <video> element with progress/auto-advance wired
           // via onTimeUpdate / onEnded; paused and muted are synced via useEffect above.
           // src is the hydrated URL — signed URLs are self-authenticating, so no
@@ -565,8 +565,8 @@ export function HighlightViewer({
             height={SCREEN_H}
             style={StyleSheet.absoluteFill}
             resizeMode="cover"
-            alt={current.caption ?? 'Highlight photo'}
-            fallbackLabel="Photo unavailable"
+            alt={current.caption ?? tr('stories.highlightPhoto')}
+            fallbackLabel={tr('stories.photoUnavailable')}
             filterId={current.filterId}
             filterIntensity={current.filterIntensity}
           />
@@ -577,7 +577,7 @@ export function HighlightViewer({
         {(videoError || videoUnresolvable) && (
           <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]} pointerEvents="none">
             <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600', textAlign: 'center', paddingHorizontal: 24 }}>
-              Video unavailable
+              {tr('stories.videoUnavailable')}
             </Text>
           </View>
         )}
@@ -633,17 +633,17 @@ export function HighlightViewer({
               hitSlop={8}
               style={[s.closeBtn, s.muteBtn]}
               accessibilityRole="button"
-              accessibilityLabel={isMuted ? 'Unmute video' : 'Mute video'}
+              accessibilityLabel={isMuted ? tr('stories.unmuteVideo') : tr('stories.muteVideo')}
             >
               {isMuted ? <VolumeX size={20} color="#fff" /> : <Volume2 size={20} color="#fff" />}
             </Pressable>
           )}
           {isOwner && onAddHighlight && (
-            <Pressable onPress={onAddHighlight} hitSlop={8} style={[s.closeBtn, s.addBtn]} accessibilityRole="button" accessibilityLabel="Add a highlight">
+            <Pressable onPress={onAddHighlight} hitSlop={8} style={[s.closeBtn, s.addBtn]} accessibilityRole="button" accessibilityLabel={tr('stories.addAHighlight')}>
               <Plus size={20} color="#fff" />
             </Pressable>
           )}
-          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close highlights">
+          <Pressable onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel={tr('stories.closeHighlights')}>
             <X size={20} color="#fff" />
           </Pressable>
         </View>
@@ -651,13 +651,13 @@ export function HighlightViewer({
         {/* Tap zones. A referenced post has its own Previous and Next, so there these are hidden from assistive technology as well as from touch. "First" is a state, not `disabled`, which would also switch off hold-to-pause. */}
         <View style={s.tapZones} pointerEvents={isReference ? "none" : "box-none"} accessibilityElementsHidden={isReference} importantForAccessibility={isReference ? 'no-hide-descendants' : 'auto'}>
           <Pressable
-            style={s.tapLeft} accessibilityRole="button" accessibilityLabel="Previous highlight" accessibilityState={{ disabled: index === 0 }}
+            style={s.tapLeft} accessibilityRole="button" accessibilityLabel={tr('stories.previousHighlight')} accessibilityState={{ disabled: index === 0 }}
             onPress={goPrev}
             onLongPress={() => setPaused(true)}
             onPressOut={() => setPaused(false)}
           />
           <Pressable
-            style={s.tapRight} accessibilityRole="button" accessibilityLabel="Next highlight" accessibilityHint={index === localHighlights.length - 1 ? 'Last highlight. Closes the viewer.' : undefined}
+            style={s.tapRight} accessibilityRole="button" accessibilityLabel={tr('stories.nextHighlight')} accessibilityHint={index === localHighlights.length - 1 ? tr('stories.lastHighlightClosesViewer') : undefined}
             onPress={goNext}
             onLongPress={() => setPaused(true)}
             onPressOut={() => setPaused(false)}
@@ -686,7 +686,7 @@ export function HighlightViewer({
             <View style={s.replyRow}>
               <TextInput
                 style={s.replyInput}
-                placeholder="Send a reply…"
+                placeholder={tr('stories.sendAReply')}
                 placeholderTextColor="rgba(255,255,255,0.5)"
                 value={replyText}
                 onChangeText={setReplyText}
@@ -696,12 +696,12 @@ export function HighlightViewer({
               />
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Send"
+                accessibilityLabel={tr('common.send')}
                 accessibilityState={{ busy: Boolean(replying) }}
                 onPress={handleReply} disabled={replying || !replyText.trim()} style={s.replyBtn}>
                 {replying
                   ? <ActivityIndicator size="small" color="#fff" />
-                  : <Text style={s.replyBtnText}>Send</Text>}
+                  : <Text style={s.replyBtnText}>{tr('common.send')}</Text>}
               </Pressable>
             </View>
           )}
@@ -713,7 +713,7 @@ export function HighlightViewer({
                   onPress={handleLike}
                   onLongPress={() => setLikerHighlightId(current.id)}
                   hitSlop={HIT_SLOP}
-                  testID="highlight-like" accessibilityRole="button" accessibilityLabel="Like this highlight" accessibilityState={{ selected: likeState.liked }}
+                  testID="highlight-like" accessibilityRole="button" accessibilityLabel={tr('stories.likeThisHighlight')} accessibilityState={{ selected: likeState.liked }}
                 >
                   <ActionStampIcon
                     active={likeState.liked}
@@ -729,7 +729,7 @@ export function HighlightViewer({
             )}
 
             {!isOwner && !replyOpen && (
-              <Pressable onPress={() => { setReplyTo(current.id); setReplyText(''); }} style={s.actionBtn} hitSlop={HIT_SLOP} accessibilityRole="button" accessibilityLabel="Reply to this highlight">
+              <Pressable onPress={() => { setReplyTo(current.id); setReplyText(''); }} style={s.actionBtn} hitSlop={HIT_SLOP} accessibilityRole="button" accessibilityLabel={tr('stories.replyToThisHighlight')}>
                 <MessageCircle size={POST_ACTION_ICON_SIZE} color="#fff" />
               </Pressable>
             )}
@@ -749,7 +749,7 @@ export function HighlightViewer({
                 testID={currentPinnedAt != null ? 'highlight-pin-on' : 'highlight-pin-off'}
                 accessibilityRole="button"
                 accessibilityState={{ selected: currentPinnedAt != null, disabled: pinBusy }}
-                accessibilityLabel={currentPinnedAt != null ? 'Unpin this highlight' : 'Pin this highlight'}
+                accessibilityLabel={currentPinnedAt != null ? tr('stories.unpinThisHighlight') : tr('stories.pinThisHighlight')}
               >
                 <Pin
                   size={POST_ACTION_ICON_SIZE}
@@ -765,7 +765,7 @@ export function HighlightViewer({
                 style={s.actionBtn}
                 hitSlop={HIT_SLOP}
                 accessibilityRole="button"
-                accessibilityLabel="Privacy controls for this highlight"
+                accessibilityLabel={tr('stories.privacyControlsHighlight')}
               >
                 <Lock size={POST_ACTION_ICON_SIZE} color="rgba(255,255,255,0.85)" />
               </Pressable>
@@ -782,7 +782,7 @@ export function HighlightViewer({
                 testID="highlight-archive"
                 accessibilityRole="button"
                 accessibilityState={{ disabled: archiving }}
-                accessibilityLabel="Archive this highlight"
+                accessibilityLabel={tr('stories.archiveThisHighlight')}
               >
                 {archiving
                   ? <ActivityIndicator size="small" color="#fff" />
@@ -797,7 +797,7 @@ export function HighlightViewer({
                 hitSlop={HIT_SLOP}
                 testID="highlight-delete"
                 accessibilityRole="button"
-                accessibilityLabel="Delete this highlight"
+                accessibilityLabel={tr('stories.deleteThisHighlight')}
               >
                 <Trash2 size={POST_ACTION_ICON_SIZE} color="rgba(255,255,255,0.7)" />
               </Pressable>
@@ -810,13 +810,13 @@ export function HighlightViewer({
                   if (available) {
                     await Sharing.shareAsync(current.mediaUrl, { mimeType: current.mediaType });
                   } else {
-                    Alert.alert('Sharing not available on this device');
+                    Alert.alert(tr('stories.sharingNotAvailableDevice'));
                   }
                 }}
                 style={s.actionBtn}
                 hitSlop={HIT_SLOP}
                 accessibilityRole="button"
-                accessibilityLabel="Share this highlight"
+                accessibilityLabel={tr('stories.shareThisHighlight')}
               >
                 <ActionShareIcon color="rgba(255,255,255,0.85)" />
               </Pressable>
@@ -827,7 +827,7 @@ export function HighlightViewer({
             )}
 
             {!isOwner && (
-              <Pressable onPress={handleReport} style={s.actionBtn} hitSlop={HIT_SLOP} testID="highlight-report" accessibilityRole="button" accessibilityLabel="Report this highlight">
+              <Pressable onPress={handleReport} style={s.actionBtn} hitSlop={HIT_SLOP} testID="highlight-report" accessibilityRole="button" accessibilityLabel={tr('stories.reportThisHighlight')}>
                 <Flag size={POST_ACTION_ICON_SIZE} color="rgba(255,255,255,0.7)" />
               </Pressable>
             )}
@@ -860,7 +860,7 @@ export function HighlightViewer({
           visible
           targetType="highlight_like"
           targetId={likerHighlightId}
-          title="Liked by"
+          title={tr('stories.likedBy')}
           initialTotal={likeMap[likerHighlightId]?.count ?? 0}
           onClose={() => setLikerHighlightId(null)}
           onDismissBeforeNavigate={() => { setLikerHighlightId(null); onClose(); }}
@@ -963,4 +963,4 @@ const s = StyleSheet.create({
 // §12 Highlight actions (census H102). Imported at the TAIL so no cited line above moves; ESM hoists it.
 import { HighlightActionChips } from '../features/highlights/actions/HighlightActionChips.tsx';
 import { highlightExpiryLabel } from '../features/highlights/highlightExpiryLabel.ts';
-import { playbackUriState } from '../services/playbackUri.ts'; // 2026-10-24 video playback: the one playback rule
+import { playbackUriState } from '../services/playbackUri.ts'; import { tr } from '../i18n/index.ts'; // 2026-10-24 video playback: the one playback rule

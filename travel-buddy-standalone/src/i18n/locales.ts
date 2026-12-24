@@ -2,7 +2,7 @@
  * The languages the app's own words come in. Pure data: node tests and scripts read it too.
  *
  * To add one: add it here, add src/i18n/catalogs/<code>/, add its loader in loadCatalog.ts, its plural rule in plural.ts,
- * its words in UploadWords.kt (Android's upload notice), and its permission texts in /locales. `pnpm check:i18n` names what is missing.
+ * its words in UploadWords.kt (Android's upload notice), and its permission texts in /locales. `pnpm check:translations` names what is missing.
  */
 export type AppLocale = 'en' | 'vi' | 'ar';
 

@@ -6,7 +6,7 @@
  * component. Lives outside app/ so Expo Router does not treat it as a route.
  */
 
-import type { GemCategory, GemSensitivity } from '../../services/hiddenGems.ts'; import { parseTypedInteger } from '../../i18n/index.ts'; import { storedCountry } from './storedCountry.ts';
+import type { GemCategory, GemSensitivity } from '../../services/hiddenGems.ts'; import { lowerLimit, numberNeeded, parseTypedNumber, tr } from '../../i18n/index.ts'; import { storedCountry } from './storedCountry.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -43,14 +43,14 @@ export const WIZARD_STEP_COUNT = 5;
  * Returns true when the "Next / Submit" button should be enabled.
  *
  * Step 0 — Location: city is required (GPS alone is not enough).
- * Step 1 — Details:  name and category are both required.
+ * Step 1 — Details:  name and category are both required, and a layover time must be a number.
  * Step 2 — Photo:    always passable (photo is optional).
  * Step 3 — Privacy:  always passable (has a sensible default).
  * Step 4 — Review:   always passable (final submit guard in buildSubmitPayload).
  */
 export function canNext(step: number, form: WizardFormState): boolean {
   if (step === 0) return form.city.trim().length > 0;
-  if (step === 1) return form.name.trim().length > 0 && form.category.length > 0;
+  if (step === 1) return form.name.trim().length > 0 && form.category.length > 0 && !layoverProblem(form);
   return true;
 }
 
@@ -83,7 +83,7 @@ export interface GemSubmitPayload {
  * callers can show a validation alert instead of calling the API.
  */
 export function buildSubmitPayload(form: WizardFormState): GemSubmitPayload | null {
-  if (!form.name.trim() || !form.category || !form.city.trim()) {
+  if (!form.name.trim() || !form.category || !form.city.trim() || layoverProblem(form)) {
     return null;
   }
 
@@ -107,9 +107,19 @@ export function buildSubmitPayload(form: WizardFormState): GemSubmitPayload | nu
     bestTimeToGo:          form.bestTimeToGo.trim() || undefined,
     layoverSafe:           form.layoverSafe,
     minimumLayoverMinutes: form.minimumLayoverMinutes
-      ? parseTypedInteger(form.minimumLayoverMinutes) ?? undefined
+      ? layoverMinutes(form) ?? undefined
       : undefined,
     sensitivityLevel:      form.sensitivityLevel,
     imageUrl:              form.imageUrl || undefined,
   };
 }
+
+type LayoverTime = Pick<WizardFormState, 'layoverSafe' | 'minimumLayoverMinutes'>;
+/** The typed layover time in whole minutes, or null when the field is empty or holds no number. */
+export function layoverMinutes(form: LayoverTime): number | null {
+  const typed = parseTypedNumber(lowerLimit(form.minimumLayoverMinutes), 1);
+  return typed === null || typed < 0 ? null : Math.trunc(typed);
+}
+/** What to say about a typed layover time that cannot be read; null when it can. The field shows only for a layover-friendly gem. */
+export const layoverProblem = (form: LayoverTime): string | null =>
+  (form.layoverSafe && form.minimumLayoverMinutes.trim() !== '' && layoverMinutes(form) === null ? numberNeeded(tr('gems.minLayoverTimeMinutes')) : null);

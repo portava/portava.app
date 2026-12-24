@@ -6,7 +6,7 @@ export const passport: Translation<typeof en> = {
   travelingIn: "مسافر · {city}",
   traveling: "مسافر",
   exploring: "يستكشف",
-  openToPlans: "مستعد للخطط",
+  openToPlans: "مستعد للانضمام",
   atEventIn: "في فعالية · {city}",
   atEvent: "في فعالية",
   withCrew: "مع الطاقم",

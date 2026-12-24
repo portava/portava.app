@@ -17,7 +17,7 @@ import { toLegacyStamp } from '../../services/passportStampMappers.ts';
 import { UniversalStampArtwork } from './UniversalStampArtwork.tsx';
 import { color, space, radius, type as t, dot, icon } from '../../theme/tokens.ts';
 
-import { RARITY_COLORS, normalizeRarity } from '../../lib/stampRarity.ts'; import { tr } from '../../i18n/index.ts';
+import { RARITY_COLORS, normalizeRarity } from '../../lib/stampRarity.ts'; import { placeWithCountry, tr } from '../../i18n/index.ts';
 
 const ROW_HEIGHT = 60;
 
@@ -216,7 +216,7 @@ export function StampShowcaseCurationSheet({
                     <Text style={cs.rowName} numberOfLines={1}>{name}</Text>
                     {(stamp.city || stamp.country) && (
                       <Text style={cs.rowMeta} numberOfLines={1}>
-                        {[stamp.city, stamp.country].filter(Boolean).join(', ')}
+                        {placeWithCountry(stamp.city, stamp.country)}
                       </Text>
                     )}
                   </View>
@@ -291,7 +291,7 @@ export function StampShowcaseCurationSheet({
                       <Text style={cs.rowName} numberOfLines={1}>{name}</Text>
                       {(stamp.city || stamp.country) && (
                         <Text style={cs.rowMeta} numberOfLines={1}>
-                          {[stamp.city, stamp.country].filter(Boolean).join(', ')}
+                          {placeWithCountry(stamp.city, stamp.country)}
                         </Text>
                       )}
                     </View>

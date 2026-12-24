@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import {
   canNext,
   buildSubmitPayload,
+  layoverProblem,
   WIZARD_STEP_COUNT,
   type WizardFormState,
 } from '../submitMachine.ts';
@@ -173,4 +174,18 @@ test('layoverSafe and sensitivityLevel pass through', () => {
   assert.ok(payload);
   assert.equal(payload.layoverSafe, true);
   assert.equal(payload.sensitivityLevel, 'protected');
+});
+
+test('a layover time that is no number is told, and is never sent as no layover time', () => {
+  const typed = (minimumLayoverMinutes: string) => makeForm({ name: 'N', category: 'cafe', city: 'Hue', layoverSafe: true, minimumLayoverMinutes });
+  for (const [text, minutes] of [['120', 120], ['1.200', 1200], ['120+', 120]] as const) {
+    assert.equal(buildSubmitPayload(typed(text))?.minimumLayoverMinutes, minutes, text);
+    assert.equal(canNext(1, typed(text)), true, text);
+  }
+  for (const text of ['120 min', '2h', '-5']) {
+    assert.equal(layoverProblem(typed(text)), 'Min layover time (minutes): enter a number such as 20.', text);
+    assert.equal(canNext(1, typed(text)), false, text);
+    assert.equal(buildSubmitPayload(typed(text)), null, text);
+  }
+  assert.equal(canNext(1, { ...typed('2h'), layoverSafe: false }), true); // the field is not on the screen then
 });

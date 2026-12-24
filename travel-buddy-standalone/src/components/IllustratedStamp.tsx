@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import Svg, { Path, Rect, Circle, Line, G } from 'react-native-svg';
-import { color } from '../theme/tokens.ts';
+import { color } from '../theme/tokens.ts'; import { countryName } from '../i18n/index.ts';
 
 /**
  * Level-2 illustrated city stamps. Each city = a landmark silhouette (SVG paths)
@@ -110,7 +110,7 @@ export function IllustratedStamp({
   const art = CITY_ART[slug];
   const tint = locked ? color.faint : experienceLabel?.tint ?? art?.tint ?? color.deep;
   const title = experienceLabel?.title ?? art?.city ?? slug.toUpperCase();
-  const sub = experienceLabel?.sub ?? art?.country ?? '';
+  const sub = experienceLabel?.sub ?? countryName(art?.country ?? '').toUpperCase();
   const w = size;
   const h = Math.round(size * 1.3);
 

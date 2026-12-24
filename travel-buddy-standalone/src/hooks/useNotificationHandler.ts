@@ -25,7 +25,7 @@ import {
 } from '../lib/safeNotifications.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import { normalizeNotificationRoute } from '../lib/notificationRoute.ts';
-import { featuredEntryRoute } from '../lib/featuredPermissionEntry.ts';
+import { featuredEntryRoute } from '../lib/featuredPermissionEntry.ts'; import { lastOpenedTap, noteOpenedTap } from '../i18n/ownRestart.ts';
 
 type NotifData = Record<string, unknown> | null | undefined;
 
@@ -58,7 +58,7 @@ function resolveRoute(data: NotifData): string | null {
 export function useNotificationHandler(): void {
   const { userId, sessionRevision, loading } = useSession();
   const startup = useRef<{ account: string; handled: boolean } | null>(null);
-  // The opened tap (lastOpened, below) outlives this hook, which unmounts while an account signs in.
+  // The opened tap (lastOpenedTap, below) outlives this hook, which unmounts while an account signs in.
 
   useEffect(() => {
     if (Platform.OS === 'web' || loading) return;
@@ -73,8 +73,8 @@ export function useNotificationHandler(): void {
       // The native listener and launch lookup can deliver the same tap.
       // Repeating alerts reuse an identifier, so include the delivery time.
       const key = request.identifier ? JSON.stringify([request.identifier, date, response.actionIdentifier]) : null;
-      if (key && key === lastOpened?.key && (lastOpened.userId || !userId)) return;
-      lastOpened = { key, userId };
+      const last = lastOpenedTap(); if (key && key === last?.key && (last.signedIn || !userId)) return;
+      noteOpenedTap({ key, signedIn: Boolean(userId) });
       router.push(route as never);
     }
     const sub = addNotificationResponseReceivedListener(response => {
@@ -95,8 +95,8 @@ export function useNotificationHandler(): void {
 }
 
 /**
- * The tap opened last, and who was signed in. The native "last response" is
+ * lastOpenedTap: the tap opened last, and whether somebody was signed in. The native "last response" is
  * never cleared, so without this the next account would open it again. A tap
- * opened while signed out (userId null) opens once more after sign-in.
+ * opened while signed out opens once more after sign-in. It is kept in
+ * ownRestart.ts, because Android gives the tap once more after a restart for another language.
  */
-let lastOpened: { key: string | null; userId: string | null } | null = null;

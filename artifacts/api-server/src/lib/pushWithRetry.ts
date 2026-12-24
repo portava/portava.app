@@ -103,37 +103,37 @@ export async function sendPushWithRetry(
   const locales = await languages; const localeOf = (r: PushRecipient) => locales.get(r.userId) ?? SOURCE_LOCALE;
   // Repair 2: the provider keeps the push only for its useful time (owner decision E), counted from now: this is its event.
   const ttl = payload.ttl ?? pushTtlSeconds(payload, undefined, Date.now(), list.some((r) => pushIsBacked(r.notificationId ?? null, payload)), about.eventType ?? undefined);
-  const result = await sendInEachLanguage(list.map((r) => ({ tokens: r.tokens, locale: localeOf(r) })), words, ttl);
+  const result = await sendInEachLanguage(list.map((r) => ({ tokens: r.tokens, locale: localeOf(r) })), words, ttl, sendAgain);
   // Owner decision F: a push sent this way has no attempt row, so the log line is its only record.
   if (result.unconfirmed) logger.warn({ users: list.length, ticketsMissing: result.ticketsMissing }, "push: MONITOR — the provider answered with success and no ticket; accepted_unconfirmed, not sent again");
 
-  if (result.retryable) {
-    if (!db) {
+  async function sendAgain(sent: LanguageGroup, result: PushResult): Promise<void> { // each request's own answer decides for the people it was sent to, as soon as it is there
+    if (!result.retryable) return; if (!db) {
       logger.warn(
         { users: list.length },
         "push retry: transient failure but no db client — alert dropped",
       );
-      return result;
+      return;
     }
     const queue = new PushRetryQueue(db);
     // A send split into several requests retries only the requests that asked for it.
-    const again = result.retryTokens ? new Set(result.retryTokens) : null;
+    const again = new Set(result.retryTokens ?? sent.tokens);
     for (const r of list) {
-      const tokens = again ? r.tokens.filter((t) => again.has(t)) : r.tokens;
+      const tokens = localeOf(r) === sent.locale ? r.tokens.filter((t) => again.has(t)) : [];
       if (!tokens.length) continue;
       await queue.enqueue({
         notificationId: r.notificationId ?? null,
         userId: r.userId,
         tokens,
-        payload: inWords(words, localeOf(r)),
+        payload: inWords(words, sent.locale),
         deliveryAttemptId: null, retryAfterMs: result.retryAfterMs, outcomeUnknown: result.outcomeUnknown, acceptancePossible: result.acceptancePossible,
         lastError: "transient failure on initial attempt",
         category: about.category, priority: about.priority, eventType: about.eventType,
       });
     }
-    // Each enqueue reports its own confirmation or failure. Fall through: the requests
-    // that did get an answer may still have named dead addresses to clear.
-  }
+    // Each enqueue reports its own confirmation or failure. The requests
+    // that did get an answer may still have named dead addresses to clear, below.
+  } if (result.retryable && !db) return result;
 
   // Clear tokens Expo reports as permanently dead so we stop pushing to them.
   // DeviceNotRegistered  — device is permanently gone.
@@ -179,13 +179,20 @@ async function languagesOf(db: SupabaseClient | null, list: readonly PushRecipie
   return new Map(list.map((r) => [r.userId, r.locale ?? read.get(r.userId) ?? SOURCE_LOCALE]));
 }
 
-/** One send for each language, side by side: nobody waits for the others. An address two people share still gets one push. */
-async function sendInEachLanguage(list: ReadonlyArray<{ tokens: (string | null | undefined)[]; locale: ServerLocale }>, words: NoticePayload, ttl: number): Promise<PushResult> {
+/** The addresses of one request: everybody who reads this language. */
+interface LanguageGroup { locale: ServerLocale; tokens: string[] }
+
+/** One send for each language, side by side: nobody waits for the others, and `answered` hears of each as it comes in. An address two people share still gets one push. */
+async function sendInEachLanguage(list: ReadonlyArray<{ tokens: (string | null | undefined)[]; locale: ServerLocale }>, words: NoticePayload, ttl: number, answered: (sent: LanguageGroup, result: PushResult) => Promise<void>): Promise<PushResult> {
   const taken = new Set<string>();
-  const groups = SERVER_LOCALES.map((locale) => ({
+  const groups = SERVER_LOCALES.map((locale): LanguageGroup => ({
     locale,
     tokens: list.filter((r) => r.locale === locale).flatMap((r) => r.tokens).filter((t): t is string => !!t && !taken.has(t) && !!taken.add(t)),
   })).filter((group) => group.tokens.length > 0);
-  const parts = await Promise.all(groups.map(async ({ locale, tokens }) => ({ tokens, result: await sendPushNotification(tokens, { ...inWords(words, locale), ttl }) })));
+  const parts = await Promise.all(groups.map(async (group) => {
+    const result = await sendPushNotification(group.tokens, { ...inWords(words, group.locale), ttl });
+    await answered(group, result);
+    return { tokens: group.tokens, result };
+  }));
   return parts.length === 1 ? parts[0]!.result : mergePushResults(parts);
 }

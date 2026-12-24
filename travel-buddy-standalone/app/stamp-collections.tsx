@@ -26,7 +26,7 @@ import {
   type StampCollectionProgress, type StampCatalogEntry, type StampBrowseResult,
 } from '../src/services/stamps';
 import { color, space, radius, type as t } from '../src/theme/tokens';
-import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { tr } from '../src/i18n/index.ts';
+import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { appLocale, codeText, placeWithCountry, tr } from '../src/i18n/index.ts'; import { dotted } from '../src/lib/inLine.ts';
 
 type View_ = 'collections' | 'catalog';
 type Load<T> = { state: 'loading' } | { state: 'disabled' } | { state: 'error' } | { state: 'ok'; data: T };
@@ -59,13 +59,13 @@ function CollectionCard({ c }: { c: StampCollectionProgress }) {
 }
 
 function CatalogRow({ d }: { d: StampCatalogEntry }) {
-  const where = [d.city, d.country].filter(Boolean).join(', ');
+  const where = placeWithCountry(d.city, d.country);
   return (
     <View style={s.row} testID={`stamp-def-${d.id}`}>
       <View style={{ flex: 1 }}>
         <Text style={s.rowTitle} numberOfLines={1}>{d.name}</Text>
-        <Text style={s.rowMeta} numberOfLines={1}>
-          {[d.stampType.replace(/_/g, ' '), d.rarity, where || null].filter(Boolean).join(' · ')}
+        <Text style={[s.rowMeta, appLocale() !== 'en' && { textTransform: 'none' }]} numberOfLines={1}>
+          {dotted(codeText(d.stampType), d.rarity && codeText(d.rarity), where)}
         </Text>
         {d.description ? <Text style={s.desc} numberOfLines={2}>{d.description}</Text> : null}
       </View>
@@ -131,7 +131,7 @@ export default function StampCollectionsScreen() {
         <View style={{ gap: space.lg }}>
           {[...groups.entries()].map(([cat, defs]) => (
             <View key={cat} style={{ gap: space.xs }}>
-              <Text style={s.groupLabel}>{cat.replace(/_/g, ' ')}</Text>
+              <Text style={s.groupLabel}>{codeText(cat)}</Text>
               {defs.map((d) => <CatalogRow key={d.id} d={d} />)}
             </View>
           ))}
@@ -144,7 +144,7 @@ export default function StampCollectionsScreen() {
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <AppHeader variant="detail" title={tr('stamps.stampCollections')} onBack={router.back} />
       <View style={s.segRow} accessibilityRole="tablist">
-        {([['collections', 'Collections'], ['catalog', 'All stamps']] as const).map(([k, label]) => (
+        {([['collections', tr('stamps.collections')], ['catalog', tr('stamps.allStamps')]] as const).map(([k, label]) => (
           <Pressable
             key={k}
             style={[s.seg, view === k && s.segActive]}

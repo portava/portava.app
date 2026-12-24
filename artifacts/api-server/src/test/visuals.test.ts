@@ -1361,6 +1361,22 @@ describe("visuals route — no_reference_fallback returns 200 not 500", () => {
     assert.ok(body.disclaimerText, "disclaimerText must be present");
     assert.ok(body.message, "message must explain why generation was skipped");
   });
+
+  test("the app shows both sentences as they arrive, so they come in its language", async () => {
+    const said = await Promise.all(["en", "vi", "ar"].map(async (language) => {
+      const res = await fetch(`${url}/api/visuals/generate`, {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer alice-tok", "Accept-Language": language },
+        body: JSON.stringify({ entityType: "place", entityId: SPECIFIC_PLACE_ID, purpose: "place_header" }),
+      });
+      const body: any = await res.json();
+      return [body.message, body.disclaimerText];
+    }));
+    assert.deepEqual(said, [
+      ["Generation skipped: specific real places require verified reference images.", "Representative image — not a photo of the actual location."],
+      ["Chưa tạo ảnh: địa điểm có thật cần có ảnh tham chiếu đã xác minh.", "Hình ảnh minh họa — không phải ảnh chụp địa điểm thật."],
+      ["لم تُنشأ الصورة: تتطلب الأماكن الحقيقية المحددة صورًا مرجعية موثّقة.", "صورة تمثيلية — ليست صورة للموقع الفعلي."],
+    ]);
+  });
 });
 
 // ── POST /visuals/:id/accept: success only on a confirmed write ───────────────

@@ -17,7 +17,7 @@ import { appMediaRef } from "../lib/postSchemas"; import { avatarRefAcceptedFor,
 import { computeTrustScore } from "../lib/trustScore.js";
 import { measureStampsEarned } from "../services/stamps/ContentStampService.js";
 import { countUserTrips } from "../domain/trips/services/tripCounts.js"; import { endLiveShares } from "../domain/trips/services/TripCrewSharingStanding.js";
-import { validateUsername, suggestUsernameAlternatives } from "../lib/usernameRules.js";
+import { validateUsername, suggestUsernameAlternatives } from "../lib/usernameRules.js"; import { refusalInLanguage } from "../i18n/errors/failureAnswers.js";
 
 /**
  * Sniff + strip-EXIF/auto-orient an avatar/cover image. Returns the processed
@@ -1090,7 +1090,7 @@ router.get("/users/check-username", async (req, res) => {
 
   const username = String(req.query.username ?? "").toLowerCase().trim();
   if (!username) {
-    res.status(200).json({ available: false, reason: "Username is required" });
+    res.status(200).json({ available: false, reason: refusalInLanguage(req, "Username is required") });
     return;
   }
 
@@ -1109,7 +1109,7 @@ router.get("/users/check-username", async (req, res) => {
 
   const v = validateUsername(username);
   if (!v.valid) {
-    res.status(200).json({ available: false, reason: v.reason, ...(await offerAlternatives()) });
+    res.status(200).json({ available: false, reason: v.reason && refusalInLanguage(req, v.reason), ...(await offerAlternatives()) });
     return;
   }
 
@@ -1135,7 +1135,7 @@ router.get("/users/check-username", async (req, res) => {
   if (data) {
     res.status(200).json({
       available: false,
-      reason: "Username is already taken",
+      reason: refusalInLanguage(req, "Username is already taken"),
       ...(await offerAlternatives()),
     });
     return;

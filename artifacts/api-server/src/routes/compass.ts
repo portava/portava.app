@@ -100,7 +100,7 @@ import {
   decodeRecommendationToken,
   encodeRecommendationToken,
 } from "../compass/CompassExplanationEngine.js";
-import { buildWhyThisText, presentableFactors } from "../compass/CompassRecommendationEngine.js"; import { forgetAppliedNudges } from "../compass/CompassOutcomeEngine.js"; import { requestLocale, tr, type MessageKey, type ServerLocale } from "../i18n/index.js"; import { trName } from "../i18n/names.js"; import { formatList } from "../i18n/format.js"; import { answerInLanguage } from "../i18n/ai.js"; import { placeWord } from "../lib/placeWords.js"; import { factorForReader, fallbackItemForReader, rememberedForReader, uiBlocksForReader } from "../compass/readerTexts.js";
+import { buildWhyThisText, presentableFactors } from "../compass/CompassRecommendationEngine.js"; import { forgetAppliedNudges } from "../compass/CompassOutcomeEngine.js"; import { requestLocale, tr, type MessageKey, type ServerLocale } from "../i18n/index.js"; import { trName } from "../i18n/names.js"; import { formatList } from "../i18n/format.js"; import { answerInLanguage } from "../i18n/ai.js"; import { placeWordInside } from "../lib/placeWords.js"; import { factorForReader, fallbackItemForReader, rememberedForReader } from "../compass/readerTexts.js";
 import {
   processFeedback,
   FEEDBACK_ACTIONS,
@@ -124,7 +124,7 @@ import {
   passesPassportFilter,
 } from "../compass/CompassSurfaceFilters.js";
 import { readTripAttention, applyAttentionSuppression, attentionOnTheWire, type AttentionReading } from "../domain/trips/policies/TripAttentionFilter.js";
-import { buildUiBlocks, type CompassUiBlock } from "../compass/CompassUiBlocks.js";
+import { buildUiBlocks, uiBlocksForReader, type CompassUiBlock } from "../compass/CompassUiBlocks.js";
 import {
   listMemories,
   teachMemory, MemoryAudienceChanged,
@@ -4833,13 +4833,13 @@ const CATEGORY_KEYWORDS: Array<{ category: string; vibe: string; keywords: strin
   { category: "Nature",        vibe: "chill",       keywords: ["nature", "forest", "garden", "park", "wildlife", "bird", "picnic", "scenic", "botanical"], reason: "Nature outing detected" },
 ];
 
-function inferEventCategories(titleDraft: string): Array<{ category: string; vibe: string; reason: string }> {
+function inferEventCategories(titleDraft: string, locale: ServerLocale): Array<{ category: string; vibe: string; reason: string }> {
   const lower = titleDraft.toLowerCase();
   const matched: Array<{ category: string; vibe: string; reason: string; score: number }> = [];
 
   for (const entry of CATEGORY_KEYWORDS) {
-    let score = 0;
-    for (const kw of entry.keywords) {
+    let score = locale === "en" ? 0 : eventTitleScore(titleDraft, entry.category, entry.keywords);
+    if (locale === "en") for (const kw of entry.keywords) {
       if (lower.includes(kw)) score += kw.length; // longer matches score higher
     }
     if (score > 0) matched.push({ category: entry.category, vibe: entry.vibe, reason: entry.reason, score });
@@ -4860,9 +4860,9 @@ router.post("/compass/create-suggestions", async (req, res) => {
   }
 
   const { titleDraft } = parsed.data;
-  const suggestions = inferEventCategories(titleDraft);
+  const locale = requestLocale(req), suggestions = inferEventCategories(titleDraft, locale);
 
-  const locale = requestLocale(req); res.json({ suggestions: locale === "en" ? suggestions : suggestions.map((s) => ({ ...s, category_text: trName(locale, "compass", `event_${eventWord(s.category)}`, s.category), reason: trName(locale, "compass", `because_${eventWord(s.category)}`, s.reason) })), type: "event" });
+  res.json({ suggestions: locale === "en" ? suggestions : suggestions.map((s) => ({ ...s, category_text: trName(locale, "compass", `event_${eventWord(s.category)}`, s.category), reason: trName(locale, "compass", `because_${eventWord(s.category)}`, s.reason) })), type: "event" });
 });
 
 // ── Buddy reason text ─────────────────────────────────────────────────────────
@@ -4960,12 +4960,12 @@ export function buildTravelerReasonText(
   // statement than a long-term interest, and it is named first so the traveller
   // can see which of the two put this person in front of them.
   if (reasonCode === "explicit_intent" && sharedExplicitIntents.length > 0) {
-    return tr(locale, "compass.openToPlans", { plans: formatList(locale, sharedExplicitIntents.slice(0, 2).map((plan) => placeWord(locale, plan))) });
+    return tr(locale, "compass.openToPlans", { plans: formatList(locale, sharedExplicitIntents.slice(0, 2).map((plan) => placeWordInside(locale, plan))) });
   }
   if (reasonCode === "mutual_connections") return tr(locale, "compass.bothFollow");
   if (reasonCode === "destination_overlap") return tr(locale, "compass.sameDestination");
   if (reasonCode === "shared_interests" && sharedInterests.length > 0) {
-    return tr(locale, "compass.sharedInterests", { interests: formatList(locale, sharedInterests.slice(0, 2).map((interest) => placeWord(locale, interest))) });
+    return tr(locale, "compass.sharedInterests", { interests: formatList(locale, sharedInterests.slice(0, 2).map((interest) => placeWordInside(locale, interest))) });
   }
   if (reasonCode === "city_overlap" && city) return tr(locale, "compass.alsoTravelsTo", { city });
   if (reasonCode === "language_match") return tr(locale, "compass.languageMatch");
@@ -5368,5 +5368,5 @@ const eventWord = (category: string): string => category.toLowerCase().split(" "
 /** English keeps the wording of its own list; others get the name their language uses inside a sentence. */
 const languageName = (locale: ServerLocale, code: string, english: string): string =>
   locale === "en" ? english : (new Intl.DisplayNames([locale], { type: "language" }).of(code) ?? english).replace(/^./u, (first) => first.toLocaleLowerCase(locale));
-import { passportForReader } from "../services/passport/passportTexts.js";
+import { passportForReader } from "../services/passport/passportTexts.js"; import { eventTitleScore } from "../compass/eventTitleWords.js";
 import { compassMemoryForReader } from "../compass/compassMemoryLanguages.js";

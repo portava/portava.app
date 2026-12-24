@@ -30,7 +30,7 @@ import { color, space, radius, type as t, shadow } from '../../src/theme/tokens'
 import { StampAdmireBlock } from '../../src/components/stamps/StampAdmireBlock';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 import { clearPostAuthRedirect, setPostAuthRedirect } from '../../src/lib/postAuthRedirect.ts'; import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { formatDate, tr } from '../../src/i18n/index.ts';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { codeText, formatDate, placeWithCountry, tr } from '../../src/i18n/index.ts';
 
 const RARITY_COLORS: Record<string, string> = {
   common:    '#6B7280',
@@ -49,7 +49,7 @@ const SOURCE_LABELS: Record<string, string> = {
   check_in:    tr('stamps.gpsVerifiedCheckIn'),
   system:      tr('stamps.awardedByPortava'),
   manual:      tr('stamps.manuallyAwarded'),
-  event:       'Attended an event',
+  event:       tr('stamps.attendedAnEvent'),
   rent_buddy:  tr('stamps.rentABuddyActivity'),
 };
 
@@ -103,7 +103,7 @@ function StampDetailContent({
         {rarity && rarityColor && (
           <View style={[styles.rarityBadge, { backgroundColor: rarityColor + '25' }]}>
             <Text style={[styles.rarityText, { color: rarityColor }]}>
-              {rarity.toUpperCase()}
+              {codeText(rarity).toUpperCase()}
             </Text>
           </View>
         )}
@@ -118,7 +118,7 @@ function StampDetailContent({
           <View style={styles.row}>
             <Text style={styles.rowKey}>{tr('stamps.location')}</Text>
             <Text style={styles.rowVal}>
-              {[stamp.city, stamp.country].filter(Boolean).join(', ')}
+              {placeWithCountry(stamp.city, stamp.country)}
             </Text>
           </View>
         )}
@@ -126,7 +126,7 @@ function StampDetailContent({
         <View style={styles.row}>
           <Text style={styles.rowKey}>{tr('stamps.howEarned')}</Text>
           <Text style={styles.rowVal}>
-            {SOURCE_LABELS[stamp.sourceType] ?? stamp.sourceType.replace(/_/g, ' ')}
+            {SOURCE_LABELS[stamp.sourceType] ?? codeText(stamp.sourceType)}
           </Text>
         </View>
 

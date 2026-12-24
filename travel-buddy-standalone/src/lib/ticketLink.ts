@@ -12,9 +12,9 @@
  *      but never taken out. It now sends `null` — an explicit "no link" — in
  *      both cases.
  *   2. HOW A REFUSAL IS RECOGNISED. Every refusal about the link is 400
- *      `invalid_payload` like many others, so its message tells it, in each
- *      language the server answers in. The composer shows it at the link
- *      field, with a way to remove the link, not at the bottom of the sheet.
+ *      `invalid_payload` like many others, and its sentence comes in the
+ *      reader's language, so its `reason` tells it. The composer shows it at
+ *      the link field, with a way to remove it, not at the bottom of the sheet.
  *   3. WHAT IS EVER OPENED. A link stored before the rule existed, or by
  *      another client, may carry any scheme. Only an https link is handed to
  *      the operating system: `javascript:` would run in the web build's own
@@ -23,12 +23,12 @@
  * Import-free so it runs under node:test.
  */
 
-/** How the server's link refusals begin: checkTicketUrl's messages and their translations. ticketLink.test.ts compares them with the server's. */
-const TICKET_LINK_REFUSALS = ['Ticket URL', 'Liên kết vé', 'Trang bán vé', 'رابط التذاكر', 'موقع رابط التذاكر', 'يجب أن يكون رابط التذاكر']; // i18n-ignore: compared with the server's answer, never shown
+/** A server from before the reason answers in English only, and each of its link refusals begins like this. */
+const OLDER_SERVER = 'Ticket URL'; // i18n-ignore: compared with the server's answer, never shown
 
 /** True when a failed save was refused because of the ticket link. */
-export function isTicketLinkRefusal(message: string | null | undefined): boolean {
-  return typeof message === 'string' && TICKET_LINK_REFUSALS.some((start) => message.startsWith(start));
+export function isTicketLinkRefusal(refusal: { reason?: string; message?: string }): boolean {
+  return refusal.reason === 'TICKET_LINK_REFUSED' || refusal.message?.startsWith(OLDER_SERVER) === true;
 }
 
 /**

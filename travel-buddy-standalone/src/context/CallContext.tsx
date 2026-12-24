@@ -400,7 +400,7 @@ export function CallProvider({
     patch({ roomPending: true, error: null });
     try { await perform(s.id, owner); }
     catch {
-      if (attempt.current === owner && owner.isCurrent()) patch({ error: 'Could not confirm the room change. Check again.' });
+      if (attempt.current === owner && owner.isCurrent()) patch({ error: tr('calls.couldNotConfirmRoomChange') });
     } finally {
       if (roomControl.current === owner) {
         roomControl.current = null;
@@ -448,7 +448,7 @@ export function CallProvider({
         const reply = await apiEnd(callId);
         if (attempt.current !== owner || !owner.isCurrent()) return;
         if (reply.ok && reply.data?.status === 'ended') teardown();
-        else patch({ error: 'Could not confirm the room ended. Please try again.' });
+        else patch({ error: tr('calls.couldNotConfirmRoomEnded') });
       });
     },
 
@@ -460,7 +460,7 @@ export function CallProvider({
         handRevision.current++;
         if (res.ok && res.data?.ok === true && res.data.handRaised === raised) patch({ handRaised: raised });
         else {
-          patch({ error: 'Could not confirm the hand change. Check again.' });
+          patch({ error: tr('calls.couldNotConfirmHandChange') });
           void refreshGroupRoster(callId);
         }
       });
@@ -474,7 +474,7 @@ export function CallProvider({
         const row = latest.current.participants.find(p => p.userId === uid) ?? unconfirmed;
         if (!row || uid === owner.ownerId || row.status !== 'joined' || row.joinedAt !== target.joinedAt ||
             row.role !== target.role || !['listener','speaker','participant'].includes(row.role)) {
-          patch({ error: 'The room has changed. Check the current participant list.' });
+          patch({ error: tr('calls.roomHasChanged') });
           return;
         }
         const reply = action === 'mute' ? await muteParticipant(callId, uid)
@@ -572,7 +572,7 @@ export function CallProvider({
       const rest = ringUntil.current - Date.now();
       if (!res.ok && res.error === 'degraded_unavailable' && rest > 0) { // only not checked: the call still rings, for the time that is left
         ringOn(owner, inc, rest);
-        patch({ error: 'We could not connect you right now. Tap to try again.' });
+        patch({ error: tr('calls.couldNotConnectTapTryAgain') });
         return false;
       }
       if (!res.ok || !res.data || !validGrant(res.data) || res.data.session.id !== inc.callId ||

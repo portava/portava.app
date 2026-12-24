@@ -245,10 +245,10 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
       ...scope,
       lane,
       action: "grant",
-      pendingSeconds: Number(plainNumber(form.pendingSeconds)),
-      delaySeconds: Number(plainNumber(form.delaySeconds)),
-      entrySeconds: Number(plainNumber(form.entrySeconds)),
-      offerSeconds: Number(plainNumber(form.offerSeconds)),
+      pendingSeconds: Number(plainNumber(form.pendingSeconds, 0)),
+      delaySeconds: Number(plainNumber(form.delaySeconds, 0)),
+      entrySeconds: Number(plainNumber(form.entrySeconds, 0)),
+      offerSeconds: Number(plainNumber(form.offerSeconds, 0)),
     };
     const fingerprint = JSON.stringify(body);
     if (intent.current.fingerprint !== fingerprint)

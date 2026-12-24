@@ -38,7 +38,7 @@ test('city-country mismatch → a correction the user may accept (§23)', () => 
   assert.equal(view!.kind, 'city_country_mismatch');
   assert.equal(view!.message, 'Da Nang is in Vietnam, not Thailand.');
   assert.equal(view!.correctionText, 'Vietnam');
-  assert.equal(view!.acceptLabel, 'Use canonical');
+  assert.equal(view!.acceptLabel, 'Use the standard name');
 });
 
 test('trip date conflict → an explanation, preserving user control (no forced fix)', () => {

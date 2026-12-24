@@ -3,14 +3,14 @@ import { clockText, formatList, formatNumber } from "../../../i18n/format.js";
 import { trName } from "../../../i18n/names.js";
 import { SOURCE_LOCALE, type ServerLocale } from "../../../i18n/index.js";
 import { storedSentences, storedText } from "../../../i18n/stored.js";
-import { placeWord } from "../../../lib/placeWords.js";
+import { placeWordInside } from "../../../lib/placeWords.js";
 
 const budgetText = (locale: ServerLocale, english: string): string => storedText(locale, "budget", english, (name, value) =>
   name === "category" ? trName(locale, "budget", value, value)
     : name === "categories" ? formatList(locale, value.split(", ").map((category) => trName(locale, "budget", category, category)))
       : name === "tier" || name === "used" ? trName(locale, "budget", `tier_${value}`, value)
         : name === "scope" ? trName(locale, "budget", `scope_${value}`, value)
-          : (name === "amount" || name === "cut" || name === "base") && Number.isFinite(Number(value)) ? formatNumber(locale, Number(value)) : value);
+          : ["amount", "cut", "base", "low", "high"].includes(name) && Number.isFinite(Number(value)) ? formatNumber(locale, Number(value)) : value);
 
 /** An estimate, a trial calculation or a conversion: their notes, assumptions, suggestions and the small print. */
 export function budgetForReader<T>(locale: ServerLocale, part: T): T {
@@ -25,7 +25,7 @@ export function budgetForReader<T>(locale: ServerLocale, part: T): T {
 
 const routeValue = (locale: ServerLocale) => (name: string, value: string): string =>
   name === "style" || name === "mode" || name === "warning" ? storedText(locale, "route", value, routeValue(locale))
-    : name === "categories" ? formatList(locale, value.split(", ").map((category) => placeWord(locale, category)))
+    : name === "categories" ? formatList(locale, value.split(", ").map((category) => placeWordInside(locale, category)))
       : name === "clock" ? clockText(locale, value)
         : name === "km" && Number.isFinite(Number(value)) ? formatNumber(locale, Number(value)) : value;
 

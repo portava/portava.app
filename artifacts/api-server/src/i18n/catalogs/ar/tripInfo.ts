@@ -9,4 +9,10 @@ export const tripInfo: Translation<typeof en> = {
   entryRules: "تتغير قواعد الدخول والتأشيرات دون إشعار. تعرض Portava بيانات مختارة مع تاريخ آخر تحقق — يجب التأكد دائمًا من المصدر الحكومي الرسمي قبل السفر.",
   addLanding: "أضف حجوزات طيران بوقت هبوط لتظهر في لوحة الوصول.",
   reviewDraft: "راجع وأكّد لإنشاء هذه الرحلة.",
+  privatePlan: "خطة خاصة",
+  planNotLoaded: "تعذّر تحميل الخطة",
+  beforeTrip: "قبل الرحلة",
+  afterTrip: "بعد الرحلة",
+  tripDay: "اليوم {number}",
+  theDestination: "الوجهة",
 };

@@ -10,8 +10,11 @@ import { appLocale, isRTL, setActiveLocale } from './core.ts';
 import { setPhoneClock, setPhoneFirstWeekday } from './format.ts';
 import { readStoredLanguage, storeLanguage } from './languageStore.ts';
 import { loadCatalog } from './loadCatalog.ts';
-import { nativeRTL, phoneFirstWeekday, phoneTags, phoneUses24Hour, restartApp, setNativeDirection } from './phone.ts';
-import { planRun, type LanguagePlan } from './startPlan.ts';
+import { beginAfter, somethingWouldBeCutOff } from './ownRestart.ts';
+import { nativeRTL, phoneDecimalSign, phoneFirstWeekday, phoneTags, phoneUses24Hour, restartApp, setNativeDirection } from './phone.ts';
+import { restartInto } from './restartInto.ts';
+import { planRun, type LanguagePlan, type StoredLanguage } from './startPlan.ts';
+import { setPhoneDecimalSign } from './typedNumbers.ts';
 import { installReadableStyles } from './typography.ts';
 
 function carryOut({ remember, setDirection, restart }: LanguagePlan): void {
@@ -36,29 +39,50 @@ function setPageDirection(): void {
   });
 }
 
+const stored = readStoredLanguage();
+beginAfter(stored?.note);
 const plan = planRun({
-  stored: readStoredLanguage(), phoneTags: phoneTags(), nativeRTL: nativeRTL(), running: null,
+  stored, phoneTags: phoneTags(), nativeRTL: nativeRTL(), running: null,
   inBackground: AppState.currentState === 'background',
 });
 setActiveLocale(plan.locale, loadCatalog(plan.locale), plan.phoneTag);
 installReadableStyles(StyleSheet);
 setPhoneClock(phoneUses24Hour());
 setPhoneFirstWeekday(phoneFirstWeekday());
+setPhoneDecimalSign(phoneDecimalSign());
 installApiLanguage();
 
+carryOut(plan);
 if (Platform.OS === 'web') {
   if (typeof document !== 'undefined') setPageDirection();
 } else {
-  carryOut(plan);
+  // Android calls every run a background one until its screen is there.
+  let seen = AppState.currentState === 'active';
+  let settled = false;
   /**
    * Again whenever the app comes to the front. A run that began in the background gets its restart here, when it no
-   * longer cuts anything off; Android also calls every run a background one until its screen is there. And Android
-   * keeps the app running while its language is changed in the phone's settings.
+   * longer cuts anything off. And Android keeps the app running while its language is changed in the phone's settings.
+   *
+   * Nobody is asked, so nobody may lose anything: when something could not go along (ownRestart.ts), this run stays as
+   * it is and the next start is right. Text on the screen is not in danger here, because Android itself draws the
+   * screens anew when its language changes. Later it would be, so there is one try for each run.
    */
   AppState.addEventListener('change', (state) => {
-    if (state !== 'active') return;
-    carryOut(planRun({
+    if (state !== 'active' || settled) return;
+    const next = planRun({
       stored: readStoredLanguage(), phoneTags: phoneTags(), nativeRTL: nativeRTL(), running: appLocale(), inBackground: false,
-    }));
+    });
+    const { remember, restart, setDirection } = next;
+    if (restart && remember) {
+      settled = true;
+      void restartUnasked({ remember, setDirection }, seen).then((outcome) => { settled = outcome !== 'notNow'; });
+    } else carryOut(next);
+    seen = true;
   });
+}
+
+async function restartUnasked(next: { remember: StoredLanguage; setDirection: LanguagePlan['setDirection'] }, seen: boolean) {
+  const outcome = await somethingWouldBeCutOff() ? 'cutsOff' : await restartInto(next, { seen, now: () => AppState.currentState === 'active' });
+  if (next.setDirection) setNativeDirection(next.setDirection); // for the next start
+  return outcome;
 }

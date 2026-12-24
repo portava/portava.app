@@ -14,7 +14,7 @@ import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyAddon } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { formatUsd, tr } from '../../../src/i18n/index.ts'; import { trx } from '../../../src/i18n/rich.ts'; import { AmountInput } from '../../../src/components/ui/AmountInput'; import { addonStored, addonText } from '../../../src/lib/addonTexts';
+import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { formatUsd, numberNeeded, tr } from '../../../src/i18n/index.ts'; import { trx } from '../../../src/i18n/rich.ts'; import { AmountInput } from '../../../src/components/ui/AmountInput'; import { addonStored, addonText } from '../../../src/lib/addonTexts';
 
 const PRESET_ADDONS: Array<{ title: string; description: string; defaultPrice: number }> = [
   { title: 'Extra Hour', description: 'Extend the booking by one additional hour', defaultPrice: 25 }, // i18n-ignore: stored in English, addonText() shows it
@@ -29,12 +29,12 @@ const PRESET_ADDONS: Array<{ title: string; description: string; defaultPrice: n
 interface AddonForm {
   title: string;
   description: string;
-  priceUsd: number;
+  /** null: what stands in the field is no amount. */ priceUsd: number | null;
   isActive: boolean;
   isCustom: boolean;
 }
 
-function emptyForm(): AddonForm {
+type PricedForm = AddonForm & { priceUsd: number }; function emptyForm(): AddonForm {
   return { title: '', description: '', priceUsd: 0, isActive: true, isCustom: false };
 }
 
@@ -48,12 +48,12 @@ function EditSheet({
   /** What is happening to the last save, or null. */
   busy: string | null;
   onClose: () => void;
-  onSave: (f: AddonForm) => void;
+  onSave: (f: PricedForm) => void;
 }) {
   const [form, setForm] = useState<AddonForm>(initial);
   const insets = useSafeAreaInsets();
   function update(patch: Partial<AddonForm>) { setForm((f) => ({ ...f, ...patch })); }
-  function canSave() { return form.title.trim().length > 0 && form.priceUsd > 0; }
+  function canSave() { return form.title.trim().length > 0 && (form.priceUsd ?? 0) > 0; }
 
   return (
     <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} visible>
@@ -124,7 +124,7 @@ function EditSheet({
             placeholderTextColor={color.haze}
             keyboardType="numeric"
           />
-
+          {form.priceUsd === null ? <Text accessibilityLiveRegion="polite" style={sh.problem}>{numberNeeded(tr('buddyHost.priceUsd'), 2)}</Text> : null}
           {/* Active */}
           <View style={sh.toggleRow}>
             <View style={{ flex: 1 }}>
@@ -142,7 +142,7 @@ function EditSheet({
         <View style={[sh.footer, { paddingBottom: insets.bottom + space.md }]}>
           <TravelButton
             label={busy ?? tr('buddyHost.saveAddOn')}
-            onPress={busy ? undefined : () => onSave(form)}
+            onPress={busy ? undefined : () => { const { priceUsd } = form; if (priceUsd === null) Alert.alert(tr('common.notSaved'), numberNeeded(tr('buddyHost.priceUsd'), 2)); else onSave({ ...form, priceUsd }); }}
             variant={canSave() && !busy ? 'primary' : 'ghost'}
             full
             icon={<Save size={14} color={canSave() ? color.onInk : color.mute} />}
@@ -201,14 +201,14 @@ export default function BuddyAddons() {
   useEffect(() => { load(); }, [load]);
 
   /** One save at a time. `mine`: what comes back closes only the form it was sent from. */
-  async function handleSave(form: AddonForm) {
+  async function handleSave(form: PricedForm) {
     if (!editing || saveLockRef.current) return;
     saveLockRef.current = true;
     setBusy(tr('common.saving'));
     try { await save(form, editing); } finally { saveLockRef.current = false; setBusy(null); }
   }
 
-  async function save(form: AddonForm, mine: NonNullable<typeof editing>) {
+  async function save(form: PricedForm, mine: NonNullable<typeof editing>) {
     const done = () => setEditing((shown) => (shown === mine ? null : shown));
     const payload = { title: form.title, description: form.description || null, priceUsd: form.priceUsd, isActive: form.isActive };
     if (mine.addon) {
@@ -326,7 +326,7 @@ const ac = StyleSheet.create({
   statusText: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', letterSpacing: 0.5 },
 });
 
-const sh = StyleSheet.create({
+const sh = StyleSheet.create({ problem: { ...t.small, color: color.signal, marginBottom: space.md },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: space.lg, paddingBottom: space.lg,

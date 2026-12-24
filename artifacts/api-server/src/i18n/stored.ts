@@ -59,21 +59,44 @@ export function storedText(
   return english;
 }
 
+/** Where a sentence can end: behind its stop and a quotation mark, before a space or the end. */
+const SENTENCE_ENDS = /[.!?:…]["”’»)]*(?= |$)/g;
+
 /**
- * The same for a paragraph that was put together from several messages with a space between them. It is read message by
- * message from the front; from the first words that are not one of them, the rest comes back as it is.
+ * The same for a paragraph that was put together from several messages with a space between them. A name in it can have
+ * a full stop of its own ("Starting from Hotel A. Da Nang."), so the paragraph is cut where all of its parts are
+ * messages; the shortest are tried first. Where no such cut exists, a part that is none of them comes back as it is.
  */
 export function storedSentences(
   locale: ServerLocale, namespace: string, english: string, value: (name: string, english: string) => string = (_name, text) => text,
 ): string {
   if (locale === SOURCE_LOCALE) return english;
-  const translated: string[] = [];
-  let rest = english;
-  while (rest) {
-    const start = shapesOf(namespace).map(({ pattern }) => new RegExp(`${pattern.source.slice(0, -1)}(?= |$)`, "s").exec(rest)?.[0]).find((found) => found);
-    if (!start) return [...translated, rest].join(" ");
-    translated.push(storedText(locale, namespace, start, value));
-    rest = rest.slice(start.length).trimStart();
+  const ends = [...new Set([...[...english.matchAll(SENTENCE_ENDS)].map((end) => end.index! + end[0].length), english.length])];
+  const message = (from: number, to: number): string | null => {
+    const text = english.slice(from, to);
+    return shapesOf(namespace).some(({ pattern }) => pattern.test(text)) ? storedText(locale, namespace, text, value) : null;
+  };
+  // Every start is looked at once: whether the rest behind it can be cut does not depend on how we came there.
+  const hopeless = new Set<number>();
+  const cut = (from: number): string[] | null => {
+    if (from >= english.length) return [];
+    if (hopeless.has(from)) return null;
+    for (const to of ends) {
+      const own = to > from ? message(from, to) : null;
+      const rest = own === null ? null : cut(to + 1);
+      if (rest) return [own!, ...rest];
+    }
+    hopeless.add(from);
+    return null;
+  };
+  const whole = cut(0);
+  if (whole) return whole.join(" ");
+  const parts: string[] = [];
+  for (let from = 0; from < english.length;) {
+    const later = ends.filter((to) => to > from);
+    const to = later.find((end) => message(from, end) !== null) ?? later[0]!;
+    parts.push(message(from, to) ?? english.slice(from, to));
+    from = to + 1;
   }
-  return translated.join(" ");
+  return parts.join(" ");
 }

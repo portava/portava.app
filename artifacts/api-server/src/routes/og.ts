@@ -48,7 +48,7 @@ import {
   resolveOgImageBytes,
   renderOgImagePng,
 } from "../lib/ogImage.js";
-import { isBlockedBetween } from "../lib/blockGuard.js"; import { shareableCover, type CoverHolder } from "../lib/sharedCover.js";
+import { pictureUrl } from "../lib/previewPicture.js"; import { sharePlace } from "../lib/sharePlace.js"; import { isBlockedBetween } from "../lib/blockGuard.js"; import { shareableCover, type CoverHolder } from "../lib/sharedCover.js";
 
 const router = Router();
 
@@ -313,7 +313,7 @@ async function resolveEntity(
     if (!isPublic || hostBlocked) return PRIVATE_ENTITY(path);
 
     // Public event: safe fields only — no exact venue/address/coordinates.
-    const loc = [(ev as any).city, (ev as any).country].filter(Boolean).join(", ");
+    const loc = sharePlace(locale, (ev as any).country, (ev as any).city);
     const rawDesc = ((ev as any).description as string | null) ?? "";
     return {
       path,
@@ -351,7 +351,7 @@ async function resolveEntity(
     const showCity = (trip as any).show_destination_city !== false;
     const city = showCity ? ((trip as any).destination_city as string | null) : null;
     const country = (trip as any).destination_country as string | null;
-    const loc = [city, country].filter(Boolean).join(", ");
+    const loc = sharePlace(locale, country, city);
     return {
       path,
       publicCard: {
@@ -374,17 +374,17 @@ router.get("/og/:type/:id", asyncHandler(async (req, res) => {
   const { type, id } = req.params;
 
   if (!["profile", "event", "trip"].includes(type)) {
-    res.status(404).type("text").send("Not found");
+    res.vary("Accept-Language").status(404).type("text").send(tr(visitorLocale(req), "sharePages.notFoundPlain"));
     return;
   }
 
   const sc = getServiceClient();
-  if (!sc) { res.status(503).type("text").send("Service unavailable"); return; }
+  if (!sc) { res.vary("Accept-Language").status(503).type("text").send(tr(visitorLocale(req), "sharePages.unavailable")); return; }
 
   // Sanitise the id param (username handle or UUID).
   const idSafe = id.replace(/[^a-zA-Z0-9_\-]/g, "").slice(0, 100);
   if (!idSafe) {
-    res.status(404).type("text").send("Not found");
+    res.vary("Accept-Language").status(404).type("text").send(tr(visitorLocale(req), "sharePages.notFoundPlain"));
     return;
   }
 
@@ -432,9 +432,9 @@ router.get("/og/:type/:id", asyncHandler(async (req, res) => {
    * square avatar and must not claim to be one, or Slack and Telegram render
    * the passport card as a cropped thumbnail.
    */
-  const imageUrl = type === "profile"
+  const imageUrl = pictureUrl(type === "profile"
     ? `${origin}/api/users/${encodeURIComponent(resolved.publicCard.handle ?? idSafe)}/og-image.png`
-    : `${origin}/api/og/${type}/${encodeURIComponent(idSafe)}/image.png`;
+    : `${origin}/api/og/${type}/${encodeURIComponent(idSafe)}/image.png`, locale);
 
   res.send(buildOgHtml({
     title: resolved.publicCard.title, locale,
@@ -463,7 +463,7 @@ router.get("/og/:type/:id/image.png", asyncHandler(async (req, res) => {
   const { type, id } = req.params;
 
   const sendPng = async (bytes: Buffer | null) => {
-    const png = await renderOgImagePng(bytes);
+    const png = await renderOgImagePng(bytes, req.query.lang);
     res.status(200).set({
       "Content-Type": "image/png",
       // Personalised renders expire fast so a visibility flip to private stops

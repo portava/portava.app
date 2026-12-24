@@ -17,6 +17,7 @@ export const yearbook: Translation<typeof en> = {
   firstStampIn: "{country} — أول ختم \"{stamp}\"",
   tripStatus: "حالة الرحلة: {status}",
   travelledWith: "السفر مع {people}",
+  andOthers: { zero: "{people}", one: "{people} وشخص آخر", two: "{people} وشخصان آخران", few: "{people} و{count} أشخاص آخرين", many: "{people} و{count} شخصًا آخر", other: "{people} و{count} شخص آخر" },
   fellowTraveller: "رفيق سفر",
   firstStamp: "أول ختم",
   reachedStamps: { zero: "لا أختام", one: "ختم واحد", two: "ختمان", few: "الوصول إلى {count} أختام", many: "الوصول إلى {count} ختمًا", other: "الوصول إلى {count} ختم" },

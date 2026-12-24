@@ -14,7 +14,7 @@ import type { ShowcaseStamp } from '../../services/stampShowcase.ts';
 import type { PassportStamp } from '../../types/models.ts';
 import { color, space, radius, dot} from '../../theme/tokens.ts';
 import { RARITY_COLORS, normalizeRarity, hasGlowRing } from '../../lib/stampRarity.ts';
-import { UniversalStampArtwork } from './UniversalStampArtwork.tsx'; import { tr } from '../../i18n/index.ts';
+import { UniversalStampArtwork } from './UniversalStampArtwork.tsx'; import { codeText, tr } from '../../i18n/index.ts';
 
 const CARD_SIZE = 72;
 
@@ -71,7 +71,7 @@ function ShowcaseCard({ item, onPress }: { item: ShowcaseStamp; onPress: () => v
         />
         <View
           style={[styles.rarityDot, { backgroundColor: rarityColor }]}
-          accessibilityLabel={tr('stamps.rarity', { rarity })}
+          accessibilityLabel={tr('stamps.rarity', { rarity: codeText(rarity) })}
         />
       </View>
     </Pressable>

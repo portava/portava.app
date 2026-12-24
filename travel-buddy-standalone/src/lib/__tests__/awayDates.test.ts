@@ -11,7 +11,7 @@
  */
 process.env.TZ = 'America/Los_Angeles'; // must precede any Date use
 
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { formatAwayRange, upcomingAwayRanges } from '../awayDates.ts';
 
@@ -82,5 +82,10 @@ describe('upcomingAwayRanges', () => {
     const out = upcomingAwayRanges(input, today);
     assert.deepEqual(out, []);
     assert.equal(input.length, 1);
+  });
+
+  it('goes by the day on the phone when nobody names one: in the evening of the 24th it is the 25th in UTC', () => {
+    mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-25T01:00:00Z') });
+    try { assert.equal(upcomingAwayRanges([range('2026-12-20', '2026-12-24')]).length, 1); } finally { mock.timers.reset(); }
   });
 });

@@ -135,7 +135,7 @@ export function useWatchStamp(item: MediaFeedItem): UseWatchStampReturn {
         launchY,
         contentX: W / 2,
         contentY: H / 2,
-        theme: 'Default',
+        theme: 'Default', // i18n-ignore: the name of a theme
         onImpact: () => {
           setVisualIsStamped(nextStamped);
           setVisualCount((prev) => stepCount(prev, nextStamped));

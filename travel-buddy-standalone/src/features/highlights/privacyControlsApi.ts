@@ -25,7 +25,7 @@
 import { isSupabaseConfigured } from '../../lib/supabase.ts';
 import { freshToken as freshApiToken } from '../../services/apiToken.ts';
 import { newMemoryOperationId } from '../../services/memories.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken, type DiscoveryScope } from '../../services/discoveryViewerScope.ts'; import { tr } from '../../i18n/index.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope, viewerKeyForToken, type DiscoveryScope } from '../../services/discoveryViewerScope.ts'; import { tr } from '../../i18n/index.ts'; import { networkText } from '../../lib/tripEventWords.ts';
 
 /** §11. The six controls, as the server declares them. */
 export type ResurfacingControl =
@@ -204,7 +204,7 @@ async function request<T>(
     return { ok: true, data: parsed as T };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
+    return { ok: false, data: null, errorKind: 'db_error', message: networkText(e) };
   }
 }
 

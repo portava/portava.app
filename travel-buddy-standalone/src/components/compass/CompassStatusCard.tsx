@@ -12,14 +12,14 @@ import { Sparkles, Star, Shield, Zap, Globe, Award } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import { fetchCompassActiveReward } from '../../services/compass.ts';
 import { useCompassContext } from '../../context/CompassContext.tsx';
-import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts'; import { tr } from '../../i18n/index.ts';
+import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts'; import { codeText, tr } from '../../i18n/index.ts';
 
 const BADGE_LABELS: Record<string, string> = {
-  city_ambassador_candidate: 'Ambassador',
-  social_connector:          'Connector',
+  city_ambassador_candidate: tr('compass.ambassador'),
+  social_connector:          tr('compass.connector'),
   trusted_guide:             tr('compass.trustedGuide'),
   safety_champion:           tr('compass.safetyChampion'),
-  consistent_explorer:       'Explorer',
+  consistent_explorer:       tr('compass.explorer'),
 };
 
 const BADGE_ICONS: Record<string, React.ComponentType<{ size: number; color: string }>> = {
@@ -38,7 +38,7 @@ const TIER_COLOR: Record<string, string> = {
 };
 
 function BadgeChip({ badge }: { badge: string }) {
-  const label = BADGE_LABELS[badge] ?? badge;
+  const label = BADGE_LABELS[badge] ?? codeText(badge);
   const Icon  = BADGE_ICONS[badge] ?? Star;
   return (
     <View style={bs.chip}>

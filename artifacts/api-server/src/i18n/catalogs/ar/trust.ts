@@ -46,7 +46,7 @@ export const trust: Translation<typeof en> = {
   goodStanding: "سمعة جيدة",
   tripExperience: "خبرة الرحلات",
   tripsCount: { zero: "لا رحلات", one: "رحلة واحدة", two: "رحلتان", few: "{count} رحلات", many: "{count} رحلة", other: "{count} رحلة" },
-  acceptedReports: { zero: "لا بلاغات مقبولة", one: "بلاغ مقبول واحد", two: "بلاغان مقبولان", few: "{count} بلاغات مقبولة", many: "{count} بلاغًا مقبولًا", other: "{count} بلاغ مقبول" },
+  acceptedReports: { zero: "لا مساهمات مقبولة", one: "مساهمة مقبولة واحدة", two: "مساهمتان مقبولتان", few: "{count} مساهمات مقبولة", many: "{count} مساهمةً مقبولة", other: "{count} مساهمة مقبولة" },
   hostReputation: "سمعة المضيف",
   knowsCity: "يعرف {city} جيدًا",
   legendaryContributor: "مساهم أسطوري",

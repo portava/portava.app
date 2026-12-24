@@ -9,9 +9,12 @@ import LanguageScreen from '../language';
 import { loadCatalog } from '../../../src/i18n/loadCatalog.ts';
 import { setActiveLocale } from '../../../src/i18n/core.ts';
 import { phone, resetPhone } from '../../../src/i18n/testing/fakePhone.ts';
+import { SecureStoreAdapter } from '../../../src/lib/secureStore.ts';
+import { duringLogin, sessionStorageFor } from '../../../src/lib/signInPersistence.ts';
 
 jest.mock('expo-localization', () => require('../../../src/i18n/testing/fakePhone.ts').localization());
 jest.mock('expo-file-system', () => require('../../../src/i18n/testing/fakePhone.ts').fileSystem());
+jest.mock('expo-secure-store', () => require('../../../src/i18n/testing/fakePhone.ts').secureStore());
 jest.mock('expo', () => require('../../../src/i18n/testing/fakePhone.ts').expo());
 jest.mock('react-native/Libraries/ReactNative/I18nManager', () => require('../../../src/i18n/testing/fakePhone.ts').i18nManager());
 jest.mock('react-native-safe-area-context', () => ({
@@ -58,8 +61,8 @@ it('asks before it restarts, in both languages, and Cancel changes nothing', asy
   await pick('ar');
   const [title, message, buttons] = questions()[0];
   expect(title).toBe('Change to العربية?');
-  expect(message).toContain('Portava restarts. Text that you have not sent or saved is lost.');
-  expect(message).toContain('سيُفقد أي نص لم يُرسَل');
+  expect(message).toContain('Portava restarts. Anything you have not sent or saved is lost, such as text you are writing or a voice message that is waiting to be sent.');
+  expect(message).toContain('أو رسالة صوتية في انتظار الإرسال');
   expect(buttons!.map((button) => button.text)).toEqual(['Cancel / إلغاء', 'Restart / إعادة التشغيل']);
   await answer(0);
   expect([phone.file, phone.forceRTL, phone.reloads, picked()]).toEqual([null, false, 0, ['phone']]);
@@ -69,11 +72,31 @@ it('stores the choice, tells the phone the direction and restarts', async () => 
   await render(<LanguageScreen />);
   await pick('ar');
   await answer(1);
-  expect(JSON.parse(phone.file!)).toEqual({ choice: 'ar', restartedInto: 'ar' });
+  expect(JSON.parse(phone.file!)).toMatchObject({ choice: 'ar', restartedInto: 'ar' });
   expect([phone.allowRTL, phone.forceRTL, phone.reloads]).toEqual([true, true, 1]);
   expect(locked()).toBe(true); // nothing else can be chosen on the way out
   await pick('vi');
   expect(questions()).toHaveLength(1);
+});
+
+it('says plainly, in both languages, when the restart would end the login, and restarts only for somebody who agrees', async () => {
+  const storage = sessionStorageFor(SecureStoreAdapter);
+  await duringLogin(false, () => storage.setItem('sb-auth-token', 'the login'));
+  phone.secure = 'locked';
+  await render(<LanguageScreen />);
+  await pick('vi');
+  await answer(1);
+  const [title, message, buttons] = questions()[1];
+  expect([title, buttons!.map((button) => button.text)]).toEqual(['You will have to sign in again', ['Cancel / Hủy', 'Restart / Khởi động lại']]);
+  expect(message).toContain('You will have to sign in again afterwards.');
+  expect(message).toContain('Sau đó bạn sẽ phải đăng nhập lại.');
+  await answer(0);
+  expect([phone.file, phone.reloads, picked(), locked()]).toEqual([null, 0, ['phone'], false]);
+  await pick('vi');
+  await answer(1);
+  await answer(1);
+  expect([JSON.parse(phone.file!).choice, phone.reloads]).toEqual(['vi', 1]);
+  await storage.removeItem('sb-auth-token');
 });
 
 it.each(['full', 'forgetful'] as const)('says so when the choice cannot be saved (%s phone), and changes nothing', async (disk) => {

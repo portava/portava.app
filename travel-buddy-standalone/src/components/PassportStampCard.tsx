@@ -22,30 +22,30 @@ type LucideIcon = ComponentType<{ size?: number; color?: string; strokeWidth?: n
 type StampView = { city: string; category: string; status: string; Icon: LucideIcon; locked: boolean };
 
 const KIND_CATEGORY: Record<string, { category: string; Icon: LucideIcon }> = {
-  city: { category: 'ARRIVAL', Icon: Plane },
-  plan: { category: 'JOINED', Icon: Users },
-  gem: { category: 'FOUND', Icon: Gem },
-  safe: { category: 'CHECKED', Icon: ShieldCheck },
-  host: { category: 'HOSTED', Icon: MapPin },
-  perk: { category: 'PERK', Icon: Gem },
+  city: { category: tr('stamps.arrivalInk'), Icon: Plane },
+  plan: { category: tr('stamps.joinedInk'), Icon: Users },
+  gem: { category: tr('stamps.foundInk'), Icon: Gem },
+  safe: { category: tr('stamps.checkedInk'), Icon: ShieldCheck },
+  host: { category: tr('stamps.hostedInk'), Icon: MapPin },
+  perk: { category: tr('stamps.perk'), Icon: Gem },
 };
 
 /** Derive a clean CITY · CATEGORY view from a stamp, honest about dates. */
 function toView(s: PassportStamp): StampView {
-  const km = KIND_CATEGORY[s.kind] ?? { category: 'STAMP', Icon: MapPin };
+  const km = KIND_CATEGORY[s.kind] ?? { category: tr('stamps.stampInk'), Icon: MapPin };
   // city stamps: label is the city; non-city: label is the achievement
   const city = s.label.toUpperCase();
   // category: prefer an explicit sublabel hint, else kind-based
   let category = km.category;
   let Icon = km.Icon;
   const sub = (s.sublabel ?? '').toLowerCase();
-  if (sub.includes('night')) { category = 'NIGHTLIFE'; Icon = Moon; }
-  else if (sub.includes('food') || sub.includes('lechon')) { category = 'FOOD'; Icon = Utensils; }
+  if (sub.includes('night')) { category = tr('stamps.nightlifeInk'); Icon = Moon; }
+  else if (sub.includes('food') || sub.includes('lechon')) { category = tr('stamps.foodInk'); Icon = Utensils; }
   // status / date — never fabricated
   let status: string;
-  if (s.locked) status = 'LOCKED';
+  if (s.locked) status = tr('stamps.lockedInk');
   else if (s.earnedAt) status = formatDate(s.earnedAt, { month: 'short', year: 'numeric' }).toUpperCase();
-  else status = 'EARNED';
+  else status = tr('stamps.earnedInk');
   return { city, category, status, Icon, locked: !!s.locked };
 }
 

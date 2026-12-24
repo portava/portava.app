@@ -13,7 +13,7 @@ import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyCategory } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, noReply } from '../../../src/services/rentABuddyBookingErrors';
-import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck'; import { codeText, parseTypedNumber, tr } from '../../../src/i18n/index.ts';
+import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck'; import { codeText, parseTypedNumber, tr } from '../../../src/i18n/index.ts'; import { fromHHmm } from '../../../src/lib/dateTime/formatters';
 
 const CATEGORIES: { value: BuddyCategory; label: string }[] = [
   { value: 'arrival', label: tr('buddyHost.arrivalSupport') },
@@ -73,7 +73,7 @@ export default function BuddyOffer() {
   function validate(): boolean {
     const errs: Record<string, string> = {};
     if (!category) errs.category = tr('buddyHost.selectACategory');
-    if (!((parseTypedNumber(price) ?? 0) > 0)) {
+    if (!((parseTypedNumber(price, 2) ?? 0) > 0)) {
       errs.price = tr('buddyHost.enterAValidPrice');
     }
     if (!date.trim()) errs.date = tr('buddyHost.enterAProposedDate');
@@ -82,7 +82,7 @@ export default function BuddyOffer() {
   }
 
   function canSend() {
-    return category != null && (parseTypedNumber(price) ?? 0) > 0 && date.trim().length > 0;
+    return category != null && (parseTypedNumber(price, 2) ?? 0) > 0 && date.trim().length > 0;
   }
 
   async function handleSend() {
@@ -99,7 +99,7 @@ export default function BuddyOffer() {
     setSending(true); check.clear();
     try {
       const offer = {
-        priceUsd: parseTypedNumber(price)!,
+        priceUsd: parseTypedNumber(price, 2)!,
         proposedDate: date.trim(),
         proposedTime: time.trim() || undefined,
         meetupLocation: location.trim() || undefined,
@@ -198,7 +198,7 @@ export default function BuddyOffer() {
             <FieldLabel label={tr('buddyHost.startTime')} optional />
             <TimePickerField
               mode="time"
-              value={time ? new Date(`1970-01-01T${time.length === 5 ? time : time.slice(0, 5)}:00`) : null}
+              value={fromHHmm(time.slice(0, 5))}
               onChange={(d) => setTime(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)}
               onClear={() => setTime('')}
               placeholder={tr('buddyHost.selectTime')}

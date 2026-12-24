@@ -26,14 +26,14 @@
 import { captureMessagingLogin } from './messagingOwnerRequest.ts';
 import { currentAccountKey } from './observedOwnerSnapshot.ts';
 import { replyToStory } from './stories.ts';
-import { openDirectThread } from './messaging.ts'; import { sendSharedCard, type SharedCardSend } from '../features/telegraph/sharing/sendSharedCard.ts'; import { chatNotOpened } from '../features/telegraph/sharing/chatNotOpened.ts'; import { tr } from '../i18n/index.ts';
+import { openDirectThread } from './messaging.ts'; import { sendSharedCard, type SharedCardSend } from '../features/telegraph/sharing/sendSharedCard.ts'; import { chatNotOpened } from '../features/telegraph/sharing/chatNotOpened.ts'; import { tr, withoutMarks } from '../i18n/index.ts';
 
 /** `waiting`: stored on this device, not sent yet. The caller says so (tellNotSent); a second try would make a second reply. */
 export type StoryReplyResult = { ok: true; threadId: string; waiting?: Extract<SharedCardSend, { state: 'waiting' }> } | { ok: false; message: string; /** Another account is in use now. It is told nothing. */ ended?: true };
 
 const REPLY_MAX = 1000;
 /** The story route wants a message. It gets this one for every reply; the words go to the chat alone. */
-const GATE_MESSAGE = tr('stories.privateReply');
+const GATE_MESSAGE = 'Private reply'; // i18n-ignore: nobody reads it, the server keeps a word of its own
 
 export async function sendStoryReply(input: { storyId: string; ownerId: string; text: string }): Promise<StoryReplyResult> {
   const text = input.text.trim();
@@ -56,7 +56,7 @@ export async function sendStoryReply(input: { storyId: string; ownerId: string; 
     return { ok: false, message: chatNotOpened(thread) };
   }
   const threadId = thread.data.threadId;
-  const body = tr('stories.repliedToYourStory', { text });
+  const body = withoutMarks(tr('stories.repliedToYourStory', { text }));
 
   const sent = await sendSharedCard(threadId, body, {});
   switch (sent.state) {

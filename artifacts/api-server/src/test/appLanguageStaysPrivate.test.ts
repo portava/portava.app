@@ -22,6 +22,24 @@ const person = (id: string, handle: string, more = {}) => ({
   created_at: "2026-01-02T10:00:00.000Z", ...more,
 });
 
+/** Like the database: of a profile only the columns that a route asks for come back. */
+function onlyWhatIsAskedFor(client: any): void {
+  const from = client.from;
+  client.from = (table: string) => {
+    const query = from(table);
+    if (table !== "profiles") return query;
+    let columns: string[] = [];
+    const cut = (row: any) => (row && !columns.includes("*") ? Object.fromEntries(Object.entries(row).filter(([name]) => columns.includes(name))) : row);
+    const answer = (full: any) => ({ ...full, data: Array.isArray(full.data) ? full.data.map(cut) : cut(full.data) });
+    const { single, maybeSingle, then } = query;
+    query.select = (list: string) => { columns = list.split(",").map((name) => name.trim()); return query; };
+    query.single = () => single().then(answer);
+    query.maybeSingle = () => maybeSingle().then(answer);
+    query.then = (yes: any, no: any) => then((full: any) => yes(answer(full)), no);
+    return query;
+  };
+}
+
 let server: http.Server, base = "";
 before(async () => {
   const store = crewStore({
@@ -29,6 +47,7 @@ before(async () => {
     user_friendships: [{ user_a: ME, user_b: ANA }],
     message_requests: [{ id: "r-1", sender_id: ANA, recipient_id: ME, status: "pending", preview_text: "Hi", created_at: "2026-12-23T10:00:00.000Z" }],
   }, { me: ME, ana: ANA });
+  onlyWhatIsAskedFor(store.client);
   _setTestClient(store.client, true); _setTestServiceClient(store.client);
   const app = express();
   app.use((req: any, _res, next) => { req.log = { error() {}, warn() {}, info() {}, debug() {} }; next(); });
@@ -49,9 +68,15 @@ it("a message request does not tell the language of the sender's app", async () 
   assert.doesNotMatch(text, /"ar"/);
 });
 
-for (const path of [`/users/${ANA}`, "/users/ana/passport"]) it(`GET ${path}: only its owner reads it, not even a friend`, async () => {
-  assert.equal((await read(path, "ana")).body.defaultLanguage, "ar");
-  const friend = await read(path, "me");
+it("a profile tells it to its owner only, not even to a friend", async () => {
+  assert.equal((await read(`/users/${ANA}`, "ana")).body.defaultLanguage, "ar");
+  const friend = await read(`/users/${ANA}`, "me");
   assert.equal(friend.body.defaultLanguage, null); // null, not left out: the full view, which a friend gets
   assert.doesNotMatch(friend.text, /"ar"/);
+});
+
+it("a passport does not tell it", async () => {
+  const { text } = await read("/users/ana/passport", "me");
+  assert.match(text, /"username":"ana"/);
+  assert.doesNotMatch(text, /"ar"/);
 });

@@ -14,6 +14,7 @@ export const compassWhy = {
   gaining_interest: "Gaining interest in your area",
   helpful_to_travelers: "Helpful to travelers with similar plans",
   recently_updated: "Recently updated",
+  withDetail: "{factor} ({detail})",
   // By the section it was shown in
   for_you: "Matched to your travel style and interests.",
   available_now: "This {type} is available to connect with right now.",

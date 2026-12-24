@@ -155,10 +155,10 @@ export function CompassLockLoader({
 
           {/* Cardinal letters */}
           <G fill={color.faint} fontFamily={font.stamp} fontSize={7} fontWeight="700" textAnchor="middle">
-            <SvgText x={50} y={20}>N</SvgText>
-            <SvgText x={50} y={86}>S</SvgText>
-            <SvgText x={16} y={53}>W</SvgText>
-            <SvgText x={84} y={53}>E</SvgText>
+            <SvgText x={50} y={20}>{tr('compass.northLetter')}</SvgText>
+            <SvgText x={50} y={86}>{tr('compass.southLetter')}</SvgText>
+            <SvgText x={16} y={53}>{tr('compass.westLetter')}</SvgText>
+            <SvgText x={84} y={53}>{tr('compass.eastLetter')}</SvgText>
           </G>
 
           {/* Cardinal ticks */}

@@ -8,7 +8,7 @@
  * the digits a tag asks for ("-nu-latn"), and the 12/24-hour choice beside `timeStyle`. So the words and plurals are
  * in the catalogs `time` and `units`, and what Intl writes goes through asShown().
  */
-import { appLocale, messageTemplate, phoneLocaleTag, tr, type MessageKey } from './core.ts';
+import { appLocale, intlLocale, messageTemplate, phoneLocaleTag, tr, type MessageKey } from './core.ts';
 import { LOCALES } from './locales.ts';
 import { decimalSign, latinDigits } from './typedNumbers.ts';
 
@@ -20,17 +20,7 @@ let weekStart: number | null = null;
 /** The first day of the week in the phone's calendar setting, 0 (Sunday) to 6; null when it does not say. For boot.ts and tests. */
 export function setPhoneFirstWeekday(weekday: number | null): void { weekStart = weekday; }
 
-// Their own calendar counts other years (2026 is 1448 or 2569), and an iPhone may not follow "-ca-gregory".
-const OTHER_CALENDAR = /-(SA|TH|IR|AF)$/i;
-
-/** The locale for Intl. The phone's region counts (en-GB writes 24/12/2026) when it is set to the app's language. */
-export function intlLocale(): string {
-  const locale = appLocale();
-  const phone = phoneLocaleTag()?.replace(/_/g, '-').split('-u-')[0];
-  const base = phone && phone.toLowerCase().split('-')[0] === locale && !OTHER_CALENDAR.test(phone) ? phone : LOCALES[locale].defaultTag;
-  // Trips, tickets and prices use the Gregorian calendar and 0-9 digits in every Arabic-speaking country we show.
-  return locale === 'ar' ? `${base}-u-ca-gregory-nu-latn` : base;
-}
+export { intlLocale };
 
 /** What Intl wrote, with 0-9 digits: iPhones write "٢٤٫٥" for Egypt and Saudi Arabia, whatever the tag asks for. */
 const asShown = (text: string): string =>
@@ -47,10 +37,47 @@ export function clockOptions(options: DateParts): DateParts {
 
 const asDate = (value: Date | string | number): Date => (value instanceof Date ? value : new Date(value));
 
-/** '' for a date that cannot be read: "Invalid Date" is a text for nobody, in any language. */
-function written(value: Date | string | number, how: 'toLocaleDateString' | 'toLocaleTimeString' | 'toLocaleString', options: DateParts): string {
+const orders = new Map<string, string>();
+/** The English region that puts day, month and year in the order of this phone. */
+function orderOf(phone: string): string {
+  let tag = orders.get(phone);
+  if (tag === undefined) {
+    let first: string | undefined;
+    try { first = /\d+/.exec(latinDigits(new Date(Date.UTC(2026, 11, 4)).toLocaleDateString(`${phone}-u-ca-gregory`, { timeZone: 'UTC' })))?.[0]; } catch { /* a tag Intl does not know */ }
+    orders.set(phone, tag = first === undefined || first === '12' ? LOCALES.en.defaultTag : first.length === 4 ? 'en-CA' : 'en-GB');
+  }
+  return tag;
+}
+
+type Writer = 'toLocaleDateString' | 'toLocaleTimeString' | 'toLocaleString';
+/** Does this give a date in figures alone? Without any part named, Intl writes day, month and year that way. */
+const inFigures = (how: Writer, { weekday, year, month, day, hour, minute }: DateParts): boolean =>
+  month === 'numeric' || month === '2-digit'
+  || (!month && !weekday && !year && !day && (how === 'toLocaleDateString' || (how === 'toLocaleString' && !hour && !minute)));
+
+/**
+ * A day without a time is a Date at midnight on the phone, and that has to be written as the day it is. Hermes finds the
+ * midnight of an old date with the hours the zone has TODAY, while Intl knows its history: somebody born in Singapore on
+ * 12 May 1975 read "11 May", and in Vancouver, which changed its hours in 2026, January was "December". So what the
+ * engine takes for midnight is written from its own calendar. And a stored day, "2026-12-24", is that day in every zone.
+ */
+function dayAsItIs(value: Date | string | number, options: DateParts, how: Writer): [Date, DateParts] {
   const date = asDate(value);
-  return Number.isNaN(date.getTime()) ? '' : asShown(date[how](intlLocale(), options));
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && options.timeZone === undefined) return [date, { ...options, timeZone: 'UTC' }];
+  // With an hour beside it, it is a moment, and Intl is right about those.
+  if (how !== 'toLocaleDateString' || options.hour !== undefined || options.timeZone !== undefined || options.timeZoneName || date.getHours() || date.getMinutes() || date.getSeconds() || date.getMilliseconds()) return [date, options];
+  return [new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())), { ...options, timeZone: 'UTC' }];
+}
+
+/** '' for a date that cannot be read: "Invalid Date" is a text for nobody, in any language. */
+function written(value: Date | string | number, how: Writer, wanted: DateParts): string {
+  const [date, options] = dayAsItIs(value, wanted, how), phone = phoneLocaleTag()?.replace(/_/g, '-').split('-u-')[0];
+  if (Number.isNaN(date.getTime())) return '';
+  // On a phone in a language the app does not have, the app is in English, and "12/4/2026" there means 12 April to
+  // nearly everybody. A month in letters is clear in any order.
+  if (appLocale() === 'en' && phone && !/^en\b/i.test(phone) && inFigures(how, options))
+    return date[how](orderOf(phone), clock24 === null && options.hour12 === undefined ? { hourCycle: 'h12', ...options } : options);
+  return asShown(date[how](intlLocale(), options));
 }
 
 /** A date, or a date with a time, in the parts the options name. */
@@ -68,8 +95,11 @@ export function formatTime(value: Date | string | number, options: DateParts = {
   return written(value, 'toLocaleTimeString', clockOptions(options));
 }
 
+/** A full hour of any day, for formatHour(). In UTC, where no engine is wrong about the clock. */
+export const atHour = (hour: number): [number, { timeZone: 'UTC' }] => [Date.UTC(2026, 0, 1, hour), { timeZone: 'UTC' }];
+
 /** Does the person read "18:05" rather than "6:05 PM"? The phone's setting, or else what their region writes. */
-export const uses24HourClock = (): boolean => clock24 ?? formatTime(new Date(2026, 0, 1, 13)).includes('13');
+export const uses24HourClock = (): boolean => clock24 ?? formatTime(atHour(13)[0], { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).includes('13');
 
 /** "8 PM", and "8:30 PM" when it is not a full hour. With a 24-hour clock always with the minutes: "20:00". */
 export function formatHour(value: Date | string | number, options: Pick<DateParts, 'timeZone'> = {}): string {
@@ -79,7 +109,7 @@ export function formatHour(value: Date | string | number, options: Pick<DatePart
 
 /** A fixed part of the day between two full hours. `english` is how the screen writes it on a 12-hour phone: "6am–12pm". */
 export const formatHours = (english: string, from: number, to: number): string =>
-  (appLocale() === 'en' && !uses24HourClock() ? english : [from, to].map((hour) => formatHour(new Date(2026, 0, 1, hour))).join('–'));
+  (appLocale() === 'en' && !uses24HourClock() ? english : [from, to].map((hour) => formatHour(...atHour(hour))).join('–'));
 
 /**
  * "Jun 22 – Jul 4, 2026", and inside one month "Jun 22–26, 2026". `options` name the parts of ONE of the two days.
@@ -132,15 +162,15 @@ export const formatStoredInstant = (iso: string): string => (appLocale() !== 'en
 
 /** Month and weekday names, for calendars. `month` is 0-11, `weekday` is 0 (Sunday) to 6. */
 export function monthName(month: number, style: 'long' | 'short' = 'long'): string {
-  return formatDate(new Date(2026, month, 1), { month: style });
+  return formatDate(Date.UTC(2026, month, 1), { month: style, timeZone: 'UTC' });
 }
 export function weekdayName(weekday: number, style: 'long' | 'short' | 'narrow' = 'short'): string {
-  return formatDate(new Date(2026, 1, 1 + weekday), { weekday: style });
+  return formatDate(Date.UTC(2026, 1, 1 + weekday), { weekday: style, timeZone: 'UTC' });
 }
 
 /** "December 2026", as a heading. */
 export function monthTitle(year: number, month: number): string {
-  const title = formatDate(new Date(year, month, 1), { month: 'long', year: 'numeric' });
+  const title = formatDate(Date.UTC(year, month, 1), { month: 'long', year: 'numeric', timeZone: 'UTC' });
   return title.charAt(0).toUpperCase() + title.slice(1);
 }
 
@@ -287,8 +317,9 @@ export function formatMoney(amount: number, currency: string, options?: Intl.Num
 const asGiven = (value: number | string): Intl.NumberFormatOptions =>
   ({ minimumFractionDigits: decimals(value), maximumFractionDigits: decimals(value), useGrouping: appLocale() !== 'en' });
 
-/** US dollars with as many decimals as the value comes with: 25 is "$25", (25).toFixed(2) is "$25.00". */
-export const formatUsd = (value: number | string): string => formatMoney(Number(value), 'USD', asGiven(value));
+/** US dollars with as many decimals as the value comes with: 25 is "$25", (25).toFixed(2) is "$25.00". 12.5 is "$12.50": nobody writes half the cents. */
+export const formatUsd = (value: number | string): string =>
+  formatMoney(Number(value), 'USD', asGiven(typeof value === 'number' && decimals(value) === 1 ? value.toFixed(2) : value));
 
 /** An amount whose currency stands elsewhere: "1234.50", "1.234,50". */
 export const formatAmount = (value: number | string): string =>

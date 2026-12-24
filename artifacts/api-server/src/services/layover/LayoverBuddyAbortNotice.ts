@@ -9,7 +9,7 @@ import { readBlockExclusions } from '../../lib/exclusionSet.js';
 import { wallTimeToUtc } from '../airport/AirportTime.js';
 import { evaluateSharingGate, discloseSharingGate, publishableUserIds } from '../airport/LayoverPrivacyGuard.js';
 import { NotificationService } from '../notifications/NotificationService.js';
-import { NotificationRouter } from '../notifications/NotificationRouter.js'; import { SERVER_LOCALES, tr } from '../../i18n/index.js';
+import { NotificationRouter } from '../notifications/NotificationRouter.js';
 
 export type BuddyAbortNoticeRequest = { requested: boolean; enabled: boolean };
 export type BuddyAbortNoticeReason = 'buddy_notify_not_enabled'|'not_requested'|'booking_unavailable'|'no_buddy_to_tell'|'blocks_unreadable'|'sharing_preferences_unreadable'|'sharing_not_allowed'|'notify_failed'|'notify_partially_failed'|'notify_timed_out';
@@ -48,7 +48,7 @@ export async function buddyAbortNoticeCapability(db:SupabaseClient,userId:string
 export function buddyAbortNoticeId(sessionId:string,bookingId:string,recipientId:string):string{const h=createHash('sha256').update(`layover-buddy-abort:v1:${sessionId}:${bookingId}:${recipientId}`).digest('hex');return `${h.slice(0,8)}-${h.slice(8,12)}-8${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`;}
 async function prior(db:SupabaseClient,id:string,recipient:Recipient):Promise<'present'|'absent'|'unreadable'>{
  const r=await db.from('notifications').select('id,user_id,event_type,source_type,source_id,actor_id,action_url,title,body,metadata,category,priority,image_url').eq('id',id).maybeSingle();if(r.error)return 'unreadable';if(!r.data)return 'absent';
- return r.data.user_id===recipient.userId&&r.data.event_type===EVENT&&r.data.source_type===SOURCE&&r.data.source_id===id&&r.data.actor_id===null&&r.data.image_url===null&&r.data.category==='airport'&&r.data.priority==='normal'&&r.data.metadata!==null&&typeof r.data.metadata==='object'&&Object.keys(r.data.metadata).length===0&&r.data.action_url===`/booking/${recipient.bookingId}`&&genericWords(r.data)?'present':'unreadable';
+ return r.data.user_id===recipient.userId&&r.data.event_type===EVENT&&r.data.source_type===SOURCE&&r.data.source_id===id&&r.data.actor_id===null&&r.data.image_url===null&&r.data.category==='airport'&&r.data.priority==='normal'&&r.data.metadata!==null&&typeof r.data.metadata==='object'&&Object.keys(r.data.metadata).length===0&&r.data.action_url===`/booking/${recipient.bookingId}`&&hasWords(r.data)?'present':'unreadable';
 }
 export async function tellBuddyOfAbort(db:SupabaseClient,input:{userId:string;sessionId:string;nowMs:number;request:BuddyAbortNoticeRequest;cancelled?:()=>boolean}):Promise<BuddyAbortNoticeOutcome>{
  if(!input.request.enabled)return untold('buddy_notify_not_enabled');if(!input.request.requested)return untold('not_requested');
@@ -71,5 +71,5 @@ export async function tellBuddyOfAbortWithin(db:SupabaseClient,input:Parameters<
  let cancelled=false,timer:ReturnType<typeof setTimeout>|undefined;
  try{return await Promise.race([tellBuddyOfAbort(db,{...input,cancelled:()=>cancelled}),new Promise<BuddyAbortNoticeOutcome>(resolve=>{timer=setTimeout(()=>{cancelled=true;resolve(untold('notify_timed_out'));},deadlineMs);})]);}finally{if(timer)clearTimeout(timer);}
 }
-/** Is it this notice's fixed text, in any language? Its reader may have changed theirs since it was written. */
-function genericWords(row:{title:unknown;body:unknown}):boolean{return SERVER_LOCALES.some(locale=>row.title===tr(locale,'safety.bookedTravelerTitle')&&row.body===tr(locale,'safety.bookedTravelerBody'));}
+/** The id and the event type say which notice it is. Its words depend on the reader's language, and may be put better in a later release. */
+function hasWords(row:{title:unknown;body:unknown}):boolean{return typeof row.title==='string'&&row.title!==''&&typeof row.body==='string'&&row.body!=='';}

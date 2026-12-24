@@ -10,7 +10,7 @@
  */
 import { describe, it, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import http, { createServer } from "node:http";
+import http, { createServer } from "node:http"; import { readFileSync } from "node:fs"; import { vi } from "../i18n/catalogs/vi/index.js"; import { ar } from "../i18n/catalogs/ar/index.js"; import { drawPicture } from "../lib/previewPicture.js";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
@@ -364,4 +364,57 @@ describe("GET /users/:username/og-image.png visibility enforcement", () => {
     );
   });
 
+});
+
+// The page names its language in the picture's address, because whoever fetches the picture says none.
+describe("GET /users/:username/og-image.png?lang=<language>", () => {
+  const picture = async (path: string) => (await getRaw(server, `/users/${path}`)).body;
+
+  it("each language has its own picture; English is the one without a language, also after the others were drawn", async () => {
+    for (const path of ["does_not_exist_xyz/og-image.png", "alice_public/og-image.png", `alice_public/og-image.png?stamp=${PUBLIC_STAMP_ID}`]) {
+      const plain = await picture(path);
+      const [en, vi, ar, unknown] = await Promise.all(["en", "vi", "ar", "xx"].map((lang) => picture(`${path}${path.includes("?") ? "&" : "?"}lang=${lang}`)));
+      assert.ok(en!.equals(plain) && unknown!.equals(plain), path);
+      assert.ok(!vi!.equals(plain) && !ar!.equals(plain) && !vi!.equals(ar!), path);
+      assert.ok((await picture(path)).equals(plain), path);
+    }
+  });
+
+  it("a private account looks like one that does not exist, in every language", async () => {
+    for (const lang of ["vi", "ar"]) assert.ok((await picture(`bob_private/og-image.png?lang=${lang}`)).equals(await picture(`does_not_exist_xyz/og-image.png?lang=${lang}`)));
+  });
+
+  it("a picture that cannot be drawn in its language, or that comes with too many others, is the English one", async () => {
+    const svg = (text: string) => `<svg width="300" height="60" xmlns="http://www.w3.org/2000/svg"><text x="5" y="40" font-family="serif" font-size="30">${text}</text></svg>`;
+    const english = await drawPicture("en", 300, () => svg("English"));
+    const broken = await drawPicture("vi", 300, ({ locale }) => (locale === "en" ? svg("English") : "<svg"));
+    assert.ok(broken.equals(english));
+    const crowd = await Promise.all(Array.from({ length: 14 }, (_, i) => drawPicture("vi", 300, ({ locale }) => svg(locale === "en" ? "English" : `Số ${i}`))));
+    const inEnglish = crowd.filter((picture) => picture.equals(english)).length;
+    assert.equal(inEnglish, 4); // two are drawn at once and eight wait
+    assert.equal(new Set(crowd.map((picture) => picture.toString("base64"))).size, 11);
+    assert.ok(!(await drawPicture("vi", 300, ({ locale }) => svg(locale === "en" ? "English" : "Số 13"))).equals(english)); // and the next one is drawn again
+  });
+
+  it("the fonts that come along have every letter of our words in it", () => {
+    /** The characters of a font: its table "cmap", format 4. */
+    const letters = (file: string) => {
+      const font = readFileSync(new URL(`../../assets/preview-fonts/${file}`, import.meta.url));
+      const table = Array.from({ length: font.readUInt16BE(4) }, (_, i) => 12 + 16 * i).find((at) => font.toString("latin1", at, at + 4) === "cmap")!;
+      const cmap = font.subarray(font.readUInt32BE(table + 8));
+      const part = Array.from({ length: cmap.readUInt16BE(2) }, (_, i) => cmap.subarray(cmap.readUInt32BE(4 + 8 * i + 4))).find((sub) => sub.readUInt16BE(0) === 4)!;
+      const size = part.readUInt16BE(6);
+      const found = new Set<string>();
+      for (let at = 14; at < 14 + size; at += 2) for (let code = part.readUInt16BE(at + size + 2); code <= part.readUInt16BE(at) && code < 0xffff; code++) found.add(String.fromCharCode(code));
+      return found;
+    };
+    const words = (page: Record<string, unknown>, upper: string) => Object.entries(page).filter(([key]) => key.startsWith("picture") || key === "passport")
+      .flatMap(([, text]) => (typeof text === "string" ? [text, text.toLocaleUpperCase(upper)] : Object.values(text as object))).join("").replace(/\{\w+\}/g, "0123456789").replace(/\s/g, "");
+    for (const weight of ["Regular", "Bold"]) {
+      const latin = letters(`PortavaPreview-${weight}.ttf`), arabic = letters(`PortavaPreviewArabic-${weight}.ttf`);
+      assert.ok(latin.size > 300 && !latin.has("ع"));
+      assert.deepEqual([...words(vi.sharePages, "vi")].filter((letter) => !latin.has(letter)), []);
+      assert.deepEqual([...words(ar.sharePages, "ar")].filter((letter) => !latin.has(letter) && !arabic.has(letter)), []);
+    }
+  });
 });

@@ -20,6 +20,11 @@ export function localDateKey(d: Date | string | number = new Date()): string {
   return `${y}-${m}-${day}`;
 }
 
+/** 'YYYY-MM-DD' for the day before today. Not 24 hours ago: the day on which the clocks go forward has 23. */
+export function localYesterdayKey(now: Date = new Date()): string {
+  return localDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12));
+}
+
 /** 'YYYY-MM-DD' for the local calendar day today. */
 export function localTodayKey(now: Date = new Date()): string {
   return localDateKey(now);

@@ -21,7 +21,7 @@ import {
   type Origin,
   type Scope,
 } from './api.ts';
-import { Button, Field, ui } from './controls.tsx'; import { codeText, isRTL, plainNumber, tr } from '../../i18n/index.ts'; import { toStore } from '../../lib/tripEventWords.ts';
+import { Button, Field, ui } from './controls.tsx'; import { codeText, isRTL, plainNumber, tr, errorText } from '../../i18n/index.ts'; import { toStore } from '../../lib/tripEventWords.ts';
 
 type Props = { scope: Scope; zone?: string | null; onPublished: () => void };
 const categories =
@@ -129,9 +129,9 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
       const ends = reviewedTimeSeconds(end, zone, tr('events.returnDeadlineWord'), c?.ends_s);
       if (ends <= Math.max(now, starts))
         throw new Error(tr('events.chooseReturnDeadlineAfterStartTimeFuture'));
-      if (!/^\d+$/.test(plainNumber(party)) || Number(plainNumber(party)) < 1 || Number(plainNumber(party)) > 32)
+      if (!/^\d+$/.test(plainNumber(party, 0)) || Number(plainNumber(party, 0)) < 1 || Number(plainNumber(party, 0)) > 32)
         throw new Error(tr('events.partySizeMustBetween132'));
-      if (!/^[1-8]$/.test(plainNumber(menuSize))) throw new Error(tr('events.chooseBetween18Suggestions'));
+      if (!/^[1-8]$/.test(plainNumber(menuSize, 0))) throw new Error(tr('events.chooseBetween18Suggestions'));
       const required = [
         ...new Set(
           requirements
@@ -161,15 +161,15 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
         until_s: c && c.until_s < c.ends_s ? Math.min(c.until_s, ends) : ends,
         budget_minor: minorAmount(budget, currency),
         currency,
-        party: Number(plainNumber(party)),
-        menu_size: Number(plainNumber(menuSize)),
+        party: Number(plainNumber(party, 0)),
+        menu_size: Number(plainNumber(menuSize, 0)),
         interests: weights,
         requirements: required,
         ...(tripId && shareAccess ? {share_access:true} : {}),
         hidden_ids: c?.hidden_ids ?? [],
       };
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : tr('events.checkTheSessionDetails'));
+      setNotice(errorText(e, tr('events.checkTheSessionDetails')));
       return;
     }
     busy.current = true;
@@ -180,7 +180,7 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
       try {
         await saveSession(scope, editor.nextCommand, terms, identity);
       } catch (e) {
-        failure = e instanceof Error ? e.message : tr('events.couldNotConfirmChange');
+        failure = errorText(e, tr('events.couldNotConfirmChange'));
       }
       const confirmed = await readEditor(scope, '', identity);
       if (!mounted.current || !identity.isCurrent()) return;

@@ -216,6 +216,38 @@ describe('typing saves the draft', () => {
   });
 });
 
+describe('a limit that cannot be read', () => {
+  const AGE_PROBLEM = 'Min age: enter a number such as 20.', PLACES_PROBLEM = 'Max attendees: enter a number such as 20.';
+
+  it('is told under its field, and is neither saved nor published as no limit', async () => {
+    await resume();
+    while (!screen.queryByPlaceholderText('Min age')) await press('Back');
+    await wait(5000);
+    fetchMock.mockClear();
+    await type('Min age', 'adults');
+    expect(screen.getByText(AGE_PROBLEM)).toBeTruthy();
+    await wait(5000);
+    await press('Next');
+    await pressButton('Save draft');
+    expect(writes()).toEqual([]);
+    expect(screen.getByText(AGE_PROBLEM)).toBeTruthy();
+
+    await press('Back');
+    await type('Leave blank for unlimited', '20 pp');
+    expect(screen.getByText(PLACES_PROBLEM)).toBeTruthy();
+    await type('Leave blank for unlimited', '1.000');
+    expect(screen.queryByText(PLACES_PROBLEM)).toBeNull();
+    await press('Next');
+    await type('Min age', '18+');
+    expect(screen.queryByText(AGE_PROBLEM)).toBeNull();
+    while (!screen.queryByText('Publish event')) await press(screen.queryByText('Skip to preview') ? 'Skip to preview' : 'Next');
+    expect(screen.getByText(/^Age 18\+$/)).toBeTruthy();
+    await press('Publish event');
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/event/ev-1'));
+    expect(writes().at(-1)!).toMatchObject({ call: 'POST /api/events/drafts/d1/publish', body: { ageMin: 18, maxAttendees: 1000 } });
+  });
+});
+
 describe('saves never overlap', () => {
   it('Save draft during a slow autosave updates that draft instead of creating another', async () => {
     const slow = deferred();

@@ -256,6 +256,19 @@ describe('a request whose answer window closes', () => {
       expect(getDashboardRequests).toHaveBeenCalledTimes(2);
     });
 
+    it('says so when the length is no number, and sends nothing without it', async () => {
+      jest.mocked(getDashboardRequests).mockResolvedValue({ ok: true, data: { requests: [request('bk-1', { status: 'pending', answerBy: later() })] } } as any);
+      await open();
+      await fireEvent.press(screen.getByText('Suggest changes'));
+      await act(async () => {});
+      const length = String((request('bk-1') as { durationH: number }).durationH);
+      await fireEvent.changeText(screen.getByDisplayValue(length), '3 hours');
+      await fireEvent.press(screen.getByText('Send suggestion'));
+      await act(async () => {});
+      expect(suggestChanges).not.toHaveBeenCalled();
+      expect(alert).toHaveBeenLastCalledWith('Error', 'Duration (hours): enter a number such as 12.50.');
+    });
+
     it('sends a suggestion for a current request as before (positive control)', async () => {
       jest.mocked(getDashboardRequests).mockResolvedValue({ ok: true, data: { requests: [request('bk-1', { status: 'pending', answerBy: later() })] } } as any);
       await open();

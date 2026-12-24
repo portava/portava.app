@@ -99,9 +99,6 @@ describe("a refusal over HTTP", () => {
       [409, { ok: false, error: "conflict", detail: "The trip changed since you last read it", currentVersion: 7 },
         { detail: "Chuyến đi đã thay đổi kể từ lần cuối bạn xem" }, { detail: "تغيّرت الرحلة منذ آخر مرة اطّلعت عليها" }],
       [400, { error: "A valid email address is required." }, { error: "Cần có địa chỉ email hợp lệ." }, { error: "يلزم إدخال عنوان بريد إلكتروني صالح." }],
-      [400, { error: "invalid_payload", issues: [{ path: "name", message: "Required" }, { path: "note", message: "odd one" }] },
-        { issues: [{ path: "name", message: "Bắt buộc" }, { path: "note", message: "odd one" }] },
-        { issues: [{ path: "name", message: "مطلوب" }, { path: "note", message: "odd one" }] }],
       [200, { ok: false, message: "Trip not found." }, { message: "Không tìm thấy chuyến đi." }, { message: "لم يُعثر على الرحلة." }],
     ];
     for (const [status, answer, inVietnamese, inArabic] of answers) {
@@ -119,7 +116,7 @@ describe("a refusal over HTTP", () => {
       [404, { error: "not_found", message: "A sentence nobody has translated" }],
       [404, { error: "not_found", message: "Trip not found. A sentence nobody has translated." }],
       [409, { error: "conflict", latest: NOT_FOUND, comments: [NOT_FOUND], title: "Trip not found", issues: "Trip not found" }],
-      [400, { error: { message: "Trip not found" }, message: { text: "Trip not found" }, issues: [null, "Trip not found", { path: "Trip not found" }] }],
+      [400, { error: { message: "Trip not found" }, message: { text: "Trip not found" }, issues: [null, "Trip not found", { path: "name", message: "Required" }] }],
     ];
     for (const [status, answer] of same) {
       assert.deepEqual(await say(status, answer, "vi"), await plain({ body: { status, answer } }), JSON.stringify(answer));
@@ -139,6 +136,16 @@ describe("a refusal over HTTP", () => {
     const limited = await ask("/limited", somebody);
     assert.deepEqual([limited.status, JSON.parse(limited.text).message], [429, "Quá nhiều yêu cầu. Vui lòng thử lại sau."]);
     for (const url of ["/stream", "/under-way"]) assert.deepEqual(await ask(url), await plain({}, url), url);
+  });
+
+  it("arrives in English, whole, when its translation fails", async (t) => {
+    const endsWith = String.prototype.endsWith;
+    t.mock.method(String.prototype, "endsWith", function (this: string, end: string, at?: number) {
+      if (String(this) === NOT_FOUND.message) throw new Error("a fault in the tables");
+      return endsWith.call(this, end, at);
+    });
+    assert.deepEqual(await translated({ language: "vi" }, "/refused"), await plain({}, "/refused"));
+    assert.throws(() => translateFailure("vi", NOT_FOUND.message), /a fault in the tables/);
   });
 
   it("is mounted in the server's own app, in front of its body parser and its routes", async () => {
@@ -231,7 +238,7 @@ describe("check:error-translations", () => {
       export const joined = (late: boolean) => (late ? outcome(409, { message: "The guest list is closed" }) : outcome(late ? 202 : 200, { message: "You are on the guest list" }));
       export function onlyLogged() { console.log("A line for the log"); }`,
     "routes/trips.ts": `
-      import { sendError } from "../lib/http.js"; import { z } from "../lib/z.js"; import { audience, joined, seat, TooLate } from "../services/capacity.js";
+      import { sendError } from "../lib/http.js"; import { refusalInLanguage } from "../i18n/errors/failureAnswers.js"; import { z } from "../lib/z.js"; import { audience, joined, seat, TooLate } from "../services/capacity.js";
       declare const router: any;
       function passOn(res: any, gate: { status: number; body: object }) { res.status(gate.status).json(gate.body); }
       const Name = z.object({ name: z.string().min(1, "Please give the trip a name") });
@@ -245,12 +252,12 @@ describe("check:error-translations", () => {
         if (req.old) { res.status(409).json({ ok: false, error: "conflict", detail: "The plan is older than the trip" }); return; }
         if (req.many) { sendError(res, "invalid_payload", \`Choose at most \${req.many} friends\`); return; }
         if (!req.body.tripId) { sendError(res, "invalid_payload", "tripId is required"); return; }
-        sendError(res, "db_error", "A message of the database"); res.json({ message: "All went well here" });
+        sendError(res, "db_error", "A message of the database"); res.json({ message: "All went well here", why: refusalInLanguage(req, "Somebody else has this name") });
       });
       router.get("/admin/trips", (_req: any, res: any) => sendError(res, "forbidden", "Only the team may look here"));`,
   };
   const FOR_PEOPLE = [
-    "Choose at most {} friends", "Friends of friends cannot be chosen yet", "Nothing here has a seat left", "Please give the trip a name", "The door closed on {}", "The plan is older than the trip",
+    "Choose at most {} friends", "Friends of friends cannot be chosen yet", "Nothing here has a seat left", "Please give the trip a name", "Somebody else has this name", "The door closed on {}", "The plan is older than the trip",
     "The guest list is closed", "This event has no seat left", "This trip has no seat left",
   ].sort();
   let folder = "";

@@ -35,6 +35,9 @@ export function formatList(
   return new Intl.ListFormat(TAGS[locale], { type }).format(items);
 }
 
+/** What stands between parts that have commas of their own. */
+export const semicolon = (locale: ServerLocale): string => (locale === "ar" ? "؛ " : "; ");
+
 const RANGE = /^(\d+(?:\.\d+)?)(?:[–-](\d+(?:\.\d+)?))?$/;
 
 /**

@@ -59,13 +59,13 @@ export function normalizeDisplay(input: string): string {
  * use only — the server is authoritative when online.
  */
 const LOCAL_ALIASES: Record<string, string> = {
-  'da nang': tr('input.aNang'),
-  danang: tr('input.aNang'),
-  hcmc: tr('input.hoChiMinhCity'),
-  saigon: tr('input.hoChiMinhCity'),
-  'phu qouc': tr('input.phuQuoc'),
-  'phu quoc': tr('input.phuQuoc'),
-  bkk: 'Bangkok',
+  'da nang': 'Đà Nẵng', // i18n-ignore: names as the server has them, compared with its rows; here and below
+  danang: 'Đà Nẵng', // i18n-ignore: the same
+  hcmc: 'Ho Chi Minh City', // i18n-ignore: the same
+  saigon: 'Ho Chi Minh City', // i18n-ignore: the same
+  'phu qouc': 'Phu Quoc', // i18n-ignore: the same
+  'phu quoc': 'Phu Quoc', // i18n-ignore: the same
+  bkk: 'Bangkok', // i18n-ignore: the same
 };
 
 /**
@@ -108,5 +108,3 @@ export function matchesGeographicQuery(query: string, candidateDisplay: string):
   if (alias && isFoldedPrefix(alias, candidateDisplay)) return true;
   return false;
 }
-
-import { tr } from '../../../i18n/index.ts';

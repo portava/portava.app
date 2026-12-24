@@ -29,7 +29,7 @@ import {
   type SandboxResultAvailable,
   type ManualBudget,
   type ManualBudgetRead,
-} from '../../services/tripIntel.ts'; import { formatDate, formatMoney, formatSpan, plainNumber, parseTypedNumber, asTyped, tr } from '../../i18n/index.ts'; import { shownCode } from '../../lib/shownCode.ts'; import { fromTo } from '../../lib/inLine.ts';
+} from '../../services/tripIntel.ts'; import { formatDate, formatMoney, formatSpan, plainNumber, parseTypedNumber, asTyped, currencyDecimals, numberProblem, tr } from '../../i18n/index.ts'; import { shownCode } from '../../lib/shownCode.ts'; import { fromTo } from '../../lib/inLine.ts';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -106,12 +106,12 @@ function BandRow({ label, band, currency }: { label: string; band: { low: number
 // ---------------------------------------------------------------------------
 
 interface SandboxSheetProps {
-  tripId: string;
+  tripId: string; /** What the typed amounts are in. */ amountsIn: string;
   visible: boolean;
   onClose: () => void;
 }
 
-function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
+function WhatIfSandboxSheet({ tripId, amountsIn, visible, onClose }: SandboxSheetProps) {
   const [extraDays, setExtraDays] = useState('');
   const [dailyOverride, setDailyOverride] = useState('');
   const [budgetDelta, setBudgetDelta] = useState('');
@@ -149,14 +149,14 @@ function WhatIfSandboxSheet({ tripId, visible, onClose }: SandboxSheetProps) {
     // extraDays is a whole number from -90 to 90 on the server (z.number().int().min(-90).max(90)); "1.5" used
     // to be sent as 1.5, refused, and shown as "Could not run scenario". Say what is wrong instead of sending it.
     const edText = extraDays.trim();
-    const ed = edText === '' ? NaN : Number(plainNumber(edText));
+    const ed = edText === '' ? NaN : Number(plainNumber(edText, 0));
     if (edText !== '' && (!Number.isInteger(ed) || Math.abs(ed) > 90)) {
       setLoading(false);
       setError(tr('tripPayments.extraDaysMustWholeNumberFrom90'));
       return;
     }
-    const do_ = parseTypedNumber(dailyOverride) ?? NaN;
-    const bd = parseTypedNumber(budgetDelta) ?? NaN;
+    const do_ = parseTypedNumber(dailyOverride, decimalsOf(amountsIn)) ?? NaN; const unread = numberProblem([tr('tripPayments.dailySpendOverride'), dailyOverride, decimalsOf(amountsIn)], [tr('tripPayments.budgetDelta'), budgetDelta.replace(/^\s*[-\u2212]/, ''), decimalsOf(amountsIn)]);
+    const bd = parseTypedNumber(budgetDelta, decimalsOf(amountsIn)) ?? NaN; if (unread) { setLoading(false); setError(unread); return; }
     if (!isNaN(ed) && ed !== 0) params.extraDays = ed;
     if (!isNaN(do_) && do_ > 0) params.dailySpendOverride = do_;
     if (!isNaN(bd) && bd !== 0) params.budgetDelta = bd;
@@ -330,20 +330,20 @@ function BreakdownEditSheet({
   const [values, setValues] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
     for (const cat of BREAKDOWN_CATEGORIES) {
-      init[cat] = initialBreakdown?.[cat] != null ? String(initialBreakdown[cat]) : '';
+      init[cat] = initialBreakdown?.[cat] != null ? asTyped(initialBreakdown[cat]!, decimalsOf(currency)) : '';
     }
     return init;
   });
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState(false); const [unread, setUnread] = useState<string | null>(null);
 
   // Re-initialise when sheet is opened with new data.
   useEffect(() => {
     if (visible) {
-      setFailed(false);
+      setFailed(false); setUnread(null);
       const init: Record<string, string> = {};
       for (const cat of BREAKDOWN_CATEGORIES) {
-        init[cat] = initialBreakdown?.[cat] != null ? asTyped(initialBreakdown[cat]!) : '';
+        init[cat] = initialBreakdown?.[cat] != null ? asTyped(initialBreakdown[cat]!, decimalsOf(currency)) : '';
       }
       setValues(init);
     }
@@ -355,9 +355,9 @@ function BreakdownEditSheet({
   }
 
   async function handleSave() {
-    const breakdown: Record<string, number> = {};
+    const breakdown: Record<string, number> = {}; const problem = numberProblem(...BREAKDOWN_CATEGORIES.map((cat) => [CATEGORY_WORD[cat]!, values[cat], decimalsOf(currency)] as const)); setUnread(problem); if (problem) return; // the save replaces the whole breakdown: a category left out would be gone
     for (const cat of BREAKDOWN_CATEGORIES) {
-      const parsed = parseTypedNumber(values[cat]) ?? NaN;
+      const parsed = parseTypedNumber(values[cat], decimalsOf(currency)) ?? NaN;
       if (!isNaN(parsed) && parsed >= 0) breakdown[cat] = parsed;
     }
     setFailed(false);
@@ -372,7 +372,7 @@ function BreakdownEditSheet({
     formatMoney(Math.round(n), currency, { maximumFractionDigits: 0 });
 
   const total = BREAKDOWN_CATEGORIES.reduce((acc, cat) => {
-    const v = parseTypedNumber(values[cat]) ?? NaN;
+    const v = parseTypedNumber(values[cat], decimalsOf(currency)) ?? NaN;
     return acc + (isNaN(v) ? 0 : v);
   }, 0);
 
@@ -440,7 +440,7 @@ function BreakdownEditSheet({
             )}
           </ScrollView>
 
-          {failed && <Text accessibilityRole="alert" style={styles.sandboxErrorText}>{SAVE_UNCONFIRMED}</Text>}
+          {(unread || failed) && <Text accessibilityRole="alert" style={styles.sandboxErrorText}>{unread ?? SAVE_UNCONFIRMED}</Text>}
           <Pressable
             accessibilityLabel={tr('tripPayments.saveBreakdown')}
             accessibilityState={{ busy: Boolean(saving) }}
@@ -473,20 +473,20 @@ function ManualBudgetRow({
   onSave: (amount: number | null) => Promise<boolean>;
 }) {
   const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState(budget?.totalBudget != null ? asTyped(budget.totalBudget) : '');
+  const [value, setValue] = useState(budget?.totalBudget != null ? asTyped(budget.totalBudget, decimalsOf(budget.currency)) : '');
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState(false); const [unread, setUnread] = useState<string | null>(null);
   const inputRef = useRef<TextInput>(null);
 
   useEffect(() => {
-    setValue(budget?.totalBudget != null ? asTyped(budget.totalBudget) : '');
+    setValue(budget?.totalBudget != null ? asTyped(budget.totalBudget, decimalsOf(budget.currency)) : '');
   }, [budget?.totalBudget]);
 
   async function handleBlur() {
-    setEditing(false);
-    setFailed(false);
-    const parsed = parseTypedNumber(value);
-    const newAmount = value.trim() === '' ? null : parsed ?? budget?.totalBudget ?? null; // what cannot be read changes nothing
+    const parsed = parseTypedNumber(value, decimalsOf(currency));
+    setFailed(false); const problem = numberProblem([tr('tripPayments.budget3'), value, decimalsOf(currency)]); setUnread(problem);
+    setEditing(problem !== null); if (problem) return; // the field stays open with what was typed, and says so
+    const newAmount = parsed;
     const current = budget?.totalBudget ?? null;
     if (newAmount === current) return;
     setSaving(true);
@@ -542,7 +542,7 @@ function ManualBudgetRow({
           </Text>
         )}
       </View>
-      {failed && <Text accessibilityRole="alert" style={styles.sandboxErrorText}>{SAVE_UNCONFIRMED}</Text>}
+      {(unread || failed) && <Text accessibilityRole="alert" style={styles.sandboxErrorText}>{unread ?? SAVE_UNCONFIRMED}</Text>}
     </>
   );
 }
@@ -798,7 +798,7 @@ function BudgetContent({ tripId, isOwnerOrCohost, isOwner, estimate, converted }
       )}
 
       <WhatIfSandboxSheet
-        tripId={tripId}
+        tripId={tripId} amountsIn={currency}
         visible={sandboxOpen}
         onClose={() => setSandboxOpen(false)}
       />
@@ -1242,3 +1242,8 @@ const styles = StyleSheet.create({
     color: color.faint,
   },
 });
+
+/** The decimals an amount of this currency can have; two where the code names no currency. */
+function decimalsOf(currency: string | null | undefined): number {
+  try { return currencyDecimals(currency || 'USD'); } catch { return 2; }
+}

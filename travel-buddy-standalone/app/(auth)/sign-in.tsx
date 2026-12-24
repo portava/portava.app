@@ -515,7 +515,7 @@ export default function SignIn() {
       />
 
       {/* ── Scrollable foreground content ── */}
-      <KeyboardSafeScrollView style={{ flex: 1 }}>
+      <AppLanguageButton /><KeyboardSafeScrollView style={{ flex: 1 }}>{/* before the form: somebody who cannot read the form needs it first */}
         <ScrollView
           contentContainerStyle={[
             s.scroll,
@@ -871,7 +871,7 @@ export default function SignIn() {
           </Text>
 
         </ScrollView>
-      </KeyboardSafeScrollView><AppLanguageButton />
+      </KeyboardSafeScrollView>
     </View>
   );
 }

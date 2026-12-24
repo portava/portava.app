@@ -48,7 +48,7 @@ import {
   getEventReminders, createEventReminder, deleteEventReminder,
   type EventDetail, type EventRsvpStatus, type EventReminder,
 } from '../../src/services/events';
-import { scheduleLocalNotificationAt, cancelScheduledNotification } from '../../src/lib/safeNotifications'; import { tr } from '../../src/i18n/index.ts';
+import { scheduleLocalNotificationAt } from '../../src/lib/safeNotifications'; import { alertContent, claimEventAlerts, removeAlert } from '../../src/lib/ownAlerts.ts'; import { tr } from '../../src/i18n/index.ts';
 import { checkCityAvailable, getTopInCity, type BuddyProfile } from '../../src/services/rentABuddy';
 import { BuddyCard, BuddyCardSkeleton } from '../../src/components/BuddyCard'; import { MenuFocusList, MenuFocusHost } from '../../src/components/interaction/MenuFocusScope';
 import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
@@ -220,7 +220,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
   // Reminders — the viewer's own upcoming (unsent) reminder for this event, if any.
   const [reminder, setReminder] = useState<EventReminder | null>(null);
   const [reminderBusy, setReminderBusy] = useState(false);
-  const reminderNotifIdRef = useRef<string | null>(null);
+
 
   const [seatUnconfirmed, setSeatUnconfirmed] = useState(false);
   const loadRevision = useRef(0);
@@ -466,8 +466,8 @@ function EventDetail({ params }: { params: EventDetailParams }) {
     let cancelled = false;
     getEventReminders(event.id).then((res) => {
       if (cancelled || !res.ok) return;
-      const upcoming = (res.data?.reminders ?? []).find((r) => !r.sent) ?? null;
-      setReminder(upcoming);
+      const toCome = (res.data?.reminders ?? []).filter((r) => !r.sent), upcoming = toCome[0] ?? null;
+      setReminder(upcoming); void claimEventAlerts(event.id, toCome.map((r) => ({ reminderId: r.id, at: r.remindAt, title: event.title, place: formatEventLocationLine(event.locationName, event.city) })));
     });
     return () => { cancelled = true; };
   }, [event?.id]);
@@ -493,12 +493,12 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       return;
     }
     setReminder(res.data); const place = formatEventLocationLine(event.locationName, event.city);
-    const notifId = await scheduleLocalNotificationAt(remindAt, {
-      title: event.title,
-      body: place ? tr('system.eventStartsSoonAt', { place }) : tr('system.eventStartsSoon'),
-      data: { actionUrl: `/event/${event.id}`, url: `/event/${event.id}` },
-    });
-    reminderNotifIdRef.current = notifId;
+    await scheduleLocalNotificationAt(remindAt, alertContent({
+      of: 'event',
+      eventId: event.id, reminderId: res.data.id,
+      at: remindAt.toISOString(),
+      title: event.title, place,
+    }));
   }
 
   async function handleCancelReminder() {
@@ -510,8 +510,8 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       Alert.alert(tr('events.couldNotRemoveReminder'), res.message ?? tr('common.somethingWentWrong2'));
       return;
     }
-    await cancelScheduledNotification(reminderNotifIdRef.current);
-    reminderNotifIdRef.current = null;
+    // The run of the app that set the alert may be long over.
+    await removeAlert({ of: 'event', eventId: event.id, reminderId: reminder.id });
     setReminder(null);
   }
 

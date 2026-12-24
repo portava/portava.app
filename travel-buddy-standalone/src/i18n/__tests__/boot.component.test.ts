@@ -2,7 +2,7 @@
  * Whole starts of the app on a fake phone, through the entry file that package.json names. Only the phone and the
  * screens are stand-ins; the screens note what they see while their module loads.
  */
-import { beginRun, comeToFront, phone, resetPhone } from '../testing/fakePhone.ts';
+import { beginRun, goTo, phone, resetPhone } from '../testing/fakePhone.ts';
 
 jest.mock('expo-localization', () => require('../testing/fakePhone.ts').localization());
 jest.mock('expo-file-system', () => require('../testing/fakePhone.ts').fileSystem());
@@ -10,15 +10,15 @@ jest.mock('expo', () => require('../testing/fakePhone.ts').expo());
 jest.mock('react-native/Libraries/ReactNative/I18nManager', () => require('../testing/fakePhone.ts').i18nManager());
 jest.mock('react-native/Libraries/AppState/AppState', () => require('../testing/fakePhone.ts').appState());
 
-let mockScreensSaw: { title: string; rtl: boolean; date: string; time: string; stamp: object } | null;
+let mockScreensSaw: { title: string; rtl: boolean; date: string; time: string; stamp: object; typed: string } | null;
 jest.mock('expo-router/entry', () => {
-  const { tr, isRTL, formatDate, formatTime } = require('../index.ts');
+  const { tr, isRTL, formatDate, formatTime, asTyped } = require('../index.ts');
   const { StyleSheet } = require('react-native');
   const day = new Date(2026, 11, 24, 18, 5);
   mockScreensSaw = {
     title: tr('settings.title'), rtl: isRTL(),
     date: formatDate(day, { day: 'numeric', month: 'short', year: 'numeric' }), time: formatTime(day),
-    stamp: StyleSheet.create({ stamp: { fontFamily: 'Courier', letterSpacing: 3 } }).stamp,
+    typed: asTyped(12.5), stamp: StyleSheet.create({ stamp: { fontFamily: 'Courier', letterSpacing: 3 } }).stamp,
   };
   return {};
 });
@@ -32,6 +32,11 @@ async function start(appState?: 'active' | 'background') {
   require(entry);
   await Promise.resolve(); // a restart is asked for without waiting for it
   return mockScreensSaw!;
+}
+/** The app goes there, and has looked for what a restart would cut off. */
+async function go(where: 'active' | 'background') {
+  goTo(where);
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
 }
 const choice = (locale: string) => JSON.stringify({ choice: locale, restartedInto: null });
 
@@ -61,6 +66,13 @@ describe('the first module of the app', () => {
     expect(await start()).toMatchObject({ date: 'Dec 24, 2026', time: '18:05' });
   });
 
+  it('fills number fields with the sign of the number keys, which the phone sets apart from its language', async () => {
+    resetPhone({ tags: ['en-VN'], decimal: ',' });
+    expect((await start()).typed).toBe('12,5');
+    resetPhone({ tags: ['en-VN'] });
+    expect((await start()).typed).toBe('12.5');
+  });
+
   it('starts in English, without a restart, when nothing on the phone answers', async () => {
     resetPhone({ disk: 'broken', layoutRTL: true, forceRTL: true });
     const silent = { getLocales: () => { throw new Error('gone'); }, getCalendars: () => { throw new Error('gone'); } };
@@ -77,7 +89,7 @@ describe('the direction of the layout', () => {
     expect([phone.layoutRTL, phone.reloads]).toEqual([false, 1]);
     await start();
     expect([phone.layoutRTL, phone.reloads]).toEqual([true, 0]);
-    comeToFront();
+    await go('active');
     await start();
     expect([phone.layoutRTL, phone.reloads, phone.file]).toEqual([true, 0, choice('ar')]);
   });
@@ -99,7 +111,7 @@ describe('the direction of the layout', () => {
   it('leaves the app running when the phone refuses to restart it, and does not ask again and again', async () => {
     resetPhone({ file: choice('ar'), refusesReload: true });
     expect((await start()).title).toBe('الإعدادات');
-    comeToFront(); comeToFront();
+    await go('active'); await go('active');
     expect(phone.reloads).toBe(1);
   });
 });
@@ -109,7 +121,9 @@ describe('a run that began in the background', () => {
     resetPhone({ tags: ['he-IL'] });
     expect((await start('background')).title).toBe('Settings');
     expect([phone.layoutRTL, phone.reloads, phone.allowRTL]).toEqual([true, 0, false]);
-    comeToFront();
+    await go('background'); // the app is still not on the screen, and its task goes on
+    expect(phone.reloads).toBe(0);
+    await go('active');
     expect(phone.reloads).toBe(1);
     await start();
     expect([phone.layoutRTL, phone.reloads]).toEqual([false, 0]);
@@ -118,10 +132,12 @@ describe('a run that began in the background', () => {
 
 it("follows the phone's language when that was changed while the app was away", async () => {
   await start();
-  comeToFront();
+  await go('active');
   expect(phone.reloads).toBe(0);
   phone.tags = ['vi-VN', 'en-US'];
-  comeToFront();
+  await go('background');
+  expect(phone.reloads).toBe(0);
+  await go('active');
   expect(phone.reloads).toBe(1);
   expect((await start()).title).toBe('Cài đặt');
   expect(phone.reloads).toBe(0);

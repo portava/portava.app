@@ -2,8 +2,8 @@ import type { brief as en } from "../en/brief.js";
 import type { Translation } from "../../index.js";
 
 export const brief: Translation<typeof en> = {
-  noTripIdeas: "Hiện bạn chưa có chuyến đi nào — đây là vài ý tưởng cho chuyến phiêu lưu tiếp theo.",
-  noTrip: "Hiện bạn chưa có chuyến đi nào. Hãy lên kế hoạch cho chuyến đi tiếp theo để nhận gợi ý dành riêng cho bạn.",
+  noTripIdeas: "Hiện bạn không có chuyến đi nào đang diễn ra — đây là vài ý tưởng cho chuyến phiêu lưu tiếp theo.",
+  noTrip: "Hiện bạn không có chuyến đi nào đang diễn ra. Hãy lên kế hoạch cho chuyến đi tiếp theo để nhận gợi ý dành riêng cho bạn.",
   openReadyIn: "Hôm nay ở {city} bạn còn trống lịch — Telegraph đã có sẵn gợi ý.",
   openReady: "Hôm nay bạn còn trống lịch — Telegraph đã có sẵn gợi ý.",
   openAddIn: "Hôm nay ở {city} bạn còn trống lịch — hãy thêm gì đó vào kế hoạch.",

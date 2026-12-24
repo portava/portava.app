@@ -61,7 +61,7 @@ import { GroupSharedContext } from '../features/telegraph/sharedContext/Conversa
 import { PortavaObjectMessage } from '../features/telegraph/sharing/PortavaObjectMessage.tsx';
 import { TelegraphConnectionBanner } from '../features/telegraph/connection/TelegraphConnectionBanner.tsx'; import { OwnMessageStatusRow, MessageMetadata, MessageTimeActions } from '../features/telegraph/lifecycle/OwnMessageStatusRow.tsx'; import { useReaderAvatars } from '../features/telegraph/lifecycle/useReaderAvatars.ts'; import { failedSendCopy, type OwnMessageStatus, type SendFailure } from '../features/telegraph/lifecycle/readState.ts'; import { SafetyModeBar } from '../features/telegraph/safety/SafetyModeBar.tsx'; import { senderLabelFor } from '../features/telegraph/layers/SemanticLayersStrip.tsx'; // §15.2 on the group surface too
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
-import { localDateKey, localTodayKey } from '../utils/localDate.ts'; import { formatDate, dayWord, tr } from '../i18n/index.ts';
+import { localDateKey, localTodayKey, localYesterdayKey } from '../utils/localDate.ts'; import { formatDate, dayWord, tr } from '../i18n/index.ts';
 
 
 function formatDayLabel(isoDay: string): string {
@@ -69,7 +69,7 @@ function formatDayLabel(isoDay: string): string {
   // could sit under "Yesterday", and one local day straddling two UTC days
   // mislabels scrollback permanently.
   const today = localTodayKey();
-  const yest = localDateKey(new Date(Date.now() - 86400000));
+  const yest = localYesterdayKey();
   if (isoDay === today) return dayWord(0);
   if (isoDay === yest) return dayWord(-1);
   return formatDate(isoDay + 'T12:00:00', {

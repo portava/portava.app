@@ -502,9 +502,9 @@ describe('Trip Detail — WP-10 surfaces', () => {
     await render(<TripDetail />);
     await act(async () => {});
     await speaking(locale, () => act(async () => { fireEvent.press(screen.getByText('Share Trip')); }));
-    // The link stands alone on its line, without the marks that hold a name in Arabic: they would become part of it.
+    // The link goes beside the text (lib/shareLink.ts), which has no marks around a name in Arabic.
     const url = require('../../../src/constants/canonicalUrl').canonicalUrl('/invite/tok123');
-    expect(shareSpy).toHaveBeenCalledWith({ title, message: `${text}\n${url}`, url });
+    expect(shareSpy).toHaveBeenCalledWith({ title, message: text, url });
     shareSpy.mockRestore();
   });
 

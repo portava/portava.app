@@ -32,7 +32,7 @@ type Args<K extends MessageKey> = [MessageParam<K>] extends [never]
   : [params: { [P in MessageParam<K>]: P extends 'count' ? number : ParamValue }];
 
 export type PluralEntry = Partial<Record<PluralForm, string>> & { other: string };
-/** A translated file: the keys of the English one. A missing key shows English and `pnpm check:i18n` reports it. */
+/** A translated file: the keys of the English one. A missing key shows English and `pnpm check:translations` reports it. */
 export type Translation<T> = { [K in keyof T]?: T[K] extends string ? string : PluralEntry };
 export type Catalog = Record<string, Record<string, string | PluralEntry> | undefined>;
 
@@ -50,6 +50,18 @@ export function setActiveLocale(locale: AppLocale, catalog: Catalog | null, phon
 export const appLocale = (): AppLocale => activeLocale;
 export const phoneLocaleTag = (): string | null => deviceTag;
 export const isRTL = (): boolean => LOCALES[activeLocale].direction === 'rtl';
+
+// Their own calendar counts other years (2026 is 1448 or 2569), and an iPhone may not follow "-ca-gregory".
+const OTHER_CALENDAR = /-(SA|TH|IR|AF)$/i;
+
+/** The locale for Intl. The phone's region counts (en-GB writes 24/12/2026) when it is set to the app's language. */
+export function intlLocale(): string {
+  const locale = activeLocale;
+  const phone = deviceTag?.replace(/_/g, '-').split('-u-')[0];
+  const base = phone && phone.toLowerCase().split('-')[0] === locale && !OTHER_CALENDAR.test(phone) ? phone : LOCALES[locale].defaultTag;
+  // Trips, tickets and prices use the Gregorian calendar and 0-9 digits in every Arabic-speaking country we show.
+  return locale === 'ar' ? `${base}-u-ca-gregory-nu-latn` : base;
+}
 
 function lookup(catalog: Catalog | null, key: string): string | PluralEntry | undefined {
   const dot = key.indexOf('.');

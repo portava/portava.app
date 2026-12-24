@@ -38,7 +38,7 @@ export function validateSvgContent(svgString: string): ValidationResult {
   const errors: string[] = [];
   for (const pattern of UNSAFE_SVG_PATTERNS) {
     if (pattern.test(svgString)) {
-      errors.push(tr('stamps.unsafeSvgPatternDetected', { pattern: pattern.toString() }));
+      errors.push(`Unsafe SVG pattern detected: ${pattern.toString()}`); // i18n-ignore: all errors of this file are for developers
       break; // one error is sufficient — fail fast
     }
   }
@@ -70,7 +70,7 @@ export function validateArtworkImageUrl(
   if (mimeType) {
     if (!ALLOWED_MIME_TYPES.has(mimeType.toLowerCase())) {
       errors.push(
-        tr('stamps.unrecognizedFileTypeAllowed', { mimeType, value: [...ALLOWED_MIME_TYPES].join(', ') }),
+        `Unrecognized file type "${mimeType}". Allowed: ${[...ALLOWED_MIME_TYPES].join(', ')}`, // i18n-ignore: as above
       );
     }
   } else {
@@ -78,8 +78,8 @@ export function validateArtworkImageUrl(
     const allowed = ALLOWED_EXTENSIONS.some((ext) => clean.endsWith(ext));
     if (!allowed) {
       errors.push(
-        tr('stamps.cannotDetermineFileTypeFromUrlAllowed', { url, allowedExtensions: ALLOWED_EXTENSIONS.join(', ') }
-),
+        `Cannot determine file type from URL "${url}". ` // i18n-ignore: as above
+        + `Allowed extensions: ${ALLOWED_EXTENSIONS.join(', ')}`, // i18n-ignore: as above
       );
     }
   }
@@ -99,10 +99,10 @@ export function validateAccessibilityLabel(
 ): ValidationResult {
   const errors: string[] = [];
   if (!label || label.trim().length === 0) {
-    errors.push(tr('stamps.stampArtworkMustHaveNonEmptyAccessibility'));
+    errors.push('Stamp artwork must have a non-empty accessibility label'); // i18n-ignore: as above
   } else if (label.trim().length < MIN_LABEL_LENGTH) {
     errors.push(
-      tr('stamps.accessibilityLabelTooShortMinimumCharacters', { minLabelLength: MIN_LABEL_LENGTH, count: label.trim().length }),
+      `Accessibility label is too short (minimum ${MIN_LABEL_LENGTH} characters, got ${label.trim().length})`, // i18n-ignore: as above
     );
   }
   return { valid: errors.length === 0, errors };
@@ -116,10 +116,10 @@ export function validateAccessibilityLabel(
  * so the mobile app can actually render the icon.
  */
 export const ALLOWED_ICON_NAMES = new Set([
-  'MapPin', 'Users', 'Gem', 'ShieldCheck', 'Crown', 'Ticket',
-  'Sparkles', 'Star', 'Lock', 'QrCode', 'Compass', 'Plane', 'Globe',
-  'Heart', 'Camera', 'Mountain', 'Waves', 'Building2', 'TreePine',
-  'Utensils', 'Music', 'Coffee', 'Ship', 'Train', 'Bus', 'Bike',
+  'MapPin', 'Users', 'Gem', 'ShieldCheck', 'Crown', 'Ticket', // i18n-ignore: names of icons, here and below
+  'Sparkles', 'Star', 'Lock', 'QrCode', 'Compass', 'Plane', 'Globe', // i18n-ignore: the same
+  'Heart', 'Camera', 'Mountain', 'Waves', 'Building2', 'TreePine', // i18n-ignore: the same
+  'Utensils', 'Music', 'Coffee', 'Ship', 'Train', 'Bus', 'Bike', // i18n-ignore: the same
 ]);
 
 /**
@@ -129,11 +129,11 @@ export const ALLOWED_ICON_NAMES = new Set([
 export function validateIconName(iconName: string | undefined | null): ValidationResult {
   const errors: string[] = [];
   if (!iconName || !iconName.trim()) {
-    errors.push(tr('stamps.iconNameIsRequired'));
+    errors.push('Icon name is required'); // i18n-ignore: as above
   } else if (!ALLOWED_ICON_NAMES.has(iconName.trim())) {
     errors.push(
-      tr('stamps.iconNotAllowedSetAllowed', { iconName, sort: [...ALLOWED_ICON_NAMES].sort().join(', ') }
-),
+      `Icon "${iconName}" is not in the allowed set. ` // i18n-ignore: as above
+        + `Allowed: ${[...ALLOWED_ICON_NAMES].sort().join(', ')}`, // i18n-ignore: as above
     );
   }
   return { valid: errors.length === 0, errors };
@@ -181,5 +181,3 @@ export function validateArtworkAsset(input: ArtworkAssetInput): ValidationResult
 
   return { valid: allErrors.length === 0, errors: allErrors };
 }
-
-import { tr } from '../i18n/index.ts';

@@ -66,8 +66,8 @@ export function EventRoomScreen({
   removalsToRetry?: CallParticipantDto[];
 }) {
   const statusLine =
-    phase === 'connecting' ? 'Connecting…'
-    : phase === 'reconnecting' ? 'Reconnecting…'
+    phase === 'connecting' ? tr('calls.connecting')
+    : phase === 'reconnecting' ? tr('calls.reconnecting')
     : phase === 'connected' ? fmtElapsed(elapsedSec)
     : '';
   const speaking = new Set(activeSpeakerIds);
@@ -90,7 +90,7 @@ export function EventRoomScreen({
     const buttons: Array<{ text: string; style?: 'cancel' | 'destructive'; onPress?: () => void }> = [];
     if (!isStaff && !isSpeaker) buttons.push({ text: tr('calls.inviteToSpeak'), onPress: () => moderation.promote(p.userId) });
     if (isSpeaker) buttons.push({ text: tr('calls.moveToListeners'), onPress: () => moderation.demote(p.userId) });
-    if (!isStaff) buttons.push({ text: tr('common.mute'), onPress: () => moderation.mute(p.userId) });
+    if (!isStaff) buttons.push({ text: tr('calls.mute'), onPress: () => moderation.mute(p.userId) });
     if (!isStaff) buttons.push({ text: tr('calls.removeFromRoom'), style: 'destructive', onPress: () => moderation.remove(p.userId) });
     buttons.push({ text: tr('common.cancel'), style: 'cancel' });
     Alert.alert(participantLabel(p), tr('calls.moderateThisParticipant'), buttons);
@@ -128,7 +128,7 @@ export function EventRoomScreen({
                 onLongPress={() => openModeration(item)}
                 onPress={() => openModeration(item)}
                 accessibilityRole={canModerate ? 'button' : undefined}
-                accessibilityLabel={`${participantLabel(item)}${hasHand ? tr('calls.handRaised') : ''}${isSpeaking ? tr('calls.speaking') : ''}`}
+                accessibilityLabel={spokenLabel(participantLabel(item), hasHand, isSpeaking)}
               >
                 <View style={[s.avatarWrap, isSpeaking && s.avatarSpeaking]}>
                   <CallAvatar uri={item.avatarUrl} name={participantLabel(item)} size={46} initialsSize={16} />
@@ -252,4 +252,10 @@ function RetryRemoval({ person, busy, disabled, onPress }: { person: string; bus
       <Text style={s.endRoomText}>{tr('calls.mayStillConnectedDisconnectAgain', { person })}</Text>
     </Pressable>
   );
+}
+
+/** One message for each case, because another language does not simply add the parts one after another. */
+function spokenLabel(name: string, handRaised: boolean, speaking: boolean): string {
+  if (handRaised) return speaking ? tr('calls.personHandRaisedSpeaking', { name }) : tr('calls.personHandRaised', { name });
+  return speaking ? tr('calls.personSpeaking', { name }) : name;
 }

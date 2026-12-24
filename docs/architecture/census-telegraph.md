@@ -16223,3 +16223,39 @@ blocked member the same body a viewer with no row gets, built by one function (`
 `server/telegraph/capabilityRoute.ts`), so the two cannot drift. The messages page's `permissions.inputsRead` for a blocked member is `[]`
 for the same reason (`routes/messaging.ts`, one line). Both edits are line-neutral. NO ROW MOVES.
 
+
+## §100 — the app in several languages, right to left included (2026-12-24). T423 restated, NO ROW CHANGES BUCKET
+
+T423 said that right-to-left layout exists nowhere in the client. That was true of the tree it read. It is no longer true.
+
+### 100.1 What exists now, clause by clause
+
+- **RTL layouts.** One run of the app has one language, set before any screen loads (`travel-buddy-standalone/src/i18n/boot.ts:48#setActiveLocale(plan.locale, loadCatalog(plan.locale), plan.phoneTag);`).
+  Arabic is laid out from right to left. Screens write start and end, never left and right; `check:rtl-layout` holds them to it.
+- **Locale-sensitive timestamps, 12/24-hour clocks.** One helper writes every date, time, number and price (`travel-buddy-standalone/src/i18n/format.ts:308#export function formatMoney(amount: number, currency: string`).
+  It follows the phone's region and its clock (`travel-buddy-standalone/src/i18n/boot.ts:50#setPhoneClock(phoneUses24Hour());`). `check:locale-formatting` refuses a way around it.
+- **Pluralization.** A count picks its form by the rule of the language, six forms in Arabic (`travel-buddy-standalone/src/i18n/core.ts:34#export type PluralEntry`).
+- **Unicode names and handles.** Unchanged. In Arabic a name keeps its own direction inside a sentence (`travel-buddy-standalone/src/i18n/core.ts:112#export function isolate(value: string): string {`).
+- **Long translations.** Labels that would lose their meaning may wrap. This was read screen by screen; no check measures it.
+- **Mixed-language threads.** Unchanged (T145, T241). The words of the app and what people write stay two things.
+- **Destination and user time zones.** Unchanged in what they mean (T424). Their words follow the language.
+
+English, Vietnamese and Arabic are in the tree. Every text is in all three, or `check:translations` fails; what is still
+written into the code is listed per file and may only get shorter (`travel-buddy-standalone/scripts/check-translations.mjs:139#const BASELINE = 'scripts/UNTRANSLATED_TEXTS_BASELINE.json';`).
+The server writes its answers, refusals and notices in the reader's language and stores them in English
+(`artifacts/api-server/src/i18n/locale.ts:30#export function requestLocale(req: Asking): ServerLocale {`).
+How it is built and how a language is added: `travel-buddy-standalone/docs/translation.md`.
+
+### 100.2 The row
+
+| id | was | now | why |
+| --- | --- | --- | --- |
+| T423 | W | W | Restated. All eight clauses have code and tests now. It stays W for what this section cannot show: nothing was run on a phone, no native speaker has read the Vietnamese or the Arabic (`review: 'machine'`, `travel-buddy-standalone/src/i18n/locales.ts:27#review: 'machine'`), and nothing is released. |
+
+### 100.3 Evidence
+
+- The direction was measured in a browser: 263 screens drawn from left to right and from right to left with the same words, 9,746 parts
+  compared. All of them mirror but a user-name field, which runs from left to right on purpose, and two shapes outside of the screen.
+- Component tests draw the most used screens of every area in Vietnamese and Arabic and fail on English that is left
+  (`travel-buddy-standalone/src/i18n/testing/inLanguage.ts:9#englishOnScreen`).
+- The words themselves are machine-made. Settings says so to the reader until a native speaker has checked a language.

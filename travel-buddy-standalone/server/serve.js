@@ -12,7 +12,7 @@
 
 const http = require("http");
 const fs = require("fs");
-const path = require("path"); const { visitorLanguage, say, direction } = require("./words.js");
+const path = require("path"); const { visitorLanguage, say, direction, isolate } = require("./words.js");
 
 const STATIC_ROOT = path.resolve(__dirname, "..", "static-build");
 const TEMPLATE_PATH = path.resolve(__dirname, "templates", "landing-page.html");
@@ -131,13 +131,13 @@ const STAMP_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
  * so a null return simply means "fall back to the passport preview".
  * Never throws.
  */
-async function fetchStampPreview(baseUrl, username, stampId) {
+async function fetchStampPreview(baseUrl, username, stampId, language) {
   if (!stampId || !STAMP_UUID_RE.test(stampId)) return null;
   const apiOrigin = (process.env.API_ORIGIN || baseUrl).replace(/\/$/, "");
   try {
     const resp = await fetch(
       `${apiOrigin}/api/users/${encodeURIComponent(username)}/stamps/${encodeURIComponent(stampId)}/preview`,
-      { signal: AbortSignal.timeout(4000), headers: { accept: "application/json" } },
+      { signal: AbortSignal.timeout(4000), headers: { accept: "application/json", "accept-language": language } }, // our own stamps have names in every language
     );
     if (!resp.ok) return null;
     const card = await resp.json();
@@ -164,11 +164,11 @@ async function serveProfileSharePage(req, res, username, appName, stampId) {
   const pageUrl =
     `${baseUrl}${basePath}/u/${encodeURIComponent(username)}` +
     (validStampId ? `?stamp=${encodeURIComponent(validStampId)}` : "");
-  const apiOrigin = (process.env.API_ORIGIN || baseUrl).replace(/\/$/, "");
+  const apiOrigin = (process.env.API_ORIGIN || baseUrl).replace(/\/$/, ""); const language = visitorLanguage(req);
 
   const [card, stampCard] = await Promise.all([
     fetchProfileCard(baseUrl, username),
-    validStampId ? fetchStampPreview(baseUrl, username, validStampId) : Promise.resolve(null),
+    validStampId ? fetchStampPreview(baseUrl, username, validStampId, language) : Promise.resolve(null),
   ]);
   const isPublic =
     card &&
@@ -177,7 +177,7 @@ async function serveProfileSharePage(req, res, username, appName, stampId) {
     !card.private &&
     card.visibility !== "private";
 
-  const language = visitorLanguage(req); let title = say(language, "passportTitle", { app: appName });
+  let title = say(language, "passportTitle", { app: appName });
   let description = say(language, "passportDescription");
   let imageUrl = `${apiOrigin}/api/users/${encodeURIComponent(username)}/og-image.png`;
 
@@ -197,12 +197,12 @@ async function serveProfileSharePage(req, res, username, appName, stampId) {
     const trips = Number(card.tripCount) || 0;
     const stamps = Number(card.stampCount) || 0;
     const stats = `${say(language, "trips", { count: trips })} · ${say(language, "stamps", { count: stamps })}`;
-    description = card.bio ? `${stats} — ${String(card.bio).slice(0, 140)}` : say(language, "onApp", { stats, app: appName });
+    description = card.bio ? `${stats} — ${isolate(language, String(card.bio).slice(0, 140))}` : say(language, "onApp", { stats, app: appName });
   } else {
     // Generic image endpoint enforces the same visibility rules server-side,
     // but point at a username-less generic render to avoid cache confusion.
     imageUrl = `${apiOrigin}/api/users/_/og-image.png`;
-  }
+  } if (language !== "en") imageUrl += `${imageUrl.includes("?") ? "&" : "?"}lang=${language}`; // a chat app fetches the picture without saying a language
 
   const deepLink =
     `travelbuddy://passport/@${encodeURIComponent(username)}` +
@@ -233,7 +233,7 @@ async function serveProfileSharePage(req, res, username, appName, stampId) {
   body{margin:0;font-family:Georgia,serif;background:#0E1B31;color:#F5EFE0;display:flex;min-height:100vh;align-items:center;justify-content:center}
   .card{max-width:420px;margin:24px;padding:40px 32px;border:2px solid #C9A227;background:#152642;text-align:center}
   .kicker{letter-spacing:6px;font-size:12px;color:#C9A227;margin-bottom:6px}[dir=rtl] .kicker{letter-spacing:0}
-  h1{font-size:26px;margin:10px 0 6px}
+  h1{font-size:26px;margin:10px 0 6px}h1,p{unicode-bidi:plaintext}
   p{opacity:.8;font-size:15px;line-height:1.5}
   a.btn{display:inline-block;margin-top:18px;padding:12px 28px;background:#C9A227;color:#152642;text-decoration:none;font-weight:bold}
 </style>
@@ -359,7 +359,7 @@ function serveAssetLinks(res) {
   res.end(JSON.stringify(doc));
 }
 
-function serveStaticFile(urlPath, res) {
+function serveStaticFile(urlPath, res, req) {
   const safePath = path.normalize(urlPath).replace(/^(\.\.(\/|\\|$))+/, "");
   const filePath = path.join(STATIC_ROOT, safePath);
 
@@ -370,8 +370,8 @@ function serveStaticFile(urlPath, res) {
   }
 
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-    res.writeHead(404);
-    res.end("Not Found");
+    // One line, in the visitor's language (plainAnswer, at the foot).
+    plainAnswer(req, res, 404, "notFound");
     return;
   }
 
@@ -392,8 +392,8 @@ function servePrivacyPage(req, res) {
     }
   }
   if (!privacyPolicyHtml) {
-    res.writeHead(404);
-    res.end("Not Found");
+    // One line, in the visitor's language (plainAnswer, at the foot).
+    plainAnswer(req, res, 404, "notFound");
     return;
   }
   res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" });
@@ -454,13 +454,13 @@ function createRequestHandler(landingPageTemplate, appName, renderQrPng = render
     const username = shareMatch[1].replace(/^@/, "").toLowerCase();
     const stampId = url.searchParams.get("stamp");
     serveProfileSharePage(req, res, username, appName, stampId).catch(() => {
-      res.writeHead(500);
-      res.end("Internal Server Error");
+      // One line, in the visitor's language (plainAnswer, at the foot).
+      plainAnswer(req, res, 500, "serverError");
     });
     return;
   }
 
-  serveStaticFile(pathname, res);
+  serveStaticFile(pathname, res, req);
   };
 }
 
@@ -560,4 +560,11 @@ if (require.main === module) {
     if (loopback && process.send) process.send({ port: boundPort });
     console.log(`Serving static Expo build on port ${boundPort}`);
   });
+}
+
+/** An address that leads nowhere, in one line and in the language of whoever has typed it. */
+function plainAnswer(req, res, status, key) {
+  const language = visitorLanguage(req);
+  res.writeHead(status, { "content-type": "text/plain; charset=utf-8", vary: varyByLanguage(res) });
+  res.end(say(language, key));
 }

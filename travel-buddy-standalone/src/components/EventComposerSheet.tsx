@@ -30,7 +30,7 @@ import { formatEventLocation } from '../lib/location/formatEventLocation.ts';
 import { resolvePickedPlace } from '../lib/location/applyPickedPlace.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { isTicketLinkRefusal, ticketLinkForSave } from '../lib/ticketLink.ts';
-import { changedFields } from '../lib/eventEditDiff.ts'; import { countryName, formatDate, formatTime, parseTypedInteger, parseTypedNumber, tr, withoutMarks } from '../i18n/index.ts'; import { categoryToShow, categoryToStore, countryToStore, placeToShow } from '../lib/tripEventWords.ts';
+import { changedFields } from '../lib/eventEditDiff.ts'; import { countryName, formatDate, formatTime, tr, withoutMarks } from '../i18n/index.ts'; import { categoryToShow, categoryToStore, countryToStore, placeToShow } from '../lib/tripEventWords.ts'; import { ageAndTrustProblem, capacityProblem, eventLimits } from '../lib/eventLimits.ts'; import { localTodayKey } from '../utils/localDate.ts';
 interface Props {
   onDismiss: () => void;
   onCreated: (ev: EventSummary) => void;
@@ -92,7 +92,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
 
   const [step, setStep] = useState<Step>('basics');
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ text: string; ticketLink: boolean } | null>(null); const error = failure?.text ?? null; const setError = (text: string | null, ticketLink = false) => setFailure(text === null ? null : { text, ticketLink });
   const [locationPickerVisible, setLocationPickerVisible] = useState(false);
 
   // Basics — dates use ISO strings; times use HH:mm
@@ -300,7 +300,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
         }
       }
     }
-    setError(null);
+    if (step === 'settings' && limitProblem) { setError(limitProblem); return; } setError(null);
     const next = STEPS[stepIndex + 1];
     if (next) setStep(next);
   }
@@ -311,7 +311,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
     if (prev) setStep(prev);
   }
 
-  function buildSharedFields() {
+  const typedLimits = { maxAttendees, ageMin, ageMax, trustScoreMin }, limits = eventLimits(typedLimits), limitProblem = capacityProblem(typedLimits) ?? ageAndTrustProblem(typedLimits); function buildSharedFields() {
     return {
       title:        title.trim(),
       description:  description.trim() || undefined,
@@ -325,10 +325,10 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
       coverImageWidth:  coverImageWidth ?? undefined,
       coverImageHeight: coverImageHeight ?? undefined,
       category:     categoryToStore(category, initialEvent?.category) || undefined,
-      maxAttendees: parseTypedInteger(maxAttendees) ?? undefined,
-      ageMin:       parseTypedInteger(ageMin) ?? undefined,
-      ageMax:       parseTypedInteger(ageMax) ?? undefined,
-      trustScoreMin:parseTypedNumber(trustScoreMin) ?? undefined,
+      maxAttendees: limits.maxAttendees,
+      ageMin:       limits.ageMin,
+      ageMax:       limits.ageMax,
+      trustScoreMin:limits.trustScoreMin,
       verifiedOnly: verifiedOnly || undefined,
       visibility,
       chatEnabled,
@@ -349,7 +349,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
     if (uploadingCover) {
       setError(tr('events.pleaseWaitCoverUploadFinish'));
       return;
-    }
+    } if (limitProblem) { setError(limitProblem); setStep('settings'); return; }
     setSaving(true);
     setError(null);
 
@@ -368,7 +368,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
       const res = await updateEvent(initialEvent.id, updateInput);
       setSaving(false);
       if (!res.ok || !res.data) {
-        setError(res.message ?? tr('events.failedToSaveEvent')); if (isTicketLinkRefusal(res.message)) setStep('settings'); // shown at the link field
+        setError(res.message ?? tr('events.failedToSaveEvent'), isTicketLinkRefusal(res)); if (isTicketLinkRefusal(res)) setStep('settings'); // shown at the link field
         return;
       }
       if (res.data.id !== initialEvent.id ||
@@ -391,7 +391,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
       const res = await updateEvent(draftEventId, updateInput);
       setSaving(false);
       if (!res.ok || !res.data) {
-        setError(res.message ?? tr('events.failedToCreateEvent')); if (isTicketLinkRefusal(res.message)) setStep('settings');
+        setError(res.message ?? tr('events.failedToCreateEvent'), isTicketLinkRefusal(res)); if (isTicketLinkRefusal(res)) setStep('settings');
         return;
       }
       onCreated(res.data);
@@ -403,14 +403,14 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
     const res = await createEvent(createInput);
     setSaving(false);
     if (!res.ok || !res.data) {
-      setError(res.message ?? tr('events.failedToCreateEvent')); if (isTicketLinkRefusal(res.message)) setStep('settings');
+      setError(res.message ?? tr('events.failedToCreateEvent'), isTicketLinkRefusal(res)); if (isTicketLinkRefusal(res)) setStep('settings');
       return;
     }
     onCreated(res.data);
   }
 
   // ── Picker: today's ISO date as the minimum ────────────────────────────────
-  const todayISO = new Date().toISOString().slice(0, 10);
+  const todayISO = localTodayKey();
 
   // Resolved local URI for preview (before upload completes, use local; after, use remote)
   const previewUri = pendingCover?.uri ?? coverUrl;
@@ -781,7 +781,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                       accessibilityState={{ selected: Boolean(priceType === p) }}
                       key={p}
                       style={[s.priceBtn, priceType === p && s.priceBtnActive]}
-                      onPress={() => { setPriceType(p); if (isTicketLinkRefusal(error)) setError(null); }}
+                      onPress={() => { setPriceType(p); if (failure?.ticketLink) setError(null); }}
                     >
                       <Text style={[s.priceBtnText, priceType === p && s.priceBtnTextActive]}>
                         {p === 'free' ? tr('events.free') : tr('events.externalLink')}
@@ -795,14 +795,14 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     placeholder="https://tickets.example.com/…"
                     placeholderTextColor={color.faint}
                     value={priceUrl}
-                    onChangeText={(v) => { setPriceUrl(v); if (isTicketLinkRefusal(error)) setError(null); }}
+                    onChangeText={(v) => { setPriceUrl(v); if (failure?.ticketLink) setError(null); }}
                     keyboardType="url"
                     autoCapitalize="none"
                   />
                 )}
                 {/* REV-020: the server's refusal of the ticket link, at the field it is about,
                     with the two ways out: type another link above, or take the link off. */}
-                {isTicketLinkRefusal(error) && (
+                {failure?.ticketLink && (
                   <View style={s.linkRefusal} testID="event-ticket-link-refusal">
                     <Text style={s.linkRefusalText}>{error}</Text>
                     <Pressable
@@ -862,10 +862,10 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                     <Text style={s.reviewMeta}>{VISIBILITIES.find((v) => v.key === visibility)?.label}</Text>
                   </View>
 
-                  {parseTypedInteger(maxAttendees) ? (
+                  {limits.maxAttendees ? (
                     <View style={s.reviewRow}>
                       <Settings2 size={14} color={color.mute} />
-                      <Text style={s.reviewMeta}>{tr('events.maxAttendees', { count: parseTypedInteger(maxAttendees) ?? 0 })}</Text>
+                      <Text style={s.reviewMeta}>{tr('events.maxAttendees', { count: limits.maxAttendees })}</Text>
                     </View>
                   ) : null}
                 </View>
@@ -894,7 +894,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
               </>
             )}
 
-            {error && !isTicketLinkRefusal(error) ? <Text style={s.errorText}>{error}</Text> : null}
+            {error && !failure?.ticketLink ? <Text style={s.errorText}>{error}</Text> : null}
           </ScrollView>
 
           {/* Navigation */}

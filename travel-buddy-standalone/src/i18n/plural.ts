@@ -4,7 +4,7 @@ export type PluralForm = 'zero' | 'one' | 'two' | 'few' | 'many' | 'other';
 
 /**
  * CLDR cardinal rules. Written out because the phone's JavaScript engine (Hermes) has no Intl.PluralRules;
- * __tests__/plural.test.ts compares them with Node's.
+ * __tests__/core.test.ts compares them with Node's.
  */
 const RULES: Record<AppLocale, { forms: readonly PluralForm[]; pick: (n: number) => PluralForm }> = {
   en: { forms: ['one', 'other'], pick: (n) => (n === 1 ? 'one' : 'other') },

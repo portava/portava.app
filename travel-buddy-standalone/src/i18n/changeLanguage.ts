@@ -4,7 +4,8 @@ import { appLocale, type Catalog, type MessageKey } from './core.ts';
 import { readStoredLanguage, storeLanguage } from './languageStore.ts';
 import { loadCatalog } from './loadCatalog.ts';
 import type { AppLocale } from './locales.ts';
-import { nativeRTL, phoneTags, restartApp, setNativeDirection } from './phone.ts';
+import { nativeRTL, phoneTags, setNativeDirection } from './phone.ts';
+import { restartInto, type NoRestart } from './restartInto.ts';
 import { planChoice, type LanguageChoice } from './startPlan.ts';
 
 export type { LanguageChoice } from './startPlan.ts';
@@ -27,21 +28,15 @@ export function textIn(locale: AppLocale, key: MessageKey): string {
   return typeof text === 'string' ? text : key;
 }
 
-/** Far longer than this run lives once the phone has begun to restart it. */
-const RESTART_MS = 5_000;
-
 /**
- * 'notSaved': nothing was changed. 'saved': the choice changes nothing on the screen, so there is no restart.
- * 'restartFailed': the choice is stored and shows at the next start. After a restart there is nobody left to tell.
+ * 'saved': the choice changes nothing on the screen, so there is no restart. 'signsOut': nothing has changed yet, because
+ * the restart would end the login of somebody who did not tick "Remember me"; `loginMayEnd` says that they know.
+ * The others: restartInto.ts.
  */
-export async function changeLanguage(choice: LanguageChoice): Promise<'notSaved' | 'saved' | 'restartFailed'> {
+export async function changeLanguage(choice: LanguageChoice, loginMayEnd = false): Promise<'saved' | NoRestart> {
   const { remember, setDirection, restart } = planFor(choice);
+  if (restart) return restartInto({ remember, setDirection }, { loginMayEnd });
   if (!storeLanguage(remember)) return 'notSaved';
   if (setDirection) setNativeDirection(setDirection);
-  if (!restart) return 'saved';
-  try {
-    await restartApp();
-    await new Promise((resolve) => { setTimeout(resolve, RESTART_MS); });
-  } catch { /* told below */ }
-  return 'restartFailed';
+  return 'saved';
 }

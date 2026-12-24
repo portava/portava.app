@@ -76,6 +76,8 @@ export default function ContentLanguageScreen() {
       title={tr('profile.contentLanguage')}
       subtitle={tr('profile.choosePreferredTranslationLanguage')}
     >
+      {/* First, so that the list below cannot look like the choices for it. */}
+      <SettingsSection><AppLanguageRow /></SettingsSection>
       <SettingsSection
         title={tr('settings.contentLanguageSection')}
         subtitle={
@@ -97,7 +99,6 @@ export default function ContentLanguageScreen() {
           )}
         </View>
       </SettingsSection>
-      <SettingsSection><AppLanguageRow /></SettingsSection>
       <SettingsSection title={tr('profile.selectLanguage')}>
         <FlatList
           data={LIST_DATA}

@@ -23,7 +23,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isAccountScopedStorageEnabled } from '../config/accountScopedStorageFlag.ts';
 import { captureLocalAccount } from './accountId.ts';
-import { ANONYMOUS_VIEWER, currentDiscoveryScope, isCurrentDiscoveryScope } from './discoveryViewerScope.ts'; import { tr } from '../i18n/index.ts';
+import { ANONYMOUS_VIEWER, currentDiscoveryScope, isCurrentDiscoveryScope } from './discoveryViewerScope.ts'; import { appLocale, tr } from '../i18n/index.ts';
 
 export const REMINDERS_STORAGE_KEY = '@travel_buddy/reminders_v1';
 
@@ -117,7 +117,7 @@ function genId(): string {
 }
 
 type Owner = NonNullable<ReturnType<typeof captureLocalAccount>>;
-type Stored = Reminder & { localOwnerId?: string };
+type Stored = Reminder & { localOwnerId?: string; /** The language of the words the phone holds. Absent = English: written before the app had another. */ notificationLanguage?: string };
 type Bucket = { key: string; rows: Stored[] };
 type Entry = { bucket: Bucket; row: Stored };
 
@@ -168,7 +168,7 @@ async function persist(storage: StorageLike, key: string, rows: Stored[]): Promi
   }
 }
 
-function visible({ localOwnerId: _owner, ...row }: Stored): Reminder {
+function visible({ localOwnerId: _owner, notificationLanguage: _language, ...row }: Stored): Reminder {
   return row;
 }
 
@@ -229,7 +229,7 @@ async function commit(storage: StorageLike, owner: Owner, bucket: Bucket, previo
   try {
     if (next && reschedule && next.status === 'upcoming') {
       fresh = await schedule(notifier, next, true);
-      next.notificationId = fresh;
+      next.notificationId = fresh; next.notificationLanguage = appLocale();
       requireOwner(owner);
     }
     if (previous && (reschedule || !next || next.status === 'completed')) {
@@ -359,20 +359,20 @@ export async function reconcileReminderNotifications(userId: string | null, stor
     let complete = true;
     for (const { bucket, row } of wanted.values()) {
       if (!current()) return false;
-      if (row.notificationId && remaining.get(row.notificationId) === row.id) continue;
+      const held = row.notificationId && remaining.get(row.notificationId) === row.id ? row.notificationId : null; if (held && (row.notificationLanguage ?? 'en') === appLocale()) continue; // else it is missing, or speaks the language the app had before
       const fresh = await schedule(notifier, row, false);
-      if (!fresh) { complete = false; continue; }
+      if (!fresh) { if (!held) complete = false; continue; }
       try {
         if (!current()) {
           await notifier.cancel(fresh);
           return false;
         }
-        row.notificationId = fresh;
+        row.notificationId = fresh; row.notificationLanguage = appLocale();
         await persist(storage, bucket.key, bucket.rows);
       } catch (error) {
         await notifier.cancel(fresh).catch(() => {});
         throw error;
-      }
+      } if (held) await notifier.cancel(held); // only now: until the new one is recorded, the old one counts
     }
     return complete && current();
   }).catch(() => false);

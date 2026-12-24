@@ -3,8 +3,8 @@ import type { Translation } from '../../core.ts';
 
 export const discovery: Translation<typeof en> = {
   theSignedAccountChangedWhileLoaded: 'تغيّر الحساب المسجَّل دخوله أثناء التحميل.',
-  corroborated: 'مؤكَّد',
-  corroboratedTwoIndependentSourcesObserved: 'مؤكَّد — رصد ذلك مصدران مستقلان',
+  corroborated: 'مدعوم بأكثر من مصدر',
+  corroboratedTwoIndependentSourcesObserved: 'مدعوم بأكثر من مصدر — رصد ذلك مصدران مستقلان',
   observedOneSourceObserved: 'مرصود — رصد ذلك مصدر واحد',
   lastSeenEarlier: 'رُصد في وقت سابق',
   lastSeenEarlierRealObservationWhose: 'رُصد في وقت سابق — رصد حقيقي لا يُعرف متى حدث',
@@ -230,7 +230,6 @@ export const discovery: Translation<typeof en> = {
   account: 'الحساب',
   privacy: 'الخصوصية',
   notifications: 'الإشعارات',
-  language: 'اللغة',
   translation: 'الترجمة',
   accessibility: 'تسهيلات الاستخدام',
   dataAndStorage: 'البيانات والتخزين',

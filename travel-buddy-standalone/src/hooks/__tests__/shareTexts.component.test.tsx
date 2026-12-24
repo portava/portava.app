@@ -1,6 +1,7 @@
 /**
  * Sharing a passport, a stamp, a safety number or one's own data: what the phone gets to send, in the language of the
- * person who sends it. Runs the real hooks, the real screen and the real services; only the phone is replaced.
+ * person who sends it, without the invisible marks that tr() puts around a value in Arabic: whoever gets it may copy a part.
+ * Runs the real hooks, the real screen and the real services; only the phone is replaced.
  */
 import React from 'react';
 import { Share } from 'react-native';
@@ -50,11 +51,11 @@ it.each([
 it.each([
   ['en', 'linh', {}, 'Passport Stamp: Night Owl', '@linh just earned the "Night Owl" passport stamp in Da Nang! 🌍'],
   ['vi', 'linh', {}, 'Con dấu hộ chiếu: Night Owl', '@linh vừa nhận được con dấu hộ chiếu “Night Owl” ở Da Nang! 🌍'],
-  ['ar', 'linh', {}, 'ختم جواز السفر: \u2068Night Owl\u2069', 'ختم جديد في جواز سفر \u2068@linh\u2069: «\u2068Night Owl\u2069» في \u2068Da Nang\u2069! 🌍'],
+  ['ar', 'linh', {}, 'ختم جواز السفر: Night Owl', 'ختم جديد في جواز سفر @linh: «Night Owl» في Da Nang! 🌍'],
   // A country is stored in English and read in the language of the sender.
   ['en', null, { city: null, definition: null }, 'Passport Stamp: Vietnam', 'I just earned the "Vietnam" passport stamp in Vietnam! 🌍'],
   ['vi', null, { city: null, definition: null }, 'Con dấu hộ chiếu: Việt Nam', 'Mình vừa nhận được con dấu hộ chiếu “Việt Nam” ở Việt Nam! 🌍'],
-  ['ar', null, { city: null, country: null }, 'ختم جواز السفر: \u2068Night Owl\u2069', 'حصلت للتو على ختم جواز السفر «\u2068Night Owl\u2069»! 🌍'],
+  ['ar', null, { city: null, country: null }, 'ختم جواز السفر: Night Owl', 'حصلت للتو على ختم جواز السفر «Night Owl»! 🌍'],
   ['vi', 'linh', { city: null, country: null }, 'Con dấu hộ chiếu: Night Owl', '@linh vừa nhận được con dấu hộ chiếu “Night Owl”! 🌍'],
   // Nothing is known of it but that it is a stamp.
   ['en', null, { city: null, country: null, definition: null }, 'Passport Stamp: Stamp', 'I just earned the "a stamp" passport stamp! 🌍'],

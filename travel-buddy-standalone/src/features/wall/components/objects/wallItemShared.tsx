@@ -270,7 +270,7 @@ export async function runWallAction(action: WallAction, projection: WallProjecti
       trackAction(projection, actionEventFor(action.type));
       return true;
     } catch (error) {
-      if (current()) Alert.alert(action.type === 'follow' ? tr('posts.couldNotFollow') : tr('posts.couldNotOpenChat'), error instanceof Error ? error.message : tr('common.pleaseTryAgain'));
+      if (current()) Alert.alert(action.type === 'follow' ? tr('posts.couldNotFollow') : tr('posts.couldNotOpenChat'), errorText(error, tr('common.pleaseTryAgain')));
       return false;
     }
   }
@@ -714,7 +714,7 @@ const s = StyleSheet.create({
 
 // Imported at the TAIL so no cited line above moves; ESM hoists it.
 import { pickWallImageRef, wallImageTargetPx } from '../../services/wallImageVariant.ts';
-import { entityUrl } from '../../../../services/shareAdapters.ts'; import { appLocale, formatAgo, formatDate as dateText, justNow, formatSpan, ltrText, tr } from '../../../../i18n/index.ts';
+import { entityUrl } from '../../../../services/shareAdapters.ts'; import { appLocale, formatAgo, formatDate as dateText, justNow, formatSpan, ltrText, tr, errorText } from '../../../../i18n/index.ts';
 
 // ── Share (spec §2 "share") — at the tail for the same reason ───────────────
 
@@ -729,8 +729,8 @@ export function wallShareUrl(projection: WallProjection): string | null {
   return null;
 }
 
-/** English says "Posted 5m" and "Crossed paths 5m". The other languages say how long ago it was. */
-const elapsed = (count: number, unit: 'minute' | 'hour' | 'day'): string => (appLocale() === 'en' ? formatSpan(count, unit) : formatAgo(count, unit));
+/** English says "Posted 5m" and "Crossed paths 5m". The other languages say how long ago it was, and "0 minutes ago" is just now. */
+const elapsed = (count: number, unit: 'minute' | 'hour' | 'day'): string => (appLocale() === 'en' ? formatSpan(count, unit) : count === 0 ? justNow() : formatAgo(count, unit));
 /** "Just now" does not fit into every language's sentence, so it has one of its own. */
 const postedText = (relative: string): string => (relative === justNow() ? tr('posts.postedJustNow') : tr('posts.posted', { relative }));
 const happenedText = (relative: string): string => (relative === justNow() ? tr('posts.happenedJustNow') : tr('posts.happened', { relative }));

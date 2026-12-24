@@ -27,16 +27,20 @@ let port = 0;
 /** What the API answers about the person and the stamp of the link. */
 let profile: object | null = card;
 let stamp: object | null = null;
+/** The language each request to the API names. */
+const asked: string[] = [];
 
 before(async () => {
   process.env.API_ORIGIN = "https://api.test";
   delete process.env.PORTAVA_IOS_INSTALL_URL;
   delete process.env.PORTAVA_ANDROID_INSTALL_URL;
-  globalThis.fetch = (async (url: string) => {
+  globalThis.fetch = (async (url: string, init?: { headers?: Record<string, string> }) => {
+    asked.push(`${String(url).split("/").pop()} ${init?.headers?.["accept-language"] ?? "-"}`);
     const answer = String(url).endsWith("/preview") ? stamp : profile;
     return { ok: answer !== null, json: async () => answer };
   }) as unknown as typeof fetch;
-  server = http.createServer(createRequestHandler(fs.readFileSync(TEMPLATE, "utf8"), "Portava"));
+  const pages = createRequestHandler(fs.readFileSync(TEMPLATE, "utf8"), "Portava");
+  server = http.createServer((req, res) => { if (req.headers["x-behind-cors"]) res.setHeader("vary", "Origin"); pages(req, res); }); // as cors does in front of these pages in the API server
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   port = (server.address() as { port: number }).port;
 });
@@ -45,14 +49,14 @@ after(async () => {
   for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   await new Promise((resolve) => server.close(resolve));
 });
-beforeEach(() => { profile = card; stamp = null; });
+beforeEach(() => { profile = card; stamp = null; asked.length = 0; });
 
 /** Over a real connection, because fetch() is replaced above. */
-const get = (route: string, language?: string) => new Promise<{ html: string; vary: string | undefined }>((resolve, reject) => {
+const get = (route: string, language?: string, more: Record<string, string> = {}) => new Promise<{ status: number; html: string; vary: string | undefined }>((resolve, reject) => {
   const base = (process.env.BASE_PATH || "/").replace(/\/+$/, "");
-  http.get({ host: "127.0.0.1", port, path: base + route, agent: false, headers: { "x-forwarded-host": "rumazi.com", ...(language ? { "accept-language": language } : {}) } }, (res) => {
+  http.get({ host: "127.0.0.1", port, path: base + route, agent: false, headers: { "x-forwarded-host": "rumazi.com", ...(language ? { "accept-language": language } : {}), ...more } }, (res) => {
     let html = "";
-    res.setEncoding("utf8").on("data", (part) => { html += part; }).on("end", () => resolve({ html, vary: res.headers.vary }));
+    res.setEncoding("utf8").on("data", (part) => { html += part; }).on("end", () => resolve({ status: res.statusCode!, html, vary: res.headers.vary }));
   }).on("error", reject);
 });
 const meta = (html: string, name: string) => new RegExp(`<meta (?:property|name)="${name}" content="([^"]*)"`).exec(html)?.[1];
@@ -112,6 +116,43 @@ describe("the language of a visitor", () => {
     assert.equal(meta(html, "og:title"), "Hộ chiếu Portava");
     assert.equal(meta(html, "og:description"), "Hộ chiếu của một du khách, với các chuyến đi, con dấu và bưu thiếp.");
     assert.ok(!html.includes("Secret"));
+    const arabic = (await get(`/u/linh?stamp=${STAMP}`, "ar")).html;
+    assert.equal(meta(arabic, "og:title"), "جواز سفر \u2068Portava\u2069");
+    assert.ok(!arabic.includes("Secret"));
+    assert.match(meta(arabic, "og:image")!, /\/users\/_\/og-image\.png\?lang=ar$/);
+  });
+
+  it("is that of the whole passport page, whose picture and stamp are asked for in it", async () => {
+    stamp = { label: "Night Owl", city: "Da Nang" };
+    const page = async (language: string) => {
+      const { html } = await get(`/u/linh?stamp=${STAMP}`, language, { "x-behind-cors": "yes" });
+      return [/<html lang="(\w+)" dir="(\w+)">/.exec(html)!.slice(1).join(" "), /class="kicker">([^<]*)</.exec(html)?.[1], /class="btn" href="[^"]*">([^<]*)</.exec(html)?.[1], meta(html, "og:image")!.split("og-image.png").pop(), meta(html, "twitter:image") === meta(html, "og:image")];
+    };
+    assert.deepEqual(await page("en"), ["en ltr", "TRAVEL BUDDY · PASSPORT", "Open in Portava", `?stamp=${STAMP}`, true]);
+    assert.deepEqual(await page("vi"), ["vi ltr", "PORTAVA · HỘ CHIẾU", "Mở trong Portava", `?stamp=${STAMP}&amp;lang=vi`, true]);
+    assert.deepEqual(await page("ar"), ["ar rtl", "PORTAVA · جواز السفر", "الفتح في \u2068Portava\u2069", `?stamp=${STAMP}&amp;lang=ar`, true]);
+    assert.deepEqual(asked.filter((request) => request.startsWith("preview")), ["preview en", "preview vi", "preview ar"]);
+    // What stood there before must stay: a cache would else give one site's answer to another.
+    assert.equal((await get("/u/linh", "vi", { "x-behind-cors": "yes" })).vary, "Origin, Accept-Language");
+  });
+
+  it("leaves what a person has written as it is: no markup, and a bio in its own direction behind Arabic numbers", async () => {
+    profile = { ...card, displayName: "<b>Linh</b>", bio: '3 years on the road! <img src=x onerror="steal()">' };
+    for (const language of ["vi", "ar"]) {
+      const { html } = await get("/u/linh", language);
+      assert.doesNotMatch(html, /<b>|<img/);
+      assert.match(html, /&lt;b&gt;Linh[\s\S]*&lt;img src=x/);
+    }
+    profile = { ...card, bio: "3 years on the road!" };
+    assert.equal(meta((await get("/u/linh", "en")).html, "og:description"), "3 trips · 11 stamps — 3 years on the road!");
+    assert.equal(meta((await get("/u/linh", "ar")).html, "og:description"), "3 رحلات · 11 ختمًا — \u20683 years on the road!\u2069");
+  });
+
+  it("is also that of an address that leads nowhere", async () => {
+    const answer = async (language: string) => { const { status, html, vary } = await get("/nothing", language); return [status, html, vary]; };
+    assert.deepEqual(await answer("en"), [404, "Not Found", "Accept-Language"]);
+    assert.deepEqual(await answer("vi"), [404, "Không tìm thấy trang này", "Accept-Language"]);
+    assert.deepEqual(await answer("ar"), [404, "هذه الصفحة غير موجودة", "Accept-Language"]);
   });
 });
 

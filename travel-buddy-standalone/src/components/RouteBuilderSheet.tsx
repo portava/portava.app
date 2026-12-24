@@ -19,7 +19,7 @@ import { createRoutePlan, isStopNotInPlan, type CandidateStopInput, type RouteSt
 import { showAlert } from '../lib/showAlert.ts';
 import { fetchTripPlan } from '../features/trips/planning/tripPlan.ts';
 import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx';
-import type { Place } from '../lib/location/placeTypes.ts'; import { codeText, tr } from '../i18n/index.ts';
+import type { Place } from '../lib/location/placeTypes.ts'; import { codeText, tr, errorText } from '../i18n/index.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -259,7 +259,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
         void dropStopsNotInPlan();
         return;
       }
-      showAlert(tr('common.error'), e instanceof Error ? e.message : tr('itinerary.failedCreateRoutePleaseTryAgain'));
+      showAlert(tr('common.error'), errorText(e, tr('itinerary.failedCreateRoutePleaseTryAgain')));
     } finally {
       setGenerating(false);
     }

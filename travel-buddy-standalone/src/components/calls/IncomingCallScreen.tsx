@@ -24,7 +24,7 @@ export function IncomingCallScreen({
   if (!info) return null;
   const isVideo = info.callType === 'video';
   const displayName = info.caller.name
-    ?? (info.caller.handle ? `@${info.caller.handle}` : 'Traveler');
+    ?? (info.caller.handle ? `@${info.caller.handle}` : tr('calls.traveler'));
 
   return (
     <AboveSheets visible={visible} animationType="fade" onRequestClose={onDecline}>

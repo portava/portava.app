@@ -70,4 +70,20 @@ export const sharePages = {
   privateEventAbout: "This event is invite-only on Portava.",
   privateTrip: "Private Trip on Portava",
   privateTripAbout: "This trip is private on Portava.",
+
+  notFoundPlain: "Not found",
+  unavailable: "Service unavailable",
+
+  // In the picture of a link (lib/previewPicture.ts). There is room for about 45 letters.
+  pictureBrand: "TRAVEL BUDDY",
+  pictureMark: "TB",
+  picturePassport: "PASSPORT",
+  pictureAbout: "A traveler's passport of trips, stamps & postcards",
+  pictureTrips: { one: "{count} trip", other: "{count} trips" },
+  pictureStamps: { one: "{count} stamp", other: "{count} stamps" },
+  pictureMotto: "Scan the world, one stamp at a time",
+  pictureStamp: "PASSPORT STAMP",
+  pictureTravelStamp: "Travel Stamp",
+  pictureEarnedBy: "Earned by {name}",
+  pictureCollect: "Collect the world, one stamp at a time",
 } as const;

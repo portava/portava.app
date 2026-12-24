@@ -85,3 +85,12 @@ test('SE4. the confirm: Cancel sends nothing; Share sends the event through the 
   expect(alert2).toHaveBeenLastCalledWith('Could not send', 'Something went wrong. Please try again.');
   expect(sharedObjectName('Share Event: Lantern Festival')).toBe('Lantern Festival');
 });
+
+test('SE5. the question names the event alone, whatever language the server wrote the chip in', () => {
+  // The server's own words before the name (its language files, inputRow.shareEvent), and a name with a colon of its own.
+  for (const words of ['Share Event', 'Chia sẻ sự kiện', 'مشاركة الفعالية']) {
+    expect(sharedObjectName(`${words}: Lễ hội đèn lồng`)).toBe('Lễ hội đèn lồng');
+    expect(sharedObjectName(`${words}: Đêm nhạc: Trịnh`)).toBe('Đêm nhạc: Trịnh');
+    expect(sharedObjectName(`${words}: `)).toBe('this event');
+  }
+});

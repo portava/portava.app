@@ -181,7 +181,7 @@ export function StampAnimationProvider({ children }: PropsWithChildren) {
    */
   const reducedCompleteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isAnimating, setIsAnimating] = useState(false);
-  const [overlayTheme, setOverlayTheme] = useState<StampTheme>('Default');
+  const [overlayTheme, setOverlayTheme] = useState<StampTheme>('Default'); // i18n-ignore: the name of a theme
 
   // ── Shared values ─────────────────────────────────────────────────────────
 
@@ -306,7 +306,7 @@ export function StampAnimationProvider({ children }: PropsWithChildren) {
       const {
         launchX,
         launchY,
-        theme = 'Default',
+        theme = 'Default', // i18n-ignore: the same
         onImpact,
         onComplete,
       } = params;

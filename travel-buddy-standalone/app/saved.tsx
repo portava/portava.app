@@ -35,7 +35,7 @@ import {
   Bookmark, FolderPlus, Folder, Trash2, X,
   MapPin, User, Image as ImageIcon, Hash, CalendarDays,
   Pencil, BookmarkX,
-} from 'lucide-react-native'; import { ChevronRight, ChevronLeft, ChevronRight as NavArrow } from '../src/components/icons/directional'; import { codeText, tr, withoutMarks } from '../src/i18n/index.ts'; import { collectionName } from '../src/lib/collectionName.ts';
+} from 'lucide-react-native'; import { ChevronRight, ChevronLeft, ChevronRight as NavArrow } from '../src/components/icons/directional'; import { appLocale, codeLabel, tr, withoutMarks } from '../src/i18n/index.ts'; import { collectionName } from '../src/lib/collectionName.ts';
 
 // ── Suggested starter collections ────────────────────────────────────────────
 const STARTER_SUGGESTIONS = [tr('posts.food'), tr('posts.nightlife'), tr('posts.beaches'), tr('posts.hiddenGems'), tr('posts.futureTrips')].map(withoutMarks); // stored as names
@@ -178,7 +178,7 @@ function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrgan
         <Text style={s.itemTitle} numberOfLines={1}>
           {title ?? missingLabel}
         </Text>
-        <Text style={s.itemMeta}>{isPlace ? tr('posts.place') : codeText(item.entityType)}</Text>
+        <Text style={s.itemMeta}>{isPlace ? tr('posts.place') : codeLabel(item.entityType)}</Text>
       </View>
       {dest ? <NavArrow size={14} color={color.faint} /> : null}
     </View>
@@ -841,7 +841,7 @@ const s = StyleSheet.create({
   },
   itemBody:  { flex: 1, gap: 2 },
   itemTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  itemMeta:  { ...t.small, color: color.mute, fontSize: 11, textTransform: 'capitalize' },
+  itemMeta:  { ...t.small, color: color.mute, fontSize: 11, textTransform: appLocale() === 'en' ? 'capitalize' : 'none' },
 
   // Place-specific thumbnail
   placeThumb:         { width: 40, height: 40, borderRadius: radius.sm, overflow: 'hidden' },

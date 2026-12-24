@@ -27,3 +27,11 @@ it('the page for posts and messages no longer calls itself the display language'
   expect(screen.queryByText(/display language/i)).toBeNull();
   expect(screen.getByText('Translate posts and messages into')).toBeTruthy();
 });
+
+it('shows the language of the app apart from the list of languages for posts and messages', async () => {
+  await render(<ContentLanguageScreen />);
+  const page = JSON.stringify(screen.toJSON());
+  const at = ['App language', 'Translate posts and messages into', 'Select language'].map((text) => page.indexOf(text));
+  expect(at).not.toContain(-1);
+  expect(at).toEqual([...at].sort((a, b) => a - b));
+});

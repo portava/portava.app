@@ -84,7 +84,7 @@ export default function AdminLiveScopesScreen() {
   const promote = useCallback(async () => {
     setFormError(null);
     setNotice(null);
-    const built = buildPromoteBody({ zoneId, claimType, horizonDays: Number(plainNumber(horizon)), reasoning, assessmentJson: assessment });
+    const built = buildPromoteBody({ zoneId, claimType, horizonDays: Number(plainNumber(horizon, 0)), reasoning, assessmentJson: assessment });
     if (!built.ok) { setFormError(built.error); return; }
     setSubmitting(true);
     const r = await promoteLiveScope(built.body);

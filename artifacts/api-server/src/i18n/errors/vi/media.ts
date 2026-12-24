@@ -53,7 +53,7 @@ export const media: Sentences = {
   "Only media whose processing failed can be retried": "Chỉ có thể thử lại với ảnh hoặc video xử lý không thành công",
   "Media processing is not available": "Tính năng xử lý ảnh và video hiện không khả dụng",
   "Grid feed is not available": "Bảng tin dạng lưới hiện không khả dụng",
-  "Choose a location for Nearby": "Hãy chọn vị trí cho mục Gần đây",
+  "Choose a location for Nearby": "Hãy chọn vị trí cho mục “Quanh đây”",
   "Could not check nearby places": "Không thể kiểm tra các địa điểm gần đó",
   "Gems mode is not available": "Chế độ Viên ngọc ẩn hiện không khả dụng",
   "Near Me mode is not available": "Chế độ Gần tôi hiện không khả dụng",

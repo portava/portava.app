@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readCaptionAsset, readCaptionManifest, recheckCaptionAsset } from "../../../services/media/AuthoredCaptionsService.js";
 import { parseDubbingEnvironment, type DubbingEnvironment } from "./config.js";
-import { DUBBING_DISCLOSURE_VERSION, DubbingError, languageSchema } from "./contracts.js";
+import { DUBBING_DISCLOSURE_VERSION, DubbingError, languageSchema } from "./contracts.js"; import { intlTag } from "../../../i18n/format.js"; import { SOURCE_LOCALE, type ServerLocale } from "../../../i18n/index.js"; import { storedText } from "../../../i18n/stored.js";
 
 export interface DubbingPlaybackOptions {
   assetId: string;
@@ -56,5 +56,15 @@ export async function readDubbingPlaybackOptions(client: SupabaseClient, assetId
       disclosure: { version: DUBBING_DISCLOSURE_VERSION, approved: true as const,
         text: "I authorize a clearly labeled stock synthetic voice to read my approved translated subtitles. This does not clone my voice. My original audio remains unchanged. I can withdraw permission and remove generated audio." },
     } : {}),
+  };
+}
+
+/** English readers have always been shown the code of a language; the others get its name. */
+export function dubbingOptionsForReader(locale: ServerLocale, options: DubbingPlaybackOptions): DubbingPlaybackOptions {
+  if (locale === SOURCE_LOCALE) return options;
+  const names = new Intl.DisplayNames([intlTag(locale)], { type: "language" });
+  return {
+    ...options, languages: options.languages.map((language) => ({ ...language, label: names.of(language.code) ?? language.label })),
+    ...(options.disclosure ? { disclosure: { ...options.disclosure, text: storedText(locale, "media", options.disclosure.text) } } : {}),
   };
 }

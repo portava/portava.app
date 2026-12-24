@@ -30,7 +30,7 @@ export function AppLanguageRow() {
   );
 }
 
-/** For the sign-in screen: it stands over the dark picture, outside the form. */
+/** For the sign-in screen: over the dark picture, before the form for a screen reader, and above it on the screen. */
 export function AppLanguageButton() {
   const insets = useSafeAreaInsets();
   return (
@@ -50,7 +50,7 @@ export function AppLanguageButton() {
 
 const st = StyleSheet.create({
   button: {
-    position: 'absolute', end: space.lg,
+    position: 'absolute', end: space.lg, zIndex: 1,
     flexDirection: 'row', alignItems: 'center', gap: 6,
     minHeight: 36, paddingHorizontal: space.md,
     borderRadius: radius.pill, borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)',

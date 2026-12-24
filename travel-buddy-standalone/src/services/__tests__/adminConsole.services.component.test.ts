@@ -202,6 +202,8 @@ describe('airport form builders', () => {
     expect(buildAirportProfileBody({ ...f, lat: '91' }).ok).toBe(false);
     expect(buildAirportProfileBody({ ...f, lng: 'west' }).ok).toBe(false);
     expect(buildAirportProfileBody({ ...f, lat: '' }).ok).toBe(false);
+    expect(buildAirportProfileBody({ ...f, lat: '33.9649 S', lng: '18.6017 E' })).toMatchObject({ body: { lat: -33.9649, lng: 18.6017 } }); // Cape Town, not Crete
+    expect(buildAirportProfileBody({ ...f, lat: '33°57\'53"S' }).ok).toBe(false);
     expect(buildAirportProfileBody({ ...f, iataCode: 'LISBON' }).ok).toBe(false);
   });
 

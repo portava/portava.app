@@ -17,6 +17,8 @@ export const discovery: Translation<typeof en> = {
   illustrative: "صورة توضيحية — لا تُظهر الموقع الفعلي.",
   mayNotShowPlace: "قد لا تُظهر هذه الصورة الموقع الفعلي.",
   representative: "صورة تمثيلية — ليست صورة للموقع الفعلي.",
+  noReferenceImages: "لم تُنشأ الصورة: تتطلب الأماكن الحقيقية المحددة صورًا مرجعية موثّقة.",
+  noReferenceImagesAgain: "لم يُعَد إنشاء الصورة: تتطلب الأماكن الحقيقية المحددة صورًا مرجعية موثّقة.",
   groupTravelers: "المسافرون",
   groupCities: "المدن",
   groupGems: "الجواهر الخفية",

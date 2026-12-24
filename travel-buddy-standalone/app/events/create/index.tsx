@@ -65,7 +65,7 @@ import {
   StructuredValueChips,
   eventFormPatch,
   type StructuredValueChip,
-} from '../../../src/platform/input-assistance'; import { codeText, countryName, formatDate, formatDateTime, formatTime, ltrText, asTyped, parseTypedInteger, parseTypedNumber, placeWithCountry, withoutMarks, tr as trText } from '../../../src/i18n/index.ts'; import { agesText, categoryToShow, categoryToStore, countryToStore, nameList, placeToShow } from '../../../src/lib/tripEventWords.ts';
+} from '../../../src/platform/input-assistance'; import { codeText, countryName, formatDate, formatDecimal, formatDateTime, formatTime, ltrText, asTyped, placeWithCountry, withoutMarks, tr as trText } from '../../../src/i18n/index.ts'; import { agesText, categoryToShow, categoryToStore, countryToStore, nameList, placeToShow } from '../../../src/lib/tripEventWords.ts'; import { ageAndTrustProblem, capacityProblem, eventLimits } from '../../../src/lib/eventLimits.ts';
 
 // ── Date/time display helpers ─────────────────────────────────────────────────
 
@@ -309,7 +309,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     if (d.rsvpOptions?.length) setRsvpOptions(d.rsvpOptions);
     if (d.ageMin != null) setAgeMin(String(d.ageMin));
     if (d.ageMax != null) setAgeMax(String(d.ageMax));
-    if (d.trustScoreMin != null) setTrustScoreMin(asTyped(d.trustScoreMin));
+    if (d.trustScoreMin != null) setTrustScoreMin(asTyped(d.trustScoreMin, 2));
     if (d.verifiedOnly != null) setVerifiedOnly(d.verifiedOnly);
     if (d.safetyNotes) setSafetyNotes(d.safetyNotes);
     if (d.visibility) setVisibility(d.visibility);
@@ -479,7 +479,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     return failed;
   }
 
-  function buildPayload() {
+  const typedLimits = { maxAttendees, ageMin, ageMax, trustScoreMin }, limits = eventLimits(typedLimits), problems = { capacity: capacityProblem(typedLimits), age_trust: ageAndTrustProblem(typedLimits) }, unreadStep = problems.capacity ? 'capacity' : problems.age_trust ? 'age_trust' : null, problemHere = step === 'capacity' || step === 'age_trust' ? problems[step] : null; function buildPayload() {
     return {
       title: title.trim() || undefined,
       description: description.trim() || undefined,
@@ -493,12 +493,12 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       timezone: locationTimezone || undefined,
       city: city.trim() || undefined,
       country: storedCountry || undefined,
-      maxAttendees: parseTypedInteger(maxAttendees) ?? undefined,
+      maxAttendees: limits.maxAttendees,
       // joinMode is not sent — the server never stored it, so "Request to join" published an open event.
       rsvpOptions,
-      ageMin: parseTypedInteger(ageMin) ?? undefined,
-      ageMax: parseTypedInteger(ageMax) ?? undefined,
-      trustScoreMin: parseTypedNumber(trustScoreMin) ?? undefined,
+      ageMin: limits.ageMin,
+      ageMax: limits.ageMax,
+      trustScoreMin: limits.trustScoreMin,
       verifiedOnly: verifiedOnly || undefined,
       safetyNotes: safetyNotes.trim() || undefined,
       visibility,
@@ -516,7 +516,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   // Timer, Next and explicit Save share the first creation receipt. Snapshot the
   // form now, but select POST or PATCH only once the preceding write has settled.
   async function persistDraft() {
-    cancelTimer();
+    cancelTimer(); if (unreadStep) return false; // a draft without the limit that somebody typed would be one without a limit; the step shows why
     const state = draft.current;
     const payload = buildPayload();
     const key = JSON.stringify(payload);
@@ -560,7 +560,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   }
 
   // ── Navigation ──────────────────────────────────────────────────────────────
-  function nextStep() {
+  function nextStep() { if (problemHere) return; // the message is under the fields
     if (step === 'basics' && !title.trim()) {
       setError(trText('events.titleIsRequired'));
       return;
@@ -599,7 +599,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   // ── Save as draft ───────────────────────────────────────────────────────────
   async function handleSaveDraft() {
     if (!title.trim() || draftingRef.current || draft.current.publishing || !currentDraft()) return;
-    draftingRef.current = true;
+    if (unreadStep) { setStep(unreadStep); return; } draftingRef.current = true;
     setDrafting(true);
     setError(null);
     const ok = await persistDraft();
@@ -645,7 +645,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       setError(trText('events.venueLocationRequiredPickPlaceLocation'));
       setStep('location');
       return;
-    } if (!canChoose(visibility)) { setError(CHOOSE_AGAIN); setStep('privacy'); return; }
+    } if (!canChoose(visibility)) { setError(CHOOSE_AGAIN); setStep('privacy'); return; } if (unreadStep) { setStep(unreadStep); return; }
 
     const state = draft.current;
     if (!currentDraft() || state.publishing || draftingRef.current || !state.ready) return;
@@ -1266,11 +1266,11 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   maxLength={3}
                 />
               </View>
-              {parseTypedInteger(ageMin) ? (
+              {limits.ageMin ? (
                 <View style={styles.gatePreview}>
                   <Shield size={13} color="#059669" />
                   <Text style={styles.gatePreviewText}>
-                    {trText('events.shownEventCardAges', { ages: agesText(parseTypedInteger(ageMin), parseTypedInteger(ageMax)) })}
+                    {trText('events.shownEventCardAges', { ages: agesText(limits.ageMin, limits.ageMax ?? null) })}
                   </Text>
                 </View>
               ) : null}
@@ -1564,10 +1564,10 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   </View>
                 ) : null}
 
-                {parseTypedInteger(maxAttendees) ? (
+                {limits.maxAttendees ? (
                   <View style={styles.reviewRow}>
                     <Users size={13} color={color.mute} />
-                    <Text style={styles.reviewMeta}>{trText('events.upToAttendees', { count: parseTypedInteger(maxAttendees) ?? 0 })}</Text>
+                    <Text style={styles.reviewMeta}>{trText('events.upToAttendees', { count: limits.maxAttendees })}</Text>
                   </View>
                 ) : null}
 
@@ -1607,13 +1607,13 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   </View>
                 )}
 
-                {(ageMin || verifiedOnly || trustScoreMin) && (
+                {(limits.ageMin || verifiedOnly || limits.trustScoreMin) && (
                   <View style={styles.reviewRow}>
                     <Shield size={13} color="#7C3AED" />
                     <Text style={styles.reviewMeta}>
                       {[
-                        ageMin && trText('events.ageFrom', { min: ageMin }),
-                        trustScoreMin && trText('events.trustFrom', { min: trustScoreMin }),
+                        limits.ageMin && trText('events.ageFrom', { min: limits.ageMin }),
+                        limits.trustScoreMin && trText('events.trustFrom', { min: formatDecimal(limits.trustScoreMin) }),
                         verifiedOnly && trText('events.verifiedOnly'),
                       ].filter(Boolean).join(' · ')}
                     </Text>
@@ -1646,7 +1646,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
             </>
           )}
 
-          {step !== 'preview' && error ? <Text style={styles.errorText}>{error}</Text> : null}
+          {step !== 'preview' && (problemHere ?? error) ? <Text accessibilityLiveRegion="polite" style={styles.errorText}>{problemHere ?? error}</Text> : null}
         </ScrollView>
 
         {/* Navigation */}

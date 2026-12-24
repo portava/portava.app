@@ -61,6 +61,12 @@ describe('useTripClock', () => {
     expect(result.current).toEqual({ todayDate: '2026-09-11', windowEnded: true, displayStatus: 'completed' });
   });
 
+  it('goes by the day at the destination, which is not the one of UTC', async () => {
+    jest.useFakeTimers({ now: new Date('2026-09-10T23:30:00Z') }); // half past six in the morning of the 11th in Da Nang
+    const { result } = await renderHook(() => useTripClock({ status: 'active', endDate: '2026-09-12', timezone: 'Asia/Ho_Chi_Minh' }));
+    expect(result.current.todayDate).toBe('2026-09-11');
+  });
+
   it('claims nothing about a trip that has not loaded', async () => {
     const { result } = await renderHook(() => useTripClock(null));
     expect(result.current).toMatchObject({ windowEnded: false, displayStatus: null });

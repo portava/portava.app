@@ -83,7 +83,7 @@ export async function fetchInputPolicies(signal?: AbortSignal): Promise<PolicyFe
   } catch (e) {
     if (budget.timedOut()) return { ok: false, unavailable: true, error: tr('input.policyRequestTimedOut') };
     const aborted = (e as { name?: string } | null)?.name === 'AbortError';
-    return { ok: false, unavailable: !aborted, error: aborted ? 'Aborted' : tr('common.networkError') };
+    return { ok: false, unavailable: !aborted, error: aborted ? 'Aborted' : tr('common.networkError') }; // i18n-ignore: never shown
   } finally {
     budget.done();
   }

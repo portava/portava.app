@@ -29,7 +29,7 @@
  * gateway, and /map/search normalises three (see
  * docs/architecture/mobile-reachability-ledger.md, "The two map leads").
  */
-import { freshToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
+import { freshToken } from './apiToken.ts'; import { tr, errorText } from '../i18n/index.ts'; import { questionToAsk } from '../lib/mapQuestions.ts';
 
 export type MapCommand =
   | { type: 'set-viewport'; lat: number; lng: number; radiusKm: number; label?: string }
@@ -98,7 +98,7 @@ export async function requestMapCommands(
   if (opts?.token === undefined) {
     try { token = await freshToken(); } catch { token = null; }
   }
-  if (!token) return { ok: false, message: 'Not authenticated' };
+  if (!token) return { ok: false, message: 'Not authenticated' }; // i18n-ignore: nobody sees it, flyToCompassQuery only looks at `ok`
   const doFetch = opts?.fetchImpl ?? fetch;
   try {
     const res = await doFetch(`${base}/api/map/compass-command`, {
@@ -118,7 +118,7 @@ export async function requestMapCommands(
       },
     };
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
+    return { ok: false, message: errorText(e, tr('common.networkError')) };
   }
 }
 
@@ -151,7 +151,7 @@ export async function flyToCompassQuery(
   legacyFly: (q: string) => Promise<void> | void,
   deps?: { request?: (intent: MapIntent) => Promise<MapCommandResult> },
 ): Promise<CompassFlyOutcome> {
-  const request = deps?.request ?? ((i: MapIntent) => requestMapCommands(i));
+  const request = deps?.request ?? ((i: MapIntent) => requestMapCommands(i)); query = questionToAsk(query);
   const res = await request({ kind: 'go_to', query });
   if (!res.ok || !res.data.enabled) {
     await legacyFly(query);

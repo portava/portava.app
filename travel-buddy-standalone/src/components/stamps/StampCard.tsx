@@ -14,16 +14,16 @@ import { color, space, radius, type as t, icon, dot } from '../../theme/tokens.t
 import { RARITY_COLORS, normalizeRarity, hasGlowRing } from '../../lib/stampRarity.ts';
 
 const VISIBILITY_LABEL: Record<string, string> = {
-  private:      'Private',
-  circle_only:  'Friends',
-  friends_only: 'Friends',
-  trip_crew:    'Crew',
+  private:      tr('common.private'),
+  circle_only:  tr('common.friends'),
+  friends_only: tr('common.friends'),
+  trip_crew:    tr('stamps.crew'),
 };
 
 // Re-exported for existing importers — implementation lives in the pure
 // mappers module so hooks can use it without pulling in component code.
 export { toLegacyStamp as toLegacy } from '../../services/passportStampMappers.ts';
-import { toLegacyStamp as toLegacy } from '../../services/passportStampMappers.ts'; import { formatDate, tr } from '../../i18n/index.ts';
+import { toLegacyStamp as toLegacy } from '../../services/passportStampMappers.ts'; import { formatDate, placeWithCountry, tr } from '../../i18n/index.ts';
 
 interface Props {
   stamp: PassportStampNew;
@@ -73,7 +73,7 @@ export function StampCard({ stamp, isOwner, onPress }: Props) {
 
       {(stamp.neighborhood || stamp.city || stamp.country) && (
         <Text style={styles.location} numberOfLines={1}>
-          {[stamp.neighborhood, stamp.city, stamp.country].filter(Boolean).join(', ')}
+          {placeWithCountry([stamp.neighborhood, stamp.city].filter(Boolean).join(', '), stamp.country)}
         </Text>
       )}
 

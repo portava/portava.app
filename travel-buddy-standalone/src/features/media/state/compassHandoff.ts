@@ -5,7 +5,7 @@
  * carries exactly: a prompt, and — only for a real photo — that photo's UUID.
  * A place / zone / person / event / trip id is never a media id.
  */
-import { ASK_COMPASS_DEFAULT_PROMPT } from '../services/mediaActions.ts'; import { tr } from '../../../i18n/index.ts';
+import { ASK_COMPASS_DEFAULT_PROMPT } from '../services/mediaActions.ts'; import { tr, withoutMarks } from '../../../i18n/index.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isCanonicalId = (v: unknown): v is string => typeof v === 'string' && UUID_RE.test(v);
@@ -36,7 +36,7 @@ export function placeCompassHandoff(args: {
   if (view.placeId !== placeId) return null;
   const name = plainPlaceName(view.placeName);
   if (!name) return null;
-  return { prompt: tr('compass.tellMeAboutPlaceNamedWhatI', { name }) };
+  return { prompt: withoutMarks(tr('compass.tellMeAboutPlaceNamedWhatI', { name })) };
 }
 
 /** Photo question — binds the photo that is on screen at tap time. Neutral prompt. */

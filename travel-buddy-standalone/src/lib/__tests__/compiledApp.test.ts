@@ -50,6 +50,9 @@ const SAME_FOR_EVER: Record<string, string> = {
   'src/i18n/format.ts clock24': 'the 12/24-hour setting, read once with the language',
   'src/i18n/format.ts weekStart': 'as clock24',
   'src/i18n/typedNumbers.ts signs': 'the decimal sign of a region, asked once for each',
+  'src/i18n/typedNumbers.ts keypadSign': 'as clock24',
+  'src/i18n/format.ts orders': 'the order of day and month of a region, asked once for each',
+  'src/i18n/countries.ts codes': 'the code of every country name, made once',
 };
 
 const HOOK = /^use[A-Z]/;

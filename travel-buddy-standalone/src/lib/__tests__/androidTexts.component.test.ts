@@ -11,10 +11,10 @@ import { APP_LOCALES } from '../../i18n/locales.ts';
 
 /**
  * What the phone keeps between two runs. As in Android's own PreferencesHelper, a channel that is created again takes
- * the new name, and its importance stays as it is.
+ * the new name. A lower importance it takes too, for good, unless the person has changed the channel; a higher one never.
  */
 const mockPhone = {
-  channels: new Map<string, { name: string; importance: number }>(),
+  channels: new Map<string, { name: string; importance: number; setByPerson?: boolean }>(),
   uploadNotice: null as string | null,
   uploadModule: null as { setLanguageAsync?: (language: string) => Promise<void> } | null,
 };
@@ -22,7 +22,8 @@ const mockPhone = {
 jest.mock('expo-notifications', () => ({
   getNotificationChannelAsync: async (id: string) => mockPhone.channels.get(id) ?? null,
   setNotificationChannelAsync: async (id: string, { name, importance }: { name: string; importance: number }) => {
-    mockPhone.channels.set(id, { name, importance: mockPhone.channels.get(id)?.importance ?? importance });
+    const old = mockPhone.channels.get(id);
+    mockPhone.channels.set(id, { ...old, name, importance: old?.setByPerson ? old.importance : Math.min(old?.importance ?? importance, importance) });
   },
   deleteNotificationChannelAsync: async (id: string) => { mockPhone.channels.delete(id); },
 }));
@@ -58,7 +59,7 @@ it('every channel the phone has takes its name in the language of the run, and n
   await defaultReturnAlertDeps.ensureUrgentChannel!();
   mockPhone.channels.set(OTHER, { name: 'Miscellaneous', importance: 6 }); // as expo-notifications makes it
   expect(names()[LAYOVER]).toBe('Layover: time to head back');
-  mockPhone.channels.get(LAYOVER)!.importance = 2; // the person has switched it off
+  Object.assign(mockPhone.channels.get(LAYOVER)!, { importance: 2, setByPerson: true }); // the person has switched it off
 
   await start('vi');
   expect(names()).toEqual({ [CALLS]: 'Cuộc gọi đến', [LAYOVER]: 'Quá cảnh: đến giờ quay lại sân bay', [OTHER]: 'Thông báo khác' });

@@ -21,7 +21,7 @@ import { getStampOverlayOptions } from '../services/postcards.ts';
 import type { StampOverlayOption } from '../lib/stampOverlay.ts';
 import { ProceduralStamp } from './StampOverlayBadge.tsx';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { tr } from '../i18n/index.ts';
+import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { codeText, countryName, placeWithCountry, tr } from '../i18n/index.ts';
 
 interface Props {
   visible: boolean;
@@ -65,7 +65,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
     !q ||
     o.name.toLowerCase().includes(q) ||
     (o.city ?? '').toLowerCase().includes(q) ||
-    (o.country ?? '').toLowerCase().includes(q);
+    `${o.country ?? ''} ${countryName(o.country ?? '')}`.toLowerCase().includes(q);
 
   const shownSuggested = useMemo(() => suggested.filter(matches), [suggested, q]);
   const shownEarned = useMemo(() => earned.filter(matches), [earned, q]);
@@ -145,7 +145,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
 
 function OptionRow({ option, onPress }: { option: StampOverlayOption; onPress: () => void }) {
   const [artFailed, setArtFailed] = useState(false);
-  const place = [option.city, option.country].filter(Boolean).join(', ');
+  const place = placeWithCountry(option.city, option.country);
   return (
     <Pressable style={sp.row} onPress={onPress}>
       <View style={sp.art}>
@@ -165,7 +165,7 @@ function OptionRow({ option, onPress }: { option: StampOverlayOption; onPress: (
         {place ? <Text style={sp.rowPlace} numberOfLines={1}>{place}</Text> : null}
       </View>
       {option.rarity ? (
-        <Text style={sp.rarity}>{option.rarity.toUpperCase()}</Text>
+        <Text style={sp.rarity}>{codeText(option.rarity).toUpperCase()}</Text>
       ) : null}
     </Pressable>
   );

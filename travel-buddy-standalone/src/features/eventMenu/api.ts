@@ -85,18 +85,18 @@ function decimals(currency: string) {
 }
 export function minorAmount(text: string, currency: string) {
   const digits = decimals(currency);
-  const m = /^(\d{1,16})(?:\.(\d+))?$/.exec(plainNumber(text));
+  const m = /^(\d{1,16})(?:\.(\d+))?$/.exec(plainNumber(text, digits));
   if (!m || (m[2]?.length ?? 0) > digits) throw new Error(tr('events.enterValidBudgetSelectedCurrency'));
   const amount = Number(m[1] + (m[2] ?? '').padEnd(digits, '0'));
   if (!Number.isSafeInteger(amount)) throw new Error(tr('events.theBudgetTooLarge'));
   return amount;
 }
-export function displayAmount(minor: number | string, currency: string, point = asTyped('.')) {
+export function displayAmount(minor: number | string, currency: string, point?: '.') {
   const digits = decimals(currency);
   const value = String(minor);
   const negative = value.startsWith('-');
   const raw = (negative ? value.slice(1) : value).padStart(digits + 1, '0');
-  return (negative ? '-' : '') + (digits ? raw.slice(0, -digits) + point + raw.slice(-digits) : raw);
+  const text = (negative ? '-' : '') + (digits ? `${raw.slice(0, -digits)}.${raw.slice(-digits)}` : raw); return point ? text : asTyped(text, digits);
 }
 
 /** For reading: "USD 12.50", and "12,50 USD" in other languages. displayAmount() is the text a field starts with. */

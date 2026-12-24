@@ -564,33 +564,39 @@ describe("GET /og/:type/:id — OG meta-tag correctness", () => {
 
 describe("GET /og/:type/:id in the language the chat app or browser asks for", () => {
   const PLAIN_EVENT = "ee000000-0000-4000-a000-000000000012";
+  const EVIL_EVENT = "ee000000-0000-4000-a000-000000000013";
   let own: ReturnType<typeof createServer>;
   before(async () => {
     _setTestServiceClient(makeClient({
       ...baseState,
       profiles: baseState.profiles.map((profile) => ({ ...profile, bio: null })),
-      events: [...baseState.events, { id: PLAIN_EVENT, title: "Picnic", description: null, city: null, country: null, visibility: "public", host_id: ALICE_ID, state: "published", cover_url: null }],
+      events: [...baseState.events, { id: PLAIN_EVENT, title: "Picnic", description: null, city: null, country: null, visibility: "public", host_id: ALICE_ID, state: "published", cover_url: null },
+        { id: EVIL_EVENT, title: "<script>steal()</script>", description: "<script>steal()</script>", city: null, country: null, visibility: "public", host_id: ALICE_ID, state: "published", cover_url: null }],
     }) as any);
     own = createServer(express().use(ogRouter));
     await new Promise<void>((resolve) => own.listen(0, "127.0.0.1", resolve));
   });
   after(async () => { await new Promise((resolve) => own.close(resolve)); });
 
-  const card = async (language: string, path: string) => {
-    const { body, vary } = await new Promise<{ body: string; vary: string }>((resolve, reject) => {
+  const answer = async (language: string, path: string) => {
+    const got = await new Promise<{ status: number; body: string; vary: string; cache: string }>((resolve, reject) => {
       http.get({ host: "127.0.0.1", port: (own.address() as import("net").AddressInfo).port, path: `/og/${path}`, headers: { "accept-language": language } }, (res) => {
         let text = "";
-        res.setEncoding("utf8").on("data", (part) => { text += part; }).on("end", () => resolve({ body: text, vary: String(res.headers.vary) }));
+        res.setEncoding("utf8").on("data", (part) => { text += part; }).on("end", () => resolve({ status: res.statusCode!, body: text, vary: String(res.headers.vary), cache: String(res.headers["cache-control"]) }));
       }).on("error", reject);
     });
-    assert.match(vary, /Accept-Language/); // a shared cache keeps one card for each language
+    assert.match(got.vary, /Accept-Language/); // a shared cache keeps one card for each language
+    return got;
+  };
+  const card = async (language: string, path: string) => {
+    const { body } = await answer(language, path);
     return [/<html lang="(\w+)" dir="(\w+)">/.exec(body)?.slice(1).join(" "), getMeta(body, "og:title"), getMeta(body, "og:description")];
   };
 
   it("public things", async () => {
     assert.deepEqual(await card("vi", "profile/alice_pub"), ["vi ltr", "@alice_pub trên Portava", "Xem hộ chiếu du lịch của @alice_pub trên Portava."]);
     assert.deepEqual(await card("vi", `event/${PLAIN_EVENT}`), ["vi ltr", "Picnic · Portava", "Một sự kiện công khai trên Portava."]);
-    assert.deepEqual(await card("ar", `trip/${PUB_TRIP}`), ["ar rtl", "Summer in Japan · Portava", "رحلة إلى \u2068Tokyo, Japan\u2069 على Portava."]);
+    assert.deepEqual(await card("ar", `trip/${PUB_TRIP}`), ["ar rtl", "Summer in Japan · Portava", "رحلة إلى \u2068\u200F\u2068Tokyo\u2069، \u2068اليابان\u2069\u2069 على Portava."]);
     assert.deepEqual(await card("en", `trip/${PUB_TRIP}`), ["en ltr", "Summer in Japan · Portava", "A trip to Tokyo, Japan on Portava."]);
   });
 
@@ -598,5 +604,17 @@ describe("GET /og/:type/:id in the language the chat app or browser asks for", (
     assert.deepEqual(await card("vi", "profile/bob_priv"), ["vi ltr", "Hồ sơ riêng tư", "Hồ sơ này ở chế độ riêng tư trên Portava."]);
     assert.deepEqual(await card("vi", `event/${PRIV_EVENT}`), ["vi ltr", "Sự kiện riêng tư trên Portava", "Sự kiện này trên Portava chỉ dành cho người được mời."]);
     assert.deepEqual(await card("ar", `trip/${PRIV_TRIP}`), ["ar rtl", "رحلة خاصة على Portava", "هذه الرحلة خاصة على Portava."]);
+    for (const language of ["vi", "ar"]) for (const path of ["profile/bob_priv", `event/${PRIV_EVENT}`, `trip/${PRIV_TRIP}`]) assert.equal((await answer(language, path)).cache, "no-store");
+  });
+
+  it("the picture is asked for in the same language, markup of people stays text, and a wrong address says so", async () => {
+    const picture = async (language: string) => getMeta((await answer(language, `trip/${PUB_TRIP}`)).body, "og:image")!.replace(/^.*\/og\//, "");
+    assert.deepEqual([await picture("en"), await picture("vi"), await picture("ar")], ["", "?lang=vi", "?lang=ar"].map((lang) => `trip/${PUB_TRIP}/image.png${lang}`));
+    for (const language of ["vi", "ar"]) {
+      const { body } = await answer(language, `event/${EVIL_EVENT}`);
+      assert.ok(!body.includes("<script>") && body.includes("&lt;script&gt;"), language);
+    }
+    const wrong = async (language: string) => { const { status, body } = await answer(language, "place/x"); return `${status} ${body}`; };
+    assert.deepEqual([await wrong("en"), await wrong("vi"), await wrong("ar")], ["404 Not found", "404 Không tìm thấy", "404 غير موجود"]);
   });
 });

@@ -163,7 +163,7 @@ import {
   type MapObjectKind,
   type MapAction,
 } from '../../src/types/mapObjects.ts';
-import { canonicalUrl } from '../../src/constants/canonicalUrl.ts'; import { tr, withoutMarks } from '../../src/i18n/index.ts'; import { commaList } from '../../src/features/map/commaList.ts';
+import { canonicalUrl } from '../../src/constants/canonicalUrl.ts'; import { tr, withoutMarks, errorText } from '../../src/i18n/index.ts'; import { commaList } from '../../src/features/map/commaList.ts';
 import { rsvpEvent } from '../../src/services/events.ts';
 import { openDirectThread } from '../../src/services/messaging.ts'; import { chatNotOpened } from '../../src/features/telegraph/sharing/chatNotOpened.ts'; import { forThisAccount } from '../../src/services/forThisAccount.ts';
 import { followUser } from '../../src/services/follows.ts';
@@ -997,7 +997,7 @@ function FullScreenMapScreenInner() {
       clearTimeout(loadingTimer);
       if (cancelled) return;
       setPassportLoading(false);
-      setPassportError(e instanceof Error ? e.message : tr('common.networkError'));
+      setPassportError(errorText(e, tr('common.networkError')));
     });
     return () => {
       cancelled = true;
@@ -1281,7 +1281,7 @@ function FullScreenMapScreenInner() {
       placesFetchedRef.current = true;
       setPlaces([]); setPlacesPartial(false); // clear any stale pins so the error card is visible
       setPlacesLoading(false);
-      setPlacesError(e instanceof Error ? e.message : tr('common.networkError'));
+      setPlacesError(errorText(e, tr('common.networkError')));
     });
 
     return () => { cancelled = true; };

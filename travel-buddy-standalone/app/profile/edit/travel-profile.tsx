@@ -18,7 +18,7 @@ import { space } from '../../../src/theme/tokens';
 import { getMyProfile, updateMyProfile } from '../../../src/services/profile';
 import { resolveProfileSaveOutcome } from '../../../src/services/profileSaveFlow';
 import { fetchPreferences, patchPreferences } from '../../../src/services/intelligence';
-import type { OwnProfile } from '../../../src/types/models'; import { tr } from '../../../src/i18n/index.ts'; import { interestText } from '../../../src/lib/profile/interestOptions.ts'; import { travelWord } from '../../../src/lib/profile/travelWords.ts';
+import type { OwnProfile } from '../../../src/types/models'; import { tr, errorText } from '../../../src/i18n/index.ts'; import { interestText } from '../../../src/lib/profile/interestOptions.ts'; import { travelWord } from '../../../src/lib/profile/travelWords.ts';
 
 // ── Option lists — copied verbatim from the legacy monolith ─────────────────
 
@@ -282,7 +282,7 @@ export default function TravelProfileScreen() {
       savedThenBack();
     } catch (e) {
       setSaveState('error');
-      setSaveError(e instanceof Error ? e.message : tr('profile.failedSaveTryAgain'));
+      setSaveError(errorText(e, tr('profile.failedSaveTryAgain')));
     }
   }, [form, ai, profileDirty, aiDirty, originalForm, originalAi]);
 

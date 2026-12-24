@@ -6700,7 +6700,7 @@ It does NOT go through the offline fallback, whose privacy gate is unchanged and
 It asks the server instead when it cannot be sure it would answer as the server does:
 - the query has fewer than two characters;
 - the query is anything but ASCII letters in single-spaced words;
-- the query contains a word the server's alias table rewrites (`travel-buddy-standalone/src/platform/input-assistance/services/localDictionary.ts:489#if (lq.split(' ').some((w) => SERVER_REWRITTEN_TOKENS.has(w))) return [];`);
+- the query contains a word the server's alias table rewrites (`travel-buddy-standalone/src/platform/input-assistance/services/localDictionary.ts:489#if (lq.split(' ').some((w) => SERVER_REWRITTEN_TOKENS.has(w)) && !inOwnWords.length) return [];`);
 - there is no hit.
 
 **The conditions, as a test that fails when they stop holding.**
@@ -7721,7 +7721,7 @@ the door above, closed by D2-RES. G200 and G201 keep their §42.32 grades, now w
 - The search panel places the row in its "Experiences" group as a submit row with its scoped query
   (`travel-buddy-standalone/src/platform/input-assistance/search/globalSearch.ts:50#export function isExperienceSuggestion(`).
   The shared overlay groups it under "Experiences"
-  (`travel-buddy-standalone/src/platform/input-assistance/components/suggestionGrouping.ts:65#experience: 'Experiences'`).
+  (`travel-buddy-standalone/src/platform/input-assistance/components/suggestionGrouping.ts:65#experience: tr('discovery.experiences')`).
 
 Proof:
 - 7 server cases through the real route on the search bar's field and declaration

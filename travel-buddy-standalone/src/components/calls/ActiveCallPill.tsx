@@ -44,7 +44,7 @@ export function ActiveCallPill({
         onPress={onToggleMute}
         hitSlop={8}
         accessibilityRole="button"
-        accessibilityLabel={micMuted ? tr('common.unmute') : tr('common.mute')}
+        accessibilityLabel={micMuted ? tr('calls.unmute') : tr('calls.mute')}
       >
         {micMuted ? <MicOff size={16} color="#fff" /> : <Mic size={16} color="#fff" />}
       </Pressable>}

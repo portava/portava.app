@@ -470,6 +470,22 @@ describe("Compass Sense", () => {
     assert.equal((store.compass_sense_nudges ?? []).length, 1);
   });
 
+  it("keeps a hint in English and tells it in the person's language, so the list follows a change of language", async () => {
+    const store: Record<string, Row[]> = {
+      feature_flags: [enabledFlag()], compass_sense_settings: [senseSettings("aware")], profiles: [{ id: USER_ID, account_status: "active", default_language: "vi" }],
+    };
+    savedEventSignal(store, 1);
+    const { fakeClient } = makeFakeClient(store);
+    _setTestClient(fakeClient, true);
+
+    const result = await runSense(fakeClient as never, USER_ID, { hourUtc: 12 });
+    const kept = store.compass_sense_nudges![0]!, told = store.notifications![0]!;
+    assert.equal(kept.title, "Saved event starting soon");
+    assert.match(String(kept.body), / starts at \d\d:\d\d UTC\.$/);
+    assert.deepEqual([told.title, told.body], ["Sự kiện đã lưu sắp bắt đầu", String(kept.body).replace(/ starts at (.*)$/, " bắt đầu lúc $1")]);
+    assert.equal(result.delivered[0]!.title, kept.title);
+  });
+
   it("signal storm produces a bounded number of alerts (daily cap)", async () => {
     const store: Record<string, Row[]> = {
       feature_flags: [enabledFlag()],

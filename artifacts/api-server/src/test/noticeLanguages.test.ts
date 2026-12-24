@@ -19,7 +19,7 @@ import { _setTestFetch } from "../lib/push.js";
 import { sendPushWithRetry } from "../lib/pushWithRetry.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { runOnce as runTripReminders } from "../server/trips/projectionWorkers/tripReminderScheduler.js";
-import { waitlistOfferBody, WAITLIST_OFFER_BODY } from "../lib/pushRetrySafety.js";
+import { waitlistOfferWords } from "../lib/pushRetrySafety.js";
 import { opportunityEventFor, type ActionUniverseDiff } from "../services/airport/LayoverEventReplanner.js";
 import { changesOf } from "../services/airport/LayoverOpportunityNotifier.js";
 import { RETURN_ESCALATION_LADDER } from "../services/airport/LayoverReturnEscalation.js";
@@ -139,9 +139,102 @@ describe("one event, three readers", () => {
       [CHI]: ["Chuyến đi đã bị hủy", "Một chuyến đi đã bị hủy"],
       [DALIA]: ["تم إلغاء الرحلة", `تم إلغاء ${set("إحدى الرحلات")}`],
     });
-    // The worker writes a queued waitlist offer anew, because old ones promised a time. The language it was written in stays.
-    for (const l of SERVER_LOCALES) assert.equal(waitlistOfferBody(tr(l, "eventNotices.spotOpenedBody")), tr(l, "eventNotices.spotOpenedBody"));
-    assert.equal(waitlistOfferBody("You have 24 hours to accept."), WAITLIST_OFFER_BODY);
+    assert.equal(waitlistOfferWords("en").body, "You're next on the waitlist. Open the event to check the deadline and accept.");
+  });
+
+  it("each language's request is answered for its own readers, and nobody waits for the slowest", async () => {
+    const db = world();
+    let answerVietnamese = (_response: Response): void => {};
+    const vietnamese = new Promise<Response>((resolve) => { answerVietnamese = resolve; });
+    _setTestFetch((async (_url: string, init: { body: string }) => (JSON.parse(init.body) as Phone[])[0]!.to === PHONE[CHI] ? vietnamese : new Response("{}", { status: 503 })) as unknown as typeof fetch);
+    const queued = () => Object.fromEntries((db._store.push_retry_queue ?? []).map((r) => [r.user_id, [r.tokens, !!r.payload.outcomeUnknown]]));
+    // Chi's phone is also Ben's second one: it was in the English request, so only Ben's row asks for it again.
+    const sent = sendPushWithRetry(db as never, [{ userId: BEN, tokens: [PHONE[BEN], PHONE[ALICE]] }, { userId: CHI, tokens: [PHONE[CHI], PHONE[ALICE]] }], { title: (l: ServerLocale) => tr(l, "tripNotices.cancelledTitle"), body: "x", data: { type: "trip_cancelled", tripId: TRIP } });
+    await until(() => Object.keys(queued()).length > 0);
+    const early = queued();
+    answerVietnamese(new Response("{}", { status: 502 }));
+    await sent;
+    assert.deepEqual(early, { [BEN]: [[PHONE[BEN], PHONE[ALICE]], false] }, "a refusal is a refusal: another language's lost answer does not make it uncertain");
+    assert.deepEqual(queued(), { ...early, [CHI]: [[PHONE[CHI]], true] });
+  });
+
+  it("a phone that an English and a Vietnamese reader share gets one push", async () => {
+    const db = world();
+    provider();
+    await sendPushWithRetry(db as never, [CHI, BEN].map((userId) => ({ userId, tokens: [PHONE[CHI]] })), { title: (l: ServerLocale) => tr(l, "tripNotices.cancelledTitle"), body: "x", data: { type: "trip_cancelled", tripId: TRIP } });
+    assert.deepEqual(phones.map((p) => [p.to, p.title]), [[PHONE[CHI], "Trip cancelled"]]);
+  });
+
+  it("every other safety alert reaches its reader in their language too", async () => {
+    const { notifyLiveShareRecipient } = await import("../services/safeReturn/SafeReturnLiveShareNotifier.js");
+    const { notifyHost, notifyTripCrew, notifyTrustedCircle, sendMissedCheckIn } = await import("../services/safeReturn/SafeReturnNotificationService.js");
+    const { storeNeedHelpHostAlert } = await import("../routes/circle.js");
+    const { storeNotices } = await import("../services/notifications/buddySafetyAlertNotifier.js");
+    const { notifyLayoverOpportunity } = await import("../services/airport/LayoverOpportunityNotifier.js");
+    const { tellCrewOfAbortAuthorized } = await import("../services/layover/LayoverCrewAbortNotice.js");
+    const id = (n: number) => `7a000000-0000-4000-8000-0000000001${String(n).padStart(2, "0")}`;
+    const session = { id: id(1), userId: ALICE, tripId: TRIP, subgroupId: null, planItemId: null, status: "missed", trustedCircleEnabled: true, notifyHostEnabled: true, notifyTripCrewEnabled: true, liveShareEnabled: false, escalationLevel: 3, timerEndAt: "2026-12-24T15:30:00.000Z", lastPromptAt: new Date(Date.now() - 60_000).toISOString() } as never;
+    const around = (reader: string) => {
+      const member = (user_id: string, session_id: string) => ({ crew_id: "crew-1", user_id, session_id, role: "member", joined_at: new Date(Date.now() - 3_600_000).toISOString(), left_at: null });
+      return {
+        blocks: [], user_location_state: [], trips: [{ id: TRIP, owner_id: reader, title: "Huế" }], trip_members: [ALICE, reader].map((user_id) => ({ trip_id: TRIP, user_id, role: user_id === reader ? "owner" : "member", status: "accepted" })),
+        safe_return_sessions: [{ id: id(1), user_id: ALICE, trip_id: TRIP, subgroup_id: null, plan_item_id: null, status: "missed", trusted_circle_enabled: true, last_prompt_at: (session as { lastPromptAt: string }).lastPromptAt, timer_end_at: "2026-12-24T15:30:00.000Z" }],
+        layover_sessions: [{ id: "session-a", user_id: ALICE, status: "active" }], layover_crew_members: [member(ALICE, "session-a"), member(reader, "session-b")],
+        layover_crews: [{ id: "crew-1", city: "taoyuan", airport_ref: "TPE", created_by: ALICE, title: "Ramen", status: "open", max_members: 6, expires_at: new Date(Date.now() + 3_600_000).toISOString(), created_at: new Date().toISOString() }],
+        location_preferences: [ALICE, reader].map((user_id) => ({ user_id, location_mode: "city_only", sharing_paused: false })), profile_privacy_settings: [], trip_crew_location_preferences: [],
+      };
+    };
+    const alerts: Record<string, (db: never, reader: string) => Promise<unknown>> = {
+      "live share": (db, recipientUserId) => notifyLiveShareRecipient(db, { shareId: id(2), sharerId: ALICE, recipientUserId, expiresAt: null }),
+      "trusted circle": (db, contactUserId) => notifyTrustedCircle(db, session, [{ id: "c1", contactMethod: "in_app", contactUserId }] as never),
+      "host of the trip": (db) => notifyHost(db, session),
+      "crew of the trip": (db) => notifyTripCrew(db, session),
+      "one's own missed check-in": (db, userId) => sendMissedCheckIn(db, { ...(session as object), userId } as never),
+      "need help": (db, reader) => storeNeedHelpHostAlert(db, reader, { actor: "@alice", contextTitle: "Huế", contextType: "trip", contextId: TRIP } as never, ALICE, () => {}),
+      "booking alert for the team": (db, reader) => storeNotices(db, "x", new Map([[id(3), reader]]), { eventType: "rent_buddy.safety_alert_open", sourceType: "s", sourceId: id(4) } as never, console as never),
+      "back to the gate": (db, reader) => notifyLayoverOpportunity(db, reader, id(5), { event: { eventId: "e", eventType: "flight.departure_delayed", dedupKey: "k" }, notify: { notify: true, priority: "high", reason: "x", returnAction: { from: "explore", to: "leave_now", escalated: true, actionable: true } }, opportunity: null, diff: undefined } as never),
+      "crewmate heading back": (db) => tellCrewOfAbortAuthorized(db, { userId: ALICE, sessionId: "session-a", nowMs: Date.now(), request: { requested: true, enabled: true } }),
+    };
+    const missed: string[] = [];
+    for (const [name, alert] of Object.entries(alerts)) for (const [reader, own] of [[BEN, /^[^\u0600-\u06FF\u1E00-\u1EFFăđơư]+$/iu], [CHI, /[\u1E00-\u1EFFăđơư]/iu], [DALIA, /[\u0600-\u06FF]/u]] as const) {
+      const db = world(around(reader));
+      provider();
+      await alert(db as never, reader);
+      await until(() => phones.length > 0);
+      const [title, body] = stored(db)[reader] ?? [];
+      const words = (text: string | undefined) => text?.replace(/Huế|@?alice/g, "");
+      if (!own.test(words(title) ?? "") || (body && !own.test(words(body) ?? ""))) missed.push(`${name} ${reader}: ${title} | ${body}`);
+    }
+    assert.deepEqual(missed, []);
+  });
+
+  it("a Buddy who was told is found to be told, also when a release has put the notice in better words", async () => {
+    const { tellBuddyOfAbort } = await import("../services/layover/LayoverBuddyAbortNotice.js");
+    const now = Date.now(), there = new Date(now + 7 * 3_600_000).toISOString(); // the clock of Vietnam
+    const [SESSION, BOOKING, PROFILE] = ["1", "2", "3"].map((n) => `7b000000-0000-4000-8000-00000000000${n}`) as [string, string, string];
+    const db = world({
+      feature_flags: ["push_notifications_enabled", "layover_crew_abort_notify_enabled", "layover_buddy_specialist_enabled", "rent_buddy_enabled"].map((flag) => ({ flag, enabled: true })), blocks: [], trip_crew_location_preferences: [],
+      layover_sessions: [{ id: SESSION, user_id: ALICE, status: "active", trip_id: null, departure_time: new Date(now + 5 * 3_600_000).toISOString() }], location_preferences: [ALICE, CHI].map((user_id) => ({ user_id, location_mode: "city_only", sharing_paused: false })),
+      layover_buddy_booking_links: [{ booking_id: BOOKING, user_id: ALICE, layover_session_id: SESSION, timezone: "Asia/Ho_Chi_Minh", certified_end_by: new Date(now + 4 * 3_600_000).toISOString() }],
+      rent_buddy_bookings: [{ id: BOOKING, buddy_id: PROFILE, traveler_id: ALICE, category: "layover", status: "confirmed", booking_date: there.slice(0, 10), start_time: there.slice(11, 19), duration_h: 3 }], rent_buddy_profiles: [{ id: PROFILE, user_id: CHI }],
+    });
+    provider();
+    const press = () => tellBuddyOfAbort(db as never, { userId: ALICE, sessionId: SESSION, nowMs: now, request: { requested: true, enabled: true } });
+    assert.equal((await press()).notifiedCount, 1);
+    Object.assign(db._store.notifications![0]!, { body: "Các từ của bản trước." });
+    assert.deepEqual([await press(), db._store.notifications!.length], [{ notifiedCount: 1, reason: null }, 1]);
+  });
+
+  it("an offer from the waitlist is sent again in its reader's language, whatever an older release had written", async () => {
+    const { PushRetryQueue } = await import("../lib/pushRetryQueue.js");
+    const EVENT = "7a000000-0000-4000-8000-0000000000f1", late = new Date(Date.now() + 86_400_000).toISOString(), past = new Date(Date.now() - 60_000).toISOString();
+    const db = world({
+      blocks: [], events: [{ id: EVENT, state: "open", host_id: ALICE, visibility: "public", starts_at: late, circle_id: null, trip_id: null }], event_waitlist: [{ event_id: EVENT, user_id: CHI, offer_expires_at: late }],
+      push_retry_queue: [{ id: "q1", user_id: CHI, notification_id: null, tokens: [PHONE[CHI]], status: "queued", attempt_count: 1, max_attempts: 5, next_retry_at: past, created_at: past, updated_at: past, claim_nonce: null, payload: { title: "Có chỗ!", body: "Bạn có 24 giờ.", data: { type: "event_waitlist_offer", eventId: EVENT } } }],
+    });
+    provider();
+    await new PushRetryQueue(db as never).processQueue();
+    assert.deepEqual(phones.map((p) => [p.title, p.body]), [[tr("vi", "eventNotices.spotOpenedTitle"), tr("vi", "eventNotices.spotOpenedBody")]]);
   });
 
   it("a street in somebody's words is taken out of the push, and the mark in its place is in the reader's language", async () => {
@@ -193,6 +286,46 @@ describe("a language that cannot be read", () => {
       assert.ok(Date.now() - began < LANGUAGE_WAIT_MS + 1_500, `it took ${Date.now() - began} ms`);
     });
   }
+
+  it("nor the day's digests, which used to wait for as long as the read did", async () => {
+    const yesterday = new Date(Date.now() - 24 * 3_600_000);
+    yesterday.setHours(12, 0, 0, 0);
+    const db = world({ notifications: [{ id: "n1", user_id: CHI, category: "pulse", event_type: "pulse.new_post", priority: "normal", title: "Alice posted", body: "New post", created_at: yesterday.toISOString(), dismissed_at: null, expires_at: null }] });
+    provider();
+    const run = new NotificationDigestService(languagesFail(db, FAILURES["never answers"]!) as never).runForAllUsers().then(() => "done");
+    const late = new Promise((resolve) => { setTimeout(() => resolve("still waiting"), LANGUAGE_WAIT_MS + 1_500).unref(); });
+    assert.equal(await Promise.race([run, late]), "done");
+    assert.equal(db._store.notifications!.find((n) => n.event_type === "digest.pulse")!.title, "Your City Pulse digest");
+  });
+
+  it("nor the crew's notice that somebody goes back to the airport, which has two and a half seconds for all of its reads", async () => {
+    const { makeLayoverDb, sessionRow } = await import("./helpers/fakeLayoverDb.js");
+    const { tellCrewOfAbortWithin } = await import("../services/layover/LayoverCrewAbortNotice.js");
+    const now = Date.now(), HOUR = 3_600_000, READ_MS = 160;
+    const member = (user_id: string, session_id: string) => ({ crew_id: "crew-1", user_id, session_id, role: "member", joined_at: new Date(now - HOUR).toISOString(), left_at: null });
+    const tables: Record<string, any[]> = {
+      feature_flags: [{ flag: "layover_crew_abort_notify_enabled", enabled: true }], layover_sessions: [sessionRow({ id: "session-a", user_id: "user-a", status: "active" })],
+      layover_crews: [{ id: "crew-1", city: "taoyuan", airport_ref: "TPE", created_by: "user-a", created_session_id: "session-a", title: "Ramen", meeting_point_label: "x", status: "open", max_members: 6, expires_at: new Date(now + 6 * HOUR).toISOString(), created_at: new Date(now - 2 * HOUR).toISOString() }],
+      layover_crew_members: [member("user-a", "session-a"), member("user-b", "session-b")], blocks: [], location_preferences: ["user-a", "user-b"].map((user_id) => ({ user_id, location_mode: "city_only", sharing_paused: false })),
+      profiles: [{ id: "user-a", handle: "ann", name: "Ann" }, { id: "user-b", handle: "bo", name: "Bo", default_language: "vi" }], profile_privacy_settings: [], trip_crew_location_preferences: [], notifications: [], notification_delivery_attempts: [],
+      notification_preferences: [], notification_category_preferences: [], safe_return_sessions: [{ id: "sr-1", user_id: "user-a", status: "active" }], safe_return_contacts: [{ session_id: "sr-1", contact_user_id: "user-b", contact_method: "in_app" }],
+    };
+    const db = makeLayoverDb(tables, { failures: {} });
+    // Every read takes a while, and the one of the languages never comes back.
+    const slow = { ...db, from(table: string) {
+      const query = db.from(table) as any;
+      let columns = "";
+      const [select, then, single, maybeSingle] = [query.select.bind(query), query.then.bind(query), query.single.bind(query), query.maybeSingle.bind(query)];
+      const wait = () => new Promise<void>((resolve) => { if (!columns.includes("default_language")) setTimeout(resolve, READ_MS); });
+      query.select = (asked = "", options?: unknown) => { columns ||= asked; return select(asked, options); };
+      query.then = (done: any, failed: any) => wait().then(() => then(done, failed));
+      query.single = () => wait().then(() => single());
+      query.maybeSingle = () => wait().then(() => maybeSingle());
+      return query;
+    } };
+    const told = await tellCrewOfAbortWithin(slow as never, { userId: "user-a", sessionId: "session-a", nowMs: now, request: { requested: true, enabled: true } });
+    assert.deepEqual([told.notifiedCount, told.reason], [1, null]);
+  });
 
   it("nor a notice to one person, whose language the service looks up itself", async () => {
     const db = world();

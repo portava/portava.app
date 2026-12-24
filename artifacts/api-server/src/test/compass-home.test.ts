@@ -161,9 +161,9 @@ beforeEach(() => {
   _setTestNowUtc(null);
 });
 
-async function getHome(token = "valid-token", query = "") {
+async function getHome(token = "valid-token", query = "", language = "en") {
   const resp = await fetch(`${base}/api/compass/home${query}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, "accept-language": language },
   });
   return { status: resp.status, json: await resp.json() };
 }
@@ -277,6 +277,23 @@ describe("GET /api/compass/home", () => {
     const j = (await getHome()).json as any;
     assert.equal(j.timeOfDay, "night");
     assert.equal(j.tonightVibe, null);
+  });
+
+  it("says what kind of event it is in each reader's language, out of one kept answer", async () => {
+    const { fakeClient } = makeFakeClient({
+      feature_flags: [enabledFlag()],
+      events: [{ ...eventRow("ev-1", "Food & Drinks", hoursFromNow(2)), category: "Food & Drinks" }, { ...eventRow("ev-2", "Mai's birthday", hoursFromNow(3)), category: "Mai" }],
+    });
+    _setTestClient(fakeClient, true);
+    _setTestHourUtc(20);
+    const kinds = [];
+    for (const language of ["vi", "en", "ar"]) {
+      const { startingSoon, tonightVibe } = (await getHome(undefined, undefined, language)).json as any;
+      kinds.push([...startingSoon.map((e: any) => [e.title, e.category]), tonightVibe.headline.includes("food & drinks")]);
+    }
+    assert.deepEqual(kinds, [
+      [["Food & Drinks", "Ăn uống"], ["Mai's birthday", "Mai"], false], [["Food & Drinks", "Food & Drinks"], ["Mai's birthday", "Mai"], true], [["Food & Drinks", "طعام ومشروبات"], ["Mai's birthday", "Mai"], false],
+    ]);
   });
 
   it("bestNextMove, when present, is backed by seeded data only", async () => {

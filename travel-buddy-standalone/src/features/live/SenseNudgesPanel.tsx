@@ -20,7 +20,7 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { normalizeNotificationRoute } from '../../lib/notificationRoute.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, type DiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { failureLine } from './liveApi.ts';
-import { fetchSenseNudges, runSenseCheck, checkSummary, partialLine, sourceNames, SUPPRESSION_WORDS, type SenseCheck, type SenseNudge, type SenseRead } from './senseNudges.ts'; import { codeText, formatAgo, tr } from '../../i18n/index.ts';
+import { fetchSenseNudges, runSenseCheck, checkSummary, partialLine, sourceNames, SUPPRESSION_WORDS, type SenseCheck, type SenseNudge, type SenseRead } from './senseNudges.ts'; import { codeText, formatAgo, tr, errorText } from '../../i18n/index.ts';
 
 interface Props {
   /** Test seams — the real service by default. */
@@ -69,7 +69,7 @@ export function SenseNudgesPanel({ load = fetchSenseNudges, check = runSenseChec
     setList(undefined);
     let read: SenseRead<SenseNudge[]>;
     try { read = await loadRef.current(); } catch (e) {
-      read = { state: 'unavailable', call: { kind: 'unavailable', status: null, detail: e instanceof Error ? e.message : tr('common.networkError') } };
+      read = { state: 'unavailable', call: { kind: 'unavailable', status: null, detail: errorText(e, tr('common.networkError')) } };
     }
     if (!owns(op, 'read')) return;
     if (read.state === 'off') { retire(); setLast(null); }
@@ -96,7 +96,7 @@ export function SenseNudgesPanel({ load = fetchSenseNudges, check = runSenseChec
     const op: Op = { read: readSeq.current, check: ++checkSeq.current, scope: currentDiscoveryScope() };
     let r: SenseRead<SenseCheck>;
     try { r = await checkRef.current(); } catch (e) {
-      r = { state: 'unavailable', call: { kind: 'unavailable', status: null, detail: e instanceof Error ? e.message : tr('common.networkError') } };
+      r = { state: 'unavailable', call: { kind: 'unavailable', status: null, detail: errorText(e, tr('common.networkError')) } };
     }
     if (!owns(op, 'check')) return;
     busy.current = false;

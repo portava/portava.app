@@ -12,7 +12,7 @@
  * store a moment nobody chose. The age limit is one part for the server as well.
  */
 import type { MeetupDetail, TimeBlock, updateMeetup } from '../services/meetups.ts';
-import { meetupWallTime, meetupWallUtc } from './meetupTime.ts'; import { parseTypedInteger, tr } from '../i18n/index.ts';
+import { meetupWallTime, meetupWallUtc } from './meetupTime.ts'; import { fromHHmm } from './dateTime/formatters.ts'; import { lowerLimit, numberProblem, parseTypedInteger, tr } from '../i18n/index.ts';
 
 export type MeetupPatch = Parameters<typeof updateMeetup>[1];
 
@@ -42,7 +42,7 @@ export function meetupEditForm(m: MeetupDetail): MeetupEditForm {
     location:    m.locationName ?? '',
     description: m.description ?? '',
     date:            day ? new Date(day + 'T12:00:00') : null,
-    exactTime:       start && new Date(2000, 0, 1, start.getUTCHours(), start.getUTCMinutes()),
+    exactTime:       start && fromHHmm(start.toISOString().slice(11, 16)),
     timeBlock:       start ? null : (m.timeBlock ?? null),
     ageLimitEnabled: m.ageLimitEnabled ?? false,
     minAge:          m.minAge != null ? String(m.minAge) : '',
@@ -53,7 +53,7 @@ export function meetupEditForm(m: MeetupDetail): MeetupEditForm {
 const two = (n: number) => String(n).padStart(2, '0');
 const dayKey = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 const clockKey = (d: Date) => `${two(d.getHours())}:${two(d.getMinutes())}`;
-const age = (s: string): number | undefined => parseTypedInteger(s) || undefined;
+const age = (s: string): number | undefined => parseTypedInteger(s) ?? undefined; const minAge = (f: MeetupEditForm) => age(lowerLimit(f.minAge));
 
 /** One comparable value per part: equal keys mean the same thing on screen. */
 function partKey(f: MeetupEditForm, part: MeetupEditPart): string {
@@ -64,7 +64,7 @@ function partKey(f: MeetupEditForm, part: MeetupEditPart): string {
     case 'when':
       return [f.date && dayKey(f.date), f.exactTime && clockKey(f.exactTime), !f.exactTime && f.timeBlock].join('|');
     case 'age':
-      return f.ageLimitEnabled ? `${age(f.minAge) ?? ''}-${age(f.maxAge) ?? ''}` : 'off';
+      return f.ageLimitEnabled ? `${minAge(f) ?? ''}-${age(f.maxAge) ?? ''}` : 'off';
   }
 }
 
@@ -95,7 +95,7 @@ export function needsDate(form: MeetupEditForm): boolean {
   return form.exactTime !== null && form.date === null;
 }
 
-export const DATE_NEEDED = tr('meetups.anExactTimeSavedTogetherDateChoose');
+export const DATE_NEEDED = tr('meetups.anExactTimeSavedTogetherDateChoose'); /** What to say about an age that cannot be read; null when both can. An age somebody typed is never saved as no limit. */ export const ageProblem = (form: MeetupEditForm): string | null => (form.ageLimitEnabled ? numberProblem([tr('meetups.minAge'), lowerLimit(form.minAge)], [tr('meetups.maxAge'), form.maxAge]) : null);
 
 /** The request body for those parts, and nothing else. Not for a form that needsDate. */
 export function meetupPatch(form: MeetupEditForm, parts: MeetupEditPart[]): MeetupPatch {
@@ -110,7 +110,7 @@ export function meetupPatch(form: MeetupEditForm, parts: MeetupEditPart[]): Meet
   }
   if (parts.includes('age')) {
     patch.ageLimitEnabled = form.ageLimitEnabled;
-    if (form.ageLimitEnabled) { patch.minAge = age(form.minAge); patch.maxAge = age(form.maxAge); }
+    if (form.ageLimitEnabled) { patch.minAge = minAge(form); patch.maxAge = age(form.maxAge); }
   }
   return patch;
 }

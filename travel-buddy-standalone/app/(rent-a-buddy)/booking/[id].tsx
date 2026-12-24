@@ -28,7 +28,7 @@ import { disputeErrorMessage } from '../../../src/lib/disputeErrorMessage';
 import { buddyCancelledPaymentText, buddyPaymentSettled } from '../../../src/lib/buddyCancelledPayment';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../../src/components/selectors/GlobalTimePicker';
-import { formatDisplayDate, fromISODate, fromHHmm, formatDisplayTime, toISODate } from '../../../src/lib/dateTime/formatters';
+import { formatDisplayDate, fromISODate, fromHHmm, formatDisplayTime, toISODate } from '../../../src/lib/dateTime/formatters'; import { localTodayKey } from '../../../src/utils/localDate';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePlainBottomInset } from '../../../src/hooks/useBottomInset'; import { bookingNotesText, meetingPlaceText } from '../../../src/lib/rentBuddyPublicZones';
 import { useOneAtATime } from '../../../src/hooks/useOneAtATime';
@@ -229,7 +229,7 @@ function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: b
   const [time, setTime] = useState('');
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localTodayKey();
   const dateValid = date.length > 0;
   const timeValid = time.length > 0;
   const dateLabel = date ? (() => { const d = fromISODate(date); return d ? formatDisplayDate(d) : date; })() : null;

@@ -9,7 +9,7 @@
  *
  * Pure module — no React, no RN — safe under node:test.
  */
-import type { InputSuggestion } from '../types/inputSuggestion.ts';
+import type { InputSuggestion } from '../types/inputSuggestion.ts'; import { codeText, tr } from '../../../i18n/index.ts';
 
 export interface SuggestionSection {
   /** Section label, e.g. "Cities", "People", "Recent". */
@@ -46,23 +46,23 @@ export function groupSuggestions(
 
 export function defaultLabelFor(key: string): string {
   const map: Record<string, string> = {
-    city: 'Cities',
-    country: 'Countries',
-    neighborhood: 'Neighborhoods',
-    place: 'Places',
-    hidden_gem: 'Hidden Gems',
-    user: 'People',
-    buddy: 'Buddies',
-    trip: 'Trips',
-    event: 'Events',
-    plan: 'Plans',
-    hashtag: 'Hashtags',
-    language: 'Languages',
-    interest: 'Interests',
-    action: 'Actions',
-    completion: 'Search',
-    recent: 'Recent',
-    experience: 'Experiences', // PR-D2-11
+    city: tr('discovery.cities'),
+    country: tr('discovery.countries'),
+    neighborhood: tr('discovery.neighborhoods'),
+    place: tr('discovery.places'),
+    hidden_gem: tr('discovery.hiddenGems2'),
+    user: tr('discovery.people2'),
+    buddy: tr('discovery.buddies'),
+    trip: tr('discovery.trips'),
+    event: tr('discovery.events'),
+    plan: tr('discovery.plans'),
+    hashtag: tr('discovery.hashtags'),
+    language: tr('discovery.languages'),
+    interest: tr('discovery.interests'),
+    action: tr('input.actions'),
+    completion: tr('common.search'),
+    recent: tr('discovery.recent'),
+    experience: tr('discovery.experiences'), // PR-D2-11
   };
-  return map[key] ?? key.replace(/_/g, ' ');
+  return map[key] ?? codeText(key);
 }

@@ -44,7 +44,7 @@ import {
   getMyFriends, getTripInvitableUsers, getCircleInvitableUsers, type FriendUser,
 } from '../services/friends.ts';
 import { notInvitedNotice } from '../lib/meetupInvites.ts'; import { showClock } from '../lib/meetupTime.ts'; import { toHHmm } from '../lib/dateTime/formatters.ts';
-import { color, space, radius, type as t, icon } from '../theme/tokens.ts'; import { formatTime, ltrText, parseTypedInteger, tr, formatDate } from '../i18n/index.ts'; import { clauses, commaList } from '../lib/inLine.ts';
+import { color, space, radius, type as t, icon } from '../theme/tokens.ts'; import { formatTime, ltrText, lowerLimit, numberProblem, parseTypedInteger, tr, formatDate } from '../i18n/index.ts'; import { clauses, commaList } from '../lib/inLine.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -329,11 +329,11 @@ export function MeetupCreationSheet({
       setError(tr('meetups.slotsPastRemoveUpdateThemFirst', { count: pastSlots.length }));
       return;
     }
-
+    const unread = ageLimitEnabled && numberProblem([tr('meetups.minAge'), lowerLimit(minAgeStr)], [tr('meetups.maxAge'), maxAgeStr]); if (unread) { setError(unread); return; }
     setSaving(true);
     setError(null);
 
-    const minAge = ageLimitEnabled ? parseTypedInteger(minAgeStr) ?? undefined : undefined;
+    const minAge = ageLimitEnabled ? parseTypedInteger(lowerLimit(minAgeStr)) ?? undefined : undefined;
     const maxAge = ageLimitEnabled ? parseTypedInteger(maxAgeStr) ?? undefined : undefined;
 
     const account = currentAccountKey(), res = await createMeetup({

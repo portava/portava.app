@@ -1,4 +1,4 @@
-import { tripWindowEnded, type TripWindow } from '../../../lib/tripCalendar.ts';
+import { calendarDay, tripWindowEnded, type TripWindow } from '../../../lib/tripCalendar.ts';
 import { deriveTripDisplayStatus } from '../../../lib/tripStatus.ts';
 
 /**
@@ -13,7 +13,7 @@ import { deriveTripDisplayStatus } from '../../../lib/tripStatus.ts';
 export function useTripClock(trip: (TripWindow & { status: string }) | null | undefined) {
   'use no memo';
   return {
-    todayDate: new Date().toISOString().slice(0, 10),
+    todayDate: calendarDay(trip?.timezone, Date.now()), // the day at the destination: in Da Nang it begins seven hours before the one of UTC
     windowEnded: !!trip && tripWindowEnded(trip),
     displayStatus: trip ? deriveTripDisplayStatus(trip.status, trip.endDate, trip.timezone) : null,
   };

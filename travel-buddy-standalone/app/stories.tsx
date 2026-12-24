@@ -134,7 +134,7 @@ function StoriesForViewer() {
                 <View style={s.rowText}>
                   <Text style={s.strong}>{tr('stories.yourStory')}</Text>
                   <Text style={s.caption}>
-                    {state.mineError ? tr('stories.tapToRetry', { mineError: state.mineError }) : (state.mine && state.mine.stories.length > 0
+                    {state.mineError ? `${state.mineError} ${tr('stories.tapToRetry')}` : (state.mine && state.mine.stories.length > 0
                       ? tr('stories.liveTapViewReactViewersSaveHighlight', { count: state.mine.stories.length })
                       : tr('stories.tapPostStory'))}
                   </Text>
@@ -151,7 +151,7 @@ function StoriesForViewer() {
           )}
           renderItem={({ item }) => (
             <Pressable style={s.row} onPress={() => setAuthor(item.userId)} accessibilityRole="button" testID={`stories-user-${item.userId}`}
-              accessibilityLabel={`${primaryIdentityText({ name: item.name, handle: item.handle })}, ${tr('stories.stories2', { count: item.stories.length })}, ${item.hasUnviewed ? tr('stories.unseen') : tr('stories.allSeen')}`}
+              accessibilityLabel={tr(item.hasUnviewed ? 'stories.storiesUnseen' : 'stories.storiesAllSeen', { name: primaryIdentityText({ name: item.name, handle: item.handle }), count: item.stories.length })}
               accessibilityHint={tr('stories.theAuthorCanSeeProfileViewerList')}>
               <View style={[s.ring, item.hasUnviewed ? s.ringOn : s.ringOff]}>
                 <AvatarImage uri={item.avatarUrl} size={avatar.s36} />

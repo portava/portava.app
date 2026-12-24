@@ -78,7 +78,7 @@ import { offlineSurfaceAllowed } from '../contexts/policyFallback.ts';
 import { inputPolicyVersion } from '../contexts/inputContexts.ts';
 import { isCacheablePrivacyClass } from './suggestionCache.ts';
 import { foldForMatch } from './queryNormalization.ts';
-import { capSuggestions } from './suggestionRanking.ts'; import { tr } from '../../../i18n/index.ts';
+import { capSuggestions } from './suggestionRanking.ts'; import { appLocale, codeText, countryName, tr } from '../../../i18n/index.ts';
 
 /** The policy facts this module needs. A subset, so tests need no registry. */
 export interface LocalDictionaryPolicy {
@@ -226,14 +226,14 @@ const RANK_PREFIX_ALIAS = 3;
 const RANK_CONTAINS = 4;
 const RANK_NONE = 99;
 
-function rankEntry(entry: LocalDictionaryEntry, q: string): number {
-  const label = foldForMatch(entry.label);
+function rankEntry(entry: LocalDictionaryEntry, q: string, entityType?: EntityType): number {
+  const label = foldForMatch(entry.label); const own = plain(inReadersWords(entry.label, entityType)); // the same as `label` in English
   if (label === q) return RANK_EXACT_LABEL;
-  const aliases = (entry.aliases ?? []).map(foldForMatch);
+  const aliases = [...(entry.aliases ?? []).map(foldForMatch), own];
   if (aliases.some((a) => a === q)) return RANK_EXACT_ALIAS;
   if (label.startsWith(q)) return RANK_PREFIX_LABEL;
   if (aliases.some((a) => a.startsWith(q))) return RANK_PREFIX_ALIAS;
-  if (label.includes(q)) return RANK_CONTAINS;
+  if (label.includes(q) || own.includes(q)) return RANK_CONTAINS;
   return RANK_NONE;
 }
 
@@ -253,10 +253,10 @@ function rankEntry(entry: LocalDictionaryEntry, q: string): number {
 function matchDictionary(
   entries: readonly LocalDictionaryEntry[],
   query: string,
-  limit: number,
+  limit: number, entityType?: EntityType,
 ): LocalDictionaryEntry[] {
   if (limit <= 0) return [];
-  const q = foldForMatch(query);
+  const q = plain(query);
   // An EMPTY field gets the head of the artifact rather than nothing: offline,
   // a picker with no rows at all is the failure §32 is about. It is the head in
   // the artifact's own order — never a "popular" or "nearby" claim, which would
@@ -264,7 +264,7 @@ function matchDictionary(
   if (!q) return entries.slice(0, limit);
   const scored: Array<{ entry: LocalDictionaryEntry; rank: number; at: number }> = [];
   for (let i = 0; i < entries.length; i++) {
-    const rank = rankEntry(entries[i]!, q);
+    const rank = rankEntry(entries[i]!, q, entityType);
     if (rank === RANK_NONE) continue;
     scored.push({ entry: entries[i]!, rank, at: i });
   }
@@ -354,7 +354,7 @@ export function offlineLocalRows(
   const seen = new Set(rows.map((r) => foldForMatch(r.label)));
 
   for (const { source, entityType } of localDictionaryFor(policy)) {
-    for (const entry of matchDictionary(source, query, max)) {
+    for (const entry of matchDictionary(source, query, max, entityType)) {
       const key = foldForMatch(entry.label);
       if (seen.has(key)) continue;
       seen.add(key);
@@ -483,17 +483,17 @@ export function sufficientLocalRows(
   if (!policy || !localAnswerSuffices(facts)) return [];
   const src = SUFFICIENT_SOURCES[policy.context];
   if (!src) return [];
-  const raw = query.trim();
-  if (raw.length < 2 || !SERVER_IDENTICAL_QUERY.test(raw)) return [];
+  const raw = query.trim(); const inOwnWords = raw.length < 2 ? [] : hitsInReadersWords(src, raw); // the server knows this list by its English words only
+  if (raw.length < 2 || (!inOwnWords.length && !SERVER_IDENTICAL_QUERY.test(raw))) return [];
   const lq = raw.toLowerCase();
-  if (lq.split(' ').some((w) => SERVER_REWRITTEN_TOKENS.has(w))) return []; // the server searches a rewritten query
+  if (lq.split(' ').some((w) => SERVER_REWRITTEN_TOKENS.has(w)) && !inOwnWords.length) return []; // the server searches a rewritten query
   // Only at the server's own cap (see SERVER_STATIC_MAX); any other asks the server.
   if (policy.maxSuggestions !== SERVER_STATIC_MAX) return [];
   const max = SERVER_STATIC_MAX;
   // searchStatic: filter by substring, slice to the per-type fetch limit, THEN
   // rank (a stable sort by tier) — the order matters and is the server's.
   const perType = Math.max(2, Math.ceil(SERVER_STATIC_MAX / 1));
-  const hits = src.list
+  const hits = inOwnWords.length ? inOwnWords : src.list
     .map((e) => e.label)
     .filter((label) => label.toLowerCase().includes(lq))
     .slice(0, perType)
@@ -519,4 +519,25 @@ export function sufficientLocalRows(
       canonicalUri: `portava:${route}`,
     } as InputSuggestion;
   });
+}
+
+// ── The reader's own words ───────────────────────────────────────────────────
+//
+// The lists hold the words that are stored ("Vietnamese", "Nightlife", "Germany"), and a pick always gives that word.
+// Someone who uses the app in another language types their own word for it, which only the language files know.
+
+function inReadersWords(label: string, entityType: EntityType | undefined): string {
+  if (entityType === 'country') return countryName(label);
+  return entityType === 'language' || entityType === 'interest' ? codeText(label) : label;
+}
+
+/** foldForMatch, and an Arabic word however its hamza and vowels are written. */
+const plain = (text: string): string => foldForMatch(text).replace(/[\u0640\u064b-\u065f\u0670]/g, '');
+
+function hitsInReadersWords({ list, entityType }: { list: readonly LocalDictionaryEntry[]; entityType: EntityType }, typed: string) {
+  if (appLocale() === 'en') return [];
+  const wanted = plain(typed);
+  return list.map(({ label }, at) => ({ label, tier: serverMatchTier(plain(inReadersWords(label, entityType)), wanted), at }))
+    .filter(({ tier }) => tier > 0)
+    .sort((a, b) => b.tier - a.tier || a.at - b.at);
 }

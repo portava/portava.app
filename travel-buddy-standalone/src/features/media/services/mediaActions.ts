@@ -35,7 +35,7 @@ import type {
   CompiledPlanStop,
   RouteStopRef,
   LinkableEventRef,
-} from '../types/mediaActions.ts'; import { tr, withoutMarks } from '../../../i18n/index.ts'; import { shownError } from '../../../lib/shownError.ts';
+} from '../types/mediaActions.ts'; import { tr, withoutMarks, errorText } from '../../../i18n/index.ts'; import { shownError } from '../../../lib/shownError.ts';
 
 // ── Token seam (mirrors services/mediaProjection.ts) ──────────────────────────
 let _testToken: string | null = null;
@@ -536,7 +536,7 @@ async function getJson<T>(
       ok: false,
       data: null,
       errorKind: classifyFetchError(err),
-      message: err instanceof Error ? err.message : tr('media.unknownError'),
+      message: errorText(err, tr('media.unknownError')),
     };
   }
 }

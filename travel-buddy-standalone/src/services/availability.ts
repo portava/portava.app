@@ -8,7 +8,7 @@
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr, errorText } from '../i18n/index.ts';
 
 export type TimeBlock = 'morning' | 'afternoon' | 'evening' | 'late';
 export type Weekday   = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
@@ -58,7 +58,7 @@ async function apiGet<T>(path: string): Promise<AvailabilityResult<T>> {
     }
     return { ok: true, data: await res.json() };
   } catch (e) {
-    return { ok: false, data: null, message: e instanceof Error ? e.message : tr('common.networkError') };
+    return { ok: false, data: null, message: errorText(e, tr('common.networkError')) };
   }
 }
 
@@ -78,7 +78,7 @@ async function apiPatch<T>(path: string, body: Record<string, unknown>): Promise
     }
     return { ok: true, data: await res.json() };
   } catch (e) {
-    return { ok: false, data: null, message: e instanceof Error ? e.message : tr('common.networkError') };
+    return { ok: false, data: null, message: errorText(e, tr('common.networkError')) };
   }
 }
 
@@ -101,7 +101,7 @@ async function apiSend<T>(method: 'POST' | 'DELETE', path: string, body?: Record
     }
     return { ok: true, data: await res.json() };
   } catch (e) {
-    return { ok: false, data: null, message: e instanceof Error ? e.message : tr('common.networkError') };
+    return { ok: false, data: null, message: errorText(e, tr('common.networkError')) };
   }
 }
 

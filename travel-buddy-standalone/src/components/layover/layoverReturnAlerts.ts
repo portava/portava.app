@@ -174,7 +174,7 @@ export interface PlannedAlert {
 export interface ReturnAlertPlan {
   sessionId: string;
   /** The certified hard return time the plan was built from, verbatim. */
-  hardReturnTime: string;
+  hardReturnTime: string; /** What the words name, kept with the alerts so that they can be made again. */ hardReturnLocal?: string | null; airportCode?: string | null;
   alerts: PlannedAlert[];
   /** The threshold a later sync compares a moved deadline against, and whose it is. */
   materialDriftMin: number;
@@ -195,7 +195,7 @@ export function planReturnAlerts(input: {
   const drift = alertMaterialDriftMin(input.policy);
   const plan: ReturnAlertPlan = {
     sessionId: input.sessionId,
-    hardReturnTime: input.hardReturnTime,
+    hardReturnTime: input.hardReturnTime, hardReturnLocal: input.hardReturnLocal, airportCode: input.airportCode,
     alerts: [],
     materialDriftMin: drift.minutes,
     materialDriftSource: drift.source,
@@ -237,7 +237,7 @@ export type ReturnAlertStatus =
 interface StoredAlerts {
   version: 1;
   sessionId: string;
-  hardReturnTime: string;
+  hardReturnTime: string; /** What their words name. Absent on a record of an older version: such a record is rescheduled once. */ hardReturnLocal?: string | null; airportCode?: string | null;
   ids: string[]; /** The language of their words. Absent = English: written before the app had another. */ language?: string;
   /** `loudness` is absent on a record written before wave W: such a record is rescheduled once. */
   alerts: Array<{ rung: ReturnAlertRung; at: string; loudness?: AlertLoudness }>;
@@ -247,7 +247,7 @@ export interface ReturnAlertDeps {
   getPermissions(): Promise<{ granted?: boolean; status?: string; canAskAgain?: boolean }>;
   schedule(
     at: Date,
-    content: { title: string; body: string; data: Record<string, unknown> },
+    content: { title: string; body: string; data: Record<string, unknown>; /** `alertName`: a new alert takes the place of the one with this name. */ identifier?: string },
     delivery?: LocalNotificationDelivery,
   ): Promise<string | null>;
   /** Create the `layover_return` channel; TRUE when an alert may name it. Absent = not available. */
@@ -261,7 +261,7 @@ export interface ReturnAlertDeps {
    */
   scheduledIds?(): Promise<ReadonlySet<string> | null>;
   cancel(id: string): Promise<void>;
-  read(key: string): Promise<string | null>;
+  read(key: string): Promise<string | null>; /** The names of everything stored, for `renewReturnAlerts`. */ keys?(): Promise<readonly string[]>;
   write(key: string, value: string): Promise<void>;
   remove(key: string): Promise<void>;
 }
@@ -273,13 +273,13 @@ export const defaultReturnAlertDeps: ReturnAlertDeps = {
   timeSensitiveAvailable: () => iosTimeSensitiveAvailable(),
   scheduledIds: () => getScheduledNotificationIds(),
   cancel: (id) => cancelScheduledNotification(id),
-  read: (key) => AsyncStorage.getItem(key),
+  read: (key) => AsyncStorage.getItem(key), keys: () => AsyncStorage.getAllKeys(),
   write: (key, value) => AsyncStorage.setItem(key, value),
   remove: (key) => AsyncStorage.removeItem(key),
 };
 
 export function returnAlertsKey(sessionId: string): string {
-  return `layover.returnAlerts.v1:${sessionId}`;
+  return `${KEY_PREFIX}${sessionId}`;
 }
 
 async function readStored(deps: ReturnAlertDeps, sessionId: string): Promise<StoredAlerts | null> {
@@ -302,16 +302,16 @@ async function readStored(deps: ReturnAlertDeps, sessionId: string): Promise<Sto
 export const RETURN_ALERT_LIVE_STATUSES: ReadonlySet<string> = new Set(['active', 'returning']);
 
 /** Cancel every alert this module stored for the session, and forget them. */
-export async function cancelReturnAlerts(sessionId: string, deps: ReturnAlertDeps = defaultReturnAlertDeps): Promise<void> {
-  const stored = await readStored(deps, sessionId);
-  if (stored) for (const id of stored.ids) await deps.cancel(id);
+export async function cancelReturnAlerts(sessionId: string, deps: ReturnAlertDeps = defaultReturnAlertDeps): Promise<void> { await inTurn(deps, () => cancelNow(sessionId, deps)); }
+async function cancelNow(sessionId: string, deps: ReturnAlertDeps): Promise<void> {
+  for (const id of await everyId(deps, sessionId)) await deps.cancel(id);
   try { await deps.remove(returnAlertsKey(sessionId)); } catch { /* nothing stored */ }
 }
 
 export async function syncReturnAlerts(
   plan: ReturnAlertPlan,
   deps: ReturnAlertDeps = defaultReturnAlertDeps,
-): Promise<ReturnAlertStatus> {
+): Promise<ReturnAlertStatus> { return inTurn(deps, () => syncNow(plan, deps)); } async function syncNow(plan: ReturnAlertPlan, deps: ReturnAlertDeps): Promise<ReturnAlertStatus> {
   let perms: { granted?: boolean; status?: string };
   try { perms = await deps.getPermissions(); } catch { perms = {}; }
   if (perms.granted !== true) {
@@ -320,12 +320,12 @@ export async function syncReturnAlerts(
     return perms.status === 'denied' ? { state: 'permission_denied' } : { state: 'permission_not_asked' };
   }
 
-  const stored = await readStored(deps, plan.sessionId);
+  const stored = await readStored(deps, plan.sessionId); const sameDeadline = stored !== null && Math.abs(Math.round((Date.parse(plan.hardReturnTime) - Date.parse(stored.hardReturnTime)) / 60_000)) < plan.materialDriftMin;
   if (plan.alerts.length === 0) {
-    await cancelReturnAlerts(plan.sessionId, deps);
+    await cancelNow(plan.sessionId, deps);
     return { state: 'nothing_to_schedule' };
   }
-
+  let kept: ReturnAlertStatus | null = null; // what stays true if no new alert can be set: the phone holds the old ones, at the right times
   if (stored && stored.ids.length === stored.alerts.length && stored.alerts.length > 0) {
     // The server's rule, applied the way the server applies it
     // (`reminderDisposition`: whole minutes, material at >= the threshold).
@@ -334,13 +334,13 @@ export async function syncReturnAlerts(
     // An alert scheduled quieter (or louder) than the ladder now says is wrong
     // whatever the deadline did — including every alert stored before alerts
     // carried a loudness at all.
-    const sameLoudness = stored.alerts.map((a) => a.loudness ?? '?').join() === plan.alerts.map((a) => a.loudness).join(); const sameLanguage = (stored.language ?? 'en') === appLocale(); // nor may one stay in the language the app was in before
+    const sameLoudness = stored.alerts.map((a) => a.loudness ?? '?').join() === plan.alerts.map((a) => a.loudness).join(); const sameLanguage = (stored.language ?? 'en') === appLocale() && stored.airportCode !== undefined; // nor may one stay in the language the app was in before
     if (Number.isFinite(driftMin) && driftMin < plan.materialDriftMin && sameRungs && sameLoudness && sameLanguage && await stillHeldByOs(deps, stored)) {
       return { state: 'scheduled', alerts: stored.alerts.map((a) => ({ rung: a.rung, at: a.at })), rescheduled: false };
     }
+    if (driftMin < plan.materialDriftMin && await stillHeldByOs(deps, stored, plan)) kept = { state: 'scheduled', alerts: stored.alerts.filter((a) => plan.alerts.some((p) => p.rung === a.rung)).map((a) => ({ rung: a.rung, at: a.at })), rescheduled: false };
   }
-
-  if (stored) for (const id of stored.ids) await deps.cancel(id);
+  // The old alerts stay until the new ones are set: whatever happens in between, one rings.
   // The channel is created before the first alert that names it — and only
   // when one does. A channel the OS refused is not named: the alert still goes
   // out at max priority on the default channel rather than not at all.
@@ -350,31 +350,31 @@ export async function syncReturnAlerts(
   }
   let timeSensitive = false;
   try { timeSensitive = deps.timeSensitiveAvailable?.() === true; } catch { timeSensitive = false; }
-  const ids: string[] = [];
+  const ids: string[] = [], set: PlannedAlert[] = [];
   for (const a of plan.alerts) {
     const content = {
       title: a.title,
       body: a.body,
-      data: { actionUrl: `/layover/${plan.sessionId}`, url: `/layover/${plan.sessionId}`, rung: a.rung },
+      data: { actionUrl: `/layover/${plan.sessionId}`, url: `/layover/${plan.sessionId}`, rung: a.rung }, identifier: alertName(plan.sessionId, a.rung),
     };
     const delivery = alertDelivery(a.loudness, { channelReady, timeSensitive });
     const id = Object.keys(delivery).length > 0
       ? await deps.schedule(new Date(a.at), content, delivery)
       : await deps.schedule(new Date(a.at), content);
-    if (!id) {
-      // Half a set of alerts is not "alerts on". Undo what did schedule and say so.
-      for (const done of ids) await deps.cancel(done);
-      try { await deps.remove(returnAlertsKey(plan.sessionId)); } catch { /* nothing stored */ }
+    if (!id && sameDeadline && await hasRung(deps, stored, a.rung)) continue; if (!id) { // it rang just now: no reason to go without the other
+      // Half a set of alerts is not "alerts on". Undo what did schedule and say so, unless the old ones still serve.
+      for (const done of ids) if (!kept || !stored!.ids.includes(done)) await deps.cancel(done);
+      if (kept) return kept; await cancelNow(plan.sessionId, deps);
       return { state: 'unavailable' };
     }
-    ids.push(id);
-  }
+    ids.push(id); set.push(a);
+  } if (stored) for (const [i, id] of stored.ids.entries()) if (!ids.includes(id) && (!sameDeadline || set.some((a) => a.rung === stored.alerts[i]?.rung))) await deps.cancel(id); // set by a version that gave them no names, or for another deadline. One that is missing in the plan although the deadline is the same is due, and may ring late
   const record: StoredAlerts = {
     version: 1,
     sessionId: plan.sessionId,
-    hardReturnTime: plan.hardReturnTime,
+    hardReturnTime: plan.hardReturnTime, hardReturnLocal: plan.hardReturnLocal, airportCode: plan.airportCode,
     ids, language: appLocale(),
-    alerts: plan.alerts.map((a) => ({ rung: a.rung, at: a.at, loudness: a.loudness })),
+    alerts: set.map((a) => ({ rung: a.rung, at: a.at, loudness: a.loudness })),
   };
   try {
     await deps.write(returnAlertsKey(plan.sessionId), JSON.stringify(record));
@@ -382,10 +382,10 @@ export async function syncReturnAlerts(
     // Alerts this device cannot record are alerts it cannot cancel or move: the
     // next mount would schedule a SECOND pair beside them (verifier minor 10).
     // Undo them and say so, as a half-scheduled set is undone above.
-    for (const done of ids) await deps.cancel(done);
-    return { state: 'unavailable' };
+    if (!kept) { for (const done of ids) await deps.cancel(done); // the ones that took the place of good alerts stay: their names are known
+    return { state: 'unavailable' }; }
   }
-  return { state: 'scheduled', alerts: plan.alerts.map((a) => ({ rung: a.rung, at: a.at })), rescheduled: stored !== null };
+  return set.length === 0 ? { state: 'nothing_to_schedule' } : { state: 'scheduled', alerts: set.map((a) => ({ rung: a.rung, at: a.at })), rescheduled: stored !== null };
 }
 
 /**
@@ -395,15 +395,15 @@ export async function syncReturnAlerts(
  * session, the time has not moved materially). It is only a duplicate if the
  * phone still HOLDS it: an alert the OS has dropped would otherwise be
  * "kept" forever and never fire. Unknown is not "held" — scheduling again
- * cancels first, so the cost of being wrong that way is one replaced entry,
- * never a second notification.
+ * takes the place of the old one, so the cost of being wrong that way is one
+ * replaced entry, never a second notification.
  */
-async function stillHeldByOs(deps: ReturnAlertDeps, stored: StoredAlerts): Promise<boolean> {
+async function stillHeldByOs(deps: ReturnAlertDeps, stored: StoredAlerts, wanted: { alerts: Array<{ rung: ReturnAlertRung }> } = stored): Promise<boolean> {
   if (!deps.scheduledIds) return false;
   let held: ReadonlySet<string> | null;
   try { held = await deps.scheduledIds(); } catch { return false; }
   if (!held) return false;
-  return stored.ids.every((id) => held!.has(id));
+  return wanted.alerts.every((a) => held!.has(stored.ids[stored.alerts.findIndex((s) => s.rung === a.rung)] ?? '')); // one that has rung is no longer planned
 }
 
 /** The sentence the dashboard shows for a status. Never claims "on" without a schedule. */
@@ -425,4 +425,61 @@ export function describeReturnAlerts(status: ReturnAlertStatus | null, fmt: (iso
     case 'nothing_to_schedule':
       return null;
   }
+}
+
+const KEY_PREFIX = 'layover.returnAlerts.v1:';
+
+/** The phone's name for an alert. Being the same in every run, a second one can never stand beside the first, whatever became of the record. */
+export const alertName = (sessionId: string, rung: ReturnAlertRung): string => `${returnAlertsKey(sessionId)}:${rung}`;
+
+/** Everything there is to cancel for a layover: what was recorded, and what the phone holds by name without a record. */
+async function everyId(deps: ReturnAlertDeps, sessionId: string): Promise<string[]> {
+  const recorded = (await readStored(deps, sessionId))?.ids ?? [];
+  let held: ReadonlySet<string> | null = null;
+  try { held = await deps.scheduledIds?.() ?? null; } catch { /* the phone cannot say: cancel by name in any case */ }
+  const named = (['RETURN_SOON', 'RETURN_NOW'] as const).map((rung) => alertName(sessionId, rung));
+  return [...recorded, ...named.filter((id) => !recorded.includes(id) && (!held || held.has(id)))];
+}
+
+// The screen, the start of the app and the end of a layover can all want something at the same moment. One after the
+// other: a schedule must not overtake the cancel that ends the layover.
+const turns = new WeakMap<ReturnAlertDeps, Promise<unknown>>();
+function inTurn<T>(deps: ReturnAlertDeps, work: () => Promise<T>): Promise<T> {
+  const result = (turns.get(deps) ?? Promise.resolve()).then(work);
+  turns.set(deps, result.catch(() => {}));
+  return result;
+}
+
+/**
+ * Called at every start of the app. The app starts again when its language changes, but the phone keeps the words it was
+ * given, and the layover may not be opened again before an alert rings, or only without a connection. So the words are
+ * made again from what is stored with the alerts. Times and loudness stay, and an alert the phone no longer holds is
+ * not brought back here. A record of an older version does not name the airport: its alerts say "the airport", until the
+ * layover is opened.
+ */
+export async function renewReturnAlerts(deps: ReturnAlertDeps = defaultReturnAlertDeps, nowMs: number = Date.now()): Promise<void> {
+  let keys: readonly string[];
+  try { keys = await deps.keys?.() ?? []; } catch { return; }
+  for (const key of keys) if (key.startsWith(KEY_PREFIX)) await inTurn(deps, () => renewWords(key.slice(KEY_PREFIX.length), deps, nowMs)).catch(() => {});
+}
+
+async function renewWords(sessionId: string, deps: ReturnAlertDeps, nowMs: number): Promise<void> {
+  const stored = await readStored(deps, sessionId);
+  if (!stored || !Array.isArray(stored.alerts) || (stored.language ?? 'en') === appLocale()) return;
+  const held = await deps.scheduledIds?.();
+  if (!held) return;
+  const { hardReturnTime, hardReturnLocal, airportCode } = stored;
+  const plan = planReturnAlerts({ sessionId, hardReturnTime, hardReturnLocal: hardReturnLocal ?? null, airportCode: airportCode ?? null, nowMs });
+  const alerts = plan.alerts.flatMap((a) => {
+    const i = stored.alerts.findIndex((s) => s.rung === a.rung);
+    const id = stored.ids[i];
+    return id !== undefined && held.has(id) ? [{ ...a, at: stored.alerts[i]!.at, loudness: stored.alerts[i]!.loudness ?? a.loudness }] : [];
+  });
+  if (alerts.length > 0) await syncNow({ ...plan, alerts, hardReturnLocal, airportCode }, deps);
+}
+
+/** Did the phone have this alert, and has it no longer? False when it cannot say. */
+async function hasRung(deps: ReturnAlertDeps, stored: StoredAlerts, rung: ReturnAlertRung): Promise<boolean> {
+  const id = stored.ids[stored.alerts.findIndex((s) => s.rung === rung)], held = await deps.scheduledIds?.().catch(() => null);
+  return id !== undefined && !!held && !held.has(id);
 }

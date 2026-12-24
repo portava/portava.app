@@ -23,7 +23,7 @@ import { adminPatch } from '../../../src/services/adminApi'; import { answerWith
 interface FeeRule {
   buddy_level: string;
   platform_fee_basis_points: number;
-  traveler_service_fee_usd: number;
+  traveler_service_fee_usd: number | null; /** null: what stands in the field is no amount. */ percentTyped?: string;
   traveler_service_fee_pct: number;
   description?: string;
 }
@@ -81,7 +81,7 @@ async function saveFeeRules(rules: FeeRule[]) {
 function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) => void }) {
   // The text the operator is typing, kept separately from the stored rate so a
   // partially-typed "10." is not round-tripped through a number.
-  const [percentText, setPercentText] = useState(asTyped(rule.platform_fee_basis_points / 100));
+  const [percentText, setPercentText] = useState(asTyped(rule.platform_fee_basis_points / 100, 2));
   const offFlat = rule.platform_fee_basis_points !== FLAT_COMMISSION_BASIS_POINTS;
   return (
     <View style={ed.wrap}>
@@ -97,12 +97,12 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
               value={percentText}
               onChangeText={(v) => {
                 setPercentText(v);
-                const n = parseTypedNumber(v) ?? NaN;
+                const n = parseTypedNumber(v, 2) ?? NaN;
                 // An unparseable entry leaves the stored rate alone. Coercing
                 // it to 0 — which `Number(v) || 0` did — turns a half-typed
                 // keystroke into a 0 % commission the operator never chose.
-                if (v.trim() === '' || !Number.isFinite(n) || n < 0 || n > 100) return;
-                onChange({ ...rule, platform_fee_basis_points: Math.round(n * 100) });
+                if (v.trim() === '' || !Number.isFinite(n) || n < 0 || n > 100) { onChange({ ...rule, percentTyped: v }); return; } // and is not saved
+                onChange({ ...rule, percentTyped: v, platform_fee_basis_points: Math.round(n * 100) });
               }}
             />
             <Percent size={14} color={color.mute} />
@@ -127,8 +127,8 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
         {rule.platform_fee_basis_points} basis points. Example {formatUsd(100)} booking: Buddy earns{' '}
         {formatUsd(((10000 - rule.platform_fee_basis_points) / 100).toFixed(2))} · Platform{' '}
         {formatUsd((rule.platform_fee_basis_points / 100).toFixed(2))} · Traveler pays{' '}
-        {formatUsd((100 + rule.traveler_service_fee_usd).toFixed(2))}
-      </Text>
+        {rule.traveler_service_fee_usd === null ? '?' : formatUsd((100 + rule.traveler_service_fee_usd).toFixed(2))}
+      </Text>{rateProblem(rule) ? <Text style={[ed.example, { color: color.warn }]}>{rateProblem(rule)}</Text> : null}
       {offFlat ? (
         <Text style={ed.example}>
           This is not the flat {FLAT_COMMISSION_BASIS_POINTS / 100}% commission. Saving it will be
@@ -141,7 +141,7 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
 }
 
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { formatUsd, asTyped, parseTypedNumber } from '../../../src/i18n/index.ts'; import { AmountInput } from '../../../src/components/ui/AmountInput';
+import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { formatUsd, asTyped, numberNeeded, parseTypedNumber } from '../../../src/i18n/index.ts'; import { AmountInput } from '../../../src/components/ui/AmountInput';
 
 export default function FeeRulesEditor() {
   useRequireAdmin();
@@ -162,7 +162,7 @@ export default function FeeRulesEditor() {
     setRules((prev) => prev.map((r, i) => (i === idx ? updated : r)));
   }, []);
 
-  const save = useCallback(async () => {
+  const save = useCallback(async () => { const problem = rules.map(rateProblem).find((text) => text !== null); if (problem) { Alert.alert('Not saved', problem); return; }
     setSaving(true);
     const res = await saveFeeRules(rules);
     const now = noReply(res) ? await loadFeeRules().catch(() => null) : null;
@@ -243,3 +243,11 @@ const ed = StyleSheet.create({
   input: { ...t.body, color: color.ink, flex: 1, paddingVertical: space.md },
   example: { ...t.small, color: color.mute, fontStyle: 'italic', marginTop: space.sm },
 });
+
+/** What to say about a level with a rate that is no number, or no percentage; null when both can be saved. */
+function rateProblem(rule: FeeRule): string | null {
+  const level = LEVEL_LABELS[rule.buddy_level] ?? rule.buddy_level;
+  const percent = rule.percentTyped === undefined ? 0 : parseTypedNumber(rule.percentTyped, 2);
+  if (percent === null || percent < 0 || percent > 100) return numberNeeded(`${level}, platform fee %`, 2);
+  return rule.traveler_service_fee_usd === null ? numberNeeded(`${level}, traveler fee $`, 2) : null;
+}

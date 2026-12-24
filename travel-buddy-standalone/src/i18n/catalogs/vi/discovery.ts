@@ -230,7 +230,6 @@ export const discovery: Translation<typeof en> = {
   account: 'Tài khoản',
   privacy: 'Quyền riêng tư',
   notifications: 'Thông báo',
-  language: 'Ngôn ngữ',
   translation: 'Dịch nội dung',
   accessibility: 'Trợ năng',
   dataAndStorage: 'Dữ liệu và bộ nhớ',

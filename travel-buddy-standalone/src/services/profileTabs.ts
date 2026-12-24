@@ -14,7 +14,7 @@
  * second tab over the legacy passport_stamps table would show a second,
  * different stamp inventory for the same person.
  */
-import { freshToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
+import { freshToken } from './apiToken.ts'; import { tr, errorText } from '../i18n/index.ts';
 
 export type ProfileTabKind = 'posts' | 'trips' | 'events' | 'circles';
 
@@ -119,6 +119,6 @@ export async function getProfileTabPage<K extends ProfileTabKind>(
     const body = await res.json().catch(() => null);
     return toProfileTabPage<K>(res.ok, res.status, body);
   } catch (e) {
-    return { status: 'error', message: e instanceof Error ? e.message : tr('common.networkError') };
+    return { status: 'error', message: errorText(e, tr('common.networkError')) };
   }
 }

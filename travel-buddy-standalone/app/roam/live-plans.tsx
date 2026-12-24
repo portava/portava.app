@@ -138,7 +138,7 @@ function Panel({ assisted }: { assisted: boolean }) {
       );
     });
   }
-  const travelers = Number(plainNumber(qty)), invalidSelection = busy || !city.trim() || !Number.isSafeInteger(travelers) || travelers < 1;
+  const travelers = Number(plainNumber(qty, 0)), invalidSelection = busy || !city.trim() || !Number.isSafeInteger(travelers) || travelers < 1;
   function showPlans(upcoming: boolean) {
     void run(async () => {
       const stamp = ++revision.current;

@@ -9,7 +9,7 @@ import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { AboveSheets } from '../AboveSheets.tsx';
 import { CallAvatar } from './CallAvatar.tsx';
 import type { CallPhase } from '../../context/CallContext.tsx';
-import { CallControls } from './CallControls.tsx';
+import { CallControls } from './CallControls.tsx'; import { tr } from '../../i18n/index.ts';
 
 function fmtElapsed(sec: number): string {
   const m = Math.floor(sec / 60), s = sec % 60;
@@ -39,9 +39,9 @@ export function OutgoingCallScreen({
   onMinimize: () => void;
 }) {
   const statusLine =
-    phase === 'outgoing_ringing' ? 'Calling…'
-    : phase === 'connecting' ? 'Connecting…'
-    : phase === 'reconnecting' ? 'Reconnecting…'
+    phase === 'outgoing_ringing' ? tr('calls.calling')
+    : phase === 'connecting' ? tr('calls.connecting')
+    : phase === 'reconnecting' ? tr('calls.reconnecting')
     : phase === 'connected' ? fmtElapsed(elapsedSec)
     : '';
 

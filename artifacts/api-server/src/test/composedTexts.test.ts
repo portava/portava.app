@@ -84,16 +84,16 @@ function outside(answers: Record<string, unknown>): () => void {
 }
 
 /** The app of one area. Everybody who asks shares its process, its module state and its database. */
-async function serving(router: Router, tables: Record<string, Row[]>) {
+async function serving(router: Router, tables: Record<string, Row[]>, under = "/api") {
   const db = memoryDb(tables);
   _setTestClient(db as never, true);
   _setTestServiceClient(db as never);
   const app = express().use(express.json()).use(varyJsonByLanguage);
   app.use((req, _res, next) => { (req as unknown as { log: unknown }).log = quiet; next(); });
-  app.use("/api", router);
+  app.use(under || "/", router);
   const server = createServer(app);
   await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
-  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}${under}`;
   return {
     async ask(locale: ServerLocale, path: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}) {
       const response = await fetch(base + path, {
@@ -355,6 +355,16 @@ describe("discovery", () => {
     assert.deepEqual([subtitle, matchedReason], ["Quán bar", "Đã lưu"]);
   });
 
+  it("finds a stamp, an interest and a language by their own names in the reader's language", async () => {
+    const { searchResultForReader } = await import("../lib/placeWords.js");
+    const { timeLabelForReader } = await import("../lib/inputAssistance/readerTexts.js");
+    const found = (type: string, title: string, subtitle: string | null = null, metadata: unknown = null) => { const { title: own, subtitle: about } = searchResultForReader("vi", { type, title, subtitle, matchedReason: null, metadata }); return [own, about]; };
+    assert.deepEqual([
+      found("stamps", "Night Owl", "Post from a nightlife venue after midnight", { slug: "night_owl" }), found("interests", "Food"), found("vibes", "Foodie"), found("languages", "Vietnamese"), found("travelers", "Food", "Vietnamese"),
+    ], [["Cú đêm", "Đăng bài từ một điểm vui chơi về đêm sau nửa đêm"], ["Ẩm thực", null], ["Mê ẩm thực", null], ["Tiếng Việt", null], ["Food", "Vietnamese"]]);
+    assert.deepEqual([timeLabelForReader("vi", "Tonight"), timeLabelForReader("vi", "Nearby (enable location)")], ["Tối nay", "Nearby (enable location)"], "the app compares the second");
+  });
+
   it("names a reason, a trend and a search count in the language it is asked for", async () => {
     const { explainReasons } = await import("../lib/discoveryReasonCodes.js");
     const { explainTrendReading } = await import("../lib/discoveryTrendState.js");
@@ -389,13 +399,43 @@ describe("Compass", () => {
       await why("vi", reasoned), await why("en", reasoned), await why("ar", reasoned), await why("vi", plain), await why("ar", { recommendation_id: "forged" }),
     ];
     await area.close();
-    assert.equal(vietnamese.explanation, "Gợi ý cho bạn vì: hợp với sở thích của bạn (Ẩm thực và Văn hóa), gần bạn (cách chưa đến 1 km) và trực tiếp: xếp hàng 10-20 phút (Du khách báo — chưa xác minh · vài du khách vừa báo).");
+    assert.equal(vietnamese.explanation, "Lý do gợi ý: hợp với sở thích của bạn (ẩm thực và văn hóa), gần bạn (cách chưa đến 1 km) và trực tiếp: xếp hàng 10-20 phút (Du khách báo — chưa xác minh · vài du khách vừa báo).");
     assert.deepEqual(vietnamese.factors[2], { key: "live_intel:queue.wait", weight: 0.7, label: "Trực tiếp: xếp hàng 10-20 phút", detail: "Du khách báo — chưa xác minh · vài du khách vừa báo" });
     assert.equal(english.explanation, "Recommended for you: matches your interests (food, culture), close to you (under 1 km away), and live: 10–20 min line (Traveler report — unverified · a few recent traveler reports).");
     assert.deepEqual(english.factors, factors, "the stored reasons were not touched by the reader before");
-    assert.match(arabic.explanation, /^مقترح لك لأنه: /);
+    assert.match(arabic.explanation, /^سبب الاقتراح: /);
     assert.equal(sectionOnly.explanation, tr("vi", "compassWhy.hidden_gems"));
     assert.equal(unknown.explanation, tr("ar", "compassWhy.notFound"));
+  });
+
+  it("leaves no code, no English half and no nameless clock in a reason", async () => {
+    const { factorForReader, whyThisForReader } = await import("../compass/readerTexts.js");
+    const factor = (label: string, detail?: string, key = "x") => ({ key, label, weight: 1, ...(detail ? { detail } : {}) });
+    const plain = (text: string) => text.replace(/[\u2068\u2069]/g, "");
+    // A forecast is a moment in UTC, and the reader is told so: 14:30 there is 21:30 in Da Nang.
+    const forecast = factor("Expected to fit your quiet intent by 2026-03-03T14:30:00.000Z");
+    for (const locale of ["vi", "ar"] as const) assert.match(factorForReader(locale, forecast).label, /14:30 UTC/);
+    assert.equal(factorForReader("en", forecast), forecast);
+    const live = "Traveler report — unverified; Portava prediction: likely still 10–20 min line at arrival (~12 min away)";
+    assert.doesNotMatch(plain(factorForReader("ar", factor("Live: 10–20 min line", live)).detail!).replace("Portava", ""), /[A-Za-z]/);
+    assert.equal(factorForReader("ar", factor("Close to you", "a note of the ranker (x)")).detail, undefined);
+    assert.deepEqual(["vi", "small_group", "chill"].map((detail, i) => factorForReader("vi", factor("Fits", detail, i ? "social_style" : "language_match")).detail), ["tiếng Việt", "nhóm nhỏ", undefined]);
+    assert.equal(whyThisForReader("vi", [factor("Da Nang leans into beaches at this time of year"), factor("Close to you")]), "Lý do gợi ý: Da Nang vào mùa này nổi bật với bãi biển và gần bạn.");
+  });
+
+  it("finds the subject of an event in its title", async () => {
+    const { eventTitleScore } = await import("../compass/eventTitleWords.js");
+    const { default: router } = await import("../routes/compass.js");
+    const area = await serving(router, { feature_flags: COMPASS_ON, profiles: [{ id: READER, account_status: "active" }] });
+    const suggested = async (locale: ServerLocale, titleDraft: string) =>
+      ((await area.ask(locale, "/compass/create-suggestions", { method: "POST", body: { type: "event", titleDraft } })).body.suggestions as Row[]).map((one) => one.category);
+    const seen = {
+      festival: await suggested("vi", "Trung thu ở Hội An"), dinner: await suggested("vi", "Đi ăn tối ở phố cổ"), wine: await suggested("vi", "Rượu vang và nhạc sống"),
+      beach: await suggested("ar", "عشاء على الشاطئ"), hike: await suggested("vi", "Sunrise hike"), nothing: await suggested("ar", "فندق جميل"), english: await suggested("en", "Trung thu ở Hội An"),
+    };
+    await area.close();
+    assert.deepEqual(seen, { festival: ["Culture"], dinner: ["Food & Drinks", "Culture"], wine: ["Food & Drinks", "Music"], beach: ["Beach & Water", "Food & Drinks"], hike: ["Hiking", "Photography"], nothing: [], english: ["Sports"] });
+    assert.equal(eventTitleScore("Trung thu", "Sports", ["run"]), 0);
   });
 
   it("reads nudges and suggested fixes out of their tables for each reader", async () => {
@@ -413,7 +453,7 @@ describe("Compass", () => {
     const fix = async (locale: ServerLocale) => (await area.ask(locale, `/trips/${trip}/autopilot/proposals`)).body.proposals[0].reason;
     const [vietnamese, arabicFix, englishFix, english] = [await nudge("vi"), await fix("ar"), await fix("en"), await nudge("en")];
     await area.close();
-    assert.deepEqual([vietnamese.title, vietnamese.body], ["Hôm nay Hue có thể mưa", "Dự báo Mưa rào, lượng mưa 12 mm — kế hoạch hôm nay có thể cần phương án trong nhà."]);
+    assert.deepEqual([vietnamese.title, vietnamese.body], ["Dự báo hôm nay Hue có mưa", "Mưa rào, dự báo 12 mm — kế hoạch hôm nay của bạn có thể cần phương án trong nhà."]);
     assert.deepEqual([vietnamese.confidence.label, vietnamese.confidence.dataNote, vietnamese.confidence.sourceClass], ["Đã xác minh trực tiếp", "Dự báo hôm nay của Open-Meteo", "verified_live"]);
     assert.equal(english.title, "Rain expected in Hue today");
     assert.match(arabicFix, /5 دقائق.*25 دقيقة.*20 دقيقة/s, "each number brings its own form of the unit");
@@ -465,6 +505,71 @@ describe("Compass", () => {
       assert.doesNotMatch(events.map((event) => event.delta ?? "").join(""), /8 giờ|50\.000/, "nor while the answer is being written");
       answer = () => JSON.stringify({ message: "المقهى مزدحم الآن.", payload: null, quickActions: [] });
       assert.equal((await ask("ar")).body.message, `المقهى مزدحم الآن.\n\n${tr("ar", "compassChecks.note")} ${tr("ar", "compassChecks.live_claim_without_verified_source")}`);
+    });
+
+    /** What the two checks do with one sentence that no tool backs: replaced, noted, or left alone. */
+    async function checked(locale: "vi" | "ar", sentence: string, question = "") {
+      const { groundVenueTerms } = await import("../compass/CompassVenueTerms.js");
+      const { enforceCompassGroundingEnvelope, EMPTY_GROUNDING_EVIDENCE } = await import("../compass/CompassGroundingEnvelope.js");
+      const { message, violations } = groundVenueTerms(sentence, null, [], question, [], locale);
+      if (violations.length) return message;
+      return enforceCompassGroundingEnvelope(sentence, EMPTY_GROUNDING_EVIDENCE, locale).ok ? "left" : "noted";
+    }
+    const expectEach = async (locale: "vi" | "ar", sentences: string[], expected: string) =>
+      assert.deepEqual(await Promise.all(sentences.map((one) => checked(locale, one))), sentences.map(() => expected), sentences.join(" | "));
+
+    it("cannot state opening hours by any of the usual words for them", async () => {
+      await expectEach("vi", [
+        "Chợ đêm hoạt động từ 18h đến 23h.", "Chợ đêm phục vụ đến 22 giờ.", "Quán mở lúc 7h sáng.", "Quán mở 7h–22h.", "Quán mở 24/7.", "Quán đóng lúc 22h.", "Quán phở bán từ 6 giờ sáng.", "Chợ họp từ 4 giờ sáng.",
+        "Nhà hàng nhận khách từ 10h đến 22h.", "Quán chỉ mở buổi tối, từ 17h.", "Quán mở cửa lúc bảy giờ sáng.", "Bảo tàng mở từ 7 rưỡi sáng.", "Bảo tàng làm việc 8:00 - 17:00.",
+      ], tr("vi", "compassChecks.unknownHours"));
+      await expectEach("ar", [
+        "يعمل السوق من الساعة 6 مساءً حتى 11 مساءً.", "يعمل السوق من السادسة مساءً حتى الحادية عشرة ليلًا.", "يستقبل المتحف الزوار حتى الساعة 5 مساءً.", "المتحف مفتوح من السادسة حتى العاشرة.", "يفتح السوق أبوابه عند السادسة مساءً.",
+        "يقدم المطعم الطعام حتى 10 مساءً.", "المقهى يعمل 24/7.",
+      ], tr("ar", "compassChecks.unknownHours"));
+      // A plan has times too, and none of these is a time at which something opens.
+      await expectEach("vi", [
+        "Khám phá bán đảo Sơn Trà từ 8 giờ sáng đến 11 giờ.", "Dạo phố cổ từ 18h đến 20h.", "Các hoạt động ngoài trời từ 8 giờ đến 10 giờ.", "Gặp nhau lúc 9 giờ ở cầu Rồng.", "Ăn tối lúc 19:00 rồi đi dạo.",
+      ], "left");
+      await expectEach("ar", ["نزهة في المدينة القديمة من 6 مساءً حتى 8 مساءً.", "نلتقي الساعة 9 عند جسر التنين.", "في المرة الثانية جرّب القهوة بالملح.", "يستقبلك السائق الساعة 9 صباحًا.", "يقع الفندق على مسافة 300 م من المتحف المفتوح للزوار."], "left");
+      // An answer of a few words is judged by its question, and a length of time is no opening time.
+      const answers = async (locale: "vi" | "ar", question: string, ...given: string[]) => (await Promise.all(given.map((one) => checked(locale, one, question)))).map((said) => said !== "left");
+      assert.deepEqual(await answers("vi", "Mấy giờ quán đóng?", "22h.", "Bạn nên dành khoảng 2 giờ cho bảo tàng."), [true, false]);
+      assert.deepEqual(await answers("ar", "إلى متى يعمل المقهى؟", "حتى 10 مساءً.", "يقع المتحف على مسافة 50 م من النهر."), [true, false]);
+    });
+
+    it("cuts and judges an English reader's answer exactly as before, whatever script stands in it", async () => {
+      const { groundVenueTerms } = await import("../compass/CompassVenueTerms.js");
+      const { enforceCompassGroundingEnvelope, EMPTY_GROUNDING_EVIDENCE } = await import("../compass/CompassGroundingEnvelope.js");
+      assert.equal(groundVenueTerms("Say \"كم؟\" متحف. مفتوح 9:00؟ Tickets are free.", null, [], "").message, "I couldn’t verify the admission price.");
+      const walk = "a 10-minute walk\u0651We meet at nine.";
+      assert.equal(enforceCompassGroundingEnvelope(walk, EMPTY_GROUNDING_EVIDENCE).violations.length, 1);
+    });
+
+    it("cannot promise free admission, and may say that something else is free", async () => {
+      await expectEach("vi", ["Bảo tàng này hoàn toàn miễn phí.", "Tham quan chùa Linh Ứng miễn phí.", "Không cần mua vé.", "Phí tham quan là 40.000đ."], tr("vi", "compassChecks.unknownPrice"));
+      await expectEach("ar", ["دخول المتحف مجاني للجميع.", "المتحف مجاني.", "لا رسوم دخول.", "الدخول بـ 10 آلاف دونغ."], tr("ar", "compassChecks.unknownPrice"));
+      assert.equal(await checked("vi", "Miễn phí nhé!", "Vé vào bảo tàng Chăm bao nhiêu?"), tr("vi", "compassChecks.unknownPrice"));
+      assert.equal(await checked("ar", "مجانًا.", "كم سعر تذكرة المتحف؟"), tr("ar", "compassChecks.unknownPrice"));
+      await expectEach("vi", ["Quán cà phê có wifi miễn phí và ổ cắm điện.", "Bạn có thể hủy miễn phí trước 24 giờ.", "Bảo tàng có wifi miễn phí.", "Quán được đánh giá cao, món chính khoảng 120.000đ."], "left");
+      await expectEach("ar", ["في المقهى واي فاي مجاني ومقابس كهرباء.", "يمكنك الإلغاء مجانًا قبل 24 ساعة.", "الإلغاء دون رسوم."], "left");
+    });
+
+    it("cannot say how it is right now, whatever else the sentence says; everyday words are no such claim", async () => {
+      await expectEach("vi", [
+        "Bạn có thể ghé ngay bây giờ, quán đang mở cửa và rất vắng.", "Quán hiện vẫn mở cửa bình thường.", "Hiện giờ quán khá đông.", "Bãi biển đang rất vắng.", "Bạn có thể phải chờ 20 phút.", "Bạn có thể đi bộ 10 phút là tới.",
+        "Mọi người đang nhảy múa.",
+      ], "noted");
+      await expectEach("ar", ["المقهى مفتوح الآن بعد إعادة افتتاحه.", "الشاطئ خالٍ حاليًا.", "الجميع يرقصون.", "الناس الآن يصطفون أمام المطعم."], "noted");
+      await expectEach("vi", [
+        "Quán có thể đang đông.", "Quán thường đông vào giờ này.", "Nếu quán đang đông, hãy thử An Cafe.", "Nếu bạn đang tìm chỗ yên tĩnh để làm việc, hãy thử An Cafe.", "Sa Pa hiện đang là mùa đông, nhớ mang áo ấm.",
+        "Du khách đang ở Hội An nên thử cao lầu.", "Hội An đang chờ bạn khám phá!", "Chợ Đông Ba hiện nay có nhiều món Huế.",
+      ], "left");
+      await expectEach("ar", ["عادةً يكون المقهى مزدحمًا الآن.", "قد يكون المقهى مزدحمًا الآن.", "الناس يحبون هذا المقهى بسبب إطلالته."], "left");
+      // The old town is no hint that the news is old.
+      const { enforceCompassGroundingEnvelope, EMPTY_GROUNDING_EVIDENCE } = await import("../compass/CompassGroundingEnvelope.js");
+      const predicted = { ...EMPTY_GROUNDING_EVIDENCE, truthClass: "predicted" as const };
+      assert.deepEqual(["المدينة القديمة مزدحمة.", "المدينة القديمة مزدحمة على ما هو متوقع."].map((one) => enforceCompassGroundingEnvelope(one, predicted, "ar").ok), [false, true]);
     });
 
     it("apologises in the reader's language when it cannot answer", async () => {
@@ -522,6 +627,19 @@ describe("Telegraph", () => {
     }
   });
 
+  it("never translates the name of a place, what somebody typed or how an event is spelled", async () => {
+    const { commandForReader } = await import("../lib/telegraphCommandTexts.js");
+    const { briefForReader } = await import("../lib/dailyBriefTexts.js");
+    const { suggestionTitle } = await import("../services/telegraphChatSuggestions.js");
+    const titles = ["Local Beans Coffee", "Photo spot", "Save the Turtles Center", "Tonight's meetup"];
+    const command = commandForReader("vi", { summary: "", suggestions: [], proposedActions: titles.map((title) => ({ label: `Save ${title}`, params: { title } })) });
+    assert.deepEqual(command.proposedActions.map((action) => action.params.title), [...titles.slice(0, 3), tr("vi", "command.nameTonight")]);
+    assert.deepEqual(command.proposedActions.map((action) => action.label), titles.map((title) => `Lưu ${title}`));
+    const suggestions = [{ id: "event_1", title: "iPhone photo walk", reason: "x", category: "music", estimatedTime: "2 hours", priceLevel: "$" }];
+    assert.equal(briefForReader("vi", { date: "2026-03-02", suggestions } as never).suggestions![0]!.title, "iPhone photo walk");
+    assert.equal(suggestionTitle("ar", "Find great food in Hue"), "ابحث عن طعام رائع في Hue", "kept and shown to the whole crew, so without invisible marks");
+  });
+
   it("shows each member the server's own lines in their language, and never touches what a person wrote", async () => {
     const { decoratePlatformReads } = await import("../services/telegraph/platformReadDecorations.js");
     const stored = [
@@ -567,6 +685,75 @@ describe("trips", () => {
     assert.ok(tables.trip_readiness_items!.some((row) => row.title === "Over budget"), "the stored items are nobody's language");
   });
 
+  it("reads a stored paragraph to its end when a name in it has a full stop, and passes over a sentence it does not know", async () => {
+    const { routeExplanation } = await import("../domain/trips/services/tripTexts.js");
+    const told = (text: string) => routeExplanation("vi", text);
+    assert.equal(told("Starting from Hotel A. Đà Nẵng. Ending at 123 Đ. Nguyễn Văn Linh. Compass mode: arrival."), "Bắt đầu từ Hotel A. Đà Nẵng. Kết thúc tại 123 Đ. Nguyễn Văn Linh. Chế độ La bàn: mới đến.");
+    assert.equal(told("Ending at Home. Something new. Compass mode: arrival."), "Kết thúc tại Home. Something new. Chế độ La bàn: mới đến.");
+    const started = performance.now();
+    told("Starting from A. ".repeat(300));
+    assert.ok(performance.now() - started < 2_000, "a long paragraph takes seconds");
+  });
+
+  it("warns beside every country's emergency numbers in the reader's language", async () => {
+    const { default: router } = await import("../routes/countryEssentials.js");
+    const trip = "c3c3c3c3-cccc-4ccc-8ccc-000000000004";
+    const area = await serving(router, {
+      feature_flags: [{ flag: "country_essentials_enabled", enabled: true }], profiles: [{ id: READER, account_status: "active" }], trips: [{ id: trip, owner_id: READER, destination_country: "VN" }],
+      trip_members: [{ trip_id: trip, user_id: READER, role: "owner", status: "accepted" }],
+      country_essentials: [{ country_code: "VN", emergency: { police: "113" }, confidence: "high", source: "x", last_verified_at: "2026-01-01" }],
+    });
+    for (const locale of SERVER_LOCALES) {
+      const { body } = await area.ask(locale, `/trips/${trip}/essentials`);
+      assert.deepEqual(body.items.map((item: Row) => item.essentials.disclaimer), [tr(locale, "tripInfo.emergencyNumbers")]);
+    }
+    await area.close();
+  });
+
+  it("names what may not be seen, what does not fit and what to do in an emergency", async () => {
+    const { findingsForReader, isSlotTitle, rescueForReader, slotTitlesForReader } = await import("../domain/trips/services/planTexts.js");
+    const { WITHHELD_PLAN_TITLE } = await import("../domain/trips/policies/privateAnchorAccess.js");
+    const { UNCHECKED_PLAN_TITLE } = await import("../server/trips/planItemAudience.js");
+    const { planRescue, RESCUE_PROBLEMS } = await import("../domain/trips/services/TripRescue.js");
+    const plan = { items: [{ title: WITHHELD_PLAN_TITLE, locationWithheld: true }, { title: WITHHELD_PLAN_TITLE }, { title: UNCHECKED_PLAN_TITLE, location_withheld: true, at: new Date(0) }, { title: "Lunch", locationWithheld: true }] };
+    assert.deepEqual(slotTitlesForReader("vi", plan).items.map((item) => item.title), ["Kế hoạch riêng tư", WITHHELD_PLAN_TITLE, "Chưa tải được kế hoạch", "Lunch"], "only a title that stands for another one is ours");
+    assert.ok(slotTitlesForReader("vi", plan).items[2]!.at instanceof Date);
+    assert.deepEqual(["Kế hoạch riêng tư", "خطة خاصة", WITHHELD_PLAN_TITLE, UNCHECKED_PLAN_TITLE, "Lunch"].map(isSlotTitle), [true, true, true, true, false]);
+    const finding = { detail: '2 plans are called "bến xe" and point at 2 different places.', reason: "SAME_NAME_DIFFERENT_PLACE" };
+    assert.deepEqual(findingsForReader("vi", [finding]), [{ ...finding, detail: '2 kế hoạch cùng có tên "bến xe" nhưng trỏ đến 2 địa điểm khác nhau.' }]);
+    const contexts = [{ now: 0 }, {
+      now: 0, destinationCountry: "Vietnam", homeCountry: "Germany", emergencyNumber: "113", crewWithPosition: ["a"],
+      transport: { id: "t", mode: "flight", providerRef: "VN12", fallbackId: null }, lodging: { id: "l", title: "x", confirmationRef: "C9" },
+    }] as unknown as Parameters<typeof planRescue>[1][];
+    const texts = (of: ReturnType<typeof planRescue>) => [...of.steps.flatMap((step) => [step.action, step.detail]), ...of.escalation.map((one) => one.why)];
+    for (const problem of RESCUE_PROBLEMS) for (const context of contexts) for (const locale of ["vi", "ar"] as const) {
+      const english = planRescue(problem, context);
+      const [before, after] = [texts(english), texts(rescueForReader(locale, english))];
+      before.forEach((text, i) => assert.notEqual(after[i], text, `${locale} ${problem}`));
+    }
+  });
+
+  it("calls a plan nobody may see by a name of the reader's language, and does not save that name when it comes back", async () => {
+    const { leaveOutWithheldValues } = await import("../server/trips/planItemAudience.js");
+    const { ownerOnlyAccess } = await import("../domain/trips/policies/privateAnchorAccess.js");
+    const trip = "c3c3c3c3-cccc-4ccc-8ccc-000000000005", item = "d4d4d4d4-dddd-4ddd-8ddd-000000000005";
+    const plan = { id: item, trip_id: trip, title: "Khám bệnh", category: "activity", creator_id: OTHER, location_is_private: true, privacy_scope: "crew", location_name: "Phòng khám", day_date: "2026-05-10", starts_at: "2026-05-10T03:00:00Z", ends_at: null, removed_at: null, status: "planned", created_at: "2026-01-01" };
+    const tables = {
+      profiles: [READER, OTHER].map((id) => ({ id, account_status: "active" })), trips: [{ id: trip, owner_id: OTHER, status: "active", start_date: "2026-05-01", end_date: "2026-05-20" }],
+      trip_members: [{ trip_id: trip, user_id: READER, role: "member", status: "accepted" }], trip_plan_items: [plan], blocks: [], feature_flags: [],
+    };
+    const area = await serving((await import("../app.js")).default as unknown as Router, tables, "");
+    const titles = async (locale: ServerLocale) => (await area.ask(locale, `/api/trips/${trip}/plan`)).body.items.map((one: Row) => one.title);
+    const seen = [await titles("vi"), await titles("en"), await titles("ar")];
+    await area.close();
+    assert.deepEqual(seen, [["Kế hoạch riêng tư"], ["Private plan"], ["خطة خاصة"]]);
+    // The place was opened to the crew meanwhile, and an app that still holds the slot sends its whole form.
+    const db = memoryDb({ trip_plan_items: [{ ...plan, location_is_private: false }] });
+    const sent = { title: "خطة خاصة", locationName: null }, toStore = { title: "خطة خاصة", location_name: null };
+    assert.equal((await leaveOutWithheldValues(db as never, item, READER, sent, toStore, async () => ownerOnlyAccess(READER))).ok, true);
+    assert.deepEqual([sent, toStore], [{}, {}], "what is stored stays");
+  });
+
   it("explains a stored route and an estimate to each reader, and keeps the names of the stops", async () => {
     const { default: router } = await import("../routes/routePlan.js");
     const { budgetForReader } = await import("../domain/trips/services/tripTexts.js");
@@ -577,7 +764,7 @@ describe("trips", () => {
     const [english, arabic] = [await read("en"), await read("ar")];
     await area.close();
     assert.equal(made.body.plan.compassExplanation, "Tuyến đường ẩm thực này đi qua 3 điểm trên quãng đường khoảng 2,7 km. Nhà hàng và quán cà phê được ưu tiên đi trước; quán bar để cuối cùng. " +
-      "Loại điểm trên tuyến: Nhà hàng và Quán cà phê. Bắt đầu từ Hang Be. Chế độ La bàn: khám phá ngay. Mọi khoảng cách đều là ước tính theo đường chim bay — không dùng dữ liệu chỉ đường trực tiếp.");
+      "Loại điểm trên tuyến: nhà hàng và quán cà phê. Bắt đầu từ Hang Be. Chế độ La bàn: khám phá ngay. Mọi khoảng cách đều là ước tính theo đường chim bay — không dùng dữ liệu chỉ đường trực tiếp.");
     assert.match(english.plan.compassExplanation, /^This food-first route visits 3 stops over ~2\.7 km\. .* Categories on this route: restaurant, cafe\. Starting from Hang Be\. /);
     assert.doesNotMatch(arabic.plan.compassExplanation.replace("Hang Be", ""), /[A-Za-z]/);
     assert.deepEqual([english.plan.title, arabic.plan.title], ["My Route", tr("ar", "route.myRoute")]);
@@ -618,7 +805,7 @@ describe("the passport", () => {
     await area.close();
     assert.deepEqual([vietnamese.status, unchanged.status, switched.status], [200, 304, 200], "one language's copy does not answer for another");
     const passport = vietnamese.body.projection;
-    assert.deepEqual([passport.travelerState.label, passport.trust.label, passport.trust.domains[0].domain, passport.trust.domains[0].presentation], ["Sẵn sàng nhập hội", "Du khách mới", "Tổng thể", "Chưa được đánh giá"]);
+    assert.deepEqual([passport.travelerState.label, passport.trust.label, passport.trust.domains[0].domain, passport.trust.domains[0].presentation], ["Sẵn sàng tham gia", "Du khách mới", "Tổng thể", "Chưa được đánh giá"]);
     assert.deepEqual([passport.credentials.at(-1).detail, passport.stamps[0].name, passport.featuredJourney.durationLabel], ["1 chuyến đi", "Hoàn thành chuyến đi đầu tiên", "4 ngày"]);
     assert.deepEqual([passport.identity.name, passport.featuredJourney.title], ["Building", "3 countries"], "names and titles stay, also when they are words of ours");
     const interests = (answer: Row) => answer.body.projection.travelIdentity.dimensions.find((one: Row) => one.key === "interests");
@@ -631,6 +818,19 @@ describe("the passport", () => {
       ["1 quốc gia · 1 thành phố", 'Vietnam — Chuyến đi "3 countries"'], ["3 countries — Hue, Vietnam", "4 ngày"], ["Con dấu đầu tiên", 'Con dấu thứ 1: "Hoàn thành chuyến đi đầu tiên" (4 thg 3, 2025)'],
     ]);
     assert.deepEqual(lines(bookInEnglish)[2], ["First stamp earned", 'Stamp #1: "First Journey Complete" (2025-03-04)']);
+  });
+
+  it("names what a person picked, whichever way it was stored, and leaves a word of their own", async () => {
+    const { passportForReader, yearbookForReader } = await import("../services/passport/passportTexts.js");
+    const values = (locale: ServerLocale, ...picked: string[]) => (passportForReader(locale, { travelIdentity: { dimensions: picked.map((value) => ({ key: "k", value })) } }) as Row).travelIdentity.dimensions.map((one: Row) => one.value);
+    assert.deepEqual(values("vi", "Food, Photography", "English, Vietnamese", "Food, Kitesurfing", "vietnamese"), ["Ẩm thực và nhiếp ảnh", "Tiếng Anh và tiếng Việt", "Ẩm thực và Kitesurfing", "Món Việt"]);
+    assert.deepEqual(values("ar", "English, Vietnamese"), ["الإنجليزية والفيتنامية"]);
+    const shared = passportForReader("vi", { topExpertise: ["Hidden_gem", "Meetup"], facts: [{ key: "intent_overlap", label: "Shared interests", detail: "food · photography" }] });
+    assert.deepEqual(shared, { topExpertise: ["Viên ngọc ẩn", "Buổi gặp mặt"], facts: [{ key: "intent_overlap", label: "Sở thích chung", detail: "Ẩm thực · nhiếp ảnh" }] });
+    const line = { kind: "journey", headline: "Hue", evidence: ["Travelled with Lan, a fellow traveller, First stamp earned, +2 more not listed", "Travelled with Lan, Minh"] };
+    assert.deepEqual(values("vi", "constructor, food"), ["constructor và ẩm thực"], "a word that every object has is not one of ours");
+    const evidence = (locale: ServerLocale) => (yearbookForReader(locale, { emptyMessage: null, years: [{ emptyMessage: null, lines: [line] }] } as never) as Row).years[0].lines[0].evidence;
+    assert.deepEqual(evidence("vi"), ["Đi cùng Lan, một người bạn đường, First stamp earned và 2 người khác", "Đi cùng Lan và Minh"]);
   });
 
   it("keeps the word the app checks, and names stamps by their slug", async () => {

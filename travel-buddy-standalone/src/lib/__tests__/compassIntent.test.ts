@@ -2,7 +2,7 @@
  * Unit tests for the compassIntent parser.
  * Uses Node.js built-in test runner (no external deps needed).
  */
-import { parseSearchIntent, intentSummary } from '../compassIntent.ts';
+import { parseSearchIntent, intentSummary } from '../compassIntent.ts'; import { setActiveLocale } from '../../i18n/core.ts'; import { vi } from '../../i18n/catalogs/vi/index.ts';
 
 // ── Minimal test harness (node:test-compatible assert style) ──────────────────
 
@@ -188,6 +188,39 @@ test('intentSummary includes safety suffix', () => {
 test('intentSummary replaces underscores in timeSignal', () => {
   const s = intentSummary({ timeSignal: 'this_weekend' });
   assertEqual(s, 'this weekend');
+});
+
+// ── Vietnamese and Arabic ─────────────────────────────────────────────────────
+
+test('reads the same intents in Vietnamese and in Arabic', () => {
+  const searches: Record<string, ReturnType<typeof parseSearchIntent>> = {
+    'quán ăn ở Hội An tối nay': { timeSignal: 'tonight', category: 'food' },
+    'nha hang Bangkok cuoi tuan': { locationHint: 'Bangkok', timeSignal: 'this_weekend', category: 'food' },
+    'chơi đêm cùng bạn bè': { category: 'nightlife', social: 'group' },
+    'Bãi biển an toàn, đi một mình': { category: 'beach', social: 'solo', safetyBoost: true },
+    'leo núi ngày mai': { timeSignal: 'tomorrow', category: 'adventure' },
+    'bao tang': { category: 'culture' },
+    'مطاعم في بانكوك الليلة': { timeSignal: 'tonight', category: 'food', locationHint: 'Bangkok' },
+    'غداء غدًا': { timeSignal: 'tomorrow', category: 'food' },
+    'شاطئ آمن للأصدقاء': { category: 'beach', social: 'group', safetyBoost: true },
+    'الحياة الليلية نهاية الأسبوع': { timeSignal: 'this_weekend', category: 'nightlife' },
+    'تسلق مع الطاقم': { category: 'adventure', social: 'crew' },
+    'والمتاحف وحدي': { category: 'culture', social: 'solo' },
+  };
+  for (const [query, intent] of Object.entries(searches)) assertDeepEqual(parseSearchIntent(query), intent, query);
+});
+
+test('does not take a part of a name, or English, for a Vietnamese word', () => {
+  for (const query of ['Hoi An', 'Hội An', 'what can I do an hour from here', 'فندق', 'khách sạn']) assertDeepEqual(parseSearchIntent(query), {}, query);
+});
+
+test('intentSummary speaks the language of the app', () => {
+  const intent = parseSearchIntent('safe food tonight in Bangkok with friends');
+  setActiveLocale('vi', vi);
+  try {
+    assertEqual(intentSummary(intent), 'Ẩm thực · tối nay · Bangkok · theo nhóm · đã xác minh');
+    assertEqual(intentSummary({}), null);
+  } finally { setActiveLocale('en', null); }
 });
 
 // ── Run all tests ─────────────────────────────────────────────────────────────

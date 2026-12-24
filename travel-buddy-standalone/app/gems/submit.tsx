@@ -19,7 +19,7 @@ import { GpsLocationCapture } from '../../src/components/location/GpsLocationCap
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
 import { resolvePickedPlace } from '../../src/lib/location/applyPickedPlace';
 import type { Place } from '../../src/lib/location/placeTypes';
-import { canNext as wizardCanNext, buildSubmitPayload } from '../../src/lib/gems/submitMachine'; import type { GemSubmissionKeys } from '../../src/lib/gems/submissionKey';
+import { canNext as wizardCanNext, buildSubmitPayload, layoverMinutes, layoverProblem } from '../../src/lib/gems/submitMachine'; import type { GemSubmissionKeys } from '../../src/lib/gems/submissionKey';
 import { GemLocationPreview } from '../../src/components/gems/GemLocationPreview';
 import { uploadMedia } from '../../src/services/media';
 import { avatar, icon } from '../../src/theme/tokens';
@@ -37,7 +37,7 @@ import {
 import { GEO_FIELD_IDS } from '../../src/platform/input-assistance/geographic/geoFields.ts';
 import { SmartInput } from '../../src/platform/input-assistance/components/SmartInput.tsx';
 import type { ApproximateAreaPick } from '../../src/platform/input-assistance/geographic/geoSuggestions.ts';
-import type { InputSuggestion } from '../../src/platform/input-assistance/types/inputSuggestion.ts'; import { countryName, formatSpan, placeWithCountry, tr, plainNumber } from '../../src/i18n/index.ts'; import { failureWords } from '../../src/lib/failureWords.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts'; import { storedCountry } from '../../src/lib/gems/storedCountry.ts';
+import type { InputSuggestion } from '../../src/platform/input-assistance/types/inputSuggestion.ts'; import { countryName, formatSpan, placeWithCountry, tr } from '../../src/i18n/index.ts'; import { failureWords } from '../../src/lib/failureWords.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts'; import { storedCountry } from '../../src/lib/gems/storedCountry.ts';
 
 /**
  * G136 — "Use approximate area": the Gem is placed by its city, never a point.
@@ -419,7 +419,7 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
                 placeholderTextColor="#8A9BB5"
                 keyboardType="numeric"
               />
-            )}
+            )}{layoverProblem(form) ? <Text accessibilityLiveRegion="polite" style={styles.fieldProblem}>{layoverProblem(form)}</Text> : null}
           </View>
           <Switch
             accessibilityLabel={tr('gems.goodForAirportLayovers')}
@@ -609,7 +609,7 @@ function ReviewStep({ form }: { form: FormState }) {
         {form.safetyNotes    && <ReviewRow label={tr('gems.safetyNotes')} value={form.safetyNotes} />}
         {form.priceRange     && <ReviewRow label={tr('gems.priceRange')}  value={priceRangeText(form.priceRange)} />}
         {form.vibeTags       && <ReviewRow label={tr('gems.vibeTags')}    value={form.vibeTags} />}
-        {form.layoverSafe    && <ReviewRow label={tr('gems.layoverSafe')} value={tr('gems.yesFrom', { span: formatSpan(plainNumber(form.minimumLayoverMinutes) || '?', 'minute', 'short') })} />}
+        {form.layoverSafe    && <ReviewRow label={tr('gems.layoverSafe')} value={tr('gems.yesFrom', { span: formatSpan(layoverMinutes(form) ?? '?', 'minute', 'short') })} />}
         <ReviewRow label={tr('gems.privacy')}     value={SENSITIVITY_OPTIONS.find((o) => o.key === form.sensitivityLevel)?.label ?? form.sensitivityLevel} />
       </View>
 
@@ -663,7 +663,7 @@ export default function SubmitGemScreen() {
     void (async () => {
       const payload = buildSubmitPayload(form);
       if (!payload) {
-        Alert.alert(tr('common.required'), tr('gems.nameCategoryCityRequired')); return;
+        Alert.alert(tr('common.required'), layoverProblem(form) ?? tr('gems.nameCategoryCityRequired')); return;
       }
       setSub(true);
       try {
@@ -743,7 +743,7 @@ export default function SubmitGemScreen() {
 // ── Styles ─────────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#0A1628' },
+  root: { flex: 1, backgroundColor: '#0A1628' }, fieldProblem: { color: '#F87171', fontSize: 13, marginTop: 6 },
 
   wizardHeader: {
     flexDirection: 'row',

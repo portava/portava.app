@@ -7,4 +7,12 @@ export const tripInfo = {
   entryRules: "Entry and visa rules change without notice. Portava shows curated data with a last-verified date — always confirm with the official government source before you travel.",
   addLanding: "Add flight reservations with a landing time to populate the arrival board.",
   reviewDraft: "Review and confirm to create this trip.",
+  // Titles that stand in the place of a plan the reader may not see, or that could not be checked
+  privatePlan: "Private plan",
+  planNotLoaded: "Plan not loaded",
+  // Which day of the trip it is
+  beforeTrip: "Before trip",
+  afterTrip: "After trip",
+  tripDay: "Day {number}",
+  theDestination: "the destination",
 } as const;

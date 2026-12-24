@@ -20,7 +20,7 @@
  * reports `feature_disabled` and the screen says which.
  */
 import { isSupabaseConfigured } from '../../lib/supabase.ts';
-import { freshToken as freshApiToken } from '../../services/apiToken.ts'; import { tr } from '../../i18n/index.ts';
+import { freshToken as freshApiToken } from '../../services/apiToken.ts'; import { tr, errorText } from '../../i18n/index.ts';
 
 export type HighlightLifetimeClass = 'LIVE' | 'DAY' | 'TRIP' | 'SEASONAL' | 'PERMANENT';
 
@@ -70,7 +70,7 @@ async function request<T>(path: string, method: string): Promise<LifetimeResult<
     if (res.status === 404) return { ok: false, kind: 'not_found', detail: body?.message ?? tr('stories.highlightNotFound') };
     return { ok: false, kind: 'unavailable', detail: body?.message ?? `API ${res.status}` };
   } catch (e) {
-    return { ok: false, kind: 'unavailable', detail: e instanceof Error ? e.message : tr('stories.unknownError') };
+    return { ok: false, kind: 'unavailable', detail: errorText(e, tr('stories.unknownError')) };
   }
 }
 

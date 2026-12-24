@@ -152,7 +152,7 @@ router.get("/trips/:tripId/essentials", asyncHandler(async (req, res) => {
   const items = [];
   for (const iso of countries) {
     const essentials = await resolveEssentials(sc, iso);
-    items.push({ country: iso, essentials }); // essentials null = not covered
+    items.push({ country: iso, essentials: essentials && { ...essentials, disclaimer: tr(requestLocale(req), "tripInfo.emergencyNumbers") } }); // essentials null = not covered
   }
 
   res.json({ items, enabled: true, disclaimer: tr(requestLocale(req), "tripInfo.emergencyNumbers") });

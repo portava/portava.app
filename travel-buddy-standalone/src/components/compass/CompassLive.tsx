@@ -27,7 +27,7 @@ import {
 import type { CompassLiveSession, CompassLiveNudge, CompassLiveSummary } from '../../services/compass.ts';
 import { subscribeNotificationEvents } from '../../services/notificationEvents.ts';
 import { sourceNames } from '../../features/live/senseNudges.ts';
-import { color, space, radius, type as t, shadow, dot} from '../../theme/tokens.ts'; import { formatSpan, tr } from '../../i18n/index.ts';
+import { color, space, radius, type as t, shadow, dot} from '../../theme/tokens.ts'; import { appLocale, formatSpan, tr } from '../../i18n/index.ts'; import { dotted } from '../../lib/inLine.ts';
 
 const CHECK_INTERVAL_MS = 60_000;
 const LIVE_EVENT_PREFIX = 'compass.live.';
@@ -39,7 +39,7 @@ function checkIssueLine(issue: LiveCheckIssue): string {
   if (issue.kind === 'partial') {
     return tr('compass.theLastLiveCheckCouldntReadNothing', { sourceNames: sourceNames(issue.failedSources) });
   }
-  return tr('compass.couldntRunLiveCheckNothingCheckedNot', { error: issue.error });
+  return tr('compass.couldntRunLiveCheckNothingCheckedNot', { error: appLocale() === 'en' ? issue.error : issue.error === 'network_error' ? tr('common.networkError') : issue.error.replace('http_', 'HTTP ') });
 }
 
 /** Append nudges, deduping on type+title so an SSE-driven insert and the same
@@ -199,7 +199,7 @@ export function CompassLive({
           <Text style={styles.headText}>{tr('compass.liveSessionEnded')}</Text>
         </View>
         <Text style={styles.summaryLine}>
-          {formatSpan(summary.durationMinutes, 'minute', 'short')}{summary.city ? ` ${tr('compass.in2', { city: summary.city })}` : ''} · {summary.stopsReached} stop{summary.stopsReached === 1 ? '' : 's'} reached · {summary.nudgesDelivered} nudge{summary.nudgesDelivered === 1 ? '' : 's'}
+          {dotted(lasted(summary), tr('compass.stopsReached', { count: summary.stopsReached }), tr('compass.nudgeCount', { count: summary.nudgesDelivered }))}
         </Text>
         <Pressable style={styles.dismissBtn} onPress={() => setSummary(null)}>
           <Text style={styles.dismissText}>{tr('common.dismiss')}</Text>
@@ -228,7 +228,7 @@ export function CompassLive({
     <View style={styles.card} testID="live-active">
       <View style={styles.head}>
         <View style={styles.liveDot} />
-        <Text style={styles.headText}>{tr('compass.live', { value: ctx.city ? ` · ${ctx.city.toUpperCase()}` : '' })}</Text>
+        <Text style={styles.headText}>{ctx.city ? tr('compass.liveInCity', { city: ctx.city.toUpperCase() }) : tr('compass.live')}</Text>
       </View>
 
       {ctx.currentStop ? (
@@ -296,3 +296,9 @@ const styles = StyleSheet.create({
   issueText:   { ...t.small, color: color.warn },
   issueRetry:  { ...t.small, fontWeight: '700', color: color.signal },
 });
+
+/** "45 min in Da Nang" */
+function lasted({ durationMinutes, city }: CompassLiveSummary): string {
+  const span = formatSpan(durationMinutes, 'minute', 'short');
+  return city ? tr('compass.lastedIn', { span, city }) : span;
+}

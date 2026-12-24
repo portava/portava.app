@@ -177,7 +177,7 @@ function referencesByField(): Map<string, string[]> {
   const found = new Map<string, string[]>();
   for (const id of tokens.keys()) found.set(id, []);
   for (const file of appSources()) {
-    const text = stripComments(readFileSync(file, "utf8"));
+    const text = stripComments(readFileSync(file, "utf8")).replace(/\btr(?:x|Text)?\(\s*(['"`])[\w.]+\1/g, "tr("); // tr('map.askCompass') names a text, which can be called like a field
     for (const [id, toks] of tokens) {
       if (toks.some((t) => text.includes(t))) found.get(id)!.push(path.relative(REPO_ROOT, file));
     }

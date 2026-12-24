@@ -110,7 +110,6 @@ export const memories = {
   sharedMomentsNotAvailableBuild: 'Shared Moments are not available on this build.',
   actionFailed: 'Action failed',
   useMyMemoriesCompassSuggestions: 'Use my memories in Compass suggestions',
-  withCompassCanLookPlacesOwnMemories: 'With this on, Compass can look at the places in your own memories — like a city you visited — to suggest things to ask, such as planning another trip there. Only you see these suggestions, and this setting doesn’t save or share anything new. You can see below exactly what Compass may use, and turning this off stops it right away.',
   lifeChaptersCouldNotLoadedPleaseTry: 'Life Chapters could not be loaded. Please try again.',
   pleaseSignSeeLifeChapters: 'Please sign in to see your Life Chapters.',
   thisChangedWhileWereLookingReloadTry: 'This changed while you were looking at it. Reload and try again.',

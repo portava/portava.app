@@ -341,5 +341,5 @@ export function _seedPolicyForTests(
  */
 export function policyEpoch(store: PolicyStore = sharedPolicyStore): string {
   const account = store.activeAccount();
-  return `${account ?? ''}|${store.heldAccount() ?? ''}|${store.heldVersion() ?? ''}|${store.needsRefresh(account) ? 'stale' : 'current'}`;
+  return `${account ?? ''}|${store.heldAccount() ?? ''}|${store.heldVersion() ?? ''}|${store.needsRefresh(account) ? 'stale' : 'current'}`; // i18n-ignore: part of a key
 }

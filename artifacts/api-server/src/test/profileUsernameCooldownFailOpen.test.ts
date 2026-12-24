@@ -107,9 +107,9 @@ async function patchUsername(username: string) {
   return { status: res.status, body };
 }
 
-async function checkUsername(username: string) {
+async function checkUsername(username: string, language?: string) {
   const res = await fetch(`${base}/users/check-username?username=${encodeURIComponent(username)}`, {
-    headers: { authorization: `Bearer ${TOK}` },
+    headers: { authorization: `Bearer ${TOK}`, ...(language ? { "accept-language": language } : {}) },
   });
   const raw = await res.text();
   let body: any;
@@ -311,5 +311,24 @@ describe("§23 — a taken username comes back with alternatives (G147)", () => 
     assert.equal(res.body.available, false, "the name is still taken");
     assert.equal(res.body.alternatives, undefined,
       "'these handles are free' may not be asserted out of a failed read");
+  });
+});
+
+describe("why a name is refused", () => {
+  it("says why a name is refused in the language of the app: it stands under the field as it arrives", async () => {
+    const taken = { id: OTHER, account_status: "active", username: "brandnewname" };
+    install({ rows: { profiles: profiles({ username_updated_at: null }, [taken]) } });
+    const reasons = [];
+    for (const name of ["", "a!", [...RESERVED_USERNAMES].find((one) => USERNAME_RE.test(one))!, taken.username]) {
+      const [english, vietnamese, arabic] = [await checkUsername(name), await checkUsername(name, "vi"), await checkUsername(name, "ar")];
+      assert.deepEqual({ ...vietnamese.body, reason: 0 }, { ...english.body, reason: 0 });
+      reasons.push([english.body.reason, vietnamese.body.reason, arabic.body.reason]);
+    }
+    assert.deepEqual(reasons, [
+      ["Username is required", "Cần có tên người dùng", "اسم المستخدم مطلوب"],
+      ["Username must be 3-30 chars, lowercase letters, numbers, and underscores only", "Tên người dùng phải dài 3–30 ký tự và chỉ gồm chữ thường, số và dấu gạch dưới", "يجب أن يتكوّن اسم المستخدم من 3 إلى 30 حرفًا، من الأحرف الصغيرة والأرقام والشرطة السفلية فقط"],
+      ["That username is reserved", "Tên người dùng này đã được giữ riêng", "اسم المستخدم هذا محجوز"],
+      ["Username is already taken", "Tên người dùng này đã có người sử dụng", "اسم المستخدم مستخدَم بالفعل"],
+    ]);
   });
 });

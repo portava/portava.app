@@ -12,7 +12,6 @@ import { attributionText, claimWords } from "../../lib/claimTexts.js";
 import { placeWord } from "../../lib/placeWords.js";
 import type { VisualCoverage } from "../../lib/mediaVisualFreshness.js";
 import type { TimeBand } from "../../lib/media/mediaTimeBands.js";
-import type { DubbingPlaybackOptions } from "../../lib/media/dubbing/options.js";
 import { remembered } from "../../compass/readerTexts.js";
 import { intlTag } from "../../i18n/format.js";
 import { SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";
@@ -150,15 +149,5 @@ export function generationForReader<T extends Generation>(locale: ServerLocale, 
   return {
     ...disclosureForReader(locale, answer),
     models: { ...answer.models, image: { ...image, label: tr(locale, "media.imageModel") }, video: { ...video, label: tr(locale, "media.videoModel") } },
-  };
-}
-
-/** English readers have always been shown the code of a language; the others get its name. */
-export function dubbingOptionsForReader(locale: ServerLocale, options: DubbingPlaybackOptions): DubbingPlaybackOptions {
-  if (locale === SOURCE_LOCALE) return options;
-  const names = new Intl.DisplayNames([intlTag(locale)], { type: "language" });
-  return {
-    ...options, languages: options.languages.map((language) => ({ ...language, label: names.of(language.code) ?? language.label })),
-    ...(options.disclosure ? { disclosure: { ...options.disclosure, text: sentence(locale, options.disclosure.text) } } : {}),
   };
 }

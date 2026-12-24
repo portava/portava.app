@@ -64,9 +64,9 @@ type Tab = 'archive' | 'deleted';
 
 /** "Expired 3 days ago" — how long ago the audience stopped seeing it. */
 function expiredLabel(expiresAt: string | null): string {
-  if (!expiresAt) return 'Expired';
+  if (!expiresAt) return tr('stories.expiredUndated');
   const ms = Date.now() - Date.parse(expiresAt);
-  if (!Number.isFinite(ms)) return 'Expired';
+  if (!Number.isFinite(ms)) return tr('stories.expiredUndated');
   const days = Math.floor(ms / 86_400_000);
   if (days >= 1) return tr('stories.expired', { ago: formatAgo(days, 'day', 'long') });
   const hrs = Math.floor(ms / 3_600_000);

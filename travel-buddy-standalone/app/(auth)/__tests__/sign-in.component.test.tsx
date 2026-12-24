@@ -737,6 +737,8 @@ it('leads to the languages of the app from every form, by a globe and the name o
   }
   await render(<SignIn />);
   await leadsToLanguages('English');
+  const page = JSON.stringify(screen.toJSON()); // a screen reader and the Tab key meet it before the form
+  expect(page.indexOf('App language: English')).toBeLessThan(page.indexOf('TextInput'));
   await fireEvent.press(screen.getByLabelText('Create your Passport'));
   await leadsToLanguages('English');
 });

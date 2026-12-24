@@ -27,7 +27,7 @@ import { StampShowcaseCurationSheet } from './stamps/StampShowcaseCurationSheet.
 import { getMyShowcase } from '../services/stampShowcase.ts';
 import type { ShowcaseStamp } from '../services/stampShowcase.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
-import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx'; import { formatDate, formatNumber, tr } from '../i18n/index.ts';
+import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx'; import { formatDate, formatNumber, placeWithCountry, tr } from '../i18n/index.ts';
 
 /** Client-side category filter — maps filter pills to actual DB category values.
  *
@@ -323,7 +323,7 @@ function StampCollection({
   const emptySub = category
     ? tr('stamps.tryDifferentCategoryAbove')
     : viewingUsername
-      ? `@${viewingUsername} hasn't earned any public stamps yet.`
+      ? tr('stamps.noPublicStampsOf', { handle: `@${viewingUsername}` })
       : tr('stamps.startTravelingJoiningEventsPostingPostcards');
 
   return (
@@ -334,7 +334,7 @@ function StampCollection({
           <ActivityIndicator size="small" color={color.signal} />
         ) : (
           <Text style={styles.count}>
-            {totalCount} {tr('stamps.stamps2', { count: totalCount })}
+            {tr('stamps.stampCount', { count: totalCount })}
           </Text>
         )}
 
@@ -374,7 +374,7 @@ function StampCollection({
               .slice()
               .sort((a, b) => a.level - b.level)
               .map((m) => {
-                const label = m.level >= 10000 ? tr('stamps.n10kStamps') : m.level >= 1000 ? tr('stamps.n1kStamps') : tr('stamps.stamps3', { level: m.level });
+                const label = m.level >= 10000 ? tr('stamps.n10kStamps') : m.level >= 1000 ? tr('stamps.n1kStamps') : tr('stamps.stampCount', { count: m.level });
                 const date = formatDate(m.celebratedAt, {
                   month: 'short', day: 'numeric', year: 'numeric',
                 });
@@ -412,7 +412,7 @@ function StampCollection({
       {/* Featured: most recent stamp (1x on top of the grid) */}
       {featured ? (() => {
         const legacy = toLegacy(featured);
-        const location = [featured.city, featured.country].filter(Boolean).join(', ');
+        const location = placeWithCountry(featured.city, featured.country);
         // place_contributor stamps tap through to the Living Destination Page;
         // all other stamps open the detail modal.  The place ID lives on the
         // top-level placeId field of PassportStampNew — not in metadata.

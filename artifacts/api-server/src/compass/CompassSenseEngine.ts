@@ -45,7 +45,7 @@ import { isQuietHours } from "./CompassNotificationEngine.js";
 import { getWeatherContext } from "../lib/weatherCache.js";
 import { NotificationService } from "../services/notifications/NotificationService.js"; import { planStatusEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
 import { freeGapFromPlan } from "../domain/trips/invariants/TripFreedomEngine.js"; import { buildTripCompassDayPlanProjection, buildTripCompassPlanProjection } from "../domain/trips/projections/TripCompassPlanProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; import { exactly, upNext } from "../domain/trips/services/PlanItemTime.js";
-import { NotificationRouter } from "../services/notifications/NotificationRouter.js"; import { noticeDate, noticeLocale, noticeNumber } from "../services/notifications/noticeLanguage.js"; import { SOURCE_LOCALE, tr, type MessageKey, type ServerLocale } from "../i18n/index.js";
+import { NotificationRouter } from "../services/notifications/NotificationRouter.js"; import { noticeLocale } from "../services/notifications/noticeLanguage.js"; import { nudgeForReader } from "./readerTexts.js"; import type { ServerLocale } from "../i18n/index.js";
 import { fetchUserTimezone, localHourFor, nowUtcInstant } from "../lib/localTime.js";
 import { resolveCurrentTrip } from "./CompassCurrentTrip.js"; import { closedGemStops } from "../server/trips/privateAnchorShares.js"; import { circleMeetupsClosedTo, readMeetupTripPeople } from "../lib/meetupTripAccess.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js";
 import { compassPolicyContract, type CompassPolicy } from "../lib/compassPolicy.js";
@@ -228,8 +228,8 @@ const LEAVE_EARLIER_BUFFER_MS = 10 * 60 * 1_000;
 const CIRCLE_CHANGE_WINDOW_MS = 2 * 60 * 60 * 1_000;
 const FREE_BLOCK_MIN_GAP_MS = 3 * 60 * 60 * 1_000;
 
-function timeLabel(iso: string, locale: ServerLocale): string {
-  try { if (locale !== SOURCE_LOCALE) return noticeDate(locale, iso, { hour: "2-digit", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" });
+function timeLabel(iso: string): string {
+  try {
     const d = new Date(iso);
     const h = d.getUTCHours();
     const m = d.getUTCMinutes();
@@ -243,7 +243,7 @@ function timeLabel(iso: string, locale: ServerLocale): string {
 async function evalSavedEventStarting(
   sc: SupabaseClient,
   userId: string,
-  nowMs: number, locale: ServerLocale,
+  nowMs: number,
 ): Promise<CandidateNudge[]> {
   try {
     const { data: saves, error: savesErr } = await sc
@@ -268,8 +268,8 @@ async function evalSavedEventStarting(
         type: "saved_event_starting" as const,
         category: "events" as const,
         dedupeKey: `event_start:${e.id}`,
-        title: tr(locale, "nudges.savedEventTitle"),
-        body: tr(locale, "nudges.savedEventBody", { event: String(e.title), time: timeLabel(String(e.starts_at), locale) }),
+        title: "Saved event starting soon",
+        body: `${e.title} starts at ${timeLabel(String(e.starts_at))}.`,
         actionUrl: `/event/${e.id}`,
         confidence: makeConfidence("verified_live", "Event time from the host's listing"),
       }));
@@ -282,7 +282,7 @@ async function evalSavedEventStarting(
 async function evalLeaveEarlier(
   sc: SupabaseClient,
   userId: string,
-  nowMs: number, locale: ServerLocale,
+  nowMs: number,
 ): Promise<CandidateNudge[]> {
   try {
     const { data: plans, error: plansErr } = await sc
@@ -322,8 +322,8 @@ async function evalLeaveEarlier(
             type: "leave_earlier",
             category: "timing",
             dedupeKey: `leave_earlier:${stop.id}`,
-            title: tr(locale, "nudges.leaveEarlierTitle"),
-            body: tr(locale, "nudges.leaveEarlierBody", { stop: named ? String(stop.title) : tr(locale, "nudges.yourNextStop"), count: shortMin }),
+            title: "Leave earlier to make your next stop",
+            body: `Travel to ${named ? stop.title : "your next stop"} takes longer than the time left — head out about ${shortMin} min earlier.`,
             actionUrl: `/route-plan/${plan.id}`,
             confidence: makeConfidence("verified_live", "Based on your route's planned times and travel legs"),
           });
@@ -384,7 +384,7 @@ async function fetchTodayPlanItems(
 async function evalWeatherChange(
   sc: SupabaseClient,
   userId: string,
-  nowMs: number, locale: ServerLocale,
+  nowMs: number,
 ): Promise<CandidateNudge[]> {
   const trip = await fetchActiveTrip(sc, userId);
   if (!trip || !trip.city) return [];
@@ -403,8 +403,8 @@ async function evalWeatherChange(
       type: "weather_change",
       category: "weather",
       dedupeKey: `weather:${trip.id}:${today}:rain`,
-      title: tr(locale, "nudges.rainTitle", { city: trip.city }),
-      body: tr(locale, "nudges.rainBody", { summary: weatherWord(locale, f), amount: locale === SOURCE_LOCALE ? f.precipMm : noticeNumber(locale, f.precipMm) }),
+      title: `Rain expected in ${trip.city} today`,
+      body: `${f.summary} with ${f.precipMm} mm forecast — your plans today may need an indoor backup.`,
       actionUrl: `/trip/${trip.id}`,
       confidence: makeConfidence("verified_live", "Open-Meteo forecast for today"),
     }];
@@ -414,8 +414,8 @@ async function evalWeatherChange(
       type: "weather_change",
       category: "weather",
       dedupeKey: `weather:${trip.id}:${today}:clear`,
-      title: tr(locale, "nudges.clearTitle", { city: trip.city }),
-      body: tr(locale, "nudges.clearBody", { summary: weatherWord(locale, f), range: `${f.minTempC}–${f.maxTempC}` }),
+      title: `Clear skies in ${trip.city}`,
+      body: `${f.summary}, ${f.minTempC}–${f.maxTempC}°C — a good window for today's plans.`,
       actionUrl: `/trip/${trip.id}`,
       confidence: makeConfidence("verified_live", "Open-Meteo forecast for today"),
     }];
@@ -427,7 +427,7 @@ async function evalWeatherChange(
 async function evalCirclePlanChange(
   sc: SupabaseClient,
   userId: string,
-  nowMs: number, locale: ServerLocale,
+  nowMs: number,
 ): Promise<CandidateNudge[]> {
   try {
     const { data: rsvps, error: rsvpsErr } = await sc
@@ -451,8 +451,8 @@ async function evalCirclePlanChange(
         type: "circle_plan_change" as const,
         category: "circle" as const,
         dedupeKey: `meetup:${m.id}:${m.status}`, causalEventId: planStatusEventId(String(m.id), String(m.status), m.starts_at), // T397: the Plan change the Plan producer (routes/meetups.ts) also reports
-        title: tr(locale, m.status === "cancelled" ? "nudges.meetupCancelledTitle" : "nudges.meetupConfirmedTitle"),
-        body: tr(locale, m.status === "cancelled" ? "nudges.meetupCancelledBody" : "nudges.meetupConfirmedBody", { meetup: String(m.title) }),
+        title: m.status === "cancelled" ? "A meetup you joined was cancelled" : "Your meetup is confirmed",
+        body: `${m.title} is now ${m.status}.`,
         actionUrl: `/meetup/${m.id}`,
         confidence: makeConfidence("verified_live", "Meetup status change from the organiser"),
       }));
@@ -469,7 +469,7 @@ async function evalFreeTimeBlock(
   sc: SupabaseClient,
   userId: string,
   nowMs: number,
-  hourUtc: number, locale: ServerLocale,
+  hourUtc: number,
 ): Promise<CandidateNudge[]> {
   if (hourUtc < 9 || hourUtc >= 22) return [];
   const trip = await fetchActiveTrip(sc, userId);
@@ -484,37 +484,37 @@ async function evalFreeTimeBlock(
   if (gap.timedCount === 0) return [];
   const gapMs = gap.gapMinutes === null ? Infinity : gap.gapMinutes * 60_000;
   if (gapMs < FREE_BLOCK_MIN_GAP_MS) return [];
-  const body = gap.gapMinutes === null
-    ? tr(locale, "nudges.freeTimeBody")
-    : tr(locale, "nudges.freeTimeBodyHours", { count: Math.floor(gap.gapMinutes / 60) });
+  const gapLabel = gap.gapMinutes === null
+    ? "the rest of today"
+    : `about ${Math.floor(gap.gapMinutes / 60)} hours`;
   return [{
     type: "free_time_block",
     category: "free_time",
     dedupeKey: `free_time:${trip.id}:${today}`,
-    title: tr(locale, "nudges.freeTimeTitle"),
-    body,
+    title: "You have a free block today",
+    body: `Nothing on your plan for ${gapLabel} — want ideas nearby?`,
     actionUrl: `/trip/${trip.id}`,
     confidence: makeConfidence("ai_inference", "Inferred from gaps in your trip plan"),
   }];
 }
 
-/** Run all evaluators over real data: candidates, written in `locale`, plus every source that could not be read (DV-83). */
+/** Run all evaluators over real data: candidates (in English, the form that is kept; readerTexts.ts translates), plus every source that could not be read (DV-83). */
 export async function evaluateSenseSignals(
   sc: SupabaseClient,
   userId: string,
-  opts: { nowMs?: number; hourUtc?: number; locale?: ServerLocale } = {},
+  opts: { nowMs?: number; hourUtc?: number } = {},
 ): Promise<SenseEvaluation> {
-  const nowMs = opts.nowMs ?? Date.now(), locale = opts.locale ?? SOURCE_LOCALE;
+  const nowMs = opts.nowMs ?? Date.now();
   const nowUtc = new Date(nowMs);
   const hourUtc = opts.hourUtc !== undefined
     ? opts.hourUtc
     : localHourFor(nowUtc, null, await fetchUserTimezone(sc, userId));
   const results = await Promise.allSettled([
-    evalSavedEventStarting(sc, userId, nowMs, locale),
-    evalLeaveEarlier(sc, userId, nowMs, locale),
-    evalWeatherChange(sc, userId, nowMs, locale),
-    evalCirclePlanChange(sc, userId, nowMs, locale),
-    evalFreeTimeBlock(sc, userId, nowMs, hourUtc, locale),
+    evalSavedEventStarting(sc, userId, nowMs),
+    evalLeaveEarlier(sc, userId, nowMs),
+    evalWeatherChange(sc, userId, nowMs),
+    evalCirclePlanChange(sc, userId, nowMs),
+    evalFreeTimeBlock(sc, userId, nowMs, hourUtc),
   ]);
   return settleSenseSignals(userId, results);
 }
@@ -618,7 +618,7 @@ export async function runSense(
     return { presenceLevel: "passive", evaluated: 0, delivered: [], suppressed: [], failedSources: settingsRead.settings ? ["settings"] : [] };
   }
 
-  const locale = opts.locale ?? await noticeLocale(sc, userId); const { candidates, failedSources } = await evaluateSenseSignals(sc, userId, { ...resolvedOpts, locale });
+  const { candidates, failedSources } = await evaluateSenseSignals(sc, userId, resolvedOpts); const locale = opts.locale ?? await noticeLocale(sc, userId);
   const delivered: CandidateNudge[] = [];
   const suppressed: SuppressedNudge[] = [];
 
@@ -692,11 +692,11 @@ export async function runSense(
     } catch { /* best-effort log; delivery still attempted */ }
 
     try {
-      const row = await notifSvc.create({
+      const { title, body } = nudgeForReader(locale, nudge); const row = await notifSvc.create({
         userId, locale,
         eventType: `compass.sense.${nudge.type}`,
-        title: nudge.title,
-        body: nudge.body,
+        title,
+        body,
         category: "compass",
         priority: "normal",
         actionUrl: nudge.actionUrl,
@@ -858,14 +858,3 @@ async function fetchTimedPlan(sc: SupabaseClient, tripId: string, viewerId: stri
     .filter(({ at }) => at !== null && at < midnight && at >= midnight - 24 * 3_600_000)
     .map(({ id, at }) => ({ id, starts_at: new Date(at!).toISOString() }));
 }
-
-/** The forecast in a word: `summary` is the English one (weatherCache.ts wmoSummary, whose limits these are). */
-function weatherWord(locale: ServerLocale, forecast: { summary: string; weatherCode: number }): string {
-  if (locale === SOURCE_LOCALE) return forecast.summary;
-  const word = WEATHER_WORDS.find(([upTo]) => forecast.weatherCode <= upTo)?.[1] ?? "nudges.weatherStorm";
-  return tr(locale, word);
-}
-const WEATHER_WORDS: ReadonlyArray<readonly [upTo: number, word: MessageKey]> = [
-  [0, "nudges.weatherClear"], [3, "nudges.weatherCloudy"], [48, "nudges.weatherFog"],
-  [67, "nudges.weatherRain"], [77, "nudges.weatherSnow"], [82, "nudges.weatherShowers"],
-];

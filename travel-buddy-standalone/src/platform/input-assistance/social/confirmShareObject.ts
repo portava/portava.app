@@ -15,9 +15,9 @@ export interface ConfirmShareDeps { alert: typeof showAlert; send: typeof sendSh
 
 const DEFAULT_DEPS: ConfirmShareDeps = { alert: showAlert, send: sendSharedReference, encrypted: chatIsEncrypted };
 
-/** The chip label without its "Share Event: " prefix — what the sender is asked about. */
+/** The chip label without its "Share Event: " prefix, which the server writes in the sender's language — what the sender is asked about. */
 export function sharedObjectName(label: string): string {
-  return label.replace(/^Share Event:\s*/i, '').trim() || tr('posts.thisEvent');
+  return label.replace(/^[^:]*:\s*/, '').trim() || tr('posts.thisEvent');
 }
 
 /** `attempts` lives as long as the open chat. */

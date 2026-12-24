@@ -19,7 +19,7 @@
 import { fetchOwnedApi } from './ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { validOverlap, type SharedContextProjection } from './passportSharedContext.ts';
-import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { tr, errorText } from '../i18n/index.ts';
 
 // ── Shared scaffold ──────────────────────────────────────────────────────────
 
@@ -53,7 +53,7 @@ async function apiGet<T>(path: string): Promise<ApiResult<T>> {
     }
     return { ok: true, data: (await res.json()) as T };
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
+    return { ok: false, message: errorText(e, tr('common.networkError')) };
   }
 }
 
@@ -288,7 +288,7 @@ export async function putTravelDna(input: TravelDnaPrefInput): Promise<ApiResult
       },
     };
   } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : tr('common.networkError') };
+    return { ok: false, message: errorText(e, tr('common.networkError')) };
   }
 }
 

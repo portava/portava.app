@@ -13,7 +13,7 @@ import React, { useState } from 'react';
 import { useReportOpening } from '../hooks/useReportOpening.ts';
 import {
   View, Text, Pressable, Modal, StyleSheet, TextInput,
-  ActivityIndicator, ScrollView, Alert, Linking,
+  ActivityIndicator, ScrollView, Alert,
 } from 'react-native';
 import { X, ShieldAlert } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
@@ -29,7 +29,7 @@ import { useBlockedIds } from '../context/BlockedIdsContext.tsx';
 import { useMediaComposer } from '../hooks/useMediaComposer.ts';
 import { MediaPickerButton } from './ui/MediaPickerButton.tsx';
 import { MediaAttachmentTray } from './ui/MediaAttachmentTray.tsx';
-import { errorCopy } from '../lib/errorCopy.ts'; import { tr } from '../i18n/index.ts';
+import { errorCopy } from '../lib/errorCopy.ts'; import { EmergencyHelp } from './safeReturn/EmergencyHelpSheet.tsx'; import { tr } from '../i18n/index.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -74,7 +74,7 @@ export function ReportSheet({
   const [category, setCategory] = useState<ModerationCategory | null>(null);
   const [details, setDetails] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [blockBusy, setBlockBusy] = useState(false);
+  const [blockBusy, setBlockBusy] = useState(false); const [emergencyHelp, setEmergencyHelp] = useState(false);
   const { dismiss, begin } = useReportOpening(visible, JSON.stringify([subjectType, subjectId, subjectUserId, threadId]), reset);
 
   const { blockedIds, addBlock, removeBlock } = useBlockedIds();
@@ -88,7 +88,7 @@ export function ReportSheet({
     setCategory(null);
     setDetails('');
     setSubmitting(false);
-    setBlockBusy(false);
+    setBlockBusy(false); setEmergencyHelp(false);
     safetyPhotoComposer.clearAll();
   }
 
@@ -180,9 +180,9 @@ export function ReportSheet({
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={handleClose}
+      onRequestClose={emergencyHelp ? () => setEmergencyHelp(false) : handleClose}
     >
-      <KeyboardSafeScrollView style={rs.overlay}>
+      {emergencyHelp ? <EmergencyHelp onClose={() => setEmergencyHelp(false)} /> : <KeyboardSafeScrollView style={rs.overlay}>
         <Pressable testID="report-sheet-backdrop" style={StyleSheet.absoluteFill} onPress={handleClose} />
         <View style={rs.sheet}>
           <View style={rs.handle} />
@@ -310,7 +310,7 @@ export function ReportSheet({
                     <Text style={rs.safetySub}>
                       {tr('posts.contactLocalEmergencyServices')}
                     </Text>
-                    <Pressable accessibilityRole="link" onPress={() => Linking.openURL('https://www.travel.state.gov/content/travel/en/international-travel/emergencies.html')}>
+                    <Pressable accessibilityRole="button" onPress={() => setEmergencyHelp(true)}>
                       <Text style={rs.safetyLink}>{tr('posts.emergencyResources')}</Text>
                     </Pressable>
                   </View>
@@ -342,7 +342,7 @@ export function ReportSheet({
             </>
           )}
         </View>
-      </KeyboardSafeScrollView>
+      </KeyboardSafeScrollView>}
     </Modal>
   );
 }

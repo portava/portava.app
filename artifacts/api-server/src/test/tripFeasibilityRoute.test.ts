@@ -76,7 +76,7 @@ describe("fail-closed: an unreadable day is not a feasible day", () => {
   });
 
   it("always carries the disclosure, not only on some paths", () => {
-    assert.match(route, /disclosure: feasibilityDisclosure\(hops\)/); // TR128: computed from the hops; with none routed it IS the constant below (tripRoutedTravelTime.test.ts D1)
+    assert.match(route, /disclosure: feasibilityDisclosure\(hops, requestLocale\(req\)\)/); // TR128: computed from the hops; with none routed it IS the constant below (tripRoutedTravelTime.test.ts D1)
     assert.match(FEASIBILITY_UNVERIFIED_DISCLOSURE, /not measured routes/);
   });
 });

@@ -669,7 +669,6 @@ export const events: Translation<typeof en> = {
   viewHostProfile: 'عرض الملف الشخصي للمضيف',
   attended: 'تم الحضور',
   noShow: 'تغيّب',
-  eventPosts: 'منشورات الفعاليات',
   tripsPlan: 'الرحلات/الخطة',
   tripTimeNote: '(توقيت الرحلة)',
   phoneTimeNote: '(توقيت الهاتف)',
@@ -692,4 +691,6 @@ export const events: Translation<typeof en> = {
   categorySocial: 'التعارف',
   categoryShopping: 'التسوق',
   categoryNature: 'الطبيعة',
+  maxAttendeesField: 'الحد الأقصى للمشاركين',
+  minimumTrustScoreField: 'الحد الأدنى لدرجة الثقة',
 };

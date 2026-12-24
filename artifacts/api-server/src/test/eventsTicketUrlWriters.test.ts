@@ -142,11 +142,11 @@ describe("REV-020 — who writes events.price_url / events.ticket_url", () => {
     assert.ok(/stored\.state === "draft" && body\.state === "open"/.test(body), "the publish-by-PATCH case is not recognised");
     assert.ok(body.includes("checkTicketUrl(stored.ticket_url ?? nextUrl)"), "a draft published by PATCH is not held to the publish rule");
     assert.ok(body.includes("Remove the ticket link or replace it with an allowed one, then publish."), "the publish refusal does not tell the host the way out");
-    const envelope = 'sendError(res, "invalid_payload", changeErr)';
+    const envelope = 'sendError(res, "invalid_payload", changeErr, TICKET_LINK)';
     assert.ok(body.includes(envelope), "the update refusal does not use create's envelope");
     // Create's own line, so "the same shape as create" is a fact about create too.
     const create = events.slice(events.indexOf('router.post("/events",'), events.indexOf('router.post("/events",') + 4000);
-    assert.ok(create.includes('sendError(res, "invalid_payload", ticketErr)'), "create no longer answers a refused ticket link with invalid_payload + the check's message");
+    assert.ok(create.includes('sendError(res, "invalid_payload", ticketErr, TICKET_LINK)'), "create no longer answers a refused ticket link with invalid_payload + the check's message");
   });
 
   it("D. checkTicketUrl refuses every scheme but https, before it looks at the host; create's schema holds a draft to https too", () => {
@@ -160,7 +160,7 @@ describe("REV-020 — who writes events.price_url / events.ticket_url", () => {
     const host = body.indexOf("ALLOWED_TICKET_HOSTS.some(");
     assert.ok(scheme > 0, "checkTicketUrl no longer refuses a scheme that is not https: `javascript://eventbrite.com/…` carries an allowlisted host");
     assert.ok(host > scheme, "the scheme is checked after the host, or the host check is gone");
-    // Every checker's messages begin "Ticket URL": the app recognises a link refusal by it.
+    // Every checker's messages begin "Ticket URL": an app from before the reason TICKET_LINK_REFUSED knows a link refusal by it.
     for (const m of body.matchAll(/return\s+[`"]([^`"]+)/g)) assert.ok(m[1]!.startsWith("Ticket URL"), `checkTicketUrl answers "${m[1]}"`);
 
     const schema = events.slice(events.indexOf("const CreateEventSchema = z.object({"), events.indexOf("const UpdateEventSchema = z.object({"));

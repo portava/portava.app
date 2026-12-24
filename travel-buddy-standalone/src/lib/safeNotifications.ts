@@ -143,7 +143,7 @@ export function addNotificationResponseReceivedListener(
  */
 export async function scheduleLocalNotificationAt(
   date: Date,
-  content: { title: string; body?: string; data?: Record<string, unknown> },
+  content: { title: string; body?: string; data?: Record<string, unknown>; /** Its name. The phone replaces the notification that has the same one. */ identifier?: string },
   delivery: LocalNotificationDelivery = {},
   allowPrompt = true,
 ): Promise<string | null> {
@@ -156,12 +156,12 @@ export async function scheduleLocalNotificationAt(
       const req = await mod.requestPermissionsAsync();
       if (!req?.granted) return null;
     }
-    if (date.getTime() <= Date.now()) return null;
+    if (date.getTime() <= Date.now()) return null; const { identifier, ...shown } = content;
     // Only what the caller asked for is added: a call without `delivery` sends
     // exactly the request it always sent (default channel, default priority).
-    return await mod.scheduleNotificationAsync({
+    return await mod.scheduleNotificationAsync({ ...(identifier ? { identifier } : {}),
       content: {
-        ...content,
+        ...shown,
         ...(delivery.priority ? { priority: delivery.priority } : {}),
         ...(delivery.interruptionLevel ? { interruptionLevel: delivery.interruptionLevel } : {}),
       },
@@ -320,4 +320,17 @@ export async function hasNotificationChannel(channelId: string): Promise<boolean
   } catch {
     return false;
   }
+}
+
+export interface ScheduledNotification { identifier: string; title: string; body: string; data: Record<string, unknown>; /** Only Android tells when. */ at: number | null }
+
+/** The local notifications the phone still holds for later, with their words. Empty when it cannot say. */
+export async function getScheduledNotifications(): Promise<ScheduledNotification[]> {
+  try {
+    const requests = await getModule()?.getAllScheduledNotificationsAsync();
+    return (Array.isArray(requests) ? requests : []).filter((r) => typeof r?.identifier === 'string').map(({ identifier, content, trigger }) => ({
+      identifier, title: String(content?.title ?? ''), body: String(content?.body ?? ''), data: content?.data ?? {},
+      at: trigger?.type === 'date' && typeof trigger.value === 'number' ? trigger.value : null,
+    }));
+  } catch { return []; }
 }

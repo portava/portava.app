@@ -33,11 +33,11 @@ const SOURCE_LABELS: Record<string, string> = {
   check_in:    tr('stamps.gpsVerifiedCheckIn'),
   system:      tr('stamps.awardedByPortava'),
   manual:      tr('stamps.manuallyAwarded'),
-  event:       'Attended an event',
+  event:       tr('stamps.attendedAnEvent'),
   rent_buddy:  tr('stamps.rentABuddyActivity'),
 };
 
-import { RARITY_COLORS, RARITY_LABEL, normalizeRarity } from '../../lib/stampRarity.ts'; import { tr } from '../../i18n/index.ts';
+import { RARITY_COLORS, RARITY_LABEL, normalizeRarity } from '../../lib/stampRarity.ts'; import { codeText, tr } from '../../i18n/index.ts';
 
 async function getSeenIds(): Promise<Set<string>> {
   try {
@@ -175,7 +175,7 @@ export function StampEarnedToastProvider({ children }: { children: React.ReactNo
     ? (current.titleOverride ?? current.definition?.name ?? current.city ?? tr('stamps.newStamp'))
     : '';
   const reason = current
-    ? (SOURCE_LABELS[current.sourceType] ?? current.sourceType.replace(/_/g, ' '))
+    ? (SOURCE_LABELS[current.sourceType] ?? codeText(current.sourceType))
     : '';
   const rarity = current?.definition?.rarity ? normalizeRarity(current.definition.rarity) : null;
   const rarityLabel = rarity ? RARITY_LABEL[rarity] : null;

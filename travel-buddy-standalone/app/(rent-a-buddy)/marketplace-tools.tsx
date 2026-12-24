@@ -6,7 +6,7 @@ import { uuid } from 'expo-modules-core';
 import { cashRescueAlerts, type CashRescueAlert, rabProduct } from '../../src/services/rentABuddy'; import { isTemporaryFailure } from '../../src/lib/refreshFailure'; import { bookingErrorCopy, noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { ProductTerms } from '../../src/components/rentabuddy/ProductTerms';
-import { color, space, radius } from '../../src/theme/tokens'; import { codeText, formatDateTime, formatTime, formatWithCode, formatStoredDay, formatSpan, plainNumber, parseTypedCoordinate, tr } from '../../src/i18n/index.ts'; import { factsLine } from '../../src/lib/factsLine'; import { storedCategory, storedCity, storedLanguage } from '../../src/lib/typedNames';
+import { color, space, radius } from '../../src/theme/tokens'; import { codeText, formatDateTime, formatTime, formatWithCode, formatStoredDay, formatSpan, plainNumber, parseTypedCoordinate, numberNeeded, tr, errorText } from '../../src/i18n/index.ts'; import { factsLine } from '../../src/lib/factsLine'; import { storedCategory, storedCity, storedLanguage } from '../../src/lib/typedNames';
 type Row = Record<string, any>;
 /** A change that got no answer: it may have been made. */
 class Unanswered extends Error {}
@@ -142,7 +142,7 @@ const gapFields = {
   areaLng: tr('buddyHost.publicAreaLongitudeOneDecimal'),
   zone: tr('buddyHost.localTimeZone'),
 };
-const previousMonth = () => {
+const STUDIO_NUMBERS = ['hours', 'feeMinor', 'capacity'], GAP_NUMBERS = ['budgetMinor', 'party', 'minutes', 'areaLat', 'areaLng']; const previousMonth = () => {
   const d = new Date();
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
 };
@@ -157,7 +157,7 @@ const radarForm = (p: Row): Row => ({
   closes: p.closes.slice(0, 5),
   zone: p.zone,
 });
-const radarText = (f: Row) => JSON.stringify([!!f.enabled, !!f.notify, [...(f.services ?? [])].sort(), Number(plainNumber(String(f.radiusKm))), Number(plainNumber(String(f.dailyLimit))), f.opens, f.closes, f.zone]);
+const radarText = (f: Row) => JSON.stringify([!!f.enabled, !!f.notify, [...(f.services ?? [])].sort(), Number(plainNumber(String(f.radiusKm), 0)), Number(plainNumber(String(f.dailyLimit), 0)), f.opens, f.closes, f.zone]);
 const split = (s: string) =>
   s
     .split('\n')
@@ -167,7 +167,7 @@ function values(f: Row, keys: Record<string, string>, numbers: string[], arrays:
   return Object.fromEntries(
     Object.keys(keys).map((k) => [
       k,
-      numbers.includes(k) ? (/^area/.test(k) ? parseTypedCoordinate(f[k]) ?? NaN : Number(plainNumber(String(f[k])))) : arrays.includes(k) ? split(f[k] ?? '') : (TO_STORED[k] ?? String)(String(f[k] ?? '').trim()),
+      numbers.includes(k) ? numberIn(f, k) : arrays.includes(k) ? split(f[k] ?? '') : (TO_STORED[k] ?? String)(String(f[k] ?? '').trim()),
     ]),
   );
 }
@@ -232,7 +232,7 @@ export default function MarketplaceTools() {
     try {
       await fn();
     } catch (e) {
-      if (!(e instanceof Unanswered)) { setMsg(e instanceof Error ? e.message : tr('buddyHost.unableCompleteAction')); return; }
+      if (!(e instanceof Unanswered)) { setMsg(errorText(e, tr('buddyHost.unableCompleteAction'))); return; }
       setMsg(REPEAT_IS_SAFE); // each of these has its own id, or replaces what is stored
       if (['gaps', 'feedback'].includes(mode)) return; // nothing to read back, and a new read would empty the form
       const now = await refresh(true).then((stored) => ({ stored }), () => null);
@@ -317,10 +317,10 @@ export default function MarketplaceTools() {
   const studio = values(
     f,
     studioFields,
-    ['hours', 'feeMinor', 'capacity'],
+    STUDIO_NUMBERS,
     ['itinerary', 'includes', 'excludes', 'addons'],
   );
-  const brief = values(f, gapFields, ['budgetMinor', 'party', 'minutes', 'areaLat', 'areaLng']);
+  const brief = values(f, gapFields, GAP_NUMBERS);
   const chooseEdition = (r: Row) => {
     setSelection(r);
     setPreview(null);
@@ -423,7 +423,7 @@ export default function MarketplaceTools() {
             </>
           )}
           {fields(studioFields)}
-          <Action label={tr('buddyHost.previewTravelerEdition')} onPress={() => setPreview(studio)} />
+          <Action label={tr('buddyHost.previewTravelerEdition')} onPress={() => { const unread = unreadNumber(f, studioFields, STUDIO_NUMBERS); setMsg(unread ?? ''); if (!unread) setPreview(studio); }} />
           {preview && (
             <>
               <ProductTerms title={tr('buddyHost.travelerPreview')} value={preview} />
@@ -491,15 +491,15 @@ export default function MarketplaceTools() {
               }
             />
           ))}
-          {action(tr('buddyHost.saveRadarSettings'), async () => {
+          {action(tr('buddyHost.saveRadarSettings'), async () => { const unread = unreadNumber(f, radarNumbers, Object.keys(radarNumbers)); if (unread) throw new Error(unread);
             await request('radar', {
               enabled: !!f.enabled,
               notify: !!f.notify,
-              radiusKm: Number(plainNumber(String(f.radiusKm))),
+              radiusKm: Number(plainNumber(String(f.radiusKm), 0)),
               zone: f.zone,
               opens: f.opens,
               closes: f.closes,
-              dailyLimit: Number(plainNumber(String(f.dailyLimit))),
+              dailyLimit: Number(plainNumber(String(f.dailyLimit), 0)),
               services: f.services ?? [],
             });
             setMsg(tr('buddyHost.radarSettingsSaved'));
@@ -617,7 +617,7 @@ export default function MarketplaceTools() {
               </Text>
               <Action
                 label={tr('buddyHost.previewSharedBrief')}
-                onPress={() => setPreview({ ...brief, returnBy: f.returnBy, opens_at: f.startsAt })}
+                onPress={() => { const unread = unreadNumber(f, gapFields, GAP_NUMBERS); setMsg(unread ?? ''); if (!unread) setPreview({ ...brief, returnBy: f.returnBy, opens_at: f.startsAt }); }}
               />
               {preview && (
                 <>
@@ -837,3 +837,15 @@ const word = (code: unknown): string => (code ? codeText(String(code)) : '');
 /** What is stored, as the person reads and types it: for a form that opens with it. */
 const inWords = (stored: Row | null = null): Row =>
   Object.fromEntries(Object.entries(stored ?? {}).map(([k, v]) => [k, k === 'service' || k === 'language' ? word(v) : v]));
+
+/** One number of a form. The length of an outing has decimals, cents and people have none; a stored place comes as a number. */
+function numberIn(f: Row, k: string): number {
+  if (/^area/.test(k)) return parseTypedCoordinate(f[k]) ?? NaN;
+  return Number(plainNumber(String(f[k] ?? ''), k === 'hours' ? 2 : 0));
+}
+/** What to say about the first of these fields whose text is no number; null when all are fine. */
+function unreadNumber(f: Row, labels: Record<string, string>, numbers: string[]): string | null {
+  const k = numbers.find((name) => !(numberIn(f, name) >= (/^area/.test(name) ? -180 : 0)));
+  return k ? numberNeeded(labels[k]!, k === 'hours' || /^area/.test(k) ? 1 : 0) : null;
+}
+const radarNumbers = { radiusKm: tr('buddyHost.radiusFromPublicServiceBaseKm'), dailyLimit: tr('buddyHost.maximumNotificationsPerDay') };

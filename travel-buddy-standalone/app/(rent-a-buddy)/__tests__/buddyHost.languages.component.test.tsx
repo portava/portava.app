@@ -26,6 +26,7 @@ const load = () => ({
   Apply: (require('../become/apply') as typeof import('../become/apply')).default,
   Requests: (require('../buddy-dashboard/requests') as typeof import('../buddy-dashboard/requests')).default,
   Addons: (require('../buddy-dashboard/addons') as typeof import('../buddy-dashboard/addons')).default,
+  Alert: (require('react-native') as typeof import('react-native')).Alert,
   api: require('../../../src/services/rentABuddy') as jest.Mocked<typeof import('../../../src/services/rentABuddy')>,
   ...require('../../../src/i18n/index.ts') as typeof import('../../../src/i18n/index.ts'),
 });
@@ -64,7 +65,7 @@ describe.each(['en', 'vi', 'ar'] as const)('in %s', (locale) => {
   beforeEach(() => { jest.clearAllMocks(); });
 
   it('applies with names in the own language, and the names the server compares are sent', async () => {
-    const { Apply, api, render, screen, fireEvent, tr } = app();
+    const { Alert, Apply, api, render, screen, fireEvent, tr } = app();
     api.getMyApplication.mockResolvedValue({ ok: true, data: { application: applied } } as never);
     api.getTrainingChecklist.mockResolvedValue({ ok: true, data: { checklist: [], allComplete: true } } as never);
     api.getProfileChecklist.mockResolvedValue({ ok: false, error: 'not_found', httpStatus: 404 } as never);
@@ -84,7 +85,12 @@ describe.each(['en', 'vi', 'ar'] as const)('in %s', (locale) => {
     await fireEvent.press(read(words.culture));
     await next();
     await next();
-    expect(screen.getByDisplayValue(words.rate)).toBeTruthy();
+    // A rate that is no number is not left out: the person is told, and stays on the step.
+    const told = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await fireEvent.changeText(screen.getByDisplayValue(words.rate), '22 USD');
+    await next();
+    expect(told.mock.calls[0]?.[1]).toBe(tr('common.enterNumberSuchAs', { field: tr('buddyHost.hourlyRateUsd'), example: locale === 'vi' ? '12,50' : '12.50' }));
+    await fireEvent.changeText(screen.getByDisplayValue('22 USD'), words.rate);
     await next();
     expect(read(words.morning)).toBeTruthy();
     await next();

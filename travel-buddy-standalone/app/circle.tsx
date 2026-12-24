@@ -26,7 +26,7 @@ import { UserNameButton } from '../src/components/interaction/UserNameButton';
 import { UserOverflowMenu } from '../src/components/interaction/UserOverflowMenu'; import { MenuFocusList, MenuFocusHost } from '../src/components/interaction/MenuFocusScope.tsx';
 import { useBlockedIds } from '../src/context/BlockedIdsContext';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { usePlainBottomInset } from '../src/hooks/useBottomInset'; import { MyCircleMembersPanel } from '../src/components/circle/MyCircleMembersPanel'; import { JoinedCirclesPanel } from '../src/components/circle/JoinedCirclesPanel'; import { formatStoredDay, parseTypedInteger, tr, withoutMarks } from '../src/i18n/index.ts'; import { trx } from '../src/i18n/rich.ts';
+import { usePlainBottomInset } from '../src/hooks/useBottomInset'; import { MyCircleMembersPanel } from '../src/components/circle/MyCircleMembersPanel'; import { JoinedCirclesPanel } from '../src/components/circle/JoinedCirclesPanel'; import { formatStoredDay, lowerLimit, numberProblem, parseTypedInteger, tr, withoutMarks } from '../src/i18n/index.ts'; import { trx } from '../src/i18n/rich.ts';
 
 
 function CircleUserRow({
@@ -219,9 +219,9 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
   useEffect(() => { if (live) void readAgeSettings(); }, [live, readAgeSettings]);
 
   async function handleSaveAgeSettings() {
-    if (!scope.isCurrent() || ageSaving) return;
+    if (!scope.isCurrent() || ageSaving) return; const unread = ageEnabled && numberProblem([tr('circle.minAge'), lowerLimit(minAgeStr)], [tr('circle.maxAge'), maxAgeStr]); if (unread) { showAlert(tr('common.notSaved'), unread); return; }
     setAgeSaving(true);
-    const minAge = ageEnabled ? parseTypedInteger(minAgeStr) : null;
+    const minAge = ageEnabled ? parseTypedInteger(lowerLimit(minAgeStr)) : null;
     const maxAge = ageEnabled ? parseTypedInteger(maxAgeStr) : null;
     const res = await updateCircleAgeSettings({
       ageLimitEnabled: ageEnabled,

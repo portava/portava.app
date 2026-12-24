@@ -19,7 +19,7 @@ import {
   type GenerationRequest,
 } from "../lib/visuals/service.js";
 import { emitVisualEvent } from "../lib/visuals/analytics.js";
-import type { VisualEntityType, VisualPurpose } from "../lib/visuals/types.js";
+import type { VisualEntityType, VisualPurpose } from "../lib/visuals/types.js"; import { requestLocale, tr } from "../i18n/index.js";
 
 const router = Router();
 
@@ -119,8 +119,8 @@ router.post(
           style: request.style,
           fallbackImageUrl: categoryFallbackUrl(entityType === "place" ? parsed.data.entityType : null, entityType),
           disclaimerRequired: true,
-          disclaimerText: "Representative image — not a photo of the actual location.",
-          message: "Generation skipped: specific real places require verified reference images.",
+          disclaimerText: tr(requestLocale(req), "discovery.representative"),
+          message: tr(requestLocale(req), "discovery.noReferenceImages"),
         });
       }
       return sendError(res, "db_error", outcome.error);
@@ -225,8 +225,8 @@ router.post(
           entityId: prior.entity_id,
           fallbackImageUrl: categoryFallbackUrl(null, prior.entity_type),
           disclaimerRequired: true,
-          disclaimerText: "Representative image — not a photo of the actual location.",
-          message: "Regeneration skipped: specific real places require verified reference images.",
+          disclaimerText: tr(requestLocale(req), "discovery.representative"),
+          message: tr(requestLocale(req), "discovery.noReferenceImagesAgain"),
         });
       }
       return sendError(res, "db_error", regenOutcome.error);

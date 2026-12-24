@@ -9,7 +9,7 @@
 import React, { useCallback, useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator, Switch,
-  Modal, TextInput,
+  Modal, TextInput, Alert,
 } from 'react-native';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { PP } from '../../../src/theme/passportTokens';
@@ -19,7 +19,7 @@ import type { NotificationCategory } from '../../../src/services/notifications';
 import {
   SettingsScreen, SettingsSection, SettingsRow, SettingsDivider, ToggleRow,
 } from '../../../src/components/settings/SettingsUI';
-import { getDeviceTimezone } from '../../../src/services/pushTokenService'; import { formatStoredClock, parseTypedInteger, tr } from '../../../src/i18n/index.ts'; import { ltrBox } from '../../../src/i18n/direction';
+import { getDeviceTimezone } from '../../../src/services/pushTokenService'; import { formatStoredClock, numberProblem, parseTypedInteger, tr } from '../../../src/i18n/index.ts'; import { ltrBox } from '../../../src/i18n/direction';
 
 const CATEGORY_LABELS: Record<NotificationCategory, { label: string; description: string }> = {
   plans:       { label: tr('profile.plans'),        description: tr('profile.planItemsApprovalsCheckIns') },
@@ -66,12 +66,12 @@ function QuietTimePicker({
   const [hh, setHh] = useState(value.split(':')[0] ?? '22');
   const [mm, setMm] = useState(value.split(':')[1] ?? '00');
 
-  const handleSave = useCallback(() => {
+  const handleSave = useCallback(() => { const unread = numberProblem([tr('profile.hours', { label }), hh], [tr('profile.minutes', { label }), mm]); if (unread) { Alert.alert(tr('common.notSaved'), unread); return; }
     const h = Math.min(23, Math.max(0, parseTypedInteger(hh) ?? 0));
     const m = Math.min(59, Math.max(0, parseTypedInteger(mm) ?? 0));
     onSave(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
     onClose();
-  }, [hh, mm, onSave, onClose]);
+  }, [hh, mm, label, onSave, onClose]);
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>

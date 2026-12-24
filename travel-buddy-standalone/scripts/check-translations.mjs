@@ -36,8 +36,8 @@ export const NOT_FOR_TRANSLATION = [
 ];
 /** Language files whose texts are found by a value from the server, not by a key in the code. */
 const LOOKED_UP_BY_VALUE = new Set(['codes', 'countries']);
-/** The one file of src/i18n that uses texts of its own: "5 min ago", "Tomorrow". */
-const FORMAT_HELPER = 'src/i18n/format.ts';
+/** The files of src/i18n that use texts of their own: "5 min ago", "Tomorrow", "Min age: enter a number such as 20." */
+const HELPERS = new Set(['src/i18n/format.ts', 'src/i18n/typedNumbers.ts']);
 const ROOTS = ['app', 'src', 'components'];
 const PLURAL_FORMS = { en: ['one', 'other'], vi: ['other'], ar: ['zero', 'one', 'two', 'few', 'many', 'other'] };
 
@@ -48,7 +48,7 @@ function sourceFiles(root) {
     for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
       const path = `${dir}/${entry.name}`;
       if (entry.isDirectory()) { if (!SKIPPED_DIRS.has(entry.name)) walk(path); }
-      else if (/\.tsx?$/.test(entry.name) && !/\.test\.|\.d\.ts$/.test(entry.name) && (!path.startsWith('src/i18n/') || path === FORMAT_HELPER)) out.push(path);
+      else if (/\.tsx?$/.test(entry.name) && !/\.test\.|\.d\.ts$/.test(entry.name) && (!path.startsWith('src/i18n/') || HELPERS.has(path))) out.push(path);
     }
   };
   ROOTS.filter((dir) => existsSync(join(root, dir))).forEach(walk);

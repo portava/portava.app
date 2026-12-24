@@ -48,7 +48,7 @@ export function CallSurface() {
   const isVideo = state.session?.callType === 'video';
   const isGroup = state.session?.callType === 'group_voice';
   const isEventRoom = isGroup && state.session?.contextType === 'event';
-  const peerName = state.peer?.name ?? 'Traveler';
+  const peerName = state.peer?.name ?? tr('calls.traveler');
   const groupCount = Math.max(state.participantCount, 1);
   const pillLabel = isEventRoom
     ? tr('calls.voiceRoomListening', { groupCount })

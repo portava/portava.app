@@ -10,14 +10,14 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { listBookingPayments, refundBookingPayment, refundIsAnswered, type AdminBookingPayment } from '../../services/rentABuddyAdmin.ts';
-import { closeOpenRefund, keepOpenRefund, readOpenRefund, type OpenRefund } from '../../services/openRefund.ts'; import { codeLabel, formatDateTime, tr, currencyDecimals, formatMinorUnits } from '../../i18n/index.ts';
+import { closeOpenRefund, keepOpenRefund, readOpenRefund, type OpenRefund } from '../../services/openRefund.ts'; import { codeLabel, formatDateTime, latinDigits, tr, currencyDecimals, formatMinorUnits } from '../../i18n/index.ts';
 
 // The server counts in the smallest unit of the currency, and VND has none below the dong.
 const money = (minor: number, currency: string) => formatMinorUnits(minor, currency);
 
-/** What was typed, in minor units, with a point or a comma before the decimals. Null where it is no amount of this currency. */
+/** What was typed, in minor units, with a point or a comma before the decimals and nothing between thousands. Null where it is no amount of this currency. */
 export function toMinor(text: string, currency: string): number | null {
-  const digits = currencyDecimals(currency), m = /^(\d{1,9})(?:[.,](\d+))?$/.exec(text.trim());
+  const digits = currencyDecimals(currency), m = /^(\d{1,9})(?:[.,\u066b](\d+))?$/.exec(latinDigits(text).trim());
   if (!m || (m[2]?.length ?? 0) > digits) return null;
   const minor = Number(m[1] + (m[2] ?? '').padEnd(digits, '0'));
   return minor > 0 ? minor : null;

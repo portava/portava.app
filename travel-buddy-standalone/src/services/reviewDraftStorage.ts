@@ -94,14 +94,14 @@ export function clearReviewDraft(
 /**
  * Returns true when the fetch error is a network-layer failure rather than
  * a server-returned error response.  Covers React Native's "Network request
- * failed" TypeError and browser-equivalent messages.
+ * failed" / "timed out" TypeErrors and browser-equivalent messages.
  */
 export function isNetworkError(e: unknown): boolean {
   const m = (e instanceof Error ? e.message : String(e)).toLowerCase();
   return (
-    m.includes('network request failed') ||
+    m.includes('network request failed') || m.includes('network request timed out') ||
     m.includes('failed to fetch') ||
     m.includes('err_address_unreachable') ||
-    m.includes('networkerror')
+    m.includes('networkerror') || m.includes('load failed')
   );
 }

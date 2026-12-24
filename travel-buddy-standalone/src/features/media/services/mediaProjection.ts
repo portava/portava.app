@@ -1080,7 +1080,7 @@ function classifyFetchError(err: unknown): ProjectionErrorKind {
   return 'unknown';
 }
 function errMessage(err: unknown): string {
-  return err instanceof Error ? err.message : tr('media.unknownError');
+  return errorText(err, tr('media.unknownError'));
 }
 
 // ── Public fetchers (§43) ─────────────────────────────────────────────────────
@@ -1425,7 +1425,7 @@ function zoneUncertainty(rawConsensus: unknown): string | null {
 }
 
 // ── §39 "Map thumbnails": each `/media/map` cluster's cover (census-media §24, MD300) ──
-import type { MediaMapCluster } from '../state/mediaMapStore.ts'; import { codeLabel, codeText, tr } from '../../../i18n/index.ts';
+import type { MediaMapCluster } from '../state/mediaMapStore.ts'; import { codeLabel, codeText, tr, errorText } from '../../../i18n/index.ts';
 
 /** A Media Map cluster with the ONE image the server chose for it. */
 export interface MediaMapClusterWithCover extends MediaMapCluster {

@@ -239,6 +239,7 @@ describe("pass 12 C5 — the unreadable-ledger sentence the server sends is the 
     assert.equal(r.body.disruption.message, REVIEWED_UNREADABLE);
     assert.equal(claimsCaptureProtection(r.body.disruption.message), false, "§30A.9: no protection word paired with a copying word");
     const view = readFileSync(join(HERE, "..", "..", "..", "..", "travel-buddy-standalone", "src", "components", "layover", "layoverDisruptionView.ts"), "utf8");
-    assert.ok(view.split("\\'").join("'").includes(REVIEWED_UNREADABLE), "the client card's own fallback (layoverDisruptionView.ts) is the same sentence, so the two cannot drift apart");
+    assert.ok(sourceInEnglish(view).split("\\'").join("'").includes(REVIEWED_UNREADABLE), "the client card's own fallback (layoverDisruptionView.ts) is the same sentence, so the two cannot drift apart");
   });
 });
+import { sourceInEnglish } from "../../../../travel-buddy-standalone/src/i18n/testing/sourceInEnglish.ts";

@@ -41,6 +41,7 @@ function weekday(locale: ServerLocale, english: string): string {
 export function timeLabelForReader(locale: ServerLocale, english: string | null): string | null {
   if (locale === SOURCE_LOCALE || english === null) return english;
   if (WEEKDAYS.includes(english)) return capital(weekday(locale, english));
+  if (english === tr(SOURCE_LOCALE, 'inputRow.nearbyWithoutLocation')) return english; // the search screen compares it and asks for the location in its own words
   if (english === tr(SOURCE_LOCALE, 'inputReason.nearby')) return tr(locale, 'inputReason.nearby');
   return capital(storedText(locale, 'inputRow', english, (name, value) => (name === 'day' ? weekday(locale, value) : value)));
 }

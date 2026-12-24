@@ -176,7 +176,7 @@ export function PassportStampLoader({
   });
 
   const label = stampLabel ?? tr('stamps.visited');
-  const subLabel = stampLabel ? '' : 'PORTAVA';
+  const subLabel = stampLabel ? '' : tr('stamps.portava');
 
   return (
     <View

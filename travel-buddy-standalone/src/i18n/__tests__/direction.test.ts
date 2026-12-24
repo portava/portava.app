@@ -71,7 +71,7 @@ describe('text that holds its own direction', () => {
     for (const key of ['plain', 'count', 'latin'] as const) assert.equal(shown(key), texts[key]);
     // Not translated yet: an English sentence stays one.
     arabic();
-    assert.equal(messageTemplate('common.appName', undefined), 'Portava');
+    assert.equal(messageTemplate('stamps.portava', undefined), 'PORTAVA');
   });
 
   it('takes its direction from its first letter that is not held, and from the screen when it has none', () => {

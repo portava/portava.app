@@ -15,6 +15,7 @@ export const compassWhy: Translation<typeof en> = {
   gaining_interest: "يزداد الاهتمام به في منطقتك",
   helpful_to_travelers: "مفيد للمسافرين ذوي الخطط المشابهة",
   recently_updated: "حُدّث مؤخرًا",
+  withDetail: "{factor} ({detail})",
   for_you: "يتوافق مع أسلوب سفرك واهتماماتك.",
   available_now: "متاح للتواصل الآن ({type}).",
   during_your_trip: "ذو صلة برحلتك القادمة أو الحالية.",

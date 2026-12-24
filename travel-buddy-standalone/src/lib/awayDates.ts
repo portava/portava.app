@@ -6,7 +6,7 @@
  * regardless of runtime timezone (bare `YYYY-MM-DD` parses as UTC
  * midnight and shifts a day back in negative-UTC zones).
  */
-import { formatDateRange } from '../i18n/index.ts';
+import { formatDateRange } from '../i18n/index.ts'; import { localTodayKey } from '../utils/localDate.ts';
 export type AwayRange = {
   startDate: string; // ISO YYYY-MM-DD
   endDate: string;   // ISO YYYY-MM-DD (same as startDate for single-day blocks)
@@ -30,7 +30,7 @@ export function formatAwayRange(range: AwayRange): string {
  */
 export function upcomingAwayRanges<T extends AwayRange>(
   ranges: T[],
-  todayIso: string = new Date().toISOString().slice(0, 10),
+  todayIso: string = localTodayKey(),
 ): T[] {
   return ranges
     .filter(r => r.endDate >= todayIso)

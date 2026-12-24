@@ -17,6 +17,7 @@ export const yearbook: Translation<typeof en> = {
   firstStampIn: "{country} — con dấu đầu tiên \"{stamp}\"",
   tripStatus: "Trạng thái chuyến đi: {status}",
   travelledWith: "Đi cùng {people}",
+  andOthers: { other: "{people} và {count} người khác" },
   fellowTraveller: "một người bạn đường",
   firstStamp: "Con dấu đầu tiên",
   reachedStamps: { other: "Đạt {count} con dấu" },

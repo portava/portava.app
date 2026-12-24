@@ -452,7 +452,7 @@ router.get("/trips/:tripId/feasibility", asyncHandler(async (req, res) => withRo
      */
     consistency: {
       verdict: foldConsistency(consistency),
-      findings: consistency,
+      findings: findingsForReader(requestLocale(req), consistency),
     },
   });
 })));
@@ -541,3 +541,4 @@ export function feasibilityDisclosure(hops: ReadonlyArray<{ routed?: unknown }>,
 }
 
 import { requestLocale, tr, type ServerLocale } from "../i18n/index.js";
+import { findingsForReader } from "../domain/trips/services/planTexts.js";

@@ -33,7 +33,7 @@ import {
   COMPASS_ENGINE_VERSION,
   type CompassPreferences,
 } from '../../services/compass.ts';
-import { captureMessagingLogin, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts'; import { tr } from '../../i18n/index.ts';
+import { captureMessagingLogin, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts'; import { codeText, tr } from '../../i18n/index.ts';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -206,7 +206,7 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
           {INTERESTS.map((item) => (
             <Chip
               key={item}
-              label={item}
+              label={codeText(item)}
               selected={interests.has(item)}
               onPress={() =>
                 setInterests((prev) => {

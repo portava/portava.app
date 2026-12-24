@@ -631,6 +631,8 @@ export function extractFailureSentences(root: string): FailureSentences {
       const code = call.arguments[1] && isText(call.arguments[1]) ? call.arguments[1].text : null;
       const shown = code !== "db_error" || /exposeDetail:\s*true/.test(call.arguments[3]?.getText() ?? "");
       if (shown) record(call.arguments[2], call, code);
+    } else if (ts.isIdentifier(callee) && callee.text === "refusalInLanguage") { // i18n/errors/failureAnswers.ts: refused with status 200
+      record(call.arguments[1], call, null);
     } else if (ts.isIdentifier(callee) && callee.text === "rateLimit" && call.arguments[0]) { // express-rate-limit sends this body itself
       for (const options of literalsOf(call.arguments[0])) for (const body of literalsOf(options.properties.find((p) => p.name?.getText() === "message") ?? options)) {
         for (const p of body.properties) if (ts.isPropertyAssignment(p) && p.name.getText() === "message") record(p.initializer, p, null);

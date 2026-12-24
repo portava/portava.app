@@ -113,7 +113,6 @@ export const memories: Translation<typeof en> = {
   sharedMomentsNotAvailableBuild: 'Khoảnh khắc chung chưa có trên phiên bản ứng dụng này.',
   actionFailed: 'Thao tác không thành công',
   useMyMemoriesCompassSuggestions: 'Dùng kỷ niệm của tôi trong gợi ý của La bàn',
-  withCompassCanLookPlacesOwnMemories: 'Khi bật, La bàn có thể xem các địa điểm trong kỷ niệm của chính bạn — chẳng hạn một thành phố bạn từng đến — để gợi ý những điều bạn có thể hỏi, như lên kế hoạch cho một chuyến đi nữa tới đó. Chỉ bạn nhìn thấy các gợi ý này, và cài đặt này không lưu hay chia sẻ thêm điều gì mới. Bạn có thể xem chính xác những gì La bàn có thể dùng ở bên dưới; khi bạn tắt, việc này dừng ngay lập tức.',
   lifeChaptersCouldNotLoadedPleaseTry: 'Không thể tải Chương cuộc đời. Vui lòng thử lại.',
   pleaseSignSeeLifeChapters: 'Vui lòng đăng nhập để xem Chương cuộc đời của bạn.',
   thisChangedWhileWereLookingReloadTry: 'Nội dung này đã thay đổi trong lúc bạn đang xem. Hãy tải lại rồi thử lại.',

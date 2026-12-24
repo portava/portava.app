@@ -20,6 +20,11 @@ export function phoneUses24Hour(): boolean | null {
   try { return localization().getCalendars()[0]?.uses24hourClock ?? null; } catch { return null; }
 }
 
+/** "." or ",": what the phone's own settings put before the decimals, and so what its number keys have; null when it does not say. */
+export function phoneDecimalSign(): string | null {
+  try { return localization().getLocales()[0]?.decimalSeparator ?? null; } catch { return null; }
+}
+
 /**
  * The first day of the week in the phone's calendar, 0 (Sunday) to 6; null when it does not say. The phones count from
  * Sunday = 1, browsers from Monday = 1 to Sunday = 7.

@@ -318,7 +318,7 @@ export default function ReviewComposerScreen() {
         } else if (code === 'review_not_eligible') {
           Alert.alert(tr('posts.notEligible'), entityType === 'trip' ? tr('posts.youCanReviewTripOnceOverIf') : tr('posts.youNeedConfirmedAttendanceLeaveReview'));
         } else {
-          Alert.alert(tr('common.error'), e?.message ?? tr('posts.couldNotSubmitReviewPleaseTryAgain'));
+          Alert.alert(tr('common.error'), 'code' in e ? e.message : tr('posts.couldNotSubmitReviewPleaseTryAgain')); // the reviews service names a code; anything else is a machine's own words
         }
       }
     } finally {

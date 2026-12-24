@@ -35,7 +35,7 @@ export const compass: Translation<typeof en> = {
   service_wellness: "العافية",
   service_other: "تجارب محلية",
   safetyNote: "ملاحظة سلامة — {city}",
-  safetyNoteBody: "يُستحسن الاطلاع على تحذيرات السفر الحالية وأرقام الطوارئ في {city} قبل السفر.",
+  safetyNoteBody: "يُرجى الاطلاع على تحذيرات السفر الحالية وأرقام الطوارئ في {city} قبل السفر.",
   languageSpoken: "اللغة هنا: {language}",
   languageSpokenBody: "اللغة السائدة في {city} هي {language}. بضع عبارات مثل \"مرحبًا\" و\"شكرًا\" تصنع فرقًا كبيرًا!",
   tier_active_traveler: "مسافر نشط",
