@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Client } from "pg";
 import { openSnapshotLease } from "./db/pressedSnapshot.js";
-import { pressedPostgresServer } from "./db/pressedPostgres.js";
+import { pressedPostgresServer } from "./db/pressedPostgres.js"; import { withFolders } from "./helpers/storageFolders.js";
 import http from "node:http";
 import { Socket } from "node:net";
 import express from "express";
@@ -119,7 +119,7 @@ function accountDeletionClient() {
       return query;
     },
     rpc: async (fn: string, args: Record<string, unknown>) => authorize(fn, args) ?? ({ data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null }),
-    storage: { from: () => ({ remove: async (paths: string[]) => { assert.deepEqual(paths, []); return { data: [], error: null }; } }) },
+    storage: withFolders({ from: () => ({ remove: async (paths: string[]) => { assert.deepEqual(paths, []); return { data: [], error: null }; } }) }),
     auth: { admin: { deleteUser: async (ownerId: string) => {
       assert.equal(await value("(SELECT account_status FROM profiles WHERE id = $1)", [ownerId]), "deleted");
       assert.equal(await value("(SELECT count(*) FROM memory_import_batches WHERE owner_id = $1)", [ownerId]), 1);

@@ -1,4 +1,4 @@
-import { mediaObjectPurgeFixture, purgePathsFixture } from './helpers/mediaObjectPurgeFixture.js';
+import { mediaObjectPurgeFixture, purgePathsFixture } from './helpers/mediaObjectPurgeFixture.js'; import { withFolders } from "./helpers/storageFolders.js";
 /**
  * Account deletion cascade + scheduled worker (audit P1 item 7)
  *
@@ -74,7 +74,7 @@ function makeClient(opts: {
       not(c: string, op: string, v: any) { q._filters.push(["not", c, op, v]); return q; },
       lte(c: string, v: any) { q._filters.push(["lte", c, v]); return q; },
       in(c: string, v: any[]) { q._filters.push(["in", c, v]); return q; },
-      or(expr: string) { q._filters.push(["or", expr]); return q; },
+      or(expr: string) { q._filters.push(["or", expr]); return q; }, ilike(c: string, v: string) { q._filters.push(["ilike", c, v]); return q; }, range() { return q; },
       order() { return q; },
       limit(n: number) { q._limit = n; return q; },
       maybeSingle() { q._single = true; return q._run(); },
@@ -147,7 +147,7 @@ function makeClient(opts: {
       if (!failing) { const receipt = authorization(fn, args); if (receipt) return receipt; }
       return failing ? { data: null, error: { message: opts.rpcError } } : { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null };
     },
-    storage: {
+    storage: withFolders({
       getBucket: async (id: string) => ({ data: { id, public: false }, error: null }),
       from: (bucket: string) => ({
         info: async (given: string) => { const path = storedKey(given); return objects.has(`${bucket}/${path}`) ? {data:{id:USER_ID,version:'synthetic',bucketId:bucket,name:path,size:128},error:null} : {data:null,error:OBJECT_MISSING}; },
@@ -158,7 +158,7 @@ function makeClient(opts: {
           return { data: paths.map((p) => ({ name: p })), error: null };
         },
       }),
-    },
+    }, () => objects),
     auth: {
       admin: {
         deleteUser: async (id: string) => {
@@ -182,7 +182,7 @@ describe("media event erasure boundary", () => {
     assert.equal(client._ops[0]?.table, "rpc:account_deletion_terminal_ready");
     const { before, after } = aroundClaim(client); assert.ok(before.length > 0 && before.every(asksOnly), "only reads precede the claim");
     const erased = after.findIndex(op => op.table === "rpc:erase_media_events_for_actor"); assert.ok(after[0]?.table === "user_deletion_requests" && erased > 0 && after.slice(0, erased).every(asksOnly), "only the receipt and the holds are read before events are erased");
-    assert.deepEqual(outcome.steps.slice(0, 2).map(step => step.step), ["check_erasure_holds", "erase_account_media_events"]);
+    assert.deepEqual(outcome.steps.slice(0, 3).map(step => step.step), ["check_erasure_holds", "close_account", "erase_account_media_events"]);
     assert.equal(outcome.deletedCounts.media_events, 0);
     assert.ok(opFor(client, "media_assets", "select"));
     assert.equal(client._rows.user_deletion_requests[0].deleted_counts.media_events, 0);
@@ -249,7 +249,7 @@ describe("account Media fixture integration — truthful retained-source contrac
     assert.equal(fixture.rows.media_caption_translation_artifacts![0].write_state, "dispatched");
     assert.equal(fixture.rows.user_deletion_requests![0].status, "failed");
     assert.equal(fixture.rows.user_deletion_requests![0].user_id, accountId);
-    assert.equal(fixture.rows.profiles![0].account_status, "active");
+    assert.equal(fixture.rows.profiles![0].account_status, "deactivated");
     assert.deepEqual(fixture.authDeleted, []);
     assert.equal(fixture.operations.filter(operation => operation.action === "remove").length, 0);
     assert.equal(fixture.operations.filter(operation => operation.table === "media_assets" && operation.action === "delete").length, 0);
@@ -659,7 +659,7 @@ describe("executeAccountDeletion — merged legacy cascade steps", () => {
 
     // Notifications: received AND acting, plus push-device rows + history.
     const notifOps = c._ops.filter((o: Op) => o.table === "notifications" && o.op === "delete");
-    assert.equal(notifOps.length, 2, "notifications deleted by user_id and actor_id");
+    assert.equal(notifOps.length, 4, "notifications deleted by user_id and actor_id, and by actor_id twice more at the end");
     assert.ok(notifOps.some((o: Op) => o.filters.some((f: any[]) => f[1] === "user_id" && f[2] === USER_ID)));
     assert.ok(notifOps.some((o: Op) => o.filters.some((f: any[]) => f[1] === "actor_id" && f[2] === USER_ID)));
     assert.deepEqual(opFor(c, "notification_devices", "delete")!.filters, [["eq", "user_id", USER_ID]]);
@@ -854,7 +854,8 @@ describe("claim evidence and incomplete schema", () => {
   });
 
   it("does not release or erase after a lost claim reply and unreadable recovery evidence", async () => {
-    const client = makeClient({ rpcError: "claim_account_permanent_deletion", fail: { "user_deletion_requests.select": "column unavailable" } });
+    const fail: Record<string, string> = {}, client = makeClient({ rpcError: "claim_account_permanent_deletion", fail }), rpc = client.rpc.bind(client);
+    client.rpc = (async (name: string, args: any) => { if (name === "claim_account_permanent_deletion") fail["user_deletion_requests.select"] = "column unavailable"; return rpc(name, args); }) as typeof client.rpc;
     const result = await executeAccountDeletion(client, USER_ID, PERMANENT_DELETION_TEST_OPTIONS);
     assert.equal(result.ok, false);
     assert.match(result.steps[0]!.error ?? "", /reconcile/);

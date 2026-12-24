@@ -179,7 +179,7 @@ export function requiredCiTestFiles(scripts, workflow) {
 export function requiredLocalDatabaseTestFiles(scripts, workflow, runner, files) {
   if (scripts["test:db-local"] !== "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh") throw new Error("Required SQL command changed");
   requiredSQLJob(workflow);
-  if (createHash("sha256").update(runner).digest("hex") !== "96dcd3f197384fee499ea9b24e1b262624a5fe25fa92148c232a71e2d04f0777") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
+  if (createHash("sha256").update(runner).digest("hex") !== "d9e3865b3773750b43fcdd51dc2b52658dbccdeea55ef858904ef5c7a3441574") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
   requireEveryShard(workflow);
   if (!files.length || files.some(file => !/^src\/test\/db\/[A-Za-z0-9_.-]+\.db\.test\.ts$/.test(file))) throw new Error("Required SQL file inventory is invalid");
   return new Set(files);
@@ -238,8 +238,11 @@ export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunne
     "src/test/db/trailMixedNativeConfirmedGeneration.db.test.ts",
     "src/test/db/trailRetiredReplacement.db.test.ts",
     // Recovery suites must remain present even if automatic discovery loses a file.
+    "src/test/db/accountDeletionGeneratedMedia.db.test.ts",
     "src/test/db/accountDeletionInterruption.db.test.ts",
+    "src/test/db/accountDeletionLeftoverFiles.db.test.ts",
     "src/test/db/accountDeletionTargetCheck.db.test.ts",
+    "src/test/db/accountDeletionWriteBlock.db.test.ts",
     "src/test/db/bookingOwnerBuddy.db.test.ts",
     "src/test/db/bookingOwnerLegacyGrants.db.test.ts",
     "src/test/db/bookingOwnerRelease.db.test.ts",
