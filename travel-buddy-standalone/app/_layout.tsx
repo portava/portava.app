@@ -350,7 +350,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                       <Stack
                         screenOptions={{
                           headerShown: false,
-                          freezeOnBlur: Platform.OS !== 'web',
+                          freezeOnBlur: false, // on a phone either: see hiddenPages.test.ts, frozen pages made the whole app hang
                           contentStyle: { backgroundColor: color.paper },
                           animation: 'slide_from_right',
                         }}

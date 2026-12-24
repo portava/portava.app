@@ -404,8 +404,8 @@ export default function TabLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        // Keep visited tabs mounted without spending render work on hidden screens.
-        freezeOnBlur: Platform.OS !== 'web',
+        // Visited tabs stay mounted and go on drawing. Frozen ones made the whole app hang: see hiddenPages.test.ts.
+        freezeOnBlur: false,
         tabBarShowLabel: false,
         tabBarStyle: isDesktop
           ? { display: 'none' }
