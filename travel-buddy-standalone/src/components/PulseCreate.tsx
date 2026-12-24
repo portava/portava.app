@@ -698,8 +698,6 @@ function PostDraft({
 
   return (
     <View style={uc.page}>
-      {draft.error ? <Text accessibilityRole="alert">{draft.error}</Text> : null}
-      {draft.ready && postComposerNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel="Discard post draft" disabled={submitting} onPress={() => void discardLocalDraft()}><Text>Discard draft</Text></Pressable> : null}
       {/* Full-screen page header — safe-area aware. Dismiss = X button
           (Android hardware back pops the /create route via the router). */}
       <View style={[uc.head, { paddingTop: Math.max(insets.top + 8, 60) }]}>
@@ -708,6 +706,8 @@ function PostDraft({
           <X size={18} color={color.ink} />
         </Pressable>
       </View>
+      {/* Under the header: above it the clock would lie over the words. "Discard draft" is at the end of the form. */}
+      {draft.error ? <View style={[uc.errorBox, uc.draftError]}><Text accessibilityRole="alert" style={uc.errorText}>{draft.error}</Text></View> : null}
 
       {/* Scrollable body — bare KAV + a single ScrollView, with the sticky
           submit footer as a sibling inside the KAV so it rises above the
@@ -1047,6 +1047,12 @@ function PostDraft({
                 <Text accessibilityRole="alert" style={uc.errorText}>{error}</Text>
               </View>
             )}
+
+            {draft.ready && postComposerNonempty(draft.value) ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Discard post draft" accessibilityState={{ disabled: submitting }} style={uc.discard} disabled={submitting} onPress={() => void discardLocalDraft()}>
+                <Text style={uc.discardText}>Discard draft</Text>
+              </Pressable>
+            ) : null}
           </ScrollView>
 
           {/* sticky submit — hidden for dedicated composers; sibling of the
@@ -1287,6 +1293,11 @@ const uc = StyleSheet.create({
   /* error */
   errorBox: { backgroundColor: '#FEF2F2', borderRadius: radius.md, padding: space.md, borderWidth: 1, borderColor: '#FCA5A5' },
   errorText: { ...t.small, color: '#DC2626', fontWeight: '600' },
+
+  /* the draft kept on this device */
+  draftError: { marginHorizontal: space.lg, marginTop: space.sm },
+  discard: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md, marginTop: space.md },
+  discardText: { ...t.small, fontWeight: '600', color: color.mute },
 
   /* footer */
   footer: { paddingHorizontal: space.lg, paddingTop: 12, borderTopWidth: 1, borderTopColor: color.haze },

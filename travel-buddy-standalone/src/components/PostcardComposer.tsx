@@ -579,8 +579,8 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
           )}
         </View>
 
-        {draft.error ? <Text accessibilityRole="alert">{draft.error}</Text> : null}
-        {phase === 'pick' && !checkingJob && draft.ready && postcardDraftNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel="Discard postcard draft" onPress={() => void discardDraft()}><Text>Discard draft</Text></Pressable> : null}
+        {draft.error ? <Text accessibilityRole="alert" style={[s.errorText, s.draftLine]}>{draft.error}</Text> : null}
+        {phase === 'pick' && !checkingJob && draft.ready && postcardDraftNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel="Discard postcard draft" style={s.draftLine} onPress={() => void discardDraft()}><Text style={s.discardText}>Discard draft</Text></Pressable> : null}
         {checkingJob && (
           <View style={s.uploadingWrap}>
             {error ? (
@@ -1078,6 +1078,8 @@ const s = StyleSheet.create({
     backgroundColor: color.signal,
   },
   stampHint: { ...t.small, color: color.faint },
+  draftLine: { paddingHorizontal: space.lg, paddingVertical: space.md },
+  discardText: { ...t.small, fontWeight: '600', color: color.mute },
 });
 
 // §37 MD282 (census-media §37): device video compression seam. Imported at the TAIL so the
