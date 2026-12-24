@@ -3,6 +3,18 @@
  * store (conditional updates, first saves that meet) and for simple readers.
  * `unreadable` tables answer every read with an error, as PostgREST does;
  * `beforeUpdate` runs between a read and the write that follows it.
+ *
+ * CHECKED AGAINST THE REAL CLIENT by supabaseContract.test.ts.
+ * NOT MODELLED:
+ *   error/unknown-column-42703 (no schema)
+ *   failure/read-error-resolves and failure/read-error-under-maybeSingle (an
+ *     error without a code)
+ *   failure/write-error-resolves
+ *   insert/unique-violation-23505
+ *   rls/denied-read-yields-zero-rows
+ *   rls/denied-write-yields-42501
+ *   rpc/success, rpc/error-resolves, rpc/unknown-function (no rpc)
+ *   select/count-exact, order and limit
  */
 type Row = Record<string, any>;
 export interface ChoicesDb { from: (table: string) => any; tables: Record<string, Row[]>; unreadable: Set<string>; beforeUpdate: ((table: string) => void) | null }
@@ -20,6 +32,13 @@ export function sameValue(held: unknown, wanted: unknown): boolean {
   }
   return held === wanted;
 }
+
+/** What `maybeSingle` and `single` (needed) make of the rows. */
+export const exactlyOne = (r: { data: any[] | null; error: any }, needed: boolean) => {
+  const n = r.data?.length ?? 0;
+  if (r.error || n === 1 || (n === 0 && !needed)) return { data: r.data?.[0] ?? null, error: r.error };
+  return { data: null, error: { code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned" } };
+};
 
 export function makeChoicesDb(tables: Record<string, Row[]> = {}): ChoicesDb {
   const db: ChoicesDb = { tables, unreadable: new Set(), beforeUpdate: null, from: (name: string) => builder(name) };
@@ -63,8 +82,8 @@ export function makeChoicesDb(tables: Record<string, Row[]> = {}): ChoicesDb {
         return b;
       },
       delete: () => { write = () => { const gone = match(); tables[name] = rowsOf(name).filter((row) => !gone.includes(row)); return gone; }; return b; },
-      maybeSingle: async () => { const r = run(); return { data: r.data?.[0] ?? null, error: r.error }; },
-      single: async () => { const r = run(); return { data: r.data?.[0] ?? null, error: r.error ?? (r.data?.length ? null : { message: "no rows" }) }; },
+      maybeSingle: async () => exactlyOne(run(), false),
+      single: async () => exactlyOne(run(), true),
       then: (done: any, failed: any) => Promise.resolve().then(run).then(done, failed),
     };
     return b;

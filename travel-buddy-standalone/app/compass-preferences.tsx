@@ -388,7 +388,7 @@ function ViewerPreferences() {
 
           <ToggleRow
             label="Use delayed posting by default"
-            sub="A new post with a place waits until you have left. Highlights cannot wait, so they go out without the place. When this is off, a post with an exact place may still wait."
+            sub="A new post with a place waits until you have left. If we can’t tell when you leave, it waits 24 hours. Highlights cannot wait, so they go out without the place. When this is off, a post with an exact place may still wait."
             value={delayedDefault}
             onChange={(v) => toggle('delayed_post_default', v)}
           />

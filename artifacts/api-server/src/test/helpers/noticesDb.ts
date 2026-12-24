@@ -3,10 +3,21 @@
  * readers that decide it, and the guarded writer of `notifications` (4362) with
  * its primary key. A filter that is not modelled throws. `unreadable` tables
  * answer every read with an error, as PostgREST does.
+ *
+ * CHECKED AGAINST THE REAL CLIENT by supabaseContract.test.ts.
+ * NOT MODELLED:
+ *   error/unknown-column-42703 (no schema)
+ *   failure/read-error-resolves and failure/read-error-under-maybeSingle (an
+ *     error without a code)
+ *   failure/write-error-resolves
+ *   insert/unique-violation-23505
+ *   rls/denied-read-yields-zero-rows
+ *   rls/denied-write-yields-42501
+ *   rpc/success, rpc/error-resolves (any rpc but the one above)
  */
 import { randomUUID } from "node:crypto";
 import { orPredicate } from "./postgrestOrFilter.js";
-import { sameValue } from "./choicesDb.js";
+import { exactlyOne, sameValue } from "./choicesDb.js";
 
 export type Row = Record<string, any>;
 export interface NoticesDb { from: (table: string) => any; rpc: (name: string, args: Row) => any; tables: Record<string, Row[]>; unreadable: Set<string> }
@@ -66,8 +77,8 @@ export function makeNoticesDb(tables: Record<string, Row[]>): NoticesDb {
         return b;
       },
       delete: () => { write = () => { const gone = hit(); tables[name] = rowsOf(name).filter((row) => !gone.includes(row)); return gone; }; return b; },
-      maybeSingle: async () => { const r = run(); return { ...r, data: r.data?.[0] ?? null }; },
-      single: async () => { const r = run(); return { data: r.data?.[0] ?? null, error: r.error ?? (r.data?.length ? null : { message: "no rows" }) }; },
+      maybeSingle: async () => exactlyOne(run(), false),
+      single: async () => exactlyOne(run(), true),
       then: (done: any, failed: any) => Promise.resolve().then(run).then(done, failed),
     };
     for (const op of Object.keys(tests)) b[op] = (k: string, w: unknown) => keep((row) => tests[op]!(row[k], w));
