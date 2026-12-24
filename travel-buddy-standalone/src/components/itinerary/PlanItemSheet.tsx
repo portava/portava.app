@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
+import { notDone } from '../../lib/notDone.ts';
 import {
   View, Text, Pressable, Modal, TextInput,
   Alert, StyleSheet,
@@ -482,7 +483,7 @@ export function PlanItemSheet({
                               try {
                                 const updated = await updatePlanItem(tripId, item.id, { status: s });
                                 onUpdated(updated);
-                              } catch {}
+                              } catch (e) { notDone(`mark this as ${STATUS_LABEL[s].toLowerCase()}`, e); }
                             }}
                           >
                             <CheckCircle2 size={11} color={sc.fg} />
