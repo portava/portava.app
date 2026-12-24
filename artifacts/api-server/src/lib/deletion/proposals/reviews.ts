@@ -51,7 +51,7 @@ export const reviews: GroupProposals = { group: {
     why: 'It is a technical note about a review and names nobody. It goes when the review goes.',
     evidence: 'measured: the row names nobody. But while it exists, the deletion of both people of the review refuses to start (hold rent_a_buddy_records, src/services/accountDeletion/erasureHolds.ts:91). There is one for nearly every published review (src/migrations/4380_rab_review_release_effects.sql:40, 95). A review about the person goes with them (src/migrations/2138_profiles_fk_convergence_prep.sql:128), so the note goes first. For a review the person wrote, the proposal for rent_buddy_reviews keeps the stars without the name. The note has to stay with them: without it the job takes the review for a new one and tries to give the credit again (src/migrations/4380_rab_review_release_effects.sql:79). R1, MON-7, MON-14.',
     others: 'Both people of a published Buddy review: today neither can delete the account because of this note.',
-    doubt: 'This fits only while the stars of a review stay without its writer (rent_buddy_reviews). If the whole review is to go with the writer, a second delete through reviewer_id is needed. Until that is decided, the hold for the writer has to stay in erasureHolds.ts. If the credit was not given yet when the writer leaves, the job would try for ever, because it needs the writer (src/routes/rentABuddy.ts:6628). That has to be caught in the code.',
+    doubt: 'This fits only while the stars of a review stay without its writer (rent_buddy_reviews). If the whole review is to go with the writer, a second delete through reviewer_id is needed. Until that is decided, the hold for the writer has to stay in erasureHolds.ts.',
   },
   {
     table: 'reviews', fate: 'remove',

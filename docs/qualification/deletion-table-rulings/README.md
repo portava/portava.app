@@ -9,6 +9,7 @@ For 312 tables nobody had decided what a deletion does (`UNCLASSIFIED_BACKLOG` a
 | [proposals.md](proposals.md) | The groups: what is suggested, why, and whether it is approved. From there one file for each group, with every table |
 | [earlier-decisions.md](earlier-decisions.md) | What the owner and the project had said before, with the place where it is written. The numbers in the reasons (R3, MON-1) stand there |
 | [table-keys-check.sql](table-keys-check.sql) | Read-only. Says whether a real database has the same keys as the one that was measured |
+| [service-lines.patch](service-lines.patch) | The lines that the deletion service still needs, for the time after `claude/rc-erasure-files-and-writes` is joined |
 
 ## Where the proposals come from
 
@@ -33,10 +34,21 @@ The yes is to groups, exactly as they stand in [proposals.md](proposals.md) that
    | `proposals/account_table_rulings.sql` | The list of steps, and the function that carries out one table. Written from the proposals by `src/scripts/renderTableRulings.ts --write` | Changes no row |
    | `proposals/account_table_doors.sql` | Lets exactly these steps through where a table refuses every change | Changes no row |
 
-3. Put the lines into the deletion service. They stand at the head of `src/services/accountDeletion/approvedRulings.ts` and `approvedHolds.ts`. They were left out here, because another branch was changing the service at the same time.
+3. Put the lines into the deletion service, after `claude/rc-erasure-files-and-writes` is joined: `git apply -3 docs/qualification/deletion-table-rulings/service-lines.patch`. They were left out here, because that branch was changing the service at the same time. The patch was made on the join of both branches. It has the question before the claim, the two moments, the records that stop holding a deletion and the words for an administrator, and it takes "needed first" out where the other branch has built what was missing. No line that others cite moves. The heads of `approvedRulings.ts` and `approvedHolds.ts` in `src/services/accountDeletion/` say what each line is for.
 4. Run `table-keys-check.sql` against the target database before the first deletion, and measure again what it calls different.
 
 The deletion then asks the database, before it claims an account, whether it has exactly the approved steps. If not, it does not start.
+
+The rollbacks go in the reverse order. Once `account_table_doors.sql` has a number, the test "runs twice, and back and forth" in `src/test/db/rentBuddyBookingChat.db.test.ts` has to take it back first, because it applies 4405 again, and 4405 refuses a rule that was changed after it.
+
+## The rehearsal
+
+Tried on 24 December 2026 in a private copy: both branches joined, `service-lines.patch` applied, the four files of step 2 installed, and a yes to all 14 groups that can get one.
+
+- **Everything at once.** One made-up person with 738 rows, one for nearly every column that can name somebody, was deleted. Nothing refused, and it took half a minute.
+- **What still held their number afterwards:** 44 rows, and each is accounted for. In 18 a member of the team is named on purpose: 17 decisions about money, and one log that the owner keeps for twelve months. In 19 the column never holds the number of an account in reality, only in this test. Four go with the media record that they belong to. One is a copy of a photo that was still being made, which an hourly job removes. Two wait for something that is missing (see below).
+- **What stops a deletion.** Of 1,170 links between tables, 71 stop a deletion today. With a yes, 56 of them no longer do. Of the other 15, three are lines in the earnings ledger (3512), four are media records whose file is not known to be theirs, one is an old kind of request, and seven are combinations that no code writes, because both rows always belong to the same person. Open bookings, disputes and payments stop a deletion on purpose, with and without a yes.
+- **Without a yes.** The same lines change nothing: the tests of the deletion give the same results as before.
 
 ## What happens without a yes
 
@@ -44,17 +56,30 @@ Nothing. `approvals.ts` is empty, so the service has no work, asks the database 
 
 ## What is still missing
 
-These tables have a proposal, but a yes alone is not enough for them. The reason stands with each table under "Needed first".
+A yes alone is not enough for these. The reason stands with each table under "Needed first" or "Not certain". While an approved table with steps still needs something, no deletion starts (`approvedRulings.ts`).
 
 | What | Why |
 | --- | --- |
-| Drafts of pictures that the outside service drew | The row is the only link to the file. The branch for erased files is building that step |
-| Photos of places that members added, and the cover of a trip | The deletion does not collect these files yet. Both columns belong into `src/services/accountDeletion/accountFiles.ts` |
+| Drafts of pictures that the outside service drew | The row is the only link to the file. `claude/rc-erasure-files-and-writes` removes the file, the copy at the service and the row |
+| Covers of trips, events and circles, photos of places that members added, and the copies of forwarded photos | The steps empty the column or take the row, and then no row names the file any more. `claude/rc-erasure-files-and-writes` clears the folders of the person afterwards and finds it there. Then `service-lines.patch` |
 | Pictures of a Buddy tour | The deletion does not know their storage area |
 | Shared posts and profiles in the chats of others | The old cards hold a copy of the name and the words. The server has to store only the reference |
 | Reports about queues at an airport | They hold a keyed hash that only the server can work out. A job that deletes them after 48 hours is proposed and not approved |
-| A group's request for places in an outing | The number of places has to follow the list of people |
-| Earnings of creators | The change that takes the name out waits as 3512. The table is empty everywhere |
+| Earnings of creators, and of Buddies who have lines of their own in the new earnings ledger | The change that takes the name out waits as 3512. Until then such a person is held, as today. The tables are empty everywhere |
+| Cash on which a Buddy and a traveller disagree | Both are held until one of them states what the other one did. The team has no way to close such a case (`rab_cash_reports`) |
+| The end of the seven years | Nothing deletes a booking or a payment when its period is over. That job can be written once a lawyer has confirmed the period |
+
+## Guards that stop a deletion at its last step
+
+A table can refuse to let go of a person, and nothing asks it before the deletion starts. Then the content is gone and the identity is not. So all 1,277 keys of the schema were tried, in about 263,000 states of the rows, and each refusal was repeated with a real deletion.
+
+| Guard | Who it stops today | What ends it |
+| --- | --- | --- |
+| Decisions about guests (`event_guard_manager_decision`) | **Every host who ever confirmed a guest or answered a request to join** | `eventManagerErasureProposal.sql` |
+| Approved tours (`rab_protect_studio_package`) | A member of the team who approved a tour from the studio | `booking_records_without_person.sql` |
+| Safe returns of a layover (`layover_safe_return_timer_guard`) | Somebody whose small group on a trip was used by another person for a safe return that also belongs to a layover. The server takes such a request, the app never sends one | Nothing yet. With a yes the group loses its founder first, so it should not come up. Smallest repair: `3893_layover_safe_return_links.sql:68` asks about the time only when the person, the time or the status changes |
+
+Four more would refuse as soon as somebody writes their column. Nothing does today: `passport_postcards.stamp_revoked_by`, `intel_evidence.media_asset_id`, `message_attachments.media_asset_id` and `rent_buddy_bookings.group_lead_id` (the last one is repaired by `booking_records_without_person.sql`). No trigger writes a person who is leaving into a row that stays.
 
 ## What only the owner can say
 
@@ -69,6 +94,7 @@ The proposals work without these answers, and each says in its file what it assu
 - **Places that only one person's posts put on the list.** They stay today.
 - **A timer for a safe return that is still running.** Should the deletion wait until it is over?
 - **An open report or warning about somebody who wants to leave.** Should the deletion wait until the team has decided?
+- **Cash on which a Buddy and a traveller disagree.** It stops the deletion of both, and nobody but the two can end that. Should the team be able to close such a case?
 - **Somebody who was banned.** Nothing recognises them when they sign up again.
 - **Flights on a shared trip.** They go with the person in this proposal, as today.
 
@@ -85,9 +111,9 @@ The proposals work without these answers, and each says in its file what it assu
 ## What was not checked
 
 - **Production.** Nobody looked at it. The keys there can differ from the replayed schema until `table-keys-check.sql` has run there, and nobody counted rows. A proposal can be about a table that is empty.
-- **The hosted database service.** Its own roles and rights are not the ones of the local PostgreSQL 16.
+- **The hosted database service.** Its own roles and rights are not the ones of the local PostgreSQL 16. One question should be asked there before the first deletion, because the sign-in service deletes with a role of its own, and a trigger on shared memories needs rights that this role may not have: `SELECT has_table_privilege('supabase_auth_admin','public.memory_shared_experiences','SELECT,DELETE');`
 - **Names in free text.** A step finds the number of an account and not a name that somebody typed. Titles, notes and reasons of others can still name the person.
-- **Large tables.** A step that looks inside documents reads the whole table each time.
+- **Large tables.** A step that looks inside documents reads the whole table each time. With 200,000 rows (about 100 MB) one call took half a second to two seconds here. A very large table could run into a time limit of the hosted database, and then the deletion stops at that table.
 - **Backups, logs of the server and copies on phones.** They are not part of this list.
 - **How every screen looks** with a trip, event or booking that has lost its person. The places that were found to fail are repaired, with tests; nobody looked at every screen.
 

@@ -80,14 +80,12 @@ export const own: GroupProposals = { group: {
   },
   {
     table: 'media_generation_jobs', fate: 'remove',
-    steps: [
-      { act: 'delete', column: 'owner_user_id', only: { column: 'state', in: ['deleted'] } },
-    ],
+    steps: [],
     holds: 'Pictures and videos somebody asked the app to draw, with their own wording.',
     why: 'The request and the draft are yours alone. They go as soon as the draft and the copy at the outside service are removed.',
-    evidence: 'measured: owner_user_id left, it has no key. Written by media_generation_reserve (src/migrations/4025_higgsfield_generation_jobs.sql:67), changed at src/lib/media/generation/service.ts:110. provider_input holds the wording until the job is finished, and storage_path begins with the person\'s id. Drafts end after 7 days (src/lib/media/generation/service.ts:26), but the row stays for good, even when its state is "deleted". The row is the only link to the private file and to the copy at the outside service. The state "deleted" is set only when both are gone (src/lib/media/generation/service.ts:124, :147), so the step takes only such rows. src/lib/deletion/leftoverIds.ts:68 proposes to remove them all; the deletion record says that this table has no deletion step yet (docs/qualification/claude-erasure-reconciliation/README.md:437). Ruling 1.',
+    evidence: 'measured: owner_user_id left, it has no key. Written by media_generation_reserve (src/migrations/4025_higgsfield_generation_jobs.sql:67), changed at src/lib/media/generation/service.ts:110. provider_input holds the wording until the job is finished, and storage_path begins with the number of the person. Drafts end after 7 days (src/lib/media/generation/service.ts:26), but the row stays for good. It is the only link to the private file and to the copy at the outside service, so no step may take it before both are gone. Ruling 1.',
     lawyer: 'Whether the outside picture service has to confirm that its copy of the request and of the result was deleted.',
-    doubt: 'Another branch is changing this table right now. This is a proposal for its state today. Until that step in the server exists, the row of a draft that was not cleaned up yet stays, with the person\'s id. To remove all rows at once would be worse: nobody would know afterwards which file and which copy at the outside service to delete. No change of the database, but a step in the server before this one: ask for the removal of every draft that is still there, and wait until the job has set each one to "deleted". The request and the job exist (src/lib/media/generation/service.ts:71, :138), and the deletion does not use them. It has to happen before the account is gone: a draft that was sent out without an answer is not cleaned up any more once its owner cannot be read (src/lib/media/generation/service.ts:131).',
+    needs: 'A step in the deletion that removes the file, the copy at the outside service and then the row, and stops while one of them is not confirmed. The branch claude/rc-erasure-files-and-writes has built it (erase_generated_media). Once that branch is joined, nothing is missing here.',
   },
   {
     table: 'media_stamp_reactions', fate: 'remove',

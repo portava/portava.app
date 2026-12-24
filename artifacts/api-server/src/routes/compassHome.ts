@@ -234,7 +234,7 @@ async function fetchUpcomingEvents(
     let q: any = sc
       .from("events")
       .select("id, title, city, country, starts_at, category, host_id, state, visibility")
-      .eq("visibility", "public")
+      .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
       // `deleted` and `banned` are not labels of the `event_state` enum (draft |
       // open | full | waitlist | started | completed | cancelled | archived).
       // PostgREST rejected them 22P02, so this read failed whole and the

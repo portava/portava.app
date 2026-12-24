@@ -484,10 +484,10 @@ const ENTITY_SPECS: EntitySpec[] = [
     async resolve(sc, id) {
       const { data } = await sc
         .from("events")
-        .select("title, description, visibility, state, city, country, starts_at")
+        .select("title, description, visibility, state, city, country, starts_at, host_id")
         .eq("id", id)
         .maybeSingle();
-      if (!data) return null;
+      if (!data || data.host_id === null) return null; // without a host it is open to nobody new
       if (data.visibility !== "public") return null;
       if (["draft", "cancelled", "archived"].includes(String(data.state))) return null;
       const where = joinPlace(data.city, data.country);

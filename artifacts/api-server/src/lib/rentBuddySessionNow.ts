@@ -180,7 +180,7 @@ export async function buddySafetyBookings(sc: any, log: Log, profileId: string, 
     ...rows.filter((b) => !placed.some(({ row }) => row === b)).sort((a, b) => away(a) - away(b)),
   ];
   for (const b of data) { const { from, known } = startOf(b, null); if (known && !Number.isNaN(from)) starts.set(b.id, new Date(from).toISOString()); }
-  const accepted = data.filter(wasAccepted);
+  const accepted = data.filter((b) => wasAccepted(b) && b.traveler_id); // one who deleted the account has no name to read
   if (accepted.length > 0) {
     const { data: people, error: namesError } = await within(NAMES_MS, "the names of the travellers", Promise.resolve(sc.from("profiles")
       .select("id, display_name, name, username, handle").in("id", [...new Set(accepted.map((b) => b.traveler_id as string))]))).catch((err: unknown) => ({ data: [], error: err })) as { data: Row[] | null; error: unknown };

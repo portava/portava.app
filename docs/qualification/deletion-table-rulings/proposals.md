@@ -14,7 +14,7 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 99 tables: 78 go already, 21 would go. **Not approved.**
 
-[Every table of this group](proposals/own.md). Digest `b2e508903ba6`.
+[Every table of this group](proposals/own.md). Digest `df233286199d`.
 
 ## 2. Records of use and suggestions
 
@@ -38,7 +38,7 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 ## 4. Trips
 
-**Suggestion:** A trip that others are on, or left something on, stays for them without the name. A trip that was only theirs goes with everything in it, and so do private notes.
+**Suggestion:** A trip that others are on, or left something on, stays for them without the name, and without the cover if the person uploaded it. A trip that was only theirs goes with everything in it, and so do private notes.
 
 **Why:** The others still travel with it. Today a trip that nobody else was on stays for ever, and shared lists and meeting points vanish with whoever started them.
 
@@ -48,13 +48,13 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 ## 5. Events, circles, meetups and shared albums
 
-**Suggestion:** What others take part in stays for them without the name of the host. What nobody else joined goes.
+**Suggestion:** What others take part in stays for them without the name of the host, and without the cover if the host uploaded it. What nobody else joined goes. So does everything the person added to an album of somebody else.
 
 **Why:** The others put their own time, words and pictures into it.
 
 41 tables: 14 go already, 15 would go, 12 would stay without the person. **Not approved.**
 
-[Every table of this group](proposals/gatherings.md). Digest `46ab652e4088`.
+[Every table of this group](proposals/gatherings.md). Digest `c479f2bbe0c8`.
 
 ## 6. Chats
 
@@ -94,7 +94,7 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 25 tables: 1 goes already, 3 would go, 21 would stay without the person. **Not approved.**
 
-[Every table of this group](proposals/reports.md). Digest `507f8b109bc3`.
+[Every table of this group](proposals/reports.md). Digest `eaaebf3f4e24`.
 
 ## 10. Trust score and restrictions
 

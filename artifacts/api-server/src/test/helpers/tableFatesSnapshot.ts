@@ -37,7 +37,8 @@ const FOLLOWED = `WITH RECURSIVE reach(rel) AS (
 /** A read-only question for another database: are its keys the ones that were measured?
  * The measurement holds for the schema of this repository, and a database can differ. */
 export async function keysCheck(db: { query(sql: string): Promise<{ rows: any[] }> }): Promise<string> {
-  const { rows } = await db.query(`${FOLLOWED} ORDER BY 1,2,3,4`);
+  // Sorted here: a database sorts underscores by its own locale.
+  const { rows: found } = await db.query(FOLLOWED), key = (row: any) => [row.child, row.columns, row.parent, row.rule].join('\0'), rows = [...found].sort((a, b) => (key(a) < key(b) ? -1 : 1));
   const bareName = (name: string) => name.replace(/^public\./, '').replaceAll('"', '');
   return `-- Are the keys of this database the ones that the proposals were measured with?
 --

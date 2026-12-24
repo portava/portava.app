@@ -208,7 +208,7 @@ remove name | rent_buddy_admin_access_logs | resource_id | whose Rent-a-Buddy re
 remove name | rent_buddy_admin_actions | target_id | what an administrator did with a Buddy or a traveller
 remove name | compass_admin_actions | target_id | whose posts an administrator took out of the recommendations
 remove name | reports | target_id | who or what a report is about
-keep | telegraph_report_evidence | target_id | who or what a reported message is about
+no person | telegraph_report_evidence | target_id | the number of a message or of a chat
 `;
 
 const read = (list: string): readonly LeftoverId[] => list.split('\n').filter(Boolean).map(line => {

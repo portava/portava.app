@@ -57,6 +57,8 @@ export const HINTS: Hints = {
   layover_discovery_consents: given => (given.ended_by_user_id ? { requester_user_id: given.ended_by_user_id, status: 'withdrawn', responded_at: null, ended_at: '2026-12-24T10:00:00Z' } : {}),
   // Nothing was sent to a vendor yet, so the deletion has nobody to ask.
   identity_verifications: () => ({ provider: 'stripe', provider_session_id: null, provider_verification_ref: null }),
+  // A draft that nobody sent to the outside service, with its file where drafts are stored.
+  media_generation_jobs: given => { const id = randomUUID(), owner = given.owner_user_id ?? randomUUID(); return { id, owner_user_id: owner, storage_path: `${owner}/${id}/output.webp` }; },
   // Their own file, in the place where an upload puts it.
   media_assets: given => { const owner = given.owner_user_id ?? given.uploader_user_id ?? randomUUID(); return { owner_user_id: owner, uploader_user_id: owner, storage_bucket: 'post-media', storage_path: `${owner}/${randomUUID()}.jpg`, media_type: 'image', mime_type: 'image/jpeg', size_bytes: 100, width: 10, height: 10, moderation_status: 'approved', processing_status: 'ready' }; },
 };
@@ -102,6 +104,8 @@ type World = Awaited<ReturnType<typeof openFates>>;
 export async function deleteForGood(world: World, user: string): Promise<string | null> {
   const { data, error } = await world.client.rpc('request_recoverable_account_deletion', { p_user: user });
   if (error || data?.ok !== true) return `request: ${JSON.stringify(error ?? data)}`;
+  // They asked an hour ago: a deletion may refuse to start right after the request.
+  await world.db.query("UPDATE public.user_deletion_requests SET requested_at=requested_at-interval '1 hour' WHERE user_id=$1", [user]);
   const outcome = await executeAccountDeletion(world.harness.worker(user).client, user, { actorId: world.admin, generation: String(data.generation), reason: 'Synthetic measurement' });
   const present = (await world.db.query('SELECT 1 FROM auth.users WHERE id=$1 UNION ALL SELECT 1 FROM public.profiles WHERE id=$1', [user])).rowCount;
   if (outcome.ok && !present) return null;

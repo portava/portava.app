@@ -377,6 +377,17 @@ describe('what the check and the file for the owner say', () => {
     for (const [name, text] of Object.entries(files)) assert.ok(readFileSync(join(folder, name), 'utf8') === text, `${name} is out of date. Run checkDeletionCoverage.ts --proposals with that folder.`);
     assert.deepEqual(readdirSync(join(folder, 'proposals')).sort(), Object.keys(files).filter(name => name.includes('/')).map(name => name.slice('proposals/'.length)).sort(), 'and no file is left of a group that is gone');
   });
+
+  it('pictures that go say what they wait for, until the deletion clears the folders after the steps', () => {
+    // The clean-up of the folders keeps a picture that a row still names. So it finds one of these
+    // only when it comes after the step that empties the column, or takes the row.
+    const service = readFileSync(join(API, 'src/services/accountDeletion/AccountDeletionService.ts'), 'utf8');
+    const steps = service.search(/carryOutApprovedRulings\([^;]*'last'\)/), folders = service.search(/await eraseUnnamedFiles\(/), both = steps > 0 && folders > steps;
+    for (const name of ['trips', 'events', 'circles', 'discovery_places', 'telegraph_forward_media_jobs']) {
+      const { needs } = TABLE_PROPOSALS.find(({ table }) => table === name)!;
+      assert.equal(Boolean(needs), !both, `${name}: ${both ? 'the deletion does both now, so take `needs` out' : 'nothing removes its files after the step yet, so it has to say what it needs'}`);
+    }
+  });
 });
 
 describe('the policy that the planner reads', () => {
