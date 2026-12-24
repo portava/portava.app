@@ -22,7 +22,7 @@ import { fetchBlockedSet } from "../lib/blocks.js";
 import { listMapTravelers } from "../lib/mapTravelers.js";
 import { findNearbyGems } from "../services/hiddenGems/HiddenGemDiscoveryService.js";
 import { applyGemPrivacyBatch } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { gemViewerFor } from "../services/hiddenGems/gemViewer.js";
-import { checkEventEligibility } from "./events.js";
+import { checkEventEligibility } from "./events.js"; import { eventWindow } from "../lib/eventListWindow.js";
 import {
   normalizeTraveler, normalizeGem, normalizeEvent, visibleGemDistanceKm,
   filterByQuery, rankResults, paginate, type MapSearchResult,
@@ -47,7 +47,7 @@ const router = Router();
  * the Wall's Live For You strip has a sub-500 ms first-page budget (Wall spec
  * TABLE 4) — would otherwise pay that pass for 60 rows to keep one. A caller
  * that wants the whole neighbourhood (the Map gateway) simply omits this and
- * the query is byte-for-byte what it was.
+ * gets every event that is not over, the next ones first.
  *
  * The predicate is "could this be on, or about to start": start no later than
  * `startsBeforeIso`, and either an end at or after `nowIso`, or a start no
@@ -76,7 +76,7 @@ export interface NearbyEventsWindow {
 /** Exported for testing: coordinate redaction must survive a refactor. */
 export async function loadNearbyEvents(
   sc: any, viewerId: string, lat: number, lng: number, radiusKm: number, blockedSet: Set<string>,
-  opts: { window?: NearbyEventsWindow; limit?: number } = {},
+  opts: { window?: NearbyEventsWindow; limit?: number; /** Leave out what was over by then. Now, if not given. */ notOverAt?: number } = {},
 ): Promise<any[] | null> {
   const latDelta = radiusKm / 111;
   const lngDelta = radiusKm / (111 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
@@ -96,8 +96,8 @@ export async function loadNearbyEvents(
     q = q
       .lte("starts_at", w.startsBeforeIso)
       .or(`ends_at.gte.${w.nowIso},starts_at.gte.${w.openEndedStartsAfterIso}`);
-  }
-  const { data, error } = await q.limit(Math.max(1, Math.min(opts.limit ?? 60, 60)));
+  } else q = q.or(eventWindow(false, false, opts.notOverAt)); // past events took the sixty places
+  const { data, error } = await q.order("starts_at", { ascending: true, nullsFirst: false }).order("id").limit(Math.max(1, Math.min(opts.limit ?? 60, 60)));
   // A read FAILURE is not an empty neighbourhood: return null so a caller that
   // needs the distinction (the §10 inferred-cause path reports eventsReadFailed)
   // can tell them apart. Callers that don't care coalesce null to [].

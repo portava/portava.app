@@ -209,7 +209,7 @@ function buildQuery(spec: TableSpec, table: string) {
       const conds = groups.map((g) => {
         const inner = g.startsWith("and(") ? g.slice(4, -1) : g;
         const parts = splitOutsideParens(inner)
-          .map((p) => p.trim().match(/^([\w.]+)\.(\w+)\.(.*)$/))
+          .map((p) => p.trim().match(/^(\w+)\.(\w+)\.(.*)$/))
           .filter(Boolean) as RegExpMatchArray[];
         const all = g.startsWith("and(");
         return (r: any) => {
@@ -217,6 +217,8 @@ function buildQuery(spec: TableSpec, table: string) {
             const [, col, op, val] = m;
             if (op === "eq") return String(r[col]) === val;
             if (op === "in") return parseInList(val).includes(String(r[col]));
+            if (op === "is" && val === "null") return r[col] == null;
+            if (op === "gt") return r[col] != null && r[col] > val; // instants written the same way, as text
             throw new Error(`fakeMapDb: unsupported or() operator ${op}`);
           });
           return all ? hits.every(Boolean) : hits.some(Boolean);
