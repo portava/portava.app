@@ -47,7 +47,7 @@ export async function tellBuddyPerson(sc: any, userId: string, notice: BuddyNoti
 export function notifyWaitlistedTravelers(sc: any, buddy: ComingBuddy, now: number = Date.now()): Promise<number> {
   const offered = (buddy.categories ?? []).filter((category) => /^[a-z_]+$/.test(category));
   return tellWaiting(sc, buddy.city, now, "waitlist_match", { buddyId: buddy.id }, {
-    kinds: ["category.is.null", ...(offered.length > 0 ? [`category.in.(${offered.join(",")})`] : [])].join(","), buddyUser: buddy.user_id,
+    offered: offered.join(","), buddyUser: buddy.user_id,
   });
 }
 
@@ -57,7 +57,7 @@ export function notifyCityOpened(sc: any, city: string | null, now: number = Dat
 }
 
 async function tellWaiting(
-  sc: any, city: string | null, now: number, notice: BuddyNotice, params: Record<string, string> = {}, only: { kinds: string; buddyUser: string } | null = null,
+  sc: any, city: string | null, now: number, notice: BuddyNotice, params: Record<string, string> = {}, only: { offered: string; buddyUser: string } | null = null,
 ): Promise<number> {
   let told = 0;
   try {
@@ -72,7 +72,8 @@ async function tellWaiting(
     for (let round = 0; round < ROUNDS; round += 1) {
       let read = sc.from("rent_buddy_waitlist").select("id, user_id, city, created_at")
         .ilike("city", name).eq("status", "active").or(notToday).or(`expires_at.is.null,expires_at.gt.${at}`);
-      if (only) read = read.neq("user_id", only.buddyUser).or(only.kinds);
+      if (only) read = read.neq("user_id", only.buddyUser); // and those who wait for any kind, or for one this Buddy offers
+      if (only) read = only.offered ? read.or(`category.is.null,category.in.(${only.offered})`) : read.is("category", null);
       if (after) read = read.gt("created_at", after);
       const { data, error } = await read.order("created_at", { ascending: true }).limit(AT_ONCE);
       if (error) throw error;

@@ -2335,7 +2335,7 @@ router.post("/events/drafts/:draftId/publish", async (req, res) => {
   }
 
   // Delete the draft now that it's published
-  await sc.from("event_drafts").delete().eq("id", draftId);
+  { const { error: refused } = await sc.from("event_drafts").delete().eq("id", draftId); if (refused) req.log?.error({ err: refused }, "published draft could not be removed"); }
 
   // Language detection — fire-and-forget; sets events.original_language for translation.
   if (b.title?.trim()) {
@@ -3327,7 +3327,7 @@ router.post("/events/:id/leave", async (req, res) => {
     await settleReleasedSeat(sc, id);
     res.json({ ok: true }); return;
   }
-  await sc.from("event_attendees").delete().eq("event_id", id).eq("user_id", user.id);
+  { const { error: refused } = await sc.from("event_attendees").delete().eq("event_id", id).eq("user_id", user.id); if (refused) req.log?.error({ err: refused }, "attendee row left behind after leaving"); }
 
   const going = await getGoingCount(sc, id);
   if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
@@ -3544,7 +3544,7 @@ router.post("/events/:id/waitlist/accept", async (req, res) => {
   const acceptVis = await checkEventJoinVisibility(sc, evCapCheck, id, user.id);
   if (!acceptVis.ok) {
     // Remove them from the queue so the seat can go to an eligible member.
-    await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", user.id);
+    { const { error: refused } = await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", user.id); if (refused) req.log?.error({ err: refused }, "waitlist row left behind (no longer allowed in)"); }
     await syncEventState(sc, id); // wave 5 follow-up B3: the seat their offer reserved goes through the capacity cycle, flag-aware (was promoteNextWaitlisted, which read no flag)
     sendError(res, "forbidden", acceptVis.message); return;
   }
@@ -3566,7 +3566,7 @@ router.post("/events/:id/waitlist/accept", async (req, res) => {
   );
   if (rsvpErr) { req.log.error({ err: rsvpErr }, "waitlist accept rsvp"); sendAdmissionFailure(res, rsvpErr); return; }
 
-  if (lockedAccept !== "seated") await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", user.id); // wave 5 follow-up B4: the locked accept deleted the queue row together with the RSVP
+  if (lockedAccept !== "seated") { const { error: refused } = await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", user.id); if (refused) req.log?.error({ err: refused }, "waitlist row left behind after accepting"); } // wave 5 follow-up B4: the locked accept deleted the queue row together with the RSVP
   await syncEventState(sc, id);
   const goingNow = await getGoingCount(sc, id);
   const { data: wlAfterAccept, error: wlAfterAcceptErr } = await sc.from("event_waitlist").select("user_id").eq("event_id", id); if (wlAfterAcceptErr) req.log?.warn({ err: wlAfterAcceptErr, eventId: id }, "waitlist accept: queue recount unreadable — waitlist_count left as it was");
@@ -3968,7 +3968,7 @@ router.delete("/events/:id/roles/:userId", async (req, res) => {
   if (myRole !== "host") { sendError(res, "forbidden", "Only the host can remove roles"); return; }
   if (userId === user.id) { sendError(res, "forbidden", "Cannot remove your own host role"); return; }
 
-  await sc.from("event_roles").delete().eq("event_id", id).eq("user_id", userId);
+  { const { error: refused } = await sc.from("event_roles").delete().eq("event_id", id).eq("user_id", userId); if (refused) { sendError(res, "db_error", refused.message); return; } }
   res.json({ ok: true });
 });
 
@@ -4868,7 +4868,7 @@ router.delete("/events/:id/reviews", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  await sc.from("event_reviews").delete().eq("event_id", id).eq("reviewer_id", user.id);
+  { const { error: refused } = await sc.from("event_reviews").delete().eq("event_id", id).eq("reviewer_id", user.id); if (refused) { sendError(res, "db_error", refused.message); return; } }
   res.json({ ok: true });
 });
 
@@ -6052,7 +6052,7 @@ router.delete("/events/:id/share-link/:linkId", async (req, res) => {
     sendError(res, "forbidden", "Only host or co-host can revoke share links"); return;
   }
 
-  await sc.from("event_share_links").delete().eq("id", linkId).eq("event_id", id);
+  { const { error: refused } = await sc.from("event_share_links").delete().eq("id", linkId).eq("event_id", id); if (refused) { sendError(res, "db_error", refused.message); return; } }
   res.json({ ok: true });
 });
 
@@ -6673,7 +6673,7 @@ router.delete("/events/:id/reminders/:reminderId", async (req, res) => {
   if (!existing) { sendError(res, "not_found", "Reminder not found"); return; }
   if ((existing as any).user_id !== user.id) { sendError(res, "forbidden", "Not your reminder"); return; }
 
-  await sc.from("event_reminders").delete().eq("id", reminderId);
+  { const { error: refused } = await sc.from("event_reminders").delete().eq("id", reminderId); if (refused) { sendError(res, "db_error", refused.message); return; } }
   res.json({ ok: true });
 });
 

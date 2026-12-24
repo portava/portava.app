@@ -212,7 +212,7 @@ async function scanForPolicyViolations(opts: {
 
   const worst = worstSeverity(matches)!;
 
-  await sc.from("rent_buddy_policy_flags").insert({
+  { const { error: refused } = await sc.from("rent_buddy_policy_flags").insert({
     booking_id: bookingId ?? null,
     reporter_user_id: reporterUserId ?? null,
     flagged_user_id: flaggedUserId ?? null,
@@ -222,7 +222,7 @@ async function scanForPolicyViolations(opts: {
     severity: worst.severity,
     matched_text_excerpt: worst.excerpt,
     status: "open",
-  });
+  }); if (refused) logger.error({ err: refused }, "policy flag could not be saved: staff will not see this text"); }
 
   return matches;
 }
@@ -244,13 +244,13 @@ async function applyPolicySeverity(opts: {
 
   if (worst.severity === "critical") {
     // Disable profile immediately for critical — high-risk content
-    await sc
+    { const { error: refused } = await sc
       .from("rent_buddy_profiles")
       .update({ admin_status: "disabled", risk_hold: true })
-      .eq("user_id", userId);
+      .eq("user_id", userId); if (refused) logger.error({ err: refused }, "a profile with critical text could not be disabled"); }
   } else if (worst.severity === "high") {
     // Apply access limits; Trust Score penalty deferred to admin confirmation
-    await sc
+    { const { error: refused } = await sc
       .from("rent_buddy_user_limits")
       .upsert(
         {
@@ -262,7 +262,7 @@ async function applyPolicySeverity(opts: {
           updated_at: new Date().toISOString(),
         },
         { onConflict: "user_id" },
-      );
+      ); if (refused) logger.error({ err: refused }, "limits after a policy flag could not be saved"); }
   }
   // medium and low: flag created, no immediate action — admin reviews
 }
@@ -472,14 +472,14 @@ export async function accumulateBookingTip(
       }, { onConflict: "booking_id" });
     if (upsertRes?.error) return null;
 
-    await client
+    { const { error: refused } = await client
       .from("rent_buddy_earnings_ledger")
       .update({ tip_usd: total, updated_at: new Date().toISOString() })
-      .eq("booking_id", bookingId);
-    await client
+      .eq("booking_id", bookingId); if (refused) logger.error({ err: refused }, "tip total not saved in the earnings"); }
+    { const { error: refused } = await client
       .from("rent_buddy_bookings")
       .update({ tip_usd: total, updated_at: new Date().toISOString() })
-      .eq("id", bookingId);
+      .eq("id", bookingId); if (refused) logger.error({ err: refused }, "tip total not saved on the booking"); }
 
     return { totalTipUsd: total, atomic: false };
   } catch {
@@ -3999,10 +3999,10 @@ router.post("/rent-a-buddy/bookings/:bookingId/stay-connected", async (req, res)
 
   // Persist opt-in to DB so it survives server restarts and works across instances.
   const column = isTraveler ? "stay_connected_traveler" : "stay_connected_buddy";
-  await serviceClient
+  { const { error: refused } = await serviceClient
     .from("rent_buddy_bookings")
     .update({ [column]: true, updated_at: new Date().toISOString() })
-    .eq("id", bookingId);
+    .eq("id", bookingId); if (refused) return sendError(res, "db_error", refused.message); }
 
   return res.json({ ok: true, optedIn: true });
 });
@@ -4290,7 +4290,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/route", async (req, res) => {
     if(error)return agendaError(res,error.message);
     return res.json({ok:true});
   }
-  await serviceClient.from("rent_buddy_route_stops").delete().eq("booking_id", bookingId);
+  { const { error: refused } = await serviceClient.from("rent_buddy_route_stops").delete().eq("booking_id", bookingId); if (refused) return sendError(res, "db_error", refused.message); }
   const inserts = stops.map((s: any, i: number) => ({
     booking_id: bookingId,
     stop_order: i + 1,
@@ -4300,8 +4300,8 @@ router.post("/rent-a-buddy/bookings/:bookingId/route", async (req, res) => {
     lat: s.lat ?? null,
     lng: s.lng ?? null,
   }));
-  if (inserts.length > 0) await serviceClient.from("rent_buddy_route_stops").insert(inserts);
-  await serviceClient.from("rent_buddy_bookings").update({ route_plan: stops, updated_at: new Date().toISOString() }).eq("id", bookingId);
+  if (inserts.length > 0) { const { error: refused } = await serviceClient.from("rent_buddy_route_stops").insert(inserts); if (refused) return sendError(res, "db_error", refused.message); }
+  { const { error: refused } = await serviceClient.from("rent_buddy_bookings").update({ route_plan: stops, updated_at: new Date().toISOString() }).eq("id", bookingId); if (refused) return sendError(res, "db_error", refused.message); }
 
   return res.json({ ok: true });
 });
@@ -4359,7 +4359,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/route-change", async (req, res) =
     if(saved.error || !saved.data)return res.status(503).json({error:"agenda_unavailable"});
     return res.status(201).json({routeChangeRequest:saved.data});
   }
-  const { data: changeReq } = await serviceClient
+  const { data: changeReq, error: changeErr } = await serviceClient
     .from("rent_buddy_route_change_requests")
     .insert({
       booking_id: bookingId,
@@ -4369,7 +4369,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/route-change", async (req, res) =
       reason: reason ?? null,
     })
     .select()
-    .maybeSingle();
+    .maybeSingle(); if (changeErr) return sendError(res, "db_error", changeErr.message);
 
   return res.status(201).json({ routeChangeRequest: changeReq });
 });
@@ -4407,15 +4407,15 @@ router.post("/rent-a-buddy/bookings/:bookingId/route-change/:changeId/approve", 
     .maybeSingle();
   if (!changeReq) return res.status(404).json({ error: "not_found" });
 
-  await serviceClient.from("rent_buddy_route_change_requests")
+  { const { error: refused } = await serviceClient.from("rent_buddy_route_change_requests")
     .update({ traveler_response: "approved", responded_at: new Date().toISOString() })
-    .eq("id", changeId);
+    .eq("id", changeId); if (refused) return sendError(res, "db_error", refused.message); }
 
   // Apply the new route plan to the booking
   const newStops = (changeReq as any).new_stops_json ?? [];
-  await serviceClient.from("rent_buddy_bookings")
+  { const { error: refused } = await serviceClient.from("rent_buddy_bookings")
     .update({ route_plan: newStops, updated_at: new Date().toISOString() })
-    .eq("id", bookingId);
+    .eq("id", bookingId); if (refused) return sendError(res, "db_error", refused.message); }
 
   }
   // Resolve any open safety event created for this unapproved change
@@ -4461,9 +4461,9 @@ router.post("/rent-a-buddy/bookings/:bookingId/route-change/:changeId/decline", 
       p_revision:booking.rab_agenda_revision,p_generation:booking.rab_generation,p_stops:null,p_change:changeId});
     if(error)return agendaError(res,error.message);
   } else {
-  await serviceClient.from("rent_buddy_route_change_requests")
+  { const { error: refused } = await serviceClient.from("rent_buddy_route_change_requests")
     .update({ traveler_response: "declined", responded_at: new Date().toISOString() })
-    .eq("id", changeId);
+    .eq("id", changeId); if (refused) return sendError(res, "db_error", refused.message); }
 
   }
   // Trust penalty: buddy proposed an unauthorized route deviation, traveler declined
@@ -5690,7 +5690,7 @@ router.patch("/rent-a-buddy/me/profile", async (req, res) => {
     await applyPolicySeverity({ sc: serviceClient, userId: auth.user.id, matches });
   }
 
-  await serviceClient.from("rent_buddy_profiles").update(patch).eq("user_id", auth.user.id);
+  { const { error: refused } = await serviceClient.from("rent_buddy_profiles").update(patch).eq("user_id", auth.user.id); if (refused) return sendError(res, "db_error", refused.message); }
   return res.json({ ok: true });
 });
 
@@ -5709,13 +5709,13 @@ router.patch("/rent-a-buddy/me/availability", async (req, res) => {
 
   const { entries = [] } = req.body ?? {};
   for (const e of entries as any[]) {
-    await serviceClient.from("rent_buddy_availability").upsert(
+    { const { error: refused } = await serviceClient.from("rent_buddy_availability").upsert(
       {
         buddy_id: (bp as any).id, date: e.date,
         time_slots: e.timeSlots ?? [], is_available: e.isAvailable ?? true, notes: e.notes ?? null,
       },
       { onConflict: "buddy_id,date" },
-    );
+    ); if (refused) return sendError(res, "db_error", refused.message); }
   }
   return res.json({ ok: true });
 });
@@ -5767,7 +5767,7 @@ router.post("/rent-a-buddy/saved/:buddyId", async (req, res) => {
   const serviceClient = sc(auth.client);
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
-  await serviceClient.from("rent_buddy_saved").upsert({ user_id: auth.user.id, buddy_id: req.params.buddyId });
+  { const { error: refused } = await serviceClient.from("rent_buddy_saved").upsert({ user_id: auth.user.id, buddy_id: req.params.buddyId }); if (refused) return sendError(res, "db_error", refused.message); }
   await syncFavoritesCount(serviceClient, req.params.buddyId);
   return res.json({ ok: true });
 });
@@ -5778,7 +5778,7 @@ router.delete("/rent-a-buddy/saved/:buddyId", async (req, res) => {
   const serviceClient = sc(auth.client);
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
-  await serviceClient.from("rent_buddy_saved").delete().eq("user_id", auth.user.id).eq("buddy_id", req.params.buddyId);
+  { const { error: refused } = await serviceClient.from("rent_buddy_saved").delete().eq("user_id", auth.user.id).eq("buddy_id", req.params.buddyId); if (refused) return sendError(res, "db_error", refused.message); }
   await syncFavoritesCount(serviceClient, req.params.buddyId);
   return res.json({ ok: true });
 });
@@ -5962,7 +5962,7 @@ router.patch("/rent-a-buddy/dashboard/offer", async (req, res) => {
   if (body.categories !== undefined) {if(!await requireLayoverSpecialistDeclaration(serviceClient,res,auth.user.id,body.categories))return;patch.categories=body.categories;}
   if (body.hourlyRateUsd !== undefined) patch.hourly_rate_usd = body.hourlyRateUsd;
 
-  await serviceClient.from("rent_buddy_profiles").update(patch).eq("user_id", auth.user.id);
+  { const { error: refused } = await serviceClient.from("rent_buddy_profiles").update(patch).eq("user_id", auth.user.id); if (refused) return sendError(res, "db_error", refused.message); }
   return res.json({ ok: true });
 });
 
@@ -6243,7 +6243,7 @@ router.patch("/rent-a-buddy/dashboard/addons/:addonId", async (req, res) => {
   if (body.priceUsd !== undefined)    patch.price_usd   = body.priceUsd;
   if (body.isActive !== undefined)    patch.is_active   = body.isActive;
 
-  await serviceClient.from("rent_buddy_addons").update(patch).eq("id", req.params.addonId).eq("buddy_id", (bp as any).id);
+  { const { error: refused } = await serviceClient.from("rent_buddy_addons").update(patch).eq("id", req.params.addonId).eq("buddy_id", (bp as any).id); if (refused) return sendError(res, "db_error", refused.message); }
   return res.json({ ok: true });
 });
 
@@ -6255,7 +6255,7 @@ router.delete("/rent-a-buddy/dashboard/addons/:addonId", async (req, res) => {
 
   const { data: bp } = await serviceClient.from("rent_buddy_profiles").select("id").eq("user_id", auth.user.id).maybeSingle();
   if (!bp) return res.status(404).json({ error: "profile_not_found" });
-  await serviceClient.from("rent_buddy_addons").delete().eq("id", req.params.addonId).eq("buddy_id", (bp as any).id);
+  { const { error: refused } = await serviceClient.from("rent_buddy_addons").delete().eq("id", req.params.addonId).eq("buddy_id", (bp as any).id); if (refused) return sendError(res, "db_error", refused.message); }
   return res.json({ ok: true });
 });
 
@@ -6358,10 +6358,10 @@ router.patch("/rent-a-buddy/admin/applications/:appId", async (req, res) => {
     if (!["limited", "suspended"].includes(adminStatus)) {
       return res.status(400).json({ error: "invalid_payload" });
     }
-    await serviceClient.from("rent_buddy_applications").update({
+    { const { error: refused } = await serviceClient.from("rent_buddy_applications").update({
       admin_status: adminStatus,
       updated_at: new Date().toISOString(),
-    }).eq("id", appId);
+    }).eq("id", appId); if (refused) return sendError(res, "db_error", refused.message); }
     await serviceClient.from("rent_buddy_admin_actions").insert({
       admin_id: userId, target_type: "application", target_id: appId,
       action: `admin_status_${adminStatus}`, notes: null,
@@ -6416,7 +6416,8 @@ router.patch("/rent-a-buddy/admin/applications/:appId", async (req, res) => {
         : (app as any).categories ?? []
     );
     // Told when this makes them a Buddy, not when an active Buddy's categories are saved again.
-    const { data: formerProfile } = await serviceClient.from("rent_buddy_profiles").select("status").eq("user_id", (app as any).user_id).maybeSingle();
+    const { data: formerProfile, error: formerError } = await serviceClient.from("rent_buddy_profiles").select("status").eq("user_id", (app as any).user_id).maybeSingle();
+    if (formerError) return sendError(res, "db_error", formerError.message); // as below: pressing again repairs it
     const alreadyBuddy = (formerProfile as any)?.status === "active";
     const { data: approvedProfile, error: profileError } = await serviceClient.from("rent_buddy_profiles").upsert({
       user_id: (app as any).user_id,
@@ -6502,7 +6503,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/reactivate", async (req, res) 
   const { buddyId } = req.params;
   const { data: buddy } = await serviceClient.from("rent_buddy_profiles").select("id,user_id").eq("id", buddyId).maybeSingle();
   if (!buddy) return res.status(404).json({ error: "not_found" });
-  await serviceClient.from("rent_buddy_profiles").update({ admin_status: "active", status: "active", updated_at: new Date().toISOString() }).eq("id", buddyId);
+  { const { error: refused } = await serviceClient.from("rent_buddy_profiles").update({ admin_status: "active", status: "active", updated_at: new Date().toISOString() }).eq("id", buddyId); if (refused) return sendError(res, "db_error", refused.message); }
   await serviceClient.from("rent_buddy_admin_actions").insert({ admin_id: userId, target_type: "buddy", target_id: buddyId, action: "reactivated", notes: null });
   return res.json({ ok: true });
 });
@@ -6514,7 +6515,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/feature", async (req, res) => 
   const { buddyId } = req.params;
   const { data: buddy } = await serviceClient.from("rent_buddy_profiles").select("id").eq("id", buddyId).maybeSingle();
   if (!buddy) return res.status(404).json({ error: "not_found" });
-  await serviceClient.from("rent_buddy_profiles").update({ featured: true, updated_at: new Date().toISOString() }).eq("id", buddyId);
+  { const { error: refused } = await serviceClient.from("rent_buddy_profiles").update({ featured: true, updated_at: new Date().toISOString() }).eq("id", buddyId); if (refused) return sendError(res, "db_error", refused.message); }
   await serviceClient.from("rent_buddy_admin_actions").insert({ admin_id: userId, target_type: "buddy", target_id: buddyId, action: "featured", notes: null });
   return res.json({ ok: true });
 });
@@ -6526,7 +6527,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/unfeature", async (req, res) =
   const { buddyId } = req.params;
   const { data: buddy } = await serviceClient.from("rent_buddy_profiles").select("id").eq("id", buddyId).maybeSingle();
   if (!buddy) return res.status(404).json({ error: "not_found" });
-  await serviceClient.from("rent_buddy_profiles").update({ featured: false, updated_at: new Date().toISOString() }).eq("id", buddyId);
+  { const { error: refused } = await serviceClient.from("rent_buddy_profiles").update({ featured: false, updated_at: new Date().toISOString() }).eq("id", buddyId); if (refused) return sendError(res, "db_error", refused.message); }
   await serviceClient.from("rent_buddy_admin_actions").insert({ admin_id: userId, target_type: "buddy", target_id: buddyId, action: "unfeatured", notes: null });
   return res.json({ ok: true });
 });
@@ -7713,13 +7714,13 @@ router.post("/rent-a-buddy/bookings/:bookingId/tag-consent", async (req, res) =>
     return res.json({ consentId: (existing as any).id, status: (existing as any).consent_status, alreadyExists: true });
   }
 
-  const { data: consent } = await serviceClient.from("rent_buddy_tag_consents").insert({
+  const { data: consent, error: consentErr } = await serviceClient.from("rent_buddy_tag_consents").insert({
     booking_id: bookingId,
     requester_id: user.id,
     target_id: targetUserId,
     post_id: postId ?? null,
     consent_status: "pending",
-  }).select().maybeSingle();
+  }).select().maybeSingle(); if (consentErr) return sendError(res, "db_error", consentErr.message);
 
   return res.status(201).json({ consent, ok: true });
 });
@@ -7738,9 +7739,9 @@ router.post("/rent-a-buddy/tag-consents/:consentId/approve", async (req, res) =>
   if (!consent) return res.status(404).json({ error: "not_found" });
   if ((consent as any).target_id !== user.id) return res.status(403).json({ error: "forbidden" });
   if (await refuseTagAfterSafetyExit(serviceClient, (consent as any).booking_id, user.id, res)) return;
-  await serviceClient.from("rent_buddy_tag_consents").update({
+  { const { error: refused } = await serviceClient.from("rent_buddy_tag_consents").update({
     consent_status: "approved", resolved_at: new Date().toISOString(),
-  }).eq("id", consentId);
+  }).eq("id", consentId); if (refused) return sendError(res, "db_error", refused.message); }
 
   return res.json({ ok: true });
 });
@@ -7759,11 +7760,11 @@ router.post("/rent-a-buddy/tag-consents/:consentId/decline", async (req, res) =>
   if (!consent) return res.status(404).json({ error: "not_found" });
   if ((consent as any).target_id !== user.id) return res.status(403).json({ error: "forbidden" });
 
-  await serviceClient.from("rent_buddy_tag_consents").update({
+  { const { error: refused } = await serviceClient.from("rent_buddy_tag_consents").update({
     consent_status: "declined",
     decline_reason: req.body?.reason ?? null,
     resolved_at: new Date().toISOString(),
-  }).eq("id", consentId);
+  }).eq("id", consentId); if (refused) return sendError(res, "db_error", refused.message); }
 
   return res.json({ ok: true });
 });
@@ -7783,9 +7784,9 @@ router.delete("/rent-a-buddy/tag-consents/:consentId", async (req, res) => {
   const c = consent as any;
   if (c.requester_id !== user.id && c.target_id !== user.id) return res.status(403).json({ error: "forbidden" });
 
-  await serviceClient.from("rent_buddy_tag_consents").update({
+  { const { error: refused } = await serviceClient.from("rent_buddy_tag_consents").update({
     consent_status: "removed", resolved_at: new Date().toISOString(),
-  }).eq("id", consentId);
+  }).eq("id", consentId); if (refused) return sendError(res, "db_error", refused.message); }
 
   return res.json({ ok: true });
 });
@@ -8009,10 +8010,10 @@ router.post("/rent-a-buddy/admin/users/:userId/risk-status", async (req, res) =>
   }).eq("user_id", userId);
   if (riskErr) return sendError(res, "db_error", riskErr.message);
   if (status === "suspended") {
-    await serviceClient.from("rent_buddy_user_limits").upsert(
+    { const { error: refused } = await serviceClient.from("rent_buddy_user_limits").upsert(
       { user_id: userId, rent_buddy_disabled: true, reason: `Risk status: ${status}`, updated_at: new Date().toISOString() },
       { onConflict: "user_id" },
-    );
+    ); if (refused) return sendError(res, "db_error", refused.message); }
   }
 
   await serviceClient.from("rent_buddy_admin_actions").insert({
@@ -8229,7 +8230,7 @@ router.post("/rent-a-buddy/me/training-checklist/:itemKey", async (req, res) => 
 
   if (!app) return res.status(404).json({ error: "no_application", message: "No application found. Submit an application first." });
 
-  await serviceClient.from("rent_buddy_training_checklist").upsert(
+  { const { error: refused } = await serviceClient.from("rent_buddy_training_checklist").upsert(
     {
       application_id: (app as any).id,
       user_id: user.id,
@@ -8238,7 +8239,7 @@ router.post("/rent-a-buddy/me/training-checklist/:itemKey", async (req, res) => 
       completed_at: new Date().toISOString(),
     },
     { onConflict: "application_id,item_key" },
-  );
+  ); if (refused) return sendError(res, "db_error", refused.message); }
 
   const { data: allRows } = await serviceClient
     .from("rent_buddy_training_checklist")
@@ -8250,9 +8251,9 @@ router.post("/rent-a-buddy/me/training-checklist/:itemKey", async (req, res) => 
   const allComplete = completedCount >= TRAINING_CHECKLIST_ITEMS.length;
 
   if (allComplete) {
-    await serviceClient.from("rent_buddy_profiles")
+    { const { error: refused } = await serviceClient.from("rent_buddy_profiles")
       .update({ training_completed: true })
-      .eq("user_id", user.id);
+      .eq("user_id", user.id); if (refused) return sendError(res, "db_error", refused.message); }
   }
 
   return res.json({ ok: true, completedCount, allComplete });
@@ -8272,10 +8273,10 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/nightlife-approve", async (req
     .from("rent_buddy_profiles").select("user_id").eq("id", buddyId).maybeSingle();
   if (!bp) return res.status(404).json({ error: "not_found" });
 
-  await serviceClient.from("rent_buddy_profiles").update({
+  { const { error: refused } = await serviceClient.from("rent_buddy_profiles").update({
     nightlife_admin_approved: !!approved,
     ...(approved ? { category_approvals: { nightlife: true } } : {}),
-  }).eq("id", buddyId);
+  }).eq("id", buddyId); if (refused) return sendError(res, "db_error", refused.message); }
 
   await serviceClient.from("rent_buddy_admin_actions").insert({
     admin_id: adminId,
@@ -9230,10 +9231,10 @@ router.post("/rent-a-buddy/bookings/:bookingId/respond-change-request", async (r
     if (affectedRows(applied.data) === 0) return tooLate();
   }
 
-  if (layoverChange) { const applied = await acceptLayoverBuddyChange(serviceClient, booking, changeReq, auth.user.id, responseNote); if (!applied.ok) return res.status(applied.status).json({ error: applied.reason }); } else await serviceClient
+  if (layoverChange) { const applied = await acceptLayoverBuddyChange(serviceClient, booking, changeReq, auth.user.id, responseNote); if (!applied.ok) return res.status(applied.status).json({ error: applied.reason }); } else { const { error: refused } = await serviceClient
     .from("buddy_booking_change_requests")
     .update({ status: newStatus, responded_by: auth.user.id, response_note: responseNote ?? null, responded_at: now })
-    .eq("id", changeRequestId);
+    .eq("id", changeRequestId); if (refused) return sendError(res, "db_error", refused.message); }
 
   recordBookingEvent(serviceClient, req.log, {
     booking_id: bookingId, actor_user_id: auth.user.id, event: `change_request_${newStatus}`,

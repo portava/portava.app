@@ -775,10 +775,10 @@ router.post("/admin/rent-buddy/rollout/cities/:id/pause", asyncHandler(async (re
   const current: CityRolloutStatus = (rollout as any).status;
 
   const now = new Date().toISOString();
-  await admin.sc
+  { const { error: refused } = await admin.sc
     .from("rent_buddy_city_rollouts")
     .update({ status: "paused", status_changed_at: now, status_changed_by: admin.userId, updated_at: now })
-    .eq("id", req.params.id);
+    .eq("id", req.params.id); if (refused) return sendError(res, "db_error", refused.message); }
 
   await writeAuditLog(admin.sc, {
     adminId:       admin.userId,

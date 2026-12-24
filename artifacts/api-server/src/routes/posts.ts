@@ -1035,7 +1035,7 @@ router.post("/posts", async (req, res) => {
       const postId = (data as any).id as string;
       if (capVerdict === "over_cap") {
         // Flag for safety review instead of awarding credit
-        await sc.from("posts").update({ post_status: "pending_safety_review" }).eq("id", postId);
+        { const { error: refused } = await sc.from("posts").update({ post_status: "pending_safety_review" }).eq("id", postId); if (refused) req.log?.error({ err: refused }, "post could not be held for the safety review"); }
         await logDelayedEvent(sc, postId, user.id, "credit_rate_limited", {
           metadata: { venue_name: venueName, reason: "rate_limit_exceeded" },
         });
@@ -3218,7 +3218,7 @@ router.delete("/posts/:postId/reactions", async (req, res) => {
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
   if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
-  await sc.from("post_reactions").delete().eq("post_id", postId).eq("user_id", user.id);
+  { const { error: refused } = await sc.from("post_reactions").delete().eq("post_id", postId).eq("user_id", user.id); if (refused) { sendError(res, "db_error", refused.message); return; } }
 
   const { data: rows } = await sc.from("post_reactions").select("emoji, user_id").eq("post_id", postId);
   const counts: Record<string, number> = {};
@@ -3437,7 +3437,7 @@ router.delete("/posts/:postId/comments/:commentId/like", async (req, res) => {
   if (!comment) { sendError(res, "not_found", "Comment not found"); return; }
   if ((comment as any).post_id !== postId) { sendError(res, "not_found", "Comment not found"); return; }
 
-  await sc.from("comment_likes").delete().eq("comment_id", commentId).eq("user_id", user.id);
+  { const { error: refused } = await sc.from("comment_likes").delete().eq("comment_id", commentId).eq("user_id", user.id); if (refused) { sendError(res, "db_error", refused.message); return; } }
 
   const { count } = await sc
     .from("comment_likes").select("id", { count: "exact", head: true }).eq("comment_id", commentId);
