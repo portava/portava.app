@@ -44,7 +44,7 @@ import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import { useMediaPicker } from '../hooks/useMediaPicker.ts';
 import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx';
 import type { Place } from '../lib/location/placeTypes.ts';
-import { postcardLocationFields } from './postcardLocation.ts'; import { layoverPostcardPlaceLabel, type LayoverPostcardSource } from './layover/layoverPostcard.ts'; // census-layover L275 — placeToLocationFields is reached through postcardLocationFields
+import { notifyHeldPost } from './heldPostNotice.ts'; import { postcardLocationFields } from './postcardLocation.ts'; import { layoverPostcardPlaceLabel, type LayoverPostcardSource } from './layover/layoverPostcard.ts'; // census-layover L275 — placeToLocationFields is reached through postcardLocationFields
 import { StampPickerSheet } from './StampPickerSheet.tsx';
 import { StampOverlayBadge } from './StampOverlayBadge.tsx';
 import {
@@ -496,7 +496,9 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
           // Reconcile an already finished job without replaying a previous visit's success.
           if (!reopening || !snapshot) {
             onSuccess();
-            if (warning) Alert.alert('Posted without stamp', warning);
+            const held = e.job.result?.postStatus;
+            if (held?.startsWith('pending_')) notifyHeldPost(held, warning ? `Posted without stamp. ${warning}` : undefined);
+            else if (warning) Alert.alert('Posted without stamp', warning);
           }
         });
         return;

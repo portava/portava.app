@@ -366,7 +366,7 @@ There is **no function named `serveSharePage`** anywhere in the tree. The name s
 
 | Endpoint | File | Writes? |
 |---|---|---|
-| `POST /api/posts/:postId/share` | `routes/posts.ts:2838` | **Yes** — upserts `post_shares` |
+| `POST /api/posts/:postId/share` | `routes/posts.ts:2719` | **Yes** — upserts `post_shares` |
 | `POST /api/media/:id/share` | `routes/mediaFeed.ts:2011` | Yes — media analytics |
 | `POST /api/memories/:id/share` | `routes/memories.ts:1041` | Yes |
 | `POST /api/hidden-gems/:id/share-telegraph` | `routes/hiddenGems.ts:993` | Yes — inserts a `subtype:"hidden_gem"` message |

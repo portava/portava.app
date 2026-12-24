@@ -41,7 +41,7 @@ import { CAPTURE_QUALITY } from '../constants/mediaLimits.ts'; import { normaliz
 import { uploadMedia, validateMedia, type PickedMedia } from '../services/media.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import type { Place } from '../lib/location/placeTypes.ts';
-import { HighlightComposer } from './HighlightComposer.tsx';
+import { HighlightComposer } from './HighlightComposer.tsx'; import { notifyHeldPost } from './heldPostNotice.ts';
 import { MediaFilterEditor, type FilterApplyResult } from './MediaFilterEditor.tsx';
 import { useMediaPicker } from '../hooks/useMediaPicker.ts';
 import DateTimePicker from '@react-native-community/datetimepicker';
@@ -553,7 +553,7 @@ function PostDraft({
           locationName: selectedPlace.displayName,
           locationCity: selectedPlace.city,
           locationCountry: selectedPlace.country,
-          locationLat: selectedPlace.lat,
+          locationLat: selectedPlace.lat, locationKind: selectedPlace.type, // how far away "left" is
           locationLng: selectedPlace.lng,
           ...(isGps ? { userGpsLat: selectedPlace.lat, userGpsLng: selectedPlace.lng } : {}),
         };
@@ -995,7 +995,7 @@ function PostDraft({
                       ))}
                     </View>
                     <Text style={uc.privacyHint}>
-                      {locationPrivacyHint(locationPrivacyMode, { hasPlace: true, scheduledTime })}
+                      {locationPrivacyHint(locationPrivacyMode, { hasPlace: true, scheduledTime, watched: selectedPlace.lat != null && selectedPlace.lng != null && !['region', 'country'].includes(selectedPlace.type) })}
                     </Text>
                     {locationPrivacyMode === 'delayed_until_time' && (
                       <>
@@ -1300,16 +1300,3 @@ const uc = StyleSheet.create({
   submitBtnDisabled: { opacity: 0.45 },
   submitText: { ...t.bodyStrong, color: color.onInk, fontSize: 15 },
 });
-
-/** A created post the server is holding: say so, and where it is, instead of closing as if it were live. */
-function notifyHeldPost(postStatus: string): void {
-  const why =
-    postStatus === 'pending_location_exit' ? "To keep your live location private, it goes live once you've left this spot."
-    : postStatus === 'pending_delay' ? 'It goes live at the time it was set to.'
-    : postStatus === 'pending_safety_review' ? 'It goes live once a quick safety check is done.'
-    : 'It will go live shortly.';
-  Alert.alert('Posted — not live yet', why, [
-    { text: 'View pending posts', onPress: () => router.push('/pending-posts' as never) },
-    { text: 'OK', style: 'cancel' },
-  ]);
-}

@@ -121,3 +121,11 @@ describe('§34 "Show neighborhood only" (census-media §36)', () => {
     assert.equal(effectiveMode('neighborhood_only', true), 'neighborhood_only');
   });
 });
+
+it('a place that cannot be watched is not promised to wait until somebody has left', () => {
+  for (const mode of ['delayed_until_exit', 'none']) {
+    assert.match(locationPrivacyHint(mode, { hasPlace: true, watched: false }), /waits 24 hours/);
+    assert.doesNotMatch(locationPrivacyHint(mode, { hasPlace: true, watched: true }), /24 hours\. Others/);
+  }
+  assert.doesNotMatch(locationPrivacyHint('city_only', { hasPlace: true, watched: false }), /waits/);
+});

@@ -20,7 +20,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { requireUser, sendError, safeSecretEquals, tripExists, isAcceptedTripMember } from '../lib/http.js'; import { isAdmin } from '../lib/requireAdmin.js';
 import { getServiceClient } from '../lib/supabase.js';
-import { postcardDraftRouter, publishPostcardDraft } from './postcardDrafts.js';
+import { postcardDraftRouter, publishPostcardDraft, holdIsUnfinished, LAYOVER_ENDED } from './postcardDrafts.js';
 import { isFlagEnabled, isKillSwitchEngaged } from '../lib/featureFlags.js';
 import { processImage, computePHash, makeFeedVariant } from '../lib/mediaProcessing.js';
 import { stripVideoLocationMetadata } from '../lib/videoMetadata.js';
@@ -243,7 +243,7 @@ const createPostcardSchema = z.object({
   tripId:          z.string().uuid().optional(),
   placeId:         z.string().max(200).optional(),
   /** Universal canonical location registry id (canonical_locations.id — migrations 0125/0128). */
-  canonicalLocationId: z.string().uuid().optional(),
+  canonicalLocationId: z.string().uuid().optional(), locationKind: z.string().max(30).optional(), // what sort of place it is, for how far away "left" is
   addToPassport:   z.boolean().optional().default(true),
   /**
    * Optional Portava Event id to link this post to via post_event_links.
@@ -324,7 +324,7 @@ async function createPostcard(req: Request, res: ExpressResponse) {
     location_city:      (layover ? layover.city : p.locationCity) ?? null, // census-layover L275: a layover postcard's city is the layover's, never the client's
     location_country:   (layover ? layover.country : p.locationCountry) ?? null,
     location_lat:       p.locationLat ?? null,
-    location_lng:       p.locationLng ?? null,
+    location_lng:       p.locationLng ?? null, geofence_radius_meters: await postcardRadius(sc, p), delayed_location_reason: layover ? LAYOVER_ENDED : null,
     trip_id:            p.tripId ?? null,
     location_place_id:  p.placeId ?? null,
     add_to_passport:    p.addToPassport,
@@ -1177,12 +1177,12 @@ router.post('/postcards/:id/media/:mediaId/complete', async (req, res) => {
   }
   if (!await autoPublishLegacyPostcard(sc, postId, user.id)) { sendError(res, 'db_error', 'Publication could not be confirmed. Try again.'); return; }
   const counts = await syncPostcardAfterMediaChange(sc, postId, user, req); res.status(200).json({ ok: true, mediaCount: counts.mediaCount, hasVideo: counts.hasVideo, ...(p.stampOverlay ? (overlay ? { stampOverlayApplied: true } : { stampOverlayApplied: false, stampOverlayError: overlayError ?? 'stamp_unavailable' }) : {}) }); }); // census-media §37.9: the step below is shared with admin moderation; the response is unchanged
-async function autoPublishLegacyPostcard(sc: NonNullable<ReturnType<typeof getServiceClient>>, postId: string, actor: string): Promise<boolean> {
-  const { data, error } = await sc.from('posts').select('postcard_draft_state,postcard_publish_on_complete' as never).eq('id', postId).eq('author_id', actor).maybeSingle();
+export async function autoPublishLegacyPostcard(sc: NonNullable<ReturnType<typeof getServiceClient>>, postId: string, actor: string): Promise<boolean> {
+  const { data, error } = await sc.from('posts').select('postcard_draft_state,postcard_publish_on_complete,publish_after_exit,location_privacy_mode,visibility' as never).eq('id', postId).eq('author_id', actor).maybeSingle();
   if (error || !data) return false;
-  const draft = data as unknown as { postcard_draft_state?: string; postcard_publish_on_complete?: boolean };
+  const draft = data as unknown as { postcard_draft_state?: string; postcard_publish_on_complete?: boolean; publish_after_exit?: boolean; location_privacy_mode?: string; visibility?: string };
   if (draft.postcard_draft_state === 'cancelled') return false;
-  if (draft.postcard_draft_state !== 'draft' || !draft.postcard_publish_on_complete) return true;
+  if ((draft.postcard_draft_state !== 'draft' && !holdIsUnfinished(draft)) || !draft.postcard_publish_on_complete) return true; // an earlier try may have stopped before it waited
   if (await isKillSwitchEngaged(sc, 'disable_posting')) return false;
   return (await publishPostcardDraft(sc, actor, postId)).ok;
 }
@@ -2030,3 +2030,13 @@ async function replyForPostcardOperation(
   res.status(201).json({ id: row.id });
   return true;
 }
+
+/** How far away its author has left a postcard's place. The registry knows what sort of place it is, when the app does not say. */
+async function postcardRadius(sc: NonNullable<ReturnType<typeof getServiceClient>>, p: z.infer<typeof createPostcardSchema>): Promise<number> {
+  const sensitivity = sensitivityLevel(p.locationName);
+  if (p.locationKind || !p.canonicalLocationId) return leftAfterMeters(p.locationKind, sensitivity);
+  const { data, error } = await sc.from('canonical_locations' as never).select('kind').eq('id', p.canonicalLocationId).maybeSingle();
+  return leftAfterMeters(error ? 'city' : (data as { kind?: string } | null)?.kind, sensitivity); // unread: too long rather than too short
+}
+import { leftAfterMeters } from '../lib/delayedPosting.js';
+import { sensitivityLevel } from '../lib/postSchemas.js';

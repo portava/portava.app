@@ -17,7 +17,7 @@
 
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
-import { sendPushWithRetry } from "./pushWithRetry.js";
+import { sendPushWithRetry } from "./pushWithRetry.js"; import { afterRelease } from "./postReleaseEffects.js";
 import { ensurePlaceDay, isEligiblePlaceDayPost } from "./places/placeDays.js"; import { resolveAccountRestriction } from "./accountStateGate.js"; // same line: cited by line
 
 const logger = rootLogger.child({ job: "DelayedPostPublisher" });
@@ -106,12 +106,11 @@ async function publishPost(db: any, post: any): Promise<boolean> {
     patch.public_lng = post.original_lng;
   }
 
-  const { error } = await db
-    .from("posts")
-    .update(patch)
-    .eq("id", post.id);
+  const { data: out, error } = await db
+    .from("posts").update(patch).eq("id", post.id)
+    .eq("post_status", post.post_status).select("id"); // cancelled or released meanwhile: not ours
 
-  if (error) {
+  if (error || !out?.length) {
     logger.warn({ err: error, postId: post.id }, "delayedPostPublisher: failed to publish post");
     return false;
   }
@@ -136,7 +135,7 @@ async function publishPost(db: any, post: any): Promise<boolean> {
   if (post.canonical_place_id && isEligiblePlaceDayPost({ ...post, ...patch })) {
     await ensurePlaceDay(db, post.canonical_place_id, new Date(post.created_at ?? now));
   }
-  return true;
+  await afterRelease(db, post.id, logger); return true;
 }
 
 /**

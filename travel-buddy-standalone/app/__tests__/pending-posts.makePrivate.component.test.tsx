@@ -3,7 +3,7 @@ import React from 'react';
 import { Alert } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import PendingPosts from '../pending-posts.tsx';
-import { changeLocationPrivacy, updatePost } from '../../src/services/posts.ts';
+import { changeLocationPrivacy, getPendingPosts, updatePost } from '../../src/services/posts.ts';
 
 jest.mock('../../src/services/posts.ts', () => ({
   ...jest.requireActual('../../src/services/posts.ts'),
@@ -38,4 +38,19 @@ it('keeps waiting when it could not be made private', async () => {
   expect(changeLocationPrivacy).not.toHaveBeenCalled();
   expect(alert).toHaveBeenLastCalledWith('Error', 'Try again');
   expect(screen.getByText('Coffee')).toBeTruthy();
+});
+
+it('a post whose place cannot be watched says when it goes out, and why', async () => {
+  const at = new Date(Date.now() + 23 * 3_600_000);
+  const post = { id: 'p1', content: 'Coffee', postStatus: 'pending_delay', publishEligibleAt: at.toISOString(), locationName: 'Blue Cup' };
+  jest.mocked(getPendingPosts).mockResolvedValueOnce({ ok: true, data: [
+    { ...post, publishAfterExit: false, locationPrivacyMode: 'delayed_until_exit' },
+    { ...post, id: 'p2', content: 'Left', publishAfterExit: true, locationPrivacyMode: 'delayed_until_exit' },
+    { ...post, id: 'p3', content: 'Chosen', publishAfterExit: false, locationPrivacyMode: 'delayed_until_time' },
+  ] } as never);
+  await render(<PendingPosts />);
+  await screen.findByText('Coffee');
+  expect(screen.getAllByText(/waits 24 hours/)).toHaveLength(1);
+  expect(screen.queryByText('Waiting to leave')).toBeNull();
+  expect(screen.getAllByText(/^Publishing /)).toHaveLength(3);
 });
