@@ -369,7 +369,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   }
 
   if (loading && items.length === 0) {
-    return <PlaceSkeletonList count={5} />;
+    return <PlaceSkeletonList count={5} top={listTopInset} />;
   }
 
   return (
