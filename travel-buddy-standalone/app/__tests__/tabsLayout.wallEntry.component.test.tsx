@@ -12,7 +12,8 @@ let mockDimensions = { width: 390, height: 844, scale: 3, fontScale: 1 };
 let mockPathname = '/';
 let mockDesktop = false;
 let mockCity: string | null = null;
-let mockUserId = 'viewer-a';
+let mockUserId = 'viewer-a'; let mockAuthed = true; const mockDispatch = jest.fn();
+const mockNavigation = { dispatch: mockDispatch };
 const mockGetMyProfile = jest.fn().mockResolvedValue({ ok: false, data: null });
 let mockProfileChanged: (() => void) | undefined;
 let mockSwipe: ((event: { translationX: number; translationY: number; velocityX: number }) => void) | undefined;
@@ -56,7 +57,7 @@ jest.mock('expo-router', () => {
   return {
     Tabs,
     router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() },
-    usePathname: () => mockPathname,
+    usePathname: () => mockPathname, useNavigation: () => mockNavigation,
     useRouter: () => ({ push: jest.fn() }),
     useFocusEffect: () => {},
     Link: ({ children }: any) => children,
@@ -69,7 +70,7 @@ jest.mock('../../src/hooks/useBreakpoint', () => ({ useIsDesktop: () => mockDesk
 // NOTE: exhaustive by design — TabLayout renders nothing until authed; a real session
 // would require Supabase auth in a test about tab-bar contents.
 jest.mock('../../src/context/SessionContext', () => ({
-  useSession: () => ({ userId: mockUserId, isAuthed: true, loading: false, configured: true }),
+  useSession: () => ({ userId: mockUserId, isAuthed: mockAuthed, loading: false, configured: true }),
 }));
 // NOTE: exhaustive by design — badge counts are irrelevant here and the real hook polls.
 jest.mock('../../src/hooks/useMessaging', () => ({ useUnreadCounts: () => ({ total: 0, refresh: jest.fn() }) }));
@@ -109,10 +110,11 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 import TabLayout from '../(tabs)/_layout.tsx';
+import { onlyFrontPage } from '../../src/navigation/onlyFrontPage.ts';
 function Clearance() { const inset = useBottomInset(); return <View testID="tab-scroll-clearance" style={{ paddingBottom: inset }}><NavBarFiller /></View>; }
 
 describe('(tabs)/_layout — primary navigation', () => {
-  afterEach(() => { mockWallFlagOn = false; mockDimensions = { width: 390, height: 844, scale: 3, fontScale: 1 }; mockPathname = '/'; mockDesktop = false; mockCity = null; mockSwipe = undefined; mockUserId = 'viewer-a'; mockGetMyProfile.mockReset().mockResolvedValue({ ok: false, data: null }); jest.clearAllMocks(); jest.useRealTimers(); });
+  afterEach(() => { mockWallFlagOn = false; mockDimensions = { width: 390, height: 844, scale: 3, fontScale: 1 }; mockPathname = '/'; mockDesktop = false; mockCity = null; mockSwipe = undefined; mockUserId = 'viewer-a'; mockAuthed = true; mockGetMyProfile.mockReset().mockResolvedValue({ ok: false, data: null }); jest.clearAllMocks(); jest.useRealTimers(); });
 
   for (const desktop of [false, true]) it(`uses the viewer's profile photo for Passport and retains its destination (desktop=${desktop})`, async () => {
     mockDesktop = desktop;
@@ -132,6 +134,16 @@ describe('(tabs)/_layout — primary navigation', () => {
       choices[path] = screen.queryAllByText('city choice').length;
     }
     expect(choices).toEqual({ '/': 0, '/discovery': 0, '/media': 1, '/rab': 1, '/passport': 1, '/trips': 1, '/messages': 1 });
+  });
+
+  it('goes to the sign-in page after a sign-out, and drops the pages below the one in front first', async () => {
+    const view = await render(<TabLayout />);
+    expect(mockDispatch).not.toHaveBeenCalled();
+    mockAuthed = false;
+    await view.rerender(<TabLayout />);
+    expect(mockDispatch.mock.calls).toEqual([[onlyFrontPage]]);
+    expect(router.replace).toHaveBeenCalledWith('/(auth)/sign-in');
+    expect(mockDispatch.mock.invocationCallOrder[0]).toBeLessThan(jest.mocked(router.replace).mock.invocationCallOrder[0]!);
   });
 
   it('does not reload the profile on unrelated navigation, but refreshes on Passport entry', async () => {

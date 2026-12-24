@@ -35,7 +35,7 @@ export const useFocusEffect = (cb: () => (() => void) | void) => {
 export const useNavigation = () => ({
   navigate:    (_name: unknown, _params?: unknown) => {},
   goBack:      () => {},
-  setOptions:  (_options: unknown) => {},
+  setOptions:  (_options: unknown) => {}, dispatch: (_action: unknown) => {},
   addListener: (_event: unknown, _cb: unknown) => () => {},
 });
 
