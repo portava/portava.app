@@ -780,8 +780,8 @@ router.post("/rent-a-buddy/match", async (req, res) => {
 
   // Score + rank. `?? 50` is retained ONLY for a user the map genuinely lacks —
   // a buddy with no trust profile — which is a real state and not an outage.
-  const unlifted = await withoutLift(svc, rows.map((r) => ({ id: r.id, type: "buddy", personId: r.user_id }))); const scoringDataList = rows.map((r: any) =>
-    toBuddyScoringData(unlifted.has(r.id) ? withoutBuddyLift(r) : r, trustMap.get(r.user_id) ?? 50)
+  const unlifted = await withoutLift(svc, rows.map((r) => ({ id: r.id, type: "buddy", personId: r.user_id }))); const scoringDataList = rows.map((r) => (unlifted.has(r.id) ? withoutBuddyLift(r) : r)).map((r: any) =>
+    toBuddyScoringData(r, trustMap.get(r.user_id) ?? 50)
   );
   const scoringMap = new Map(scoringDataList.map((s) => [s.buddyProfileId, s]));
   const scored = scoringDataList.map((bd) =>
