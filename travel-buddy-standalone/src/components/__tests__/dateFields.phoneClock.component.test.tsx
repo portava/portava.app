@@ -12,7 +12,18 @@ import { phoneDate, turnWheel, wheelShows, type WheelProps } from '../../lib/__t
 
 let mockWheel: WheelProps | null = null;
 // NOTE: exhaustive; the real one draws the phone's own wheel. This one keeps what the field gave it.
-jest.mock('@react-native-community/datetimepicker', () => ({ __esModule: true, default: (props: WheelProps) => { mockWheel = props; return null; } }));
+jest.mock('@react-native-community/datetimepicker', () => ({ __esModule: true, default: (props: WheelProps) => { mockWheel = props; mockIPhoneWheel(props); return null; } }));
+
+/**
+ * The one wheel an iPhone keeps and uses again for the next field, as the library drives it: only what differs from the
+ * field before is set, the date first and the limit after it, and "no limit" after a limit means 1970.
+ */
+const mockUsed: { shows: number; asked?: number; earliest?: number; limit: number } = { shows: 0, limit: -Infinity };
+function mockIPhoneWheel({ value, minimumDate }: WheelProps & { minimumDate?: Date }) {
+  const asked = value.getTime(), earliest = minimumDate?.getTime() ?? 0;
+  if (asked !== mockUsed.asked) mockUsed.shows = Math.max(mockUsed.asked = asked, mockUsed.limit);
+  if (earliest !== (mockUsed.earliest ?? 0)) { mockUsed.limit = mockUsed.earliest = earliest; mockUsed.shows = Math.max(mockUsed.shows, earliest); }
+}
 
 import { DatePickerField } from '../DatePickerField';
 import { DatePickerField as DateTimeField } from '../DateTimePickerField';
@@ -170,5 +181,47 @@ describe('on an iPhone "Done" takes what the wheel shows, also when nobody turne
     await press('Pick a time'); await press('Pick a time');
     expect(screen.queryByText('Done')).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('an iPhone uses the wheel of one field again for the next', () => {
+  beforeEach(() => { Platform.OS = 'ios'; Object.assign(mockUsed, { shows: 0, asked: undefined, earliest: undefined, limit: -Infinity }); });
+  const today = new Date(2026, 5, 11), nothing = () => {};
+
+  it('a birth date stands there as itself after a day that could not be before today', async () => {
+    const first = await render(<DateTimeField value={null} onChange={nothing} minimumDate={today} placeholder="Pick a date" />);
+    await press('Pick a date'); await press('Done');
+    await first.unmount();
+    await render(<DatePickerField value="1955-03-20" onChange={nothing} />);
+    await press('Sun, Mar 20, 1955');
+    expect(new Date(mockUsed.shows).toISOString().slice(0, 10)).toBe('1955-03-20');
+  });
+
+  it('the earliest day still holds: a wheel turned before it goes back to it, each time', async () => {
+    const chosen = jest.fn();
+    function Day() {
+      const [day, setDay] = React.useState<Date | null>(null);
+      return <DateTimeField value={day} onChange={(d) => { setDay(d); chosen(d); }} minimumDate={today} placeholder="Pick a date" />;
+    }
+    await render(<Day />);
+    await press('Pick a date');
+    for (const early of ['2026-06-10', '1999-12-31']) {
+      const before = mockWheel!.value.getTime();
+      await turn(early);
+      expect(chosen).toHaveBeenLastCalledWith(today);
+      expect(mockWheel!.value.getTime()).not.toBe(before); // only a new date moves the wheel
+      expect(shows().slice(0, 10)).toBe('2026-06-11');
+    }
+    await turn('2026-06-12');
+    expect((chosen.mock.lastCall![0] as Date).getDate()).toBe(12);
+    await turn('2026-06-11'); // the earliest day itself may be chosen
+    expect((chosen.mock.lastCall![0] as Date).getDate()).toBe(11);
+  });
+
+  it('Android opens a new dialog each time, and that one gets the earliest day', async () => {
+    Platform.OS = 'android';
+    await render(<DateTimeField value={null} onChange={nothing} minimumDate={today} placeholder="Pick a date" />);
+    await press('Pick a date');
+    expect((mockWheel as WheelProps & { minimumDate?: Date }).minimumDate).toBe(today);
   });
 });

@@ -44,13 +44,13 @@ import type { Place } from '../lib/location/placeTypes.ts';
 import { HighlightComposer } from './HighlightComposer.tsx';
 import { MediaFilterEditor, type FilterApplyResult } from './MediaFilterEditor.tsx';
 import { useMediaPicker } from '../hooks/useMediaPicker.ts';
-import DateTimePicker from '@react-native-community/datetimepicker';
+import { DatePickerField } from './DateTimePickerField';
 import { createComposerDismissHandlers, createSubmitLock, createOnceGuard, handleSubmitResult, handleUploadResult, handleFilterApplyResult, TYPE_CATEGORY, CATEGORY_OPTIONS, resolveDefaultCategory, handleCategoryChipPress, resolveCreateCategory, validateCategoryGate } from './PulseCreate.machine';
 import { createFilterDismissHandlers } from './PulseFilterSheet.machine';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { loadLastCategory, saveLastCategory, clearLastCategory } from './pulseCreateCategoryStorage.ts';
 // §33/§34: what each location choice actually does comes from the client privacy module, not from copy here.
-import { locationChoices, NEIGHBORHOOD_ONLY_MODE_FLAG, locationPrivacyHint, locationRequestFields } from '../services/media/mediaPrivacy.ts'; import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
+import { locationChoices, NEIGHBORHOOD_ONLY_MODE_FLAG, locationPrivacyHint, locationRequestFields, nextTimeAt } from '../services/media/mediaPrivacy.ts'; import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
 
 /* ── Types ── */
 
@@ -190,9 +190,9 @@ type UnifiedPostComposerProps = {
   initialBucket?: string | null; /** Post TO this trip (the trip page's Add Post): sent as `tripId`, so the post lands in the trip's own list. The server keeps trip posts out of the public feeds, and the composer says so. */ tripId?: string | null;
 };
 export function UnifiedPostComposer(props: UnifiedPostComposerProps) {
-  const scope = usePrivateSurfaceKey();
+  const scope = usePrivateSurfaceKey(); const cameraOpenedRef = useRef(false); // here and not in the draft, which starts again with every change of the viewer
   const { userId } = useSession();
-  return <PostDraft key={`${scope}:${userId ?? ''}:${props.tripId ?? ''}:${props.initialPlace?.id ?? ''}:${props.initialBucket ?? ''}`} {...props} />;
+  return <PostDraft cameraOpenedRef={cameraOpenedRef} key={`${scope}:${userId ?? ''}:${props.tripId ?? ''}:${props.initialPlace?.id ?? ''}:${props.initialBucket ?? ''}`} {...props} />;
 }
 function PostDraft({
   onClose,
@@ -200,8 +200,8 @@ function PostDraft({
   openCameraOnMount = false,
   initialPlace = null,
   initialText = '',
-  initialBucket = null, tripId = null,
-}: UnifiedPostComposerProps) {
+  initialBucket = null, tripId = null, cameraOpenedRef,
+}: UnifiedPostComposerProps & { cameraOpenedRef: React.MutableRefObject<boolean> }) {
   const insets = useSafeAreaInsets();
   const { create, submitting } = usePostActions();
   const { signOut, userId } = useSession();
@@ -343,12 +343,12 @@ function PostDraft({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedPlace, draft.ready]);
 
-  // Pre-fill scheduledTime when switching to "At a time" so the submit
-  // always has a value even if the user never touches the spinner.
+  // Pre-fill scheduledTime when switching to "At a time" so the submit always has a value even if the user never
+  // touches the hour. A draft kept from yesterday holds an hour that has passed: it means the next one, not "at once".
   useEffect(() => {
     if (!draft.ready) return;
-    if (locationPrivacyMode === 'delayed_until_time' && scheduledTime === null) {
-      setScheduledTime(new Date(Date.now() + 60 * 60 * 1_000));
+    if (locationPrivacyMode === 'delayed_until_time' && (scheduledTime === null || scheduledTime.getTime() <= Date.now())) {
+      setScheduledTime(scheduledTime ? nextTimeAt(scheduledTime) : new Date(Date.now() + 60 * 60 * 1_000));
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locationPrivacyMode, draft.ready]);
@@ -361,14 +361,13 @@ function PostDraft({
   const stamp = useRecordingStampDraft();
   const choicesLocked = submitting || inFlight || !!stamp.pending;
 
-  // Auto-open camera on mount (native only). Fires exactly once.
+  // Auto-open camera on mount (native only). Fires exactly once for each visit to the page.
   // If the user captures something, 'share_moment' is auto-selected and the
   // asset is fed into the filter-editor pipeline. Cancelling simply shows the
   // regular composer so the user can pick a type and add media manually.
-  const didAutoOpenCamera = useRef(false);
+  // A draft that starts again must not open a second one: after a sign-out it came while the page went away, and an iPhone then took no touch any more.
   useEffect(() => {
-    if (!openCameraOnMount || didAutoOpenCamera.current || Platform.OS === 'web') return;
-    didAutoOpenCamera.current = true;
+    if (!openCameraOnMount || cameraOpenedRef.current || Platform.OS === 'web') return;
     let mounted = true;
     (async () => {
       try {
@@ -376,6 +375,7 @@ function PostDraft({
         if (!mounted || !perm.granted) return;
         const capture = await beginCaptureSession();
         if (!mounted) { capture?.owner.invalidate(); return; }
+        cameraOpenedRef.current = true; // not before: a draft that starts again until here, such as when the login is read late, still opens it
         const result = await ImagePicker.launchCameraAsync({ exif: true,
           mediaTypes: ['images', 'videos'],
           quality: CAPTURE_QUALITY,
@@ -999,13 +999,13 @@ function PostDraft({
                     </Text>
                     {locationPrivacyMode === 'delayed_until_time' && (
                       <>
-                        <DateTimePicker
-                          value={scheduledTime ?? new Date(Date.now() + 60 * 60 * 1_000)}
+                        {/* The field, not the bare wheel: on Android the wheel is a dialog, and it came up again
+                            with every letter typed into the text. */}
+                        <DatePickerField
                           mode="time"
-                          is24Hour={false}
-                          display="spinner"
-                          onChange={(_e: any, date?: Date) => { if (date) setScheduledTime(date); }}
-                          style={{ height: 100 }}
+                          value={scheduledTime}
+                          placeholder="Choose the hour"
+                          onChange={(hour) => setScheduledTime(nextTimeAt(hour))}
                         />
                       </>
                     )}

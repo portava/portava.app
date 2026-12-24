@@ -46,8 +46,8 @@ function formatDate(d: Date): string {
  * clock it could change on the way: the engine counts with the zone as it is today, those two with what it was on the
  * day of the Date, and some day has no such hour because the clocks skip it.
  *
- * The day is a late one, because an iPhone uses the wheel of one field again for the next: it sets the new date while
- * the earliest day of the field before still holds, and would move an earlier date up to it.
+ * The day is a late one: an iPhone uses the wheel of one field again for the next, and an earliest day left on it
+ * would move an earlier date up to it.
  */
 function clockInUTC(d: Date): Date {
   return new Date(Date.UTC(2100, 0, 1, d.getHours(), d.getMinutes()));
@@ -60,7 +60,7 @@ function formatTime(d: Date): string {
 export function DatePickerField({
   value, onChange, onClear, minimumDate, placeholder = 'Pick a date', mode = 'date',
 }: Props) {
-  'use no memo'; const [show, setShow] = useState(false);
+  'use no memo'; const [show, setShow] = useState(false); const [turnedBack, setTurnedBack] = useState(0);
   /** Where a wheel without a value starts. "Done" takes it when nobody turned the wheel: it is what the wheel shows. */
   const [opened, setOpened] = useState(() => new Date());
   const start = mode === 'time' ? new Date(2000, 0, 1, opened.getHours(), opened.getMinutes()) : (minimumDate ?? opened);
@@ -72,9 +72,9 @@ export function DatePickerField({
     if (Platform.OS === 'android') {
       setShow(false);
       if (event.type === 'set' && chosen) onChange(chosen);
-    } else {
-      if (chosen) onChange(chosen);
-    }
+    } else if (chosen && mode === 'date' && minimumDate && chosen < minimumDate && chosen.toDateString() !== minimumDate.toDateString()) {
+      onChange(minimumDate); setTurnedBack((n) => n + 1); // the wheel goes back to the earliest day, as with a limit of its own
+    } else if (chosen) onChange(chosen);
   }
 
   return (
@@ -113,9 +113,10 @@ export function DatePickerField({
         <>
           <DateTimePicker
             mode={mode}
-            value={mode === 'time' ? clockInUTC(value ?? start) : (value ?? start)}
+            value={mode === 'time' ? clockInUTC(value ?? start) : new Date((value ?? start).getTime() + turnedBack % 2)}
             timeZoneName={mode === 'time' ? 'UTC' : undefined}
-            minimumDate={mode === 'date' ? minimumDate : undefined}
+            // Not on an iPhone: its wheel would take the limit along to the next field, where a birth date then stood as today.
+            minimumDate={mode === 'date' && Platform.OS === 'android' ? minimumDate : undefined}
             display={Platform.OS === 'ios' ? 'spinner' : 'default'}
             onChange={handleChange}
           />
