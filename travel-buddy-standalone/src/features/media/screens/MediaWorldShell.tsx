@@ -23,7 +23,7 @@ import { router } from 'expo-router';
 import { color } from '../../../theme/tokens.ts';
 import { HiddenGemsMediaScreen } from './HiddenGemsMediaScreen.tsx';
 import { WhyThisSheet } from '../../../components/media/WhyThisSheet.tsx';
-import { openClusterPerspectives, openExperiencePerspectives, openPersonPerspectives, openPlaceByIdPerspectives } from '../services/perspectiveOpeners.ts';
+import { openClusterOrPlacePage, openExperienceOrItsPage, openPersonOrTheirPage, openPlaceOrItsPage } from '../services/perspectiveOpeners.ts';
 import { lensNavReducer, INITIAL_LENS_NAV, modesForLens, lensDef, isLens, defaultModeForLens } from '../state/lens.ts'; import { mediaSignalRecorder } from '../../../services/mediaInteractions.ts'; import { emitMediaSignal } from '../telemetry/mediaTelemetry.ts';
 import { cachedAsOfLabel } from '../state/freshness.ts';
 import type { MediaLens, PresentationMode, CityVisualZone } from '../types/mediaContext.ts';
@@ -138,7 +138,7 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
               const hero = item.heroMedia?.[0];
               // §14: a changing-now card IS a place — open that place's perspectives.
               if (item.placeId || hero) emitMediaSignal(mediaSignalRecorder, 'visual_opportunity_open', { mediaId: hero?.id ?? null, placeId: item.placeId ?? null, surface: 'now_changing' });
-              if (item.placeId) void openPlaceByIdPerspectives(item.placeId, hero ?? null);
+              if (item.placeId) void openPlaceOrItsPage(item.placeId, hero ?? null);
               else if (hero) openMediaViewer(hero);
             }}
             // §47: offer "Why this?" only where the server supplied a reason. The
@@ -150,7 +150,7 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
             onSelectForYou={(item) => { emitMediaSignal(mediaSignalRecorder, 'visual_opportunity_open', { surface: 'now_for_you' }); selectLens(item.lens ?? 'now'); }}
             city={cityName}
             center={center}
-            onOpenCluster={(c) => void openClusterPerspectives(c)}
+            onOpenCluster={(c) => void openClusterOrPlacePage(c)}
             onOpenMedia={openMediaViewer}
           />
         )}
@@ -164,7 +164,7 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
             onCompassHandoff={(h) => router.push(compassHref(h) as never)}
             city={cityName}
             center={center}
-            onOpenCluster={(c) => void openClusterPerspectives(c)}
+            onOpenCluster={(c) => void openClusterOrPlacePage(c)}
             onContribute={(placeId) => router.push(`/media-contribute?placeId=${encodeURIComponent(placeId)}` as never)}
           />
         )}
@@ -178,10 +178,10 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
           <MediaExperiencesScreen
             mode={nav.mode}
             experienceIds={experienceIds} sources={sources} onReloadSources={reloadSources}
-            onOpenExperience={(exp) => openExperiencePerspectives(exp)}
+            onOpenExperience={(exp) => openExperienceOrItsPage(exp)}
             city={cityName}
             center={center}
-            onOpenCluster={(c) => void openClusterPerspectives(c)}
+            onOpenCluster={(c) => void openClusterOrPlacePage(c)}
           />
         )}
 
@@ -197,7 +197,7 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
         {nav.lens === 'people' && (
           <MediaPeopleScreen
             onOpenMedia={openMediaViewer}
-            onOpenPerson={(group, media) => openPersonPerspectives(group, media)}
+            onOpenPerson={(group, media) => openPersonOrTheirPage(group, media)}
           />
         )}
 
@@ -206,7 +206,7 @@ function MediaWorldShellInner({ cityId, cityName: cityNameProp = null, lat, lng,
             mode={nav.mode}
             onOpenMedia={openMediaViewer}
             center={center}
-            onOpenCluster={(c) => void openClusterPerspectives(c)}
+            onOpenCluster={(c) => void openClusterOrPlacePage(c)}
             onOpenPlace={(placeId) => router.push(`/place/${encodeURIComponent(placeId)}` as never)}
           />
         )}
