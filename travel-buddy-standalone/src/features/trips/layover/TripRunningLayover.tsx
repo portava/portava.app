@@ -6,12 +6,12 @@
  * It draws only what the server listed as this person's live layovers. No layover, the feature off, an older server or a
  * read that failed: nothing here. The connections card further down is the one that says a read failed.
  */
-import React, { useCallback, useRef } from 'react';
+import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Plane } from 'lucide-react-native';
 import { router } from 'expo-router';
 
-import { usePrivateFocusEffect } from '../../../hooks/usePrivateSurfaceKey.ts';
+import { useOncePerVisit } from '../../../hooks/useOncePerVisit.ts';
 import { color, radius, shadow, space, type as t } from '../../../theme/tokens.ts';
 import { airportClock, layoverTitle, placementWords, type RunningLayover } from './tripLayoverConnections.ts';
 import type { TripLayovers } from './useTripLayovers.ts';
@@ -31,15 +31,7 @@ function inOrder(running: RunningLayover[]): RunningLayover[] {
 }
 
 export function TripRunningLayover({ layovers, open = openLayover }: Props) {
-  // A ref: the second tap of a double tap comes before the next render. Coming back to the page clears it.
-  const opened = useRef(false);
-  usePrivateFocusEffect(useCallback(() => { opened.current = false; return () => {}; }, []));
-  const openOnce = (sessionId: string) => {
-    if (opened.current) return;
-    opened.current = true;
-    open(sessionId);
-  };
-
+  const once = useOncePerVisit();
   const { read } = layovers;
   if (read?.state !== 'ok' || !read.data.running?.length) return null;
   const { connections, running } = read.data;
@@ -61,7 +53,7 @@ export function TripRunningLayover({ layovers, open = openLayover }: Props) {
               {starts ? <Text style={s.detail}>Starts {starts}</Text> : null}
               {ends ? <Text style={s.detail} testID={`trip-running-layover-ends-${r.sessionId}`}>Ends {ends}</Text> : null}
               <Pressable
-                onPress={() => openOnce(r.sessionId)} style={s.button} testID={`trip-running-layover-open-${r.sessionId}`}
+                onPress={() => once(() => open(r.sessionId))} style={s.button} testID={`trip-running-layover-open-${r.sessionId}`}
                 accessibilityRole="button" accessibilityLabel={`Open layover: ${title}`}
               >
                 <Text style={s.buttonText}>Open layover</Text>

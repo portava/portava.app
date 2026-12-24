@@ -909,7 +909,7 @@ router.patch("/airport/sessions/:id", async (req, res) => {
  * honest replan returns a NAMED refusal instead of a partial one, because the
  * client renders what it is given and "nothing changed" is a claim.
  */
-async function replanAfterSessionEdit(args: {
+export async function replanAfterSessionEdit(args: {
   sc: any;
   userId: string;
   before: LayoverSession;

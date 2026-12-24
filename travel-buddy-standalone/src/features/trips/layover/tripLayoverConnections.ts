@@ -377,12 +377,24 @@ export async function airportZone(iata: string): Promise<string | null> {
   return airport?.iataCode?.toUpperCase() === iata.toUpperCase() ? usableZone(airport.timezone) : null;
 }
 
-// ── The leg of a connection ──────────────────────────────────────────────────
+// ── The leg of a connection, or of one flight ────────────────────────────────
 
-/** What a connection can be put in: no leg, one leg, or two legs that meet where the person waits. */
+/** What is put in a leg: a connection, which is two flights, or one flight that is in no connection. */
+export interface LegHolder { key: string; airport?: string; placement?: Placement; arrivalSegment: TripFlight; departureSegment: TripFlight | null }
+
+/** One flight, and the leg the server says it is in. A leg that is not among the ones the page has read is not "no leg". */
+export function oneFlight(f: TripFlight, legs: TripLeg[]): LegHolder {
+  const leg = legs.find((l) => l.id === f.legId) ?? null;
+  return {
+    key: f.id, arrivalSegment: f, departureSegment: null,
+    placement: { status: leg ? 'within_leg' : f.legId ? 'unknown' : 'no_leg', arrivalLeg: leg, departureLeg: leg, stageId: null },
+  };
+}
+
+/** What it can be put in: no leg, one leg, or, with two flights, two legs that meet where the person waits. */
 export interface LegChoice { key: string; label: string; arrivalLegId: string | null; departureLegId: string | null }
 
-export function legChoices(legs: TripLeg[]): LegChoice[] {
+export function legChoices(legs: TripLeg[], twoFlights = true): LegChoice[] {
   const names = legs.map(legName);
   // Two legs can carry the same name ("City → City"): then they are numbered.
   const name = (i: number) => (names.indexOf(names[i]!) === names.lastIndexOf(names[i]!) ? names[i]! : `${names[i]} (${names.slice(0, i + 1).filter((n) => n === names[i]).length})`);
@@ -392,7 +404,7 @@ export function legChoices(legs: TripLeg[]): LegChoice[] {
   return [
     { key: 'none', label: 'Not part of a leg', arrivalLegId: null, departureLegId: null },
     ...legs.map((l, i) => ({ key: l.id, label: name(i), arrivalLegId: l.id, departureLegId: l.id })),
-    ...meeting,
+    ...(twoFlights ? meeting : []),
   ];
 }
 
@@ -411,23 +423,24 @@ export type FailedWrite = Exclude<ApiWrite<unknown>, { state: 'done' }>;
 export type LegSave = { state: 'saved' } | { state: 'partly' | 'failed'; failed: FailedWrite };
 
 /**
- * Both flights of a connection, one after the other: a leg belongs to a flight, not to a layover. When the first is not
- * saved the second is not sent. `partly`: the arriving flight is saved, and of the next one that is not certain.
+ * A leg belongs to a flight, not to a layover, so a connection is written as its two flights, one after the other. When the
+ * first is not saved the second is not sent. `partly`: the arriving flight is saved, and of the next one that is not certain.
  */
-export async function saveConnectionLeg(
-  tripId: string, c: Pick<LayoverConnection, 'arrivalSegment' | 'departureSegment'>, choice: Pick<LegChoice, 'arrivalLegId' | 'departureLegId'>,
+export async function saveLeg(
+  tripId: string, of: Pick<LegHolder, 'arrivalSegment' | 'departureSegment'>, choice: Pick<LegChoice, 'arrivalLegId' | 'departureLegId'>,
   idempotencyKey: string, put: typeof setTripFlightLeg = setTripFlightLeg,
 ): Promise<LegSave> {
-  const first = await put(tripId, c.arrivalSegment.id, choice.arrivalLegId, `${idempotencyKey}:in`);
+  const first = await put(tripId, of.arrivalSegment.id, choice.arrivalLegId, `${idempotencyKey}:in`);
   if (first.state !== 'done') return { state: 'failed', failed: first };
-  const second = await put(tripId, c.departureSegment.id, choice.departureLegId, `${idempotencyKey}:out`);
+  if (!of.departureSegment) return { state: 'saved' };
+  const second = await put(tripId, of.departureSegment.id, choice.departureLegId, `${idempotencyKey}:out`);
   return second.state === 'done' ? { state: 'saved' } : { state: 'partly', failed: second };
 }
 
-export function legSaveWords(save: LegSave, c: Pick<LayoverConnection, 'arrivalSegment' | 'departureSegment'>): string {
-  if (save.state === 'saved') return 'Saved for both flights.';
+export function legSaveWords(save: LegSave, of: Pick<LegHolder, 'arrivalSegment' | 'departureSegment'>): string {
+  if (save.state === 'saved') return of.departureSegment ? 'Saved for both flights.' : 'Saved.';
   if (save.state === 'failed') return writeFailureText(save.failed);
-  const first = c.arrivalSegment.designator ?? 'the arriving flight', second = c.departureSegment.designator ?? 'the next flight';
+  const first = of.arrivalSegment.designator ?? 'the arriving flight', second = of.departureSegment?.designator ?? 'the next flight';
   return save.failed.state === 'refused' ? `Only ${first} was saved. For ${second} it was refused: ${save.failed.detail}` : `Only ${first} was saved. We could not confirm ${second}. Choose the leg again to save both.`;
 }
 

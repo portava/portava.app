@@ -1,10 +1,14 @@
 /**
- * The trip's flights, also the ones that make no layover, with what their owner can do about them: change the planned
- * times, or take the flight out of the trip.
+ * The trip's flights, also the ones that make no connection, with what can be done about them: change the planned times,
+ * take the flight out of the trip, or say which leg it belongs to.
  *
- * Both are offered only where the server accepts them: to the person who entered the flight, and to the trip's owner and
- * co-hosts. Removing asks first, in words that are the same whether or not anybody has a layover on the flight. After
- * either, the trip is read again, and what became of the person's own layover is said. Never that somebody else has one.
+ * The first two are offered only where the server accepts them: to the person who entered the flight, and to the trip's
+ * owner and co-hosts. Removing asks first, in words that are the same whether or not anybody has a layover on the flight.
+ * After either, the trip is read again, and what became of the person's own layover is said. Never that somebody else has
+ * one.
+ *
+ * Legs are the crew's shared plan, so anybody on the trip may choose one. A flight in a connection gets its leg there and
+ * not here as well; here is the place for the others, such as the one flight a layover typed by hand can be tied to.
  *
  * Opened on a tap, because the page above has plenty to read already. Times are the airports' own: each airport's zone is
  * looked up when the list opens, and a time whose zone is not known is shown in UTC and says so.
@@ -18,15 +22,19 @@ import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { useLatestRead } from '../shared/latestRead.ts';
 import { intentKey, keepsLast, writeFailureText, type ApiRead } from '../shared/tripApi.ts';
 import {
-  airportClock, airportWallTime, airportZone, changeTripFlightTimes, fetchTripFlights, flightRemovedWords, flightTimesChange, removeTripFlight,
-  timesSavedWords, type FlightTimes, type TripFlight,
+  airportClock, airportWallTime, airportZone, changeTripFlightTimes, fetchTripFlights, flightRemovedWords, flightTimesChange, oneFlight, removeTripFlight,
+  timesSavedWords, type FlightTimes, type LayoverConnection, type TripFlight, type TripLeg,
 } from './tripLayoverConnections.ts';
+import { TripLayoverLegControl } from './TripLayoverLegControl.tsx';
 
 interface Props {
   tripId: string;
   /** Who is looking, and whether they are the trip's owner or a co-host. */
   currentUserId?: string | null;
   isHost?: boolean;
+  /** The trip's legs and connections, as the page has read them. */
+  legs?: TripLeg[] | null;
+  connections?: LayoverConnection[];
   /** Changes when a flight was added on the card, so that an open list has it. */
   refreshKey?: number;
   /** A flight was, or may have been, changed or removed: read the connections again. */
@@ -47,7 +55,7 @@ const nameOf = (f: TripFlight): string => f.designator ?? 'This flight';
 const routeOf = (f: TripFlight): string => `${f.departureAirport ?? '?'} → ${f.arrivalAirport ?? '?'}`;
 
 export function TripFlightsList({
-  tripId, currentUserId = null, isHost = false, refreshKey = 0, onChanged,
+  tripId, currentUserId = null, isHost = false, legs, connections = [], refreshKey = 0, onChanged,
   load = fetchTripFlights, change = changeTripFlightTimes, remove = removeTripFlight, zoneOf = airportZone,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -154,6 +162,7 @@ export function TripFlightsList({
     return said || null;
   };
 
+  const connected = new Set(connections.flatMap((c) => [c.arrivalSegment.id, c.departureSegment.id]));
   const row = (f: TripFlight) => {
     const mayChange = isHost || (!!currentUserId && f.createdBy === currentUserId);
     const planned = times(f, 'planned'), latest = times(f, 'latest');
@@ -164,6 +173,7 @@ export function TripFlightsList({
         <Text style={s.title}>{f.designator ?? 'Flight'} · {routeOf(f)}{f.status === 'cancelled' ? ' · Cancelled' : ''}</Text>
         {planned ? <Text style={s.detail} testID={`trip-flight-planned-${f.id}`}>Planned: {planned}</Text> : null}
         {latest ? <Text style={s.detail} testID={`trip-flight-latest-${f.id}`}>Latest: {latest}</Text> : null}
+        {legs?.length && !connected.has(f.id) ? <TripLayoverLegControl tripId={tripId} of={oneFlight(f, legs)} legs={legs} onSaved={() => { void run(); onChanged?.(); }} /> : null}
         {mine ? (
           <View testID={`trip-flight-times-${f.id}`}>
             {field(f, mine, 'departureLocal', `Leaves (local time at ${f.departureAirport ?? 'that airport'})`)}

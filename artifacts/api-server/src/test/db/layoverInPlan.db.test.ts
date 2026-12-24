@@ -5,13 +5,13 @@
  *   K  what may be added and moved while a layover is in the plan   (domain/trips/commands/layoverOverlap.ts)
  *   T  the conflicts and warnings of the timeline and the plan list, for each person who reads them
  *   P  the impact of a change that is not made yet
- *   C  the plan that Compass compares
+ *   C  the plan that Compass compares, and the free time that the daily brief names
  *
  * EVERY CASE READS THE ROWS BACK: after an acceptance the plan is there once, with its hours; after a refusal the trip
  * holds what it held before, its version included.
  *
- * The trip is on UTC where nothing else is said, so an hour typed in the plan is the instant it names. K15 is about the
- * trips where it is not.
+ * The trip is on UTC where nothing else is said, so an hour typed in the plan is the instant it names. K15 and T6 are
+ * about the trips where it is not.
  *
  * Run (loopback; unsandboxed): LOCAL_DB_URL=<throwaway server> PRESSED_BASE=production-20261023 \
  *   node --import tsx/esm --test src/test/db/layoverInPlan.db.test.ts
@@ -24,6 +24,8 @@ import { detectTimingConflicts, fetchPlanItems } from "../../compass/CompassAuto
 import { executeTripCommand, readTripCommandRejectedTotal, type TripCommandType, type TripKernelResult } from "../../domain/trips/commands/tripKernel.js";
 import { buildTripCompassDayPlanProjection } from "../../domain/trips/projections/TripCompassPlanProjection.js";
 import { loadImpactState } from "../../domain/trips/services/TripImpactState.js";
+import { buildDailyBrief } from "../../lib/dailyBriefEngine.js";
+import { fetchBriefData } from "../../routes/dailyBrief.js";
 import { productionBaseFlags, startPressedLayoverApp, type PressedApp, type Reply } from "./pressedLayoverApp.js";
 import { openPressedLayoverDb, PRESSED_SKIP_REASON, type PressedDb, type PressedUser } from "./pressedLayoverDb.js";
 
@@ -326,15 +328,16 @@ describe("TR425: a layover in the shared plan of a trip", { skip: PRESSED_SKIP_R
   it("K14 when the second answer is lost, nobody is told that nothing was written, and the retry finds the plan", async () => {
     const trip = await newTrip(ana, [bob]);
     await layover(ana, trip, 6, 16);
-    const rpc = db.client.rpc; let calls = 0; const key = randomUUID();
+    const rpc = db.client.rpc; let calls = 0;
+    const [plan, over] = [{ title: "Museum", starts_at: at(9), ends_at: at(11), day_date: day }, { idempotencyKey: randomUUID() }];
     db.client.rpc = (...args: unknown[]) => (++calls === 2 ? rpc.apply(db.client, args).then(() => { throw new Error("connection lost"); }) : rpc.apply(db.client, args));
-    let lost: Reply;
-    try { lost = await add(bob, trip, "Museum", 9, 11, {}, { "idempotency-key": key }); } finally { db.client.rpc = rpc; }
-    assert.equal(lost.body.reason, "TRIP_KERNEL_UNAVAILABLE", lost.raw);
+    let lost: TripKernelResult;
+    try { lost = await command(bob, trip, "ADD_PLAN", plan, over); } finally { db.client.rpc = rpc; }
+    assert.deepEqual([calls, lost.ok, !lost.ok && lost.reason, !lost.ok && lost.detail], [2, false, "TRIP_KERNEL_UNAVAILABLE", "connection lost"], "not the refusal: it may have been written");
     const [row] = await named(trip, "Museum");
-    assert.ok(row, "it was written");
-    const again = await add(bob, trip, "Museum", 9, 11, {}, { "idempotency-key": key });
-    assert.deepEqual([again.status, again.body.id], [201, row.id], again.raw);
+    assert.ok(row, "and it was");
+    const again = await command(bob, trip, "ADD_PLAN", plan, over);
+    assert.deepEqual([again.ok, again.ok && again.duplicate, again.ok && again.result.id], [true, true, row.id]);
     assert.equal((await named(trip, "Museum")).length, 1);
   });
 
@@ -602,5 +605,22 @@ describe("TR425: a layover in the shared plan of a trip", { skip: PRESSED_SKIP_R
     assert.deepEqual(await seen(bob), { items: ["Late lunch", "Museum"], conflicts: [] });
     assert.deepEqual(await seen(ana), { items: ["Late lunch", "Museum", "layover of ana"], conflicts: ["Late lunch + layover of ana"] });
     assert.deepEqual(await seen(cy), { items: ["Late lunch", "Museum", "layover of cy"], conflicts: [] });
+  });
+
+  it("C2 the daily brief counts nobody else's layover, and takes no free time for it", async () => {
+    const trip = await newTrip(ana, [bob, cy]);
+    await layover(ana, trip, 6, 16);
+    await layover(cy, trip, 6, 14);
+    const brief = async (who: PressedUser) => {
+      const names = new Map((await plans(trip)).map((p) => [p.id, nameOf(p)]));
+      const { planItems, meetups } = await fetchBriefData(db.client, trip, who.id);
+      const b = buildDailyBrief({ tripId: trip, userId: who.id, date: day, briefType: "trip_context", destination: "Singapore", tripStartDate: null, tripEndDate: null, planItems, meetups, recommendations: [], preferenceProfile: null });
+      return { items: b.planPreview.map((i) => names.get(i.id)).sort(), free: b.openWindows.map((w) => `${w.startTime}-${w.endTime}`) };
+    };
+    assert.deepEqual(await brief(bob), { items: [], free: ["09:00-22:00"] }, "nothing is planned for him");
+    assert.deepEqual(await brief(ana), { items: ["layover of ana"], free: ["16:00-22:00"] });
+    assert.deepEqual(await brief(cy), { items: ["layover of cy"], free: ["14:00-22:00"] });
+    await add(bob, trip, "Museum", 10, 12);
+    assert.deepEqual(await brief(bob), { items: ["Museum"], free: ["12:00-22:00"] }, "ten in the morning is an hour after the day of the brief begins");
   });
 });

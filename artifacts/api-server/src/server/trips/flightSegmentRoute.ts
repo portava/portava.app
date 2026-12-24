@@ -311,7 +311,7 @@ export async function placementRefusal(sc: any, tripId: string, patch: Record<st
       : await sc.from("trip_stages").select("id").eq("id", id).eq("trip_id", tripId).maybeSingle();
     if (error) {
       log.warn({ tripId, err: error.message, what }, "the place of a transport segment could not be checked — nothing was issued");
-      return { status: 503, reason: "TRIP_PLACEMENT_UNREAD", detail: `this trip's ${what} could not be read` };
+      return { status: 503, reason: "TRIP_KERNEL_UNAVAILABLE", detail: `this trip's ${what} could not be read, so nothing was changed` };
     }
     if (!data) return { status: 404, reason, detail: `no such ${what} on this trip` };
   }
@@ -587,7 +587,7 @@ export async function openTransportDoor(
   // The kernel reads other spellings of a uuid; the person's right to the flight has to be asked of the same one it will change.
   if (typeof payload.segment_id !== "string" || !STORED_UUID_RE.test(payload.segment_id)) return refuse(400, "TRIP_COMMAND_MALFORMED", "segment_id must be a uuid");
   const read = await readFlight(sc, a.tripId, payload.segment_id);
-  if (read.kind === "unreadable") return refuse(503, "TRIP_TRANSPORT_UNREAD", "this flight could not be read, so nothing was changed");
+  if (read.kind === "unreadable") return refuse(503, "TRIP_KERNEL_UNAVAILABLE", "this flight could not be read, so nothing was changed");
   if (read.kind === "absent") return NOT_A_FLIGHT; // a train, or nothing: the kernel's to answer
   const changesTheFlight = a.type === "REMOVE_TRANSPORT_SEGMENT"
     || (a.type === "SET_TRANSPORT_STATE" && payload.state === "cancelled")

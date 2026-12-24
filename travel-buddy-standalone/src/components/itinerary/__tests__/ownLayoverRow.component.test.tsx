@@ -2,12 +2,16 @@
  * A layover in a trip's plan leads into the layover, for the person whose it is and for nobody else.
  */
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { TimelineView } from '../TimelineView.tsx';
 import { PlanItemSheet } from '../PlanItemSheet.tsx';
+import * as page from '../../../features/trips/layover/__tests__/pageFocus.ts';
 
 const mockPush = jest.fn();
-jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router: { push: (...a: unknown[]) => mockPush(...a) } }));
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'), router: { push: (...a: unknown[]) => mockPush(...a) },
+  useFocusEffect: (effect: () => void) => jest.requireActual('../../../features/trips/layover/__tests__/pageFocus.ts').useFocusEffect(effect),
+}));
 // NOTE: stubs: native date and place pickers belong to the edit form only.
 jest.mock('../../DateTimePickerField', () => ({ DatePickerField: () => null }));
 // NOTE: stub: see above.
@@ -37,6 +41,17 @@ it('one\'s own layover opens from its row, and its details are still under Optio
   expect(mockPush).toHaveBeenCalledTimes(1);
 });
 
+it('two quick taps on the row open it once, and it opens again after coming back', async () => {
+  await render(list(row()));
+  const title = screen.getByText('Layover in London (LHR)');
+  await act(async () => { fireEvent.press(title); fireEvent.press(title); });
+  expect(mockPush.mock.calls).toEqual([['/layover/sess-1']]);
+  await act(async () => { page.leave(); });
+  await act(async () => { page.comeBack(); });
+  await fireEvent.press(screen.getByText('Layover in London (LHR)'));
+  expect(mockPush).toHaveBeenCalledTimes(2);
+});
+
 it.each([
   ['somebody else\'s, sent without its source', row({ title: 'Private plan', creatorId: 'other', sourceType: 'manual', sourceId: null })],
   ['somebody else\'s, shared with its source', row({ creatorId: 'other' })],
@@ -55,7 +70,8 @@ it('the details of one\'s own layover lead into it once the sheet is gone, and t
   const view = await render(sheet(row()));
   expect(screen.getByText('From Layover')).toBeTruthy();
   expect(screen.queryByText(/Source ID/)).toBeNull();
-  await fireEvent.press(screen.getByText('Open this layover'));
+  const button = screen.getByText('Open this layover');
+  await act(async () => { fireEvent.press(button); fireEvent.press(button); }); // two quick taps are one
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(mockPush).not.toHaveBeenCalled();
   await waitFor(() => expect(mockPush.mock.calls).toEqual([['/layover/sess-1']]));

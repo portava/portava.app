@@ -112,7 +112,7 @@ test('the trip does not know the point: no route, no distance, no order of the d
   const { source } = composeTripMap({
     tripId: 't1', now: '2027-06-02T12:00:00.000Z',
     planItems: [
-      row({ id: 'layover-row', title: 'Layover in London (LHR)', category: 'layover', sourceType: 'layover_session', sourceId: SESSION, startsAt: '2027-06-02T11:00:00.000Z', endsAt: '2027-06-02T17:00:00.000Z', locationIsPrivate: true }),
+      row({ id: 'layover-row', title: 'Layover in London (LHR)', category: 'layover' as never, sourceType: 'layover_session' as never, sourceId: SESSION, startsAt: '2027-06-02T11:00:00.000Z', endsAt: '2027-06-02T17:00:00.000Z', locationIsPrivate: true }),
       ...tokyo.map((s) => row({ id: s.id, title: s.id, lat: s.lat, lng: s.lng, sortOrder: s.orderIndex })),
     ],
   });

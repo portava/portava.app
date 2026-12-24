@@ -225,6 +225,13 @@ describe("Today for everybody else on the trip", () => {
     assert.equal((await today(bob, T("12:00"), [hotel({ id: granted, creator_id: ana, location_is_private: true })], shared)).currentPlan?.title, "Hotel Lutetia", "control: the place was really shared");
   });
 
+  it("when it cannot be read what was shared, that is not said because of a layover either", async () => {
+    const sharing = { feature_flags: [...base().feature_flags!, { flag: "trip_private_anchor_sharing_enabled", enabled: true }] };
+    const unread = async (...plans: Row[]) => (await today(BOB, T("12:00"), plans, sharing, ["trip_private_anchor_shares"])).unreadSources;
+    assert.deepEqual(await unread(layover()), []);
+    assert.deepEqual(await unread(hotel({ creator_id: ANA, location_is_private: true })), ["trip_private_anchor_shares"], "control: it is because of a private place that may have been shared");
+  });
+
   it("it is not one of the plans that a late arrival of theirs would upset", async () => {
     const late = base().trip_commitments!.map((c) => (c.id === "B" ? { ...c, required_arrival_at: T("10:05"), prep_duration: "01:30:00" } : c));
     const tight = async (plans: Row[]) => (await today(BOB, T("09:00"), plans, { trip_commitments: late })).riskTriggers.find((t) => t.kind === "tight_arrival")!;

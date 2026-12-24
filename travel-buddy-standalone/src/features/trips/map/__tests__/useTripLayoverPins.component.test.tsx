@@ -57,6 +57,16 @@ it('a failed read keeps the last answer and says that it is not the newest; a fi
   expect(ids(first.result)).toEqual([]);
 });
 
+it('one the map cannot place is told, and stays told when the next read fails', async () => {
+  const lost: ProjectionRead = { state: 'ok', projection: { safetyPoints: { status: 'ok', items: [] }, layoversNotDrawn: [{ id: 's9', label: 'QQQ', iata: 'QQQ' }] } as never };
+  const load = jest.fn(async (): Promise<ProjectionRead> => lost);
+  const { result } = await start(load);
+  await waitFor(() => expect(result.current.notDrawn).toEqual([{ sessionId: 's9', title: 'Your layover at QQQ' }]));
+  load.mockResolvedValue(FAILED);
+  await act(async () => { await result.current.refresh(); });
+  expect([result.current.notDrawn.length, result.current.unread]).toEqual([1, true]);
+});
+
 it('a late answer about another trip is dropped', async () => {
   const late: Array<(r: ProjectionRead) => void> = [];
   const load = jest.fn((_tripId: string) => new Promise<ProjectionRead>((r) => { late.push(r); }));
@@ -91,4 +101,7 @@ it('one that ends while the map is open leaves it at that moment, without a read
   await act(async () => { jest.advanceTimersByTime(60_001); });
   expect(ids(result)).toEqual(['trip_layover:goes on']);
   expect(load).toHaveBeenCalledTimes(1);
+  const later = result.current.objects;
+  await rerender({ tripId: 't1' });
+  expect(result.current.objects).toBe(later); // the map works out its markers from it again whenever it is another one
 });

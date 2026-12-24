@@ -259,7 +259,9 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
     assert.deepEqual(r.body.trip, { id: trip, title: "Typed first" });
     assert.deepEqual([r.body.arrivalFlight.id, r.body.departureFlight.id, r.body.candidates], [f.inbound, f.onward, []]);
     assert.deepEqual(r.body.agreement, { inSync: true, arrival: { flight: iso(t0 - H), layover: iso(t0 - H) }, departure: { flight: iso(t0 + 6 * H), layover: iso(t0 + 6 * H) } });
-    assert.deepEqual((await journey(ana, session)).body, r.body, "the write answers what the read then says");
+    const { replan, ...answer } = r.body;
+    assert.deepEqual((await journey(ana, session)).body, answer, "the write answers what the read then says");
+    assert.deepEqual([replan.ran, replan.reason], [false, "both_ends_moved"], "and why the change of both its ends is not told as one change, as an edit does");
     const [running] = (await connections(ana, trip)).body.running;
     assert.deepEqual([running.sessionId, running.connectionKey, running.handedOver], [session, `${f.inbound}:${f.onward}`, true]);
   });
@@ -673,5 +675,145 @@ describe("TR425: a layover nested in one part of a trip", { skip: PRESSED_SKIP_R
     }
     assert.deepEqual(await everythingAbout(session, spare), before);
     assert.equal((await journey(ana, session)).status, 200, "and on again it answers");
+  });
+
+  // ── a cancelled flight, and the one that replaces it ───────────────────────
+
+  it("J24 the trip offers the connection a traveller was rebooked on, beside the one that is cancelled, and the layover starts on it", async () => {
+    const trip = await newTrip(ana, "Rebooked twice", [bob]);
+    const f = await flights(ana, trip);
+    const next = await fly(ana, trip, { no: 1448, from: "LHR", to: "EDI", departs: t0 + 8 * H, lands: t0 + 9.5 * H });
+    const last = await fly(ana, trip, { no: 1450, from: "LHR", to: "EDI", departs: t0 + 10 * H, lands: t0 + 11.5 * H });
+    const listed = async () => (await connections(ana, trip)).body.connections.map((c: any) => [c.key, c.missedConnection.reasons.join(), c.session?.sessionId ?? null]);
+    const cancel = (flight: string) => command(ana, trip, "SET_TRANSPORT_STATE", { segment_id: flight, state: "cancelled" });
+    const stateOf = async (flight: string) => (await db.query<any>(`SELECT state FROM public.trip_transport_segments WHERE id = '${flight}'`))[0].state;
+    const [first, second, third] = [f.onward, next, last].map((onward) => `${f.inbound}:${onward}`);
+
+    assert.deepEqual(await listed(), [[first, "", null]]);
+    await cancel(f.onward);
+    assert.deepEqual([await stateOf(f.onward), await stateOf(next)], ["cancelled", "planned"]);
+    assert.deepEqual(await listed(), [[first, "onward_cancelled", null], [second, "", null]]);
+    const session = await start(ana, trip, { inbound: f.inbound, onward: next });
+    const row = await sessionRow(session);
+    assert.deepEqual([row.departure_segment_id, at(row.departure_time)], [next, t0 + 8 * H]);
+    assert.deepEqual(await listed(), [[first, "onward_cancelled", null], [second, "", session]]);
+    await cancel(next); // and once more
+    assert.deepEqual(await listed(), [[first, "onward_cancelled", null], [second, "onward_cancelled", session], [third, "", null]], "the one her layover is on is still there, and says why it cannot stay on it");
+    assert.equal((await connections(ana, trip)).body.running[0].connectionKey, second);
+    assert.deepEqual((await connections(bob, trip)).body.connections.map((c: any) => [c.key, c.session]), [[first, null], [third, null]], "that a layover is on it is hers alone to see");
+    assert.equal((await attach(ana, session, { tripId: trip, arrivalSegmentId: f.inbound, departureSegmentId: last })).status, 200);
+    assert.deepEqual(await listed(), [[first, "onward_cancelled", null], [third, "", session]]);
+    await cancel(f.inbound); await cancel(last);
+    assert.deepEqual((await listed()).map((c: any) => c[0]), [first, third], "nothing left to fly: the trip still says what is cancelled");
+  });
+
+  it("J25 starting refuses what linking refuses, in the same words, and writes nothing; a layover that exists is still given back", async () => {
+    const [trip, deleted] = [await newTrip(ana, "Started too late"), await newTrip(ana, "Deleted")];
+    const [f, g] = [await flights(ana, trip), await flights(ana, deleted)];
+    const off = await fly(ana, trip, { no: 1448, from: "LHR", to: "EDI", departs: t0 + 8 * H, lands: t0 + 9.5 * H });
+    const [kept, keptToo] = [await start(ana, trip, f), await start(ana, deleted, g)];
+    await command(ana, trip, "SET_TRANSPORT_STATE", { segment_id: off, state: "cancelled" });
+    await command(ana, trip, "SET_TRANSPORT_STATE", { segment_id: f.onward, state: "cancelled" });
+    await command(ana, deleted, "ARCHIVE_TRIP", { updated_at: iso(Date.now()), soft_delete: true });
+    // Bob comes along and has no layover yet; a spare one of his is what is linked instead of started.
+    for (const id of [trip, deleted]) await db.exec(`INSERT INTO public.trip_members (trip_id, user_id, role, status) VALUES ('${id}', '${bob.id}', 'member', 'accepted') ON CONFLICT DO NOTHING`);
+    const spare = await typed(bob);
+    const before = await everythingAbout(spare);
+    for (const [where, flight, status, error, reason] of [
+      [trip, { inbound: f.inbound, onward: f.onward }, 400, "invalid_payload", "flight_cancelled"],
+      [trip, { inbound: f.inbound, onward: off }, 400, "invalid_payload", "flight_cancelled"],
+      [deleted, g, 410, "gone", "trip_gone"],
+    ] as const) {
+      const pair = { arrivalSegmentId: flight.inbound, departureSegmentId: flight.onward };
+      const [started, linked] = [await app.call("POST", `/api/trips/${where}/layover-connections`, bob, pair), await attach(bob, spare, { tripId: where, ...pair })];
+      assert.deepEqual([started.status, started.body.error, started.body.reason], [status, error, reason], started.raw);
+      assert.deepEqual([linked.status, linked.body.error, linked.body.reason, linked.body.message], [status, error, reason, started.body.message], linked.raw);
+    }
+    assert.deepEqual((await db.query<any>(`SELECT id FROM public.layover_sessions WHERE user_id = '${bob.id}'`)).map((r) => r.id), [spare], "Bob has the one he had");
+    assert.deepEqual(await everythingAbout(spare), before);
+    for (const [where, flight, id] of [[trip, f, kept], [deleted, g, keptToo]] as const) {
+      const again = await app.call("POST", `/api/trips/${where}/layover-connections`, ana, { arrivalSegmentId: flight.inbound, departureSegmentId: flight.onward });
+      assert.deepEqual([again.status, again.body.existed, again.body.session?.id], [200, true, id], again.raw);
+    }
+  });
+
+  // ── what the new times change ──────────────────────────────────────────────
+
+  it("J26 linking that moves the window is replanned and recorded as an edit of the same hours is; nothing moved, nothing said; and it never undoes the link", async () => {
+    const trip = await newTrip(ana, "What changed");
+    const f = await flights(ana, trip);
+    const planned = async (over: Record<string, unknown>) => {
+      const id = await typed(ana, over);
+      const stop = await app.call("POST", `/api/airport/sessions/${id}/stops`, ana, { title: "Lunch in town", durationMin: 60, travelMin: 40, insideAirport: false, lat: 51.47, lng: -0.45 });
+      assert.equal(stop.status, 200, stop.raw);
+      return id;
+    };
+    /** A replan without what is only true of one layover and one moment: the usable time is counted in whole minutes from now, so between two requests it can differ by one. */
+    const told = ({ diff: { usableMinutesDelta: _minutes, ...diff }, ...r }: any) => ({ ran: r.ran, event: r.event.eventType, notify: r.notify, state: r.disruptionState, reasons: r.reasonCodes, counts: r.counts, verdict: r.certification.verdict,
+      diff: { ...diff, candidatesLost: diff.candidatesLost.length, candidatesGained: diff.candidatesGained.length, candidatesUnmeasured: diff.candidatesUnmeasured.length } });
+    const decisions = async (id: string) => (await history(id)).filter((e) => e.metadata.replan);
+
+    // Two layovers typed alike, an hour too long. One is corrected by hand, the other by the flight.
+    const long = { arrivalTime: iso(t0 - H), departureTime: iso(t0 + 7 * H) };
+    const [byHand, byFlight] = [await planned(long), await planned(long)];
+    const edited = await app.call("PATCH", `/api/airport/sessions/${byHand}`, ana, { departureTime: iso(t0 + 6 * H) });
+    const linked = await attach(ana, byFlight, { tripId: trip, departureSegmentId: f.onward });
+    assert.deepEqual([edited.status, linked.status], [200, 200], linked.raw);
+    assert.deepEqual([linked.body.replan.ran, linked.body.replan.event.eventType], [true, "flight.departure_delayed"], linked.raw);
+    // By how much depends on the hour at the airport (the way back takes longer at some); that it is the same through both doors does not.
+    assert.ok(linked.body.replan.diff.deadlineDeltaMinutes < 0, "the flight leaves earlier, so the traveller has to be back earlier");
+    assert.deepEqual(told(linked.body.replan), told(edited.body.replan));
+    assert.ok(Math.abs(linked.body.replan.diff.usableMinutesDelta - edited.body.replan.diff.usableMinutesDelta) <= 1);
+    const [[hand], [flight]] = [await decisions(byHand), await decisions(byFlight)];
+    assert.ok(flight, "the decision is in the layover's history");
+    assert.deepEqual([flight.event_type, flight.metadata.decision.inputFacts.map((x: any) => x.node)], [hand.event_type, hand.metadata.decision.inputFacts.map((x: any) => x.node)]);
+    assert.equal(at((await sessionRow(byFlight)).departure_time), t0 + 6 * H);
+
+    // The same flight again: nothing moves, so nothing is said and nothing is recorded.
+    const again = await attach(ana, byFlight, { tripId: trip, departureSegmentId: f.onward });
+    assert.deepEqual([again.status, "replan" in again.body, (await decisions(byFlight)).length], [200, false, 1], again.raw);
+
+    // The other end alone.
+    const early = await planned({ arrivalTime: iso(t0 - 3 * H), departureTime: iso(t0 + 6 * H) });
+    const landing = await attach(ana, early, { tripId: trip, arrivalSegmentId: f.inbound });
+    assert.deepEqual([landing.body.replan.ran, landing.body.replan.event?.eventType], [true, "flight.arrival_delayed"], landing.raw);
+    assert.equal((await decisions(early)).length, 1);
+
+    // What is planned cannot be read, or reading it breaks: the link stands, and the answer says what is missing.
+    for (const [answer, reason] of [[{ status: 500, body: { code: "XX000", message: "boom" } }, "plan_unreadable"], [{ status: 200, body: {} }, "replan_failed"]] as const) {
+      const id = await planned(long);
+      const fault = ({ target }: { target: string }) => (target === "layover_plan_stops" ? answer : null);
+      db.bridge.faults.push(fault);
+      try {
+        const r = await attach(ana, id, { tripId: trip, departureSegmentId: f.onward });
+        assert.deepEqual([r.status, r.body.replan.ran, r.body.replan.reason, r.body.departureFlight.id], [200, false, reason, f.onward], r.raw);
+      } finally { db.bridge.faults.splice(db.bridge.faults.indexOf(fault), 1); }
+      const row = await sessionRow(id);
+      assert.deepEqual([row.departure_segment_id, at(row.departure_time), (await decisions(id)).length], [f.onward, t0 + 6 * H, 0]);
+    }
+  });
+
+  it("J27 a typed layover whose only flight is removed says so, until it is linked again; one that never had a flight does not", async () => {
+    const trip = await newTrip(ana, "The only flight");
+    const f = await flights(ana, trip);
+    const [lost, never] = [await typed(ana, { tripId: trip }), await typed(ana, { tripId: trip })];
+    assert.equal((await attach(ana, lost, { tripId: trip, arrivalSegmentId: f.inbound })).status, 200);
+    const placements = async () => {
+      const running: any[] = (await connections(ana, trip)).body.running;
+      return Promise.all([lost, never].map(async (id) => {
+        const own = (await journey(ana, id)).body.placement.status;
+        assert.equal(running.find((r) => r.sessionId === id).placement.status, own, "the trip and the layover say the same");
+        return own;
+      }));
+    };
+    assert.deepEqual(await placements(), ["no_leg", "not_linked"]);
+    const removed = await app.call("DELETE", `/api/trips/${trip}/flight-segments/${f.inbound}`, ana);
+    assert.equal(removed.status, 200, removed.raw);
+    const row = await sessionRow(lost);
+    assert.deepEqual([row.arrival_segment_id, row.departure_segment_id, row.connection_type, row.status], [null, null, null, "active"], "the row itself cannot say it");
+    assert.deepEqual(await placements(), ["flight_removed", "not_linked"]);
+    assert.equal((await attach(ana, lost, { tripId: trip, departureSegmentId: f.onward })).status, 200);
+    assert.equal((await history(lost)).filter((e) => e.metadata.flightRemoved).length, 1, "it is still in the history");
+    assert.deepEqual(await placements(), ["no_leg", "not_linked"], "and does not come back");
   });
 });

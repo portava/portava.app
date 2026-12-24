@@ -196,7 +196,7 @@ const s = StyleSheet.create({
   phase: { marginTop: space.sm, paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze },
   phaseTitle: { ...t.stamp, color: color.signalStrong, fontWeight: '700', letterSpacing: 0.5 },
   navButton: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.sm },
-  navText: { ...t.stamp, color: color.signalStrong, fontWeight: '600' }, touch: { minHeight: 44, alignSelf: 'flex-start' },
+  navText: { ...t.stamp, color: color.signalStrong, fontWeight: '600' },
   wrap: {
     marginHorizontal: space.lg,
     marginTop: space.md,
@@ -213,7 +213,7 @@ const s = StyleSheet.create({
   title: { ...t.small, fontWeight: '600', color: color.ink },
   detail: { ...t.stamp, color: color.mute, marginTop: 2 },
   answers: { paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.xs },
-  answerRow: { flexDirection: 'column' },
+  answerRow: { flexDirection: 'column' }, touch: { minHeight: 44, alignSelf: 'flex-start' },
   question: { ...t.stamp, color: color.mute },
   answer: { ...t.small, color: color.ink },
   actions: { paddingHorizontal: space.lg, paddingBottom: space.sm },

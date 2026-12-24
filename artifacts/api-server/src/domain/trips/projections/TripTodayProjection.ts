@@ -534,7 +534,7 @@ export async function buildTripTodayProjection(
       pulseSignals,
       attention: health.attention,
       sensing: decideSensing({ phase: health.phase.phase, attentionMode: health.attention.mode, mustLeaveBy: nextCommitment?.mustLeaveBy ?? null, safeReturnActive: crewSummary.safeReturnActive, now: nowMs }),
-      unreadSources: [...(attendanceUnread ? ["trip_plan_participants"] : []), ...unreadPlanSources(planAccess, (items ?? []) as any[])],
+      unreadSources: [...(attendanceUnread ? ["trip_plan_participants"] : []), ...unreadPlanSources(planAccess, ofViewer)],
       answers: { ...TODAY_ANSWERS },
       derivedFrom: { healthSourceTripVersion: health.sourceTripVersion, freedomSourceTripVersion: freedom.sourceTripVersion },
     },

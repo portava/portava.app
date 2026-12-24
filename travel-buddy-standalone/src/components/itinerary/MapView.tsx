@@ -12,7 +12,7 @@ const { Map, Camera, Marker } = _ml as typeof import('@maplibre/maplibre-react-n
 import { MapPin, Navigation } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory } from '../../types/models.ts';
 import { filterByDay } from '../../utils/planUtils.ts';
-import { color, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { color, radius, type as t, avatar } from '../../theme/tokens.ts'; import { router } from 'expo-router'; import { LayoverPill } from '../../features/trips/map/LayoverOnMap.tsx'; import { layoverRoute } from '../../features/trips/map/tripLayoverPoints.ts'; import { usePlanMapLayovers } from '../../features/trips/map/usePlanMapLayovers.ts'; import { PlanMapLayoverLines } from './PlanMapLayoverLines.tsx';
 
 // ── Map tile style ─────────────────────────────────────────────────────────────
 
@@ -41,7 +41,7 @@ export interface MapViewProps {
 
 // ── Viewport helper → MapLibre center + zoom ──────────────────────────────────
 
-function computeViewport(items: TripPlanItem[]) {
+function computeViewport(items: { lat: number | null; lng: number | null }[]) {
   if (items.length === 0) return null;
   const lats = items.map((i) => i.lat!);
   const lngs = items.map((i) => i.lng!);
@@ -81,7 +81,7 @@ function PinListCard({ item, onPress }: { item: TripPlanItem; onPress: () => voi
 
 export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: MapViewProps) {
   const [mapStyle, setMapStyle] = useState(MAP_STYLE);
-  const filtered = filterByDay(items, selectedDay);
+  const { stops: filtered, ...own } = usePlanMapLayovers(filterByDay(items, selectedDay)); // TR425: the viewer's own layovers, beside the trip's stops
   const coordItems = filtered.filter((i) => i.lat != null && i.lng != null);
   const noCoordItems = filtered.filter((i) => i.lat == null || i.lng == null);
 
@@ -93,7 +93,7 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
     );
   }
 
-  if (filtered.length === 0) {
+  if (filtered.length === 0 && !own.any) {
     return (
       <View style={mv.empty}>
         <View style={mv.emptyIcon}><Navigation size={28} color={color.faint} /></View>
@@ -103,15 +103,15 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
     );
   }
 
-  const viewport = computeViewport(coordItems);
+  const viewport = computeViewport(coordItems.length > 0 ? coordItems : own.layovers); // the trip's own stops alone decide what is in view: with a stopover half a world away among them, they would all be one dot. The layover decides only where there is nothing else to show.
 
   return (
     <ScrollView contentContainerStyle={mv.wrap} showsVerticalScrollIndicator={false}>
-      {coordItems.length > 0 && viewport ? (
+      {viewport ? (
         <View style={mv.mapSection}>
           <Text style={mv.sectionLabel}>On the map</Text>
           <View style={mv.mapSurface}>
-            <Map
+            <Map key={coordItems.length > 0 ? 'stops' : 'layover'} // the camera is placed once, when a map opens: one that opened at the airport must not stay there when the plan's filters bring the stops back
               style={StyleSheet.absoluteFill}
               mapStyle={mapStyle}
               logo={false}
@@ -135,7 +135,7 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
                     </View>
                   </Pressable>
                 </Marker>
-              ))}
+              ))}{own.layovers.map((l) => <Marker key={l.sessionId} lngLat={[l.lng, l.lat]}><Pressable accessibilityRole="button" accessibilityLabel={l.title} onPress={() => openLayover(l.sessionId)}><LayoverPill title={l.title} testID="plan-map-layover" /></Pressable></Marker>)}
             </Map>
           </View>
         </View>
@@ -146,7 +146,7 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
         </View>
       )}
 
-      {noCoordItems.length > 0 && (
+      <PlanMapLayoverLines own={own} open={openLayover} />{noCoordItems.length > 0 && (
         <View style={mv.listSection}>
           <Text style={mv.sectionLabel}>
             {coordItems.length > 0 ? 'Other items' : 'All items'}
@@ -184,3 +184,7 @@ const pl = StyleSheet.create({
   title:   { ...t.body, color: color.ink, fontWeight: '600' },
   loc:     { ...t.small, color: color.mute },
 });
+
+function openLayover(sessionId: string) {
+  router.push(layoverRoute(sessionId) as never);
+}

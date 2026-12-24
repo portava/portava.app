@@ -17,10 +17,10 @@
  * Off (either flag): nothing is drawn. A failed read says so, with a retry. An
  * older server sends no legs: then neither a leg nor the list of flights.
  */
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Plane, CloudOff, AlertTriangle } from 'lucide-react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { useOncePerVisit } from '../../../hooks/useOncePerVisit.ts';
 
 import { color, radius, shadow, space, type as t } from '../../../theme/tokens.ts';
 import { intentKey, writeFailureText, type ApiWrite } from '../shared/tripApi.ts';
@@ -62,7 +62,7 @@ export function TripLayoverConnectionsCard({ tripId, layovers, currentUserId = n
   const addKey = useRef<string | null>(null);
   const [added, setAdded] = useState(0); // an open list of flights reads again
 
-  const openSession = useCallback((id: string) => (open ? open(id) : router.push(`/layover/${id}` as any)), [open]);
+  const once = useOncePerVisit(), openSession = (id: string) => once(() => (open ? open(id) : router.push(`/layover/${id}` as any)));
 
   async function onStart(c: LayoverConnection) {
     setStarting(c.key);
@@ -157,7 +157,7 @@ export function TripLayoverConnectionsCard({ tripId, layovers, currentUserId = n
                     <Text style={[s.detail, risky && { color: color.ink, fontWeight: '600' }]} testID={`trip-layover-risk-${c.key}`}>{riskWords(c.missedConnection)}</Text>
                   </View>
                 )}
-                {legs !== undefined ? <TripLayoverLegControl tripId={tripId} connection={c} legs={legs} onSaved={() => void refresh()} /> : null}
+                {legs !== undefined ? <TripLayoverLegControl tripId={tripId} of={c} legs={legs} onSaved={() => void refresh()} /> : null}
                 {c.session ? (
                   <View style={s.inline}>
                     <Text style={s.status} testID={`trip-layover-state-${c.key}`}>Layover: {stateWords(c.session.state)}</Text>
@@ -179,7 +179,7 @@ export function TripLayoverConnectionsCard({ tripId, layovers, currentUserId = n
           })}
           {legs?.length === 0 && connections.length > 0 ? <Text style={s.detail} testID="trip-layovers-no-legs">This trip has no legs yet. You can add one further up, under “Add a stage, leg, commitment or goal”.</Text> : null}
           {legs === null ? <Text style={s.detail} testID="trip-layovers-legs-unread">We couldn&apos;t read this trip&apos;s legs just now.</Text> : null}
-          {legs !== undefined ? <TripFlightsList key={tripId} tripId={tripId} currentUserId={currentUserId} isHost={isHost} refreshKey={added} onChanged={() => void refresh()} /> : null}
+          {legs !== undefined ? <TripFlightsList key={tripId} tripId={tripId} currentUserId={currentUserId} isHost={isHost} legs={legs} connections={connections} refreshKey={added} onChanged={() => void refresh()} /> : null}
           {entryOpen ? (
             <View style={s.entry} testID="trip-flight-entry">
               {field('flight', 'Flight', 'BA286')}

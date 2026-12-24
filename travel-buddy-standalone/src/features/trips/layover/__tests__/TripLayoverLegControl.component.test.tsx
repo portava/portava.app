@@ -1,5 +1,6 @@
 /**
- * The leg of a connection, on the card itself: what is said, what can be chosen, and what is sent for both flights.
+ * The leg of a connection, and of a flight that is in none, on the card itself: what is said, what can be chosen, and what
+ * is sent.
  */
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
@@ -8,6 +9,8 @@ import { TripLayoverConnectionsCard } from '../TripLayoverConnectionsCard.tsx';
 jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router: { push: jest.fn() } }));
 const mockSend = jest.fn();
 jest.mock('../../shared/tripApi.ts', () => ({ ...jest.requireActual('../../shared/tripApi.ts'), sendTripWrite: (...a: unknown[]) => mockSend(...a) }));
+const mockFlights = jest.fn();
+jest.mock('../tripLayoverConnections.ts', () => ({ ...jest.requireActual('../tripLayoverConnections.ts'), fetchTripFlights: (...a: unknown[]) => mockFlights(...a), airportZone: async () => null }));
 
 const flight = (id: string, designator: string) => ({
   id, designator, departureAirport: 'SFO', arrivalAirport: 'LHR', scheduledDepartureAt: null, scheduledArrivalAt: null, departureTerminal: null, arrivalTerminal: null,
@@ -62,6 +65,45 @@ it('two legs that meet put one flight in each, and "Not part of a leg" takes bot
   await fireEvent.press(screen.getByTestId('trip-layover-leg-choose-in:out'));
   await fireEvent.press(screen.getByRole('radio', { name: 'Not part of a leg' }));
   await waitFor(() => expect(sent()).toEqual([['PUT', 'in/leg', { legId: null }], ['PUT', 'out/leg', { legId: null }]]));
+});
+
+describe('a flight that is in no connection', () => {
+  // The two flights of the connection are in the list as well. Somebody else entered all three.
+  const flights = (legId: string | null) => ({ state: 'ok', data: { segments: [flight('in', 'BA286'), flight('out', 'BA1442'), { ...flight('solo', 'U2123'), legId }].map((f) => ({ ...f, createdBy: 'somebody-else' })) } });
+  const legButtons = () => screen.getAllByRole('button').map((b) => b.props.accessibilityLabel).filter((l) => l?.startsWith('Choose the leg for'));
+  async function openList(load: jest.Mock) {
+    await render(<TripLayoverConnectionsCard tripId="t1" currentUserId="me" load={load} />);
+    await fireEvent.press(await screen.findByText('Flights on this trip'));
+    await screen.findByTestId('trip-flight-solo');
+  }
+  beforeEach(() => { mockFlights.mockReset().mockResolvedValue(flights(null)); });
+
+  it('gets its leg in the list, from anybody on the trip, and then stands there as the server has it', async () => {
+    const load = jest.fn().mockResolvedValue(body(place('no_leg'), LEGS));
+    mockFlights.mockReset().mockResolvedValueOnce(flights(null)).mockResolvedValue(flights('l2'));
+    await openList(load);
+    expect(legButtons()).toEqual(['Choose the leg for the layover at LHR', 'Choose the leg for U2123']); // each leg in one place only
+    expect(screen.queryByText('Change times')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Choose the leg for U2123' }));
+    expect(screen.getAllByRole('radio').map((r) => r.props.accessibilityLabel)).toEqual(['Not part of a leg', 'San Francisco → London', 'London → Rome']);
+    await fireEvent.press(screen.getByRole('radio', { name: 'London → Rome' }));
+    await screen.findByText('Part of this leg: London → Rome.');
+    expect(screen.getByText('Saved.')).toBeTruthy();
+    expect(sent()).toEqual([['PUT', 'solo/leg', { legId: 'l2' }]]);
+    expect([mockFlights.mock.calls.length, load.mock.calls.length]).toEqual([2, 2]);
+
+    mockSend.mockClear();
+    await fireEvent.press(screen.getByRole('button', { name: 'Choose the leg for U2123' }));
+    expect(screen.getByRole('radio', { name: 'London → Rome' }).props.accessibilityState.checked).toBe(true);
+    await fireEvent.press(screen.getByRole('radio', { name: 'Not part of a leg' }));
+    await waitFor(() => expect(sent()).toEqual([['PUT', 'solo/leg', { legId: null }]]));
+  });
+
+  it.each([['the trip has no legs', []], ['its legs could not be read', null]])('is offered none when %s', async (_, legs) => {
+    await openList(jest.fn().mockResolvedValue(body(place(legs ? 'no_leg' : 'unknown'), legs)));
+    expect(legButtons()).toEqual([]);
+    expect(screen.queryByTestId('trip-layover-leg-solo')).toBeNull();
+  });
 });
 
 it('two quick taps are one choice', async () => {

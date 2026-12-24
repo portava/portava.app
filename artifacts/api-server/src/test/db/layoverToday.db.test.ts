@@ -246,15 +246,17 @@ describe("Today and the layovers of a trip", { skip: PRESSED_SKIP_REASON }, () =
     const tripId = await trip(cy!, crew);
     await command(tripId, cy!, "ADD_PLAN", { title: "Dinner in Ginza", category: "dining", status: "confirmed", source_type: "manual", day_date: "2031-05-12", starts_at: "2031-05-12T19:00:00Z", ends_at: "2031-05-12T21:00:00Z", location_is_private: false });
     clock("12", "00:30");
-    const sessions = [];
-    for (const who of crew) sessions.push(await typed(who, tripId, "12"));
-    assert.equal(Number((await one(`SELECT count(*)::int AS n FROM public.trip_plan_items WHERE trip_id = '${tripId}' AND day_date = '2031-05-12' AND removed_at IS NULL`)).n), 6);
     const day = async (who: PressedUser) => {
       const r = await buildTripCompassTodayProjection(db.client, tripId, who.id, "2031-05-12");
       assert.ok(r.ok, JSON.stringify(r));
       return r.projection.items.map((i) => i.title);
     };
-    assert.deepEqual(await day(cy!), ["Dinner in Ginza"]);
+    const sessions: string[] = [];
+    for (const who of crew) {
+      sessions.push(await typed(who, tripId, "12"));
+      assert.equal(Number((await one(`SELECT count(*)::int AS n FROM public.trip_plan_items WHERE trip_id = '${tripId}' AND day_date = '2031-05-12' AND removed_at IS NULL`)).n), 1 + sessions.length);
+      assert.deepEqual(await day(cy!), ["Dinner in Ginza"], `${sessions.length} of the crew in a layover`);
+    }
     assert.deepEqual(await day(crew[0]!), [(await planRow(sessions[0]!)).title, "Dinner in Ginza"], "and the owner has theirs in it");
   });
 });

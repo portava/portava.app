@@ -4,10 +4,14 @@
  * traveller's layover status, and passes the two flights into session creation.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { TripLayoverConnectionsCard } from '../TripLayoverConnectionsCard.tsx';
+import * as page from './pageFocus.ts';
 
-jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router: { push: jest.fn() } }));
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'), router: { push: jest.fn() },
+  useFocusEffect: (effect: () => void) => jest.requireActual('./pageFocus.ts').useFocusEffect(effect),
+}));
 const mockFlights = jest.fn();
 jest.mock('../tripLayoverConnections.ts', () => ({ ...jest.requireActual('../tripLayoverConnections.ts'), fetchTripFlights: (...a: unknown[]) => mockFlights(...a), airportZone: async () => null }));
 
@@ -57,6 +61,18 @@ it('a connection with my layover shows its §4.1 state in words, and Open', asyn
   expect(screen.queryByTestId('trip-layover-start-in:out')).toBeNull();
   await fireEvent.press(screen.getByTestId('trip-layover-open-in:out'));
   expect(open).toHaveBeenCalledWith('s9');
+});
+
+it('two quick taps on Open open the layover once, and it opens again after coming back', async () => {
+  const open = jest.fn();
+  await render(<TripLayoverConnectionsCard tripId="t1" load={jest.fn().mockResolvedValue(ok([connection({ session: { sessionId: 's9', status: 'active', state: 'DETECTED' } })]))} open={open} />);
+  const button = await screen.findByTestId('trip-layover-open-in:out');
+  await act(async () => { fireEvent.press(button); fireEvent.press(button); });
+  expect(open.mock.calls).toEqual([['s9']]);
+  await act(async () => { page.leave(); });
+  await act(async () => { page.comeBack(); });
+  await fireEvent.press(screen.getByTestId('trip-layover-open-in:out'));
+  expect(open).toHaveBeenCalledTimes(2);
 });
 
 it('a tight connection says how many minutes short, not just "tight"', async () => {

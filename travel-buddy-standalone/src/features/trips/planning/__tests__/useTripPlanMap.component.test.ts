@@ -46,6 +46,19 @@ it('discards stale replies across viewers, plan changes, and map dismissal', asy
   expect(read).toHaveBeenCalledTimes(3);
 });
 
+it('brings the viewer\'s own layover along from the plan, without a place and without waiting for the shared map; nobody else\'s', async () => {
+  const layover = { ...stop, id: 'row', creatorId: 'first', sourceType: 'layover_session', sourceId: 's1', lat: null, lng: null, locationIsPrivate: true } as unknown as TripPlanItem;
+  const items = [stop, layover, { ...layover, id: 'theirs', creatorId: 'second' }, { ...layover, id: 'placed', lat: 51, lng: 0 }];
+  let finish!: (rows: TripPlanItem[]) => void;
+  const hook = await renderHook(() => useTripPlanMap('trip', 'first', items, true, read));
+  function read() { return new Promise<TripPlanItem[]>(resolve => { finish = resolve; }); }
+  expect(hook.result.current).toMatchObject({ rows: [layover], loading: true });
+  await act(async () => finish(plan));
+  expect(hook.result.current).toMatchObject({ rows: [stop, layover], loading: false });
+  expect(visibleMapStops('trip', hook.result.current.rows, items)).toEqual([stop, layover]);
+  expect(visibleMapStops('trip', hook.result.current.rows, plan)).toEqual([stop]); // the day or the kind that was picked leaves it out
+});
+
 it('never promotes a filtered, private, unset or wrong-trip stop', () => {
   const other = { ...stop, id: 'other' };
   const unset = { ...stop, locationIsPrivate: undefined } as unknown as TripPlanItem;

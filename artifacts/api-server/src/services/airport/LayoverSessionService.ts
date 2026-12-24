@@ -1165,3 +1165,8 @@ export async function linkSessionToFlights(
   await emitEvent(db, sessionId, userId, "session_updated", metadata);
   return { ok: true, linked };
 }
+
+/** A session whose row was read above, as every other loader returns it: with its flights' terminals and its declared constraints. What certifies it needs both. */
+export async function withSessionContext(db: SupabaseClient, session: LayoverSession): Promise<LayoverSession> {
+  return attachConstraintContext(db, session);
+}

@@ -541,8 +541,8 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
   });
 
   it("E7 refused by the rules a new flight is held to, and nothing is written", async () => {
-    const [ana] = await people("ana");
-    const [tripId, elsewhere] = [await trip(ana), await trip(ana)];
+    const [ana, bob] = await people("ana", "bob");
+    const [tripId, elsewhere] = [await trip(ana), await trip(ana, { member: [bob] })];
     const f = await flights(ana, tripId);
     const nowhere = (await kernel(tripId, ana, "ADD_TRANSPORT_SEGMENT", { mode: "flight", planned_departure_at: iso(t0), planned_arrival_at: iso(t0 + H) })).id;
     const before = await commandsOf(tripId);
@@ -560,7 +560,7 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
       assert.equal(r.status, status, `${name}: ${r.raw}`);
       assert.match(r.body.message, says, name);
     }
-    assert.equal((await edit(ana, elsewhere, f.onward, { departureLocal: wall(SIN, t0 + 8 * H) })).status, 404, "a flight of another trip is not this trip's");
+    for (const who of [ana, bob]) assert.equal((await edit(who, elsewhere, f.onward, { departureLocal: wall(SIN, t0 + 8 * H) })).status, 404, "a flight of another trip is not this trip's, and nobody is told that it exists");
     assert.deepEqual(await commandsOf(tripId), before);
   });
 
@@ -608,7 +608,7 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
     await app.call("DELETE", `/api/airport/sessions/${over}?outcome=completed`, bob);
     await db.exec(`UPDATE public.layover_sessions SET status = 'returning' WHERE id = '${returning}'`);
     const before = [await layover(returning), await layover(over)];
-    const r = await edit(ana, tripId, f.onward, { departureLocal: wall(SIN, t0 + 10 * H) });
+    const r = await edit(ana, tripId, f.inbound, { arrivalLocal: wall(SIN, t0 + 8 * H) }); // later than the onward leaves: for an active layover a disruption (E4)
     assert.deepEqual(r.body.layovers, { updated: 0, notUpdated: 1 }, r.raw);
     assert.deepEqual([await layover(returning), await layover(over)], before, "somebody walking back to the gate is not told that everything is open again");
   });
@@ -953,16 +953,16 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
 
   it("N1 a host who changes, cancels and removes a flight gets word for word the answers of a trip on which nobody has a layover", async () => {
     const [ana, bob, cy] = await people("ana", "bob", "cy");
-    const both = await Promise.all([0, 1].map(async () => {
+    const world = async () => {
       const tripId = await trip(ana, { member: [bob, cy] });
       const [first, second] = [await flights(ana, tripId), await flights(ana, tripId, { inbound: { flight: "SQ 899" }, onward: { flight: "SQ 644" } })];
       return { tripId, first, second };
-    }));
-    const [theirs, nobodys] = both as [(typeof both)[0], (typeof both)[0]];
+    };
+    const [theirs, unread, nobodys] = [await world(), await world(), await world()];
     const layovers: string[] = [];
-    for (const who of [bob, cy]) for (const f of [theirs.first, theirs.second]) layovers.push(await startLayover(who, theirs.tripId, f));
+    for (const w of [theirs, unread]) for (const who of [bob, cy]) for (const f of [w.first, w.second]) layovers.push(await startLayover(who, w.tripId, f));
 
-    const answers = async ({ tripId, first, second }: (typeof both)[0], others: "read" | "unreadable") => {
+    const answers = async ({ tripId, first, second }: typeof theirs, others: "read" | "unreadable") => {
       const key = randomUUID();
       const client = others === "read" ? db.client : watched("layover_sessions", "neq").client;
       return withClient(client, async () => {
@@ -978,10 +978,12 @@ describe("a trip and the layovers inside it agree", { skip: PRESSED_SKIP_REASON 
         return out;
       });
     };
-    const [withLayovers, without] = [await answers(theirs, "unreadable"), await answers(nobodys, "read")];
-    assert.deepEqual(withLayovers.map((r) => r.status), withLayovers.map(() => 200), withLayovers.map((r) => r.raw).join("\n"));
-    assert.deepEqual(withLayovers.map(plain), without.map(plain));
-    for (const r of withLayovers) namesNobody(r, [bob, cy], layovers);
+    const without = await answers(nobodys, "read");
+    assert.deepEqual(without.map((r) => r.status), without.map(() => 200), without.map((r) => r.raw).join("\n"));
+    for (const [name, replies] of [["with two layovers on every flight", await answers(theirs, "read")], ["and with those two unreadable", await answers(unread, "unreadable")]] as const) {
+      assert.deepEqual(replies.map(plain), without.map(plain), name);
+      for (const r of replies) namesNobody(r, [bob, cy], layovers);
+    }
     for (const id of layovers) assert.equal(at((await layover(id)).departure_time), t0 + 7 * H, "and none of their layovers was moved");
   });
 

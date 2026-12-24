@@ -6,7 +6,10 @@
  *                                        whether it still counts with its flights'
  *                                        times, and which flights it could be linked to
  *   POST /airport/sessions/:id/journey   link it to flights of a trip, or take their
- *                                        times over again after a flight has moved
+ *                                        times over again after a flight has moved.
+ *                                        When its times moved, the answer also has
+ *                                        `replan`: what that changes, worked out and
+ *                                        recorded as PATCH /airport/sessions/:id does
  *
  * The same question from the trip's side is GET /trips/:tripId/layover-connections
  * (routes/layoverConnections.ts). Both answer from services/airport/LayoverJourney.ts.
@@ -31,9 +34,10 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { refuseRetainedTripWrite } from "../lib/tripRetainedRecordGuard.js";
 import { flightSegmentView } from "../server/trips/flightSegmentRoute.js";
 import {
-  attachSessionToFlights, readJourney, type AttachRefusal, type Journey,
+  attachSessionToFlights, readJourney, type AttachRefusal, type AttachResult, type Journey,
 } from "../services/airport/LayoverJourney.js";
-import { mirrorSessionToTrip, retireLayoverMirror } from "./airport.js";
+import { withSessionContext, type LayoverSession } from "../services/airport/LayoverSessionService.js";
+import { mirrorSessionToTrip, replanAfterSessionEdit, retireLayoverMirror } from "./airport.js";
 
 const router = Router();
 const log = logger.child({ mod: "layoverJourney" });
@@ -144,7 +148,29 @@ router.post("/airport/sessions/:id/journey", asyncHandler(async (req, res) => {
   if (attached.previousTripId !== null && attached.previousTripId !== attached.session.tripId) {
     await retireLayoverMirror(sc, attached.session.id, attached.previousTripId, user.id, "moved");
   }
-  res.json({ ok: true, ...journeyView(attached.journey, user.id) });
+  res.json({ ok: true, ...journeyView(attached.journey, user.id), ...(await replanAfterAttach(sc, user.id, attached)) });
 }));
+
+/**
+ * The same change through another door has the same consequences: when linking moved the layover's window, what that
+ * changes is worked out, recorded and told as it is after an edit. Nothing moved: nothing to say. The link is saved, so
+ * whatever happens here can only be missing from the answer, and says so.
+ */
+async function replanAfterAttach(sc: any, userId: string, attached: Extract<AttachResult, { ok: true }>): Promise<{ replan?: Record<string, unknown> }> {
+  const window = (s: LayoverSession) => ({
+    arrivalTime: new Date(s.arrivalTime).toISOString(), departureTime: new Date(s.departureTime).toISOString(),
+    boardingTime: s.boardingTime === null ? null : new Date(s.boardingTime).toISOString(),
+  });
+  try {
+    const [was, is] = [window(attached.before), window(attached.session)];
+    if (was.arrivalTime === is.arrivalTime && was.departureTime === is.departureTime && was.boardingTime === is.boardingTime) return {};
+    // One spelling for both windows: the replan compares its instants as text, and the database writes them with an offset.
+    const [before, after] = [{ ...await withSessionContext(sc, attached.before), ...was }, { ...await withSessionContext(sc, attached.session), ...is }];
+    return { replan: await replanAfterSessionEdit({ sc, userId, before, after, airport: attached.airport }) };
+  } catch (err) {
+    log.warn({ err, sessionId: attached.session.id }, "a layover was linked to its flights, and what its new times change could not be worked out");
+    return { replan: { ran: false, reason: "replan_failed", detail: "what the new times change could not be worked out" } };
+  }
+}
 
 export default router;

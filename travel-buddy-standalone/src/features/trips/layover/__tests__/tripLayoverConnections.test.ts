@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import {
   LAYOVER_STATE_WORDS, airportClock, airportWallTime, airportsUnread, bookingWords, candidateLink, changeTripFlightTimes, fetchLayoverConnections,
   fetchLayoverJourney, flightEntryProblem, flightRemovedWords, flightTimesChange, gapWords, isChosen, layoverTitle, legChoices, legName, legSaveWords,
-  letGoBy, linkedAgain, otherFlights, placementWords, removeTripFlight, riskWords, saveConnectionLeg, stateWords, tieLayoverToFlights, timesApart,
+  letGoBy, linkedAgain, oneFlight, otherFlights, placementWords, removeTripFlight, riskWords, saveLeg, stateWords, tieLayoverToFlights, timesApart,
   timesSavedWords, unknownWords, type LayoverJourney, type Placement, type TripFlight, type TripLeg,
 } from '../tripLayoverConnections.ts';
 import { _setTestToken } from '../../shared/auth.ts';
@@ -82,6 +82,18 @@ describe('where a layover sits, in words', () => {
     assert.deepEqual(labels([there, back]).slice(3), ['Between Oslo → Rome and Rome → Oslo']);
     assert.deepEqual(labels([leg('a', 'city', 'city', { toStageId: 'x', fromStageId: 'y' }), leg('b', 'city', 'city', { toStageId: 'z', fromStageId: 'w' })]).slice(1), ['City → City (1)', 'City → City (2)']);
     assert.deepEqual(labels([leg('a', 'Oslo', null), leg('b', null, 'Rome')]).length, 3, 'an end that is not known meets nothing');
+  });
+
+  it('one flight has the leg the server says, by the same words, and two legs are never offered for it', () => {
+    const [none, first] = [oneFlight(flight('solo', 'U2123'), [home, on]), oneFlight({ ...flight('solo', 'U2123'), legId: 'l1' }, [home, on])];
+    assert.deepEqual([none, first].map((of) => placementWords(of.placement!)), ['Not part of a leg yet.', 'Part of this leg: San Francisco → London.']);
+    const choices = legChoices([home, on], false);
+    assert.deepEqual(choices.map((c) => c.label), ['Not part of a leg', 'San Francisco → London', 'London → Rome']);
+    assert.deepEqual([none, first].map((of) => choices.filter((c) => isChosen(c, of.placement!)).map((c) => c.label)), [['Not part of a leg'], ['San Francisco → London']]);
+    // A leg that was added after the page read them: not "no leg", and nothing is marked.
+    const later = oneFlight({ ...flight('solo', 'U2123'), legId: 'l9' }, [home, on]).placement!;
+    assert.equal(placementWords(later), 'We could not check which leg this belongs to.');
+    assert.ok(!choices.some((c) => isChosen(c, later)));
   });
 
   it('knows which choice holds now', () => {
@@ -229,25 +241,33 @@ describe('on the wire', () => {
     assert.deepEqual(named.state === 'ok' && [named.data.legs, airportsUnread(named.data)], [[], false]);
   });
 
+  it('one flight on its own is one request', async () => {
+    respond = () => json({ ok: true, segment: {} });
+    const solo = oneFlight(flight('solo', 'U2123'), []);
+    const saved = await saveLeg('t1', solo, { arrivalLegId: 'l2', departureLegId: 'l2' }, 'k');
+    assert.deepEqual(said(), [['PUT', '/trips/t1/flight-segments/solo/leg', { legId: 'l2' }, 'k:in']]);
+    assert.equal(legSaveWords(saved, solo), 'Saved.');
+  });
+
   it('a leg is written to both flights, each with its own part of one key', async () => {
     respond = () => json({ ok: true, segment: {} });
-    assert.deepEqual(await saveConnectionLeg('t 1', PAIR, { arrivalLegId: 'l1', departureLegId: 'l2' }, 'k'), { state: 'saved' });
+    assert.deepEqual(await saveLeg('t 1', PAIR, { arrivalLegId: 'l1', departureLegId: 'l2' }, 'k'), { state: 'saved' });
     assert.deepEqual(said(), [['PUT', '/trips/t%201/flight-segments/in/leg', { legId: 'l1' }, 'k:in'], ['PUT', '/trips/t%201/flight-segments/out/leg', { legId: 'l2' }, 'k:out']]);
     calls = [];
-    await saveConnectionLeg('t1', PAIR, { arrivalLegId: null, departureLegId: null }, 'k2');
+    await saveLeg('t1', PAIR, { arrivalLegId: null, departureLegId: null }, 'k2');
     assert.deepEqual(said().map((c) => c[2]), [{ legId: null }, { legId: null }]);
   });
 
   it('a first flight that is not saved stops there; a second one that is not says which one is saved', async () => {
     respond = () => json({ ok: false, error: 'not_found', message: 'No such leg on this trip' }, 404);
-    const none = await saveConnectionLeg('t1', PAIR, { arrivalLegId: 'l1', departureLegId: 'l1' }, 'k');
+    const none = await saveLeg('t1', PAIR, { arrivalLegId: 'l1', departureLegId: 'l1' }, 'k');
     assert.equal(calls.length, 1);
     assert.deepEqual([none.state, legSaveWords(none, PAIR)], ['failed', 'No such leg on this trip']);
     respond = (url) => (url.includes('/out/') ? json({ ok: false, error: 'not_found', message: 'No such flight on this trip' }, 404) : json({ ok: true, segment: {} }));
-    const half = await saveConnectionLeg('t1', PAIR, { arrivalLegId: 'l1', departureLegId: 'l1' }, 'k');
+    const half = await saveLeg('t1', PAIR, { arrivalLegId: 'l1', departureLegId: 'l1' }, 'k');
     assert.deepEqual([half.state, legSaveWords(half, PAIR)], ['partly', 'Only BA286 was saved. For BA1442 it was refused: No such flight on this trip']);
     respond = (url) => { if (url.includes('/out/')) throw new Error('offline'); return json({ ok: true, segment: {} }); };
-    assert.match(legSaveWords(await saveConnectionLeg('t1', PAIR, { arrivalLegId: 'l1', departureLegId: 'l1' }, 'k'), PAIR), /^Only BA286 was saved\. We could not confirm BA1442/);
+    assert.match(legSaveWords(await saveLeg('t1', PAIR, { arrivalLegId: 'l1', departureLegId: 'l1' }, 'k'), PAIR), /^Only BA286 was saved\. We could not confirm BA1442/);
   });
 
   it('PATCH sends the changed time, DELETE sends no body, both with the key of the tap', async () => {

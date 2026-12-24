@@ -6,6 +6,7 @@ import {
   MapPin, Clock, MoreHorizontal, CheckCircle2, Pencil, Trash2, AlertTriangle, Tag, GripVertical,
 } from 'lucide-react-native';
 import { router } from 'expo-router';
+import { useOncePerVisit } from '../../hooks/useOncePerVisit.ts';
 import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus } from '../../types/models.ts';
 import { removePlanItem, updatePlanItem, reorderTimelineStops } from '../../features/trips/planning/tripPlan.ts';
 import { LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx';
@@ -93,6 +94,7 @@ interface PlanItemCardProps {
   canEdit: boolean;
   tripId: string;
   onPress: (item: TripPlanItem) => void;
+  onOpenLayover: (sessionId: string) => void;
   onEditPress: (item: TripPlanItem) => void;
   onRemove: (id: string) => void;
   onMarkDone: (id: string) => void;
@@ -107,7 +109,7 @@ interface PlanItemCardProps {
 
 function PlanItemCard({
   item, currentUserId, isOwner, canEdit, tripId,
-  onPress, onEditPress, onRemove, onMarkDone, onMarkTentative, onEdited, onMoveToUnscheduled,
+  onPress, onOpenLayover, onEditPress, onRemove, onMarkDone, onMarkTentative, onEdited, onMoveToUnscheduled,
   dragHandlers, isDragging, onEarlier, onLater,
 }: PlanItemCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -131,7 +133,7 @@ function PlanItemCard({
         <Pressable
           style={[ic.card, hasWarnings && ic.cardWarn, { flex: 1 }]}
           accessibilityRole="button" accessibilityHint={layover ? 'Opens this layover' : undefined}
-          onPress={() => { if (layover) router.push(`/layover/${encodeURIComponent(layover)}` as any); else onPress(item); }}
+          onPress={() => { if (layover) onOpenLayover(layover); else onPress(item); }}
         >
           <View style={ic.top}>
             <View style={[ic.catBadge, { backgroundColor: cat.bg }]}>
@@ -288,6 +290,7 @@ function DraggableItemList({
   // Local display order (IDs); actual item data comes from `items` prop.
   const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
   const itemMap = useMemo(() => Object.fromEntries(items.map((i) => [i.id, i])), [items]);
+  const once = useOncePerVisit();
 
   // Drag state (refs for gesture tracking, state for re-render triggers)
   const activeIdxRef = useRef(-1);
@@ -506,6 +509,7 @@ function DraggableItemList({
             canEdit={canEdit}
             tripId={tripId}
             onPress={onItemPress}
+            onOpenLayover={(id) => once(() => router.push(`/layover/${encodeURIComponent(id)}` as any))}
             onEditPress={onEditPress}
             onRemove={onRemove}
             onMarkDone={onMarkDone}

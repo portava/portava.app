@@ -37,7 +37,7 @@ import {
 } from '../../types/mapCardPayloads.ts';
 import { avatar, dot, color } from '../../theme/tokens.ts';
 import { mayRenderAsLive, type FreshnessState } from '../../types/mapObjects.ts';
-import { freshnessLabel } from '../../features/map/truth/liveTruth.ts'; import { layoverMarker } from '../../features/trips/map/tripLayoverPoints.ts';
+import { freshnessLabel } from '../../features/map/truth/liveTruth.ts'; import { layoverMarker } from '../../features/trips/map/tripLayoverPoints.ts'; import { LayoverPill } from '../../features/trips/map/LayoverOnMap.tsx';
 
 /**
  * A `places` entity that came THROUGH the projection — its payload is a
@@ -658,41 +658,14 @@ export function EntityMapLayers({
 
 // ── Layover marker (the trip's map) ───────────────────────────────────────────
 
-/**
- * The viewer's own layover, at its airport (features/trips/map/tripLayoverPoints.ts). A pin with only a glyph would say
- * "a trip" like every other pin of the Trips layer, so this one says what it is, for the eye and for a screen reader.
- */
+/** The viewer's own layover, at its airport (features/trips/map/tripLayoverPoints.ts). It says so, for the eye and for a screen reader. */
 function LayoverMarker({ entity, onPress, onLongPress }: { entity: MapEntity; onPress: (e: MapEntity) => void; onLongPress?: MarkerLongPress }) {
   const cfg = MAP_LAYER_CONFIG.trips;
-  const title = layoverMarker(entity)?.title;
+  const title = layoverMarker(entity)?.title ?? 'Your layover';
   return (
     <MarkerTouch entity={entity} onPress={onPress} onLongPress={onLongPress} accessibilityLabel={title}>
-      <View testID="entity-pin-layover" style={[layoverPin.pill, { backgroundColor: cfg.color }]}>
-        <Plane size={12} color="#fff" />
-        <Text style={layoverPin.text} numberOfLines={2}>{title}</Text>
-      </View>
+      <LayoverPill title={title} tint={cfg.color} testID="entity-pin-layover" />
       <View style={[pin.dot, { backgroundColor: cfg.color }]} />
     </MarkerTouch>
   );
 }
-
-const layoverPin = StyleSheet.create({
-  pill: {
-    minHeight: avatar.s32,
-    maxWidth: 220,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderRadius: avatar.s32 / 2,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderWidth: 2,
-    borderColor: '#fff',
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 3,
-  },
-  text: { flexShrink: 1, color: '#fff', fontSize: 12, fontWeight: '700' },
-});

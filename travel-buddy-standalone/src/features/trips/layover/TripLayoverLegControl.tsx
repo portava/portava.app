@@ -1,8 +1,9 @@
 /**
- * Which leg of the trip a connection belongs to: said in one line, and chosen from the trip's own legs.
+ * Which leg of the trip a connection, or a flight that is in none, belongs to: said in one line, and chosen from the
+ * trip's own legs. Anybody on the trip may choose it.
  *
- * A leg belongs to a flight, so one choice writes both flights. When only one of the two is saved it says which, and the
- * card reads the connections again: the line above always shows what the server holds, never what was tapped.
+ * A leg belongs to a flight, so for a connection one choice writes both flights. When only one of the two is saved it says
+ * which. Afterwards everything is read again: the line above always shows what the server holds, never what was tapped.
  */
 import React, { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -10,21 +11,21 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { intentKey, mayBeStored } from '../shared/tripApi.ts';
 import {
-  isChosen, legChoices, legSaveWords, placementWords, saveConnectionLeg, type LayoverConnection, type LegChoice, type LegSave, type TripLeg,
+  isChosen, legChoices, legSaveWords, placementWords, saveLeg, type LegChoice, type LegHolder, type LegSave, type Placement, type TripLeg,
 } from './tripLayoverConnections.ts';
 
 interface Props {
   tripId: string;
-  connection: LayoverConnection;
+  of: LegHolder;
   /** The trip's legs. Null when they could not be read: then there is nothing to choose from. */
   legs: TripLeg[] | null;
-  /** Something was, or may have been, saved: read the connections again. */
+  /** Something was, or may have been, saved: read again what shows it. */
   onSaved?: () => void;
   /** Test seam. */
-  save?: typeof saveConnectionLeg;
+  save?: typeof saveLeg;
 }
 
-export function TripLayoverLegControl({ tripId, connection, legs, onSaved, save = saveConnectionLeg }: Props) {
+export function TripLayoverLegControl({ tripId, of, legs, onSaved, save = saveLeg }: Props) {
   const [open, setOpen] = useState(false);
   const [sending, setSending] = useState<string | null>(null);
   const [result, setResult] = useState<LegSave | null>(null);
@@ -32,17 +33,17 @@ export function TripLayoverLegControl({ tripId, connection, legs, onSaved, save 
   const busy = useRef(false);
   // The same leg chosen again after a failure is the same request, with the same key.
   const attempt = useRef<{ leg: string; key: string } | null>(null);
-  const { key, placement } = connection;
+  const { key, placement } = of;
   if (!placement) return null;
 
-  async function choose(choice: LegChoice, now: NonNullable<LayoverConnection['placement']>) {
+  async function choose(choice: LegChoice, now: Placement) {
     if (busy.current) return;
     if (isChosen(choice, now)) { setOpen(false); return; }
     busy.current = true;
     if (attempt.current?.leg !== choice.key) attempt.current = { leg: choice.key, key: intentKey('trip-layover-leg') };
     setSending(choice.key);
     setResult(null);
-    const saved = await save(tripId, connection, choice, attempt.current.key);
+    const saved = await save(tripId, of, choice, attempt.current.key);
     busy.current = false;
     setSending(null);
     setResult(saved);
@@ -55,20 +56,21 @@ export function TripLayoverLegControl({ tripId, connection, legs, onSaved, save 
 
   // With no legs to choose from the card says once how to add one, so "not part of a leg" would only repeat it.
   const line = legs?.length || placement.status !== 'no_leg' ? placementWords(placement) : null;
+  const what = of.airport ? `the layover at ${of.airport}` : of.arrivalSegment.designator ?? 'this flight';
   return (
     <View testID={`trip-layover-leg-${key}`}>
       {line ? <Text style={s.detail} testID={`trip-layover-placement-${key}`}>{line}</Text> : null}
       {legs?.length ? (
         <Pressable
           onPress={() => setOpen((v) => !v)} style={s.button} testID={`trip-layover-leg-choose-${key}`}
-          accessibilityRole="button" accessibilityLabel={`Choose the leg for the layover at ${connection.airport}`} accessibilityState={{ expanded: open }}
+          accessibilityRole="button" accessibilityLabel={`Choose the leg for ${what}`} accessibilityState={{ expanded: open }}
         >
           <Text style={s.buttonText}>{placement.status === 'no_leg' ? 'Choose a leg' : 'Change leg'}</Text>
         </Pressable>
       ) : null}
       {open && legs?.length ? (
         <View style={s.choices} accessibilityRole="radiogroup" testID={`trip-layover-leg-choices-${key}`}>
-          {legChoices(legs).map((choice) => {
+          {legChoices(legs, of.departureSegment !== null).map((choice) => {
             const on = isChosen(choice, placement);
             return (
               <Pressable
@@ -84,7 +86,7 @@ export function TripLayoverLegControl({ tripId, connection, legs, onSaved, save 
       ) : null}
       {result ? (
         <Text style={result.state === 'saved' ? s.detail : s.problem} accessibilityRole="alert" testID={`trip-layover-leg-${result.state}-${key}`}>
-          {legSaveWords(result, connection)}
+          {legSaveWords(result, of)}
         </Text>
       ) : null}
     </View>

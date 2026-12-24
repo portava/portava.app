@@ -4,7 +4,8 @@
  * Layover card/status; pass flight segments into session creation", App B.1
  * step 1). Layover 165 program, lane B1-F.
  *
- *   GET  /trips/:tripId/layover-connections            the trip's connections, each with its
+ *   GET  /trips/:tripId/layover-connections            the trip's connections, those behind a
+ *                                                       cancelled flight too, each with its
  *                                                       missed-connection risk, the caller's
  *                                                       session for it (status + §4.1 state) and
  *                                                       the part of the trip it lies in; the
@@ -41,7 +42,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { refuseIfRetainedRecordOnly } from "../lib/tripTrustGate.js";
 import { readFlightSegmentsByIds, type FlightObservation, FLIGHT_STATUSES } from "../domain/trips/services/TripFlightSegments.js";
 import { flightSegmentView } from "../server/trips/flightSegmentRoute.js";
-import { detectFromTrip, startConnectionSession, type TripConnectionView } from "../services/airport/LayoverConnectionDetection.js";
+import { detectFromTrip, startConnectionSession, type StartConnectionRefusal, type TripConnectionView } from "../services/airport/LayoverConnectionDetection.js";
 import { readTripNesting, type Placement } from "../services/airport/LayoverJourney.js";
 import { applyFlightStatusUpdate } from "../services/airport/LayoverFlightStatus.js";
 import { lookupByIata } from "../services/airport/AirportProfileService.js";
@@ -118,9 +119,10 @@ const startSchema = z.object({
   departureSegmentId: z.string().regex(UUID_RE),
 }).strict();
 
-const STATUS_FOR: Record<string, number> = {
-  segments_unreadable: 503, airport_unreadable: 503, write_failed: 503,
-  not_a_connection: 400, undetermined: 400, airport_unknown: 400, already_departed: 400, connection_missed: 400, window_too_long: 400,
+const STATUS_FOR: Record<StartConnectionRefusal, number> = {
+  segments_unreadable: 503, airport_unreadable: 503, trip_unreadable: 503, write_failed: 503, trip_gone: 410,
+  not_a_connection: 400, undetermined: 400, airport_unknown: 400, wrong_airport: 400, flight_cancelled: 400,
+  already_departed: 400, connection_missed: 400, window_too_long: 400,
 };
 
 router.post("/trips/:tripId/layover-connections", asyncHandler(async (req, res) => {
@@ -139,8 +141,8 @@ router.post("/trips/:tripId/layover-connections", asyncHandler(async (req, res) 
   if (await refuseIfRetainedRecordOnly(res, sc, tripId, user.id)) return;
   const started = await startConnectionSession(sc, { userId: user.id, tripId, ...parsed.data, nowMs: Date.now() });
   if (!started.ok) {
-    const status = STATUS_FOR[started.reason] ?? 400;
-    res.status(status).json({ ok: false, error: status === 503 ? "degraded_unavailable" : "invalid_payload", reason: started.reason, message: started.message, ...(started.unknowns ? { unknowns: started.unknowns } : {}) });
+    const status = STATUS_FOR[started.reason];
+    res.status(status).json({ ok: false, error: status === 503 ? "degraded_unavailable" : status === 410 ? "gone" : "invalid_payload", reason: started.reason, message: started.message, ...(started.unknowns ? { unknowns: started.unknowns } : {}) });
     return;
   }
   // The layover belongs in the trip's plan, as one typed into the sheet does (POST /airport/sessions). On a second tap

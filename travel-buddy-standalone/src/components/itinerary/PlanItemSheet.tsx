@@ -10,7 +10,7 @@ import {
 import type { TripPlanItem, TripPlanItemStatus, TripPlanCategory, TripPlanLockType } from '../../types/models.ts';
 import type { PlanEditBuffer, PlanEditDraft } from '../../features/trips/planning/planEditBuffer.ts';
 import { updatePlanItem, removePlanItem, type UpdatePlanItemPayload } from '../../features/trips/planning/tripPlan.ts';
-import { DAY_NEEDED, planDateTimeText, planWhen, planWhenNote, planTimeKey, planWhenPatch } from '../../lib/planTime.ts'; import { planHourZone, type TripZones } from '../../lib/bookingTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts';
+import { DAY_NEEDED, planDateTimeText, planWhen, planWhenNote, planTimeKey, planWhenPatch } from '../../lib/planTime.ts'; import { planHourZone, type TripZones } from '../../lib/bookingTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { isLayoverPlanSource, ownLayoverOf } from '../../lib/layoverPlanSource.ts'; import { useOncePerVisit } from '../../hooks/useOncePerVisit.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { DatePickerField } from '../DateTimePickerField';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
@@ -296,6 +296,7 @@ export function PlanItemSheet({
   onClose, onUpdated, onRemoved, onSetupSafeReturn, tripZones, editBuffer, savingStop, resume, onDiscard, onReloadRevision,
 }: PlanItemSheetProps) {
   const [editing, setEditing] = useState(false);
+  const once = useOncePerVisit();
   const removing = useRef<string | null>(null);
 
   // Enter edit mode automatically when the prop flips (e.g. context menu "Edit" tapped)
@@ -457,7 +458,7 @@ export function PlanItemSheet({
                   <Pressable
                     style={sh.safeReturnBtn}
                     accessibilityRole="button"
-                    onPress={() => { closeThenNavigate(close, `/layover/${encodeURIComponent(layover)}`); }}
+                    onPress={() => once(() => closeThenNavigate(close, `/layover/${encodeURIComponent(layover)}`))}
                   >
                     <Plane size={14} color={color.deep} />
                     <Text style={sh.safeReturnBtnText}>Open this layover</Text>

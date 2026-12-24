@@ -15,25 +15,33 @@ import { useTripWindowClock } from '../../../hooks/useTripWindowClock.ts';
 import { tripWindowEnded } from '../../../lib/tripCalendar.ts';
 import type { MapObject } from '../../../types/mapObjects.ts';
 import { useLatestRead } from '../shared/latestRead.ts';
-import { layoverMapObject, layoversUnread, ownLayovers } from './tripLayoverPoints.ts';
+import {
+  layoverMapObject, layoversNotDrawn, layoversUnread, ownLayovers, type TripLayoverNotDrawn, type TripLayoverPoint,
+} from './tripLayoverPoints.ts';
 import type { TripMapPayload } from './tripMapModel.ts';
 import { fetchTripMapProjection, type ProjectionRead } from './tripMapProjection.ts';
 
+/** Every array here is the same one until something changes. */
 export interface TripLayoverPins {
-  /** One object for the map per layover. The same array until something changes. */
+  layovers: TripLayoverPoint[];
+  /** The same as objects for the map, one per layover. */
   objects: MapObject<TripMapPayload>[];
+  /** Those the map cannot place. */
+  notDrawn: TripLayoverNotDrawn[];
   /** The newest read failed, so it is not known whether there is a layover (any more). */
   unread: boolean;
   refresh: () => Promise<void>;
 }
 
-const NONE: MapObject<TripMapPayload>[] = [];
+interface Answer { scope: string; layovers: TripLayoverPoint[]; notDrawn: TripLayoverNotDrawn[]; unread: boolean }
+const NONE: Pick<Answer, 'layovers' | 'notDrawn'> = { layovers: [], notDrawn: [] };
+const over = (l: TripLayoverPoint, now?: number) => tripWindowEnded({ expiresAt: l.endsAt }, now);
 
 /** Without a trip nothing is asked. */
 export function useTripLayoverPins(tripId: string | null, load: typeof fetchTripMapProjection = fetchTripMapProjection): TripLayoverPins {
   const viewer = usePrivateSurfaceKey();
   const scope = JSON.stringify([viewer, tripId]);
-  const [answer, setAnswer] = useState<{ scope: string; objects: MapObject<TripMapPayload>[]; unread: boolean } | null>(null);
+  const [answer, setAnswer] = useState<Answer | null>(null);
 
   const begin = useLatestRead();
   const refresh = useCallback(async () => {
@@ -44,15 +52,17 @@ export function useTripLayoverPins(tripId: string | null, load: typeof fetchTrip
     const unread = layoversUnread(read);
     setAnswer((last) => {
       // A failed read does not unsay the last answer. It says that it is not the newest one.
-      if (unread) return { scope, unread, objects: last?.scope === scope ? last.objects : NONE };
-      return { scope, unread, objects: read.state === 'ok' ? ownLayovers(read.projection).map((l) => layoverMapObject(tripId, l)) : NONE };
+      if (unread) return { ...(last?.scope === scope ? last : NONE), scope, unread };
+      return { scope, unread, ...(read.state === 'ok' ? { layovers: ownLayovers(read.projection), notDrawn: layoversNotDrawn(read.projection) } : NONE) };
     });
   }, [tripId, scope, load, begin]);
   usePrivateFocusEffect(useCallback(() => { void refresh(); return () => {}; }, [refresh]));
 
   const mine = answer?.scope === scope ? answer : null;
-  const objects = mine?.objects ?? NONE;
-  const now = useTripWindowClock(useMemo(() => objects.map((o) => ({ expiresAt: o.expiresAt })), [objects]));
-  const over = objects.some((o) => tripWindowEnded({ expiresAt: o.expiresAt }, now));
-  return { objects: over ? objects.filter((o) => !tripWindowEnded({ expiresAt: o.expiresAt }, now)) : objects, unread: mine?.unread ?? false, refresh };
+  const read = mine?.layovers ?? NONE.layovers;
+  const now = useTripWindowClock(useMemo(() => read.map((l) => ({ expiresAt: l.endsAt })), [read]));
+  const ended = read.filter((l) => over(l, now)).length; // a number, because the time is another one in every render
+  const layovers = useMemo(() => (ended === 0 ? read : read.filter((l) => !over(l))), [read, ended]);
+  const objects = useMemo(() => (tripId === null ? [] : layovers.map((l) => layoverMapObject(tripId, l))), [tripId, layovers]);
+  return { layovers, objects, notDrawn: mine?.notDrawn ?? NONE.notDrawn, unread: mine?.unread ?? false, refresh };
 }

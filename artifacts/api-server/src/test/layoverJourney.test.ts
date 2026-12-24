@@ -14,8 +14,9 @@ import express from "express";
 
 import { _setTestClient } from "../lib/http.js";
 import type { FlightSegment } from "../domain/trips/services/TripFlightSegments.js";
+import { detectConnections, proposeLink, tripConnections } from "../services/airport/LayoverConnectionDetection.js";
 import {
-  agreementOf, CANDIDATE_NEAR_MS, isHandedOver, journeyCandidates, linkedFlights, placementOf, PLACEMENT_STATUSES, proposeLink,
+  agreementOf, CANDIDATE_NEAR_MS, isHandedOver, journeyCandidates, linkedFlights, placementOf, PLACEMENT_STATUSES,
   type LegsById, type TripLeg,
 } from "../services/airport/LayoverJourney.js";
 import airportRouter from "../routes/airport.js";
@@ -102,6 +103,7 @@ describe("placementOf: which part of the trip a layover is in, from the flights'
     const removed = placementOf({ arrival: null, departure: onward({ legId: "l1" }), flightGone: true, legs });
     assert.deepEqual([removed.status, removed.departureLeg?.id], ["flight_removed", "l1"], "what is left still says where it is");
     assert.equal(placementOf({ arrival: null, departure: null, flightGone: true, legs }).status, "flight_removed");
+    assert.equal(placementOf({ arrival: null, departure: null, flightGone: null, legs }).status, "unknown", "whether one was removed could not be read");
   });
 
   it("the airports and the times that would fit say nothing: without a leg on the flights there is no placement", () => {
@@ -126,6 +128,63 @@ describe("placementOf: which part of the trip a layover is in, from the flights'
 
   it("the vocabulary is the one the app is told", () => {
     assert.deepEqual([...PLACEMENT_STATUSES], ["within_leg", "between_legs", "one_leg", "legs_disagree", "no_leg", "flight_removed", "not_linked", "unknown"]);
+  });
+});
+
+describe("tripConnections: a cancelled flight does not hide the connection behind it", () => {
+  const keys = (flights: FlightSegment[]) => tripConnections(flights).map((c) => c.key);
+  /** London to Edinburgh, leaving `at` hours after the inbound lands. */
+  const toEdinburgh = (id: string, at: number, over: Partial<FlightSegment> = {}) => flight(id, {
+    departureAirport: "LHR", arrivalAirport: "EDI", scheduledDepartureAt: iso(T0 + at * H), scheduledArrivalAt: iso(T0 + (at + 1.5) * H), ...over,
+  });
+  const cancelled = { status: "cancelled" } as const;
+
+  it("the traveller was rebooked: the cancelled connection stays, and the one they are on now is there too", () => {
+    const flights = [inbound(), toEdinburgh("off", 4, cancelled), toEdinburgh("new", 8)];
+    assert.deepEqual(detectConnections(flights).map((c) => c.key), ["in:off"], "a pair is what follows each other: that meaning is kept");
+    assert.deepEqual(keys(flights), ["in:off", "in:new"]);
+    assert.deepEqual(keys([...flights].reverse()), ["in:off", "in:new"], "in the order of time, however they were entered");
+    assert.deepEqual(keys([inbound(), toEdinburgh("off", 8, cancelled), toEdinburgh("new", 4)]), ["in:new"], "rebooked on an earlier one: it was never hidden, and the flight behind it is no connection");
+  });
+
+  it("twice in a row; and both flights of a connection, with new ones for both or for none", () => {
+    assert.deepEqual(keys([inbound(), toEdinburgh("off1", 4, cancelled), toEdinburgh("off2", 6, cancelled), toEdinburgh("new", 9)]), ["in:off1", "in:new"]);
+    assert.deepEqual(keys([inbound(cancelled), toEdinburgh("off", 4, cancelled)]), ["in:off"], "nothing else to fly: the trip says what is cancelled");
+    const laterInbound = flight("in2", { scheduledDepartureAt: iso(T0 - 6 * H), scheduledArrivalAt: iso(T0 + 4 * H) });
+    assert.ok(keys([inbound(cancelled), laterInbound, toEdinburgh("off", 5, cancelled), toEdinburgh("new", 9)]).includes("in2:new"));
+  });
+
+  it("the connection a traveller's own layover is on stays in the list; a link that is no connection adds none", () => {
+    const flights = [inbound(), toEdinburgh("off1", 4, cancelled), toEdinburgh("off2", 6, cancelled), toEdinburgh("new", 9)];
+    const on = (arrivalSegmentId: string | null, departureSegmentId: string | null) => tripConnections(flights, [{ arrivalSegmentId, departureSegmentId }]).map((c) => c.key);
+    assert.deepEqual(on("in", "off2"), ["in:off1", "in:off2", "in:new"]);
+    assert.deepEqual([on("in", "new"), on("in", null), on("off1", "new"), on("in", "gone")], Array(4).fill(["in:off1", "in:new"]));
+  });
+
+  it("a cancelled inbound, whether the new one lands before it or after it", () => {
+    const later = flight("in2", { scheduledDepartureAt: iso(T0 - 8 * H), scheduledArrivalAt: iso(T0 + 2 * H) });
+    assert.deepEqual(keys([inbound(cancelled), later, toEdinburgh("out", 6)]), ["in2:out"]);
+    const earlier = flight("in0", { scheduledDepartureAt: iso(T0 - 13 * H), scheduledArrivalAt: iso(T0 - 3 * H) });
+    assert.deepEqual(keys([inbound(cancelled), earlier, toEdinburgh("out", 6)]), ["in0:out", "in:out"]);
+  });
+
+  it("a journey with a second layover: each connection once, and the one after the cancelled flight is still there", () => {
+    const toSingapore = (id: string, at: number, over: Partial<FlightSegment> = {}) => flight(id, { departureAirport: "LHR", arrivalAirport: "SIN", scheduledDepartureAt: iso(T0 + at * H), scheduledArrivalAt: iso(T0 + (at + 13) * H), ...over });
+    const home = flight("home", { departureAirport: "SIN", arrivalAirport: "SYD", scheduledDepartureAt: iso(T0 + 26 * H), scheduledArrivalAt: iso(T0 + 34 * H) });
+    assert.deepEqual(keys([inbound(), toSingapore("off", 6, cancelled), toSingapore("new", 8), home]), ["in:off", "in:new", "new:home"]);
+  });
+
+  it("a flight cancelled in between can make a stay out of two flights: they connect once it is gone, and only where they meet", () => {
+    const day = [inbound(), toEdinburgh("out", 3, cancelled), flight("back", { departureAirport: "EDI", arrivalAirport: "LHR", scheduledDepartureAt: iso(T0 + 7 * H), scheduledArrivalAt: iso(T0 + 8.5 * H), ...cancelled }), flight("home", { departureAirport: "LHR", arrivalAirport: "SFO", scheduledDepartureAt: iso(T0 + 12 * H), scheduledArrivalAt: iso(T0 + 23 * H) })];
+    assert.ok(keys(day).includes("in:home"), "the trip to Edinburgh is off: the traveller waits in London");
+    assert.ok(!keys([day[0]!, day[1]!, { ...day[2]!, status: "scheduled" }, day[3]!]).includes("in:home"), "the flight back still flies: it lands in between");
+  });
+
+  it("nothing cancelled: what detectConnections finds; two travellers' flights are never paired; a time nobody knows comes last", () => {
+    const bobs = [flight("bin", { createdBy: BOB, scheduledArrivalAt: iso(T0 - H) }), toEdinburgh("bout", 5, { createdBy: BOB })];
+    assert.deepEqual(keys([inbound(), onward(), ...bobs]), ["bin:bout", "in:out"]);
+    assert.deepEqual(keys([inbound(), toEdinburgh("off", 4, cancelled), ...bobs.map((f) => ({ ...f, id: `x${f.id}` })), toEdinburgh("new", 8)]), ["xbin:xbout", "in:off", "in:new"]);
+    assert.deepEqual(keys([inbound({ scheduledArrivalAt: null, createdBy: BOB }), toEdinburgh("late", 6, { createdBy: BOB }), flight("a"), toEdinburgh("b", 6)]), ["a:b", "in:late"]);
   });
 });
 
@@ -472,6 +531,22 @@ describe("the routes: a table that cannot be read is said, and a shut gate reads
     assert.equal(r.status, 200, r.raw);
     assert.deepEqual([r.body.running[0].iata, r.body.running[0].timezone], ["LHR", null]);
     assert.ok(r.body.degradedReasons.includes("airport_profiles_unreadable"));
+  });
+
+  it("a typed layover without a flight is asked for its history: only a removed flight counts, and one that cannot be read is unknown", async () => {
+    const event = (metadata: unknown) => ({ id: "e", session_id: SESSION, user_id: ANA, event_type: "session_updated", metadata, created_at: iso(Date.now()) });
+    for (const [what, events, failures, status] of [
+      ["never linked", [event({}), event({ flightLink: {} })], undefined, "not_linked"],
+      ["lost its flight", [event({ flightRemoved: { segmentId: IN, side: "arrival" } })], undefined, "flight_removed"],
+      ["unreadable", [], { "layover_events:select": { message: "boom" } }, "unknown"],
+    ] as const) {
+      stage({ failures });
+      Object.assign(tables.layover_sessions[0], { arrival_segment_id: null, departure_segment_id: null, connection_type: null, detected_source: "manual" });
+      tables.layover_events.push(...events);
+      const [trip, own] = [await send("GET", CONNECTIONS, TOKENS.ana), await send("GET", JOURNEY, TOKENS.ana)];
+      assert.deepEqual([trip.status, trip.body.running[0].placement.status, own.status, own.body.placement.status], [200, status, 200, status], `${what}: ${own.raw}`);
+      assert.ok(own.body.candidates.length > 0, `${what}: and the flights it could be linked to are offered`);
+    }
   });
 
   it("trip-side: a layover whose flight has gone is not running, though no sweep has ended its row yet", async () => {
