@@ -5,8 +5,8 @@
  * is a refused or held service call. The Safe Return sheet is a marker, except in
  * the last part, where the real one runs against a timer service in memory.
  *
- *  - Pausing circle sharing stops the check-in buttons, never the call for help:
- *    the alert goes to the host only and carries no location.
+ *  - Pausing circle sharing or switching it off stops the check-in buttons, never the
+ *    call for help: the alert goes to the host only and carries no location.
  *  - "Open Safe Return" in a result opens it wherever the person is by then:
  *    on the screen in any of its states, or on the Safe Return screen once this
  *    one has been left or covered.
@@ -154,6 +154,24 @@ it.each(['context', 'global'])('a %s pause of sharing leaves the call for help w
   expect(mockCircle.postNeedHelp).toHaveBeenCalledTimes(1);
 });
 
+it('the call for help is there while circle sharing is off, and the check-in buttons are not', async () => {
+  mockCircle.getCircleSettings.mockResolvedValue({ ok: true, data: { globalEnabled: false, isPaused: false } });
+  await render(<CirclePresence />);
+  expect(await screen.findByText('Find Your Circle is off.')).toBeTruthy();
+  expect(screen.queryByText('I arrived')).toBeNull();
+  await fireEvent.press(screen.getByTestId('circle-need-help'));
+  expect(shown()[2].map(b => b.text)).toEqual(['Cancel', 'Alert the host', 'Open Safe Return']);
+  expect(shown()[1]).toContain('your location is not shared');
+  mockCircle.postNeedHelp.mockResolvedValueOnce({ ok: false, error: 'not_sent' });
+  await act(async () => { button('Alert the host').onPress!(); });
+  expect(screen.getByTestId(FAILURE)).toBeTruthy();
+  mockCircle.postNeedHelp.mockResolvedValueOnce({ ok: true, data: { acknowledged: true } });
+  await pressInFailure('Try Again');
+  expect(mockCircle.postNeedHelp).toHaveBeenCalledTimes(2);
+  expect(screen.queryByTestId(FAILURE)).toBeNull();
+  expect(mockCircle.postCheckIn).not.toHaveBeenCalled();
+});
+
 it('opens Safe Return on this screen while the person is on it', async () => {
   const { finish } = await alertOnItsWay();
   await finish();
@@ -178,7 +196,8 @@ it.each(['not_member', 'sharing_off', 'feature_disabled'])('opens Safe Return af
   if (state === 'sharing_off') mockCircle.getCircleSettings.mockResolvedValue({ ok: true, data: { globalEnabled: false, isPaused: false } });
   else mockCircle.getCircleMembers.mockResolvedValue({ ok: false, status: state === 'not_member' ? 403 : 503, error: state });
   await act(async () => { leaveFocus(); returnFocus(); });
-  expect(screen.queryByTestId('circle-need-help')).toBeNull();
+  if (state === 'sharing_off') expect(screen.getByTestId('circle-need-help')).toBeDisabled(); // the button stays, and the alert is still on its way
+  else expect(screen.queryByTestId('circle-need-help')).toBeNull();
   await finish();
   expect(screen.getByRole('alert')).toHaveTextContent(/Alert status unknown/);
   await pressInFailure('Open Safe Return');
@@ -209,7 +228,7 @@ describe('a failed call for help stays on the screen', () => {
     mockCircle.postCheckIn.mockResolvedValue({ ok: false });
     await fireEvent.press(screen.getByText('I arrived'));
     expect(shown()[0]).toBe('Could not check in');
-    mockCircle.getCircleSettings.mockResolvedValue({ ok: true, data: { globalEnabled: false, isPaused: false } });
+    mockCircle.getCircleMembers.mockResolvedValue({ ok: false, status: 503, error: 'feature_disabled' });
     await act(async () => { leaveFocus(); returnFocus(); });
     expect(screen.queryByTestId('circle-need-help')).toBeNull();
     expect(screen.getByRole('alert')).toHaveTextContent(/Alert status unknown/);
