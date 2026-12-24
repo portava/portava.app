@@ -630,3 +630,35 @@ describe("§47 — a Memory reaches the world graph only as far as its owner's l
     await assertEqualsScratch(store);
   });
 });
+
+describe("an event's link to its circle", () => {
+  it("G2 — an event that names its circle by the OWNER's id keeps hosted_by on that circle; the earlier phantom node and edge are retired", async () => {
+    const store = sources();
+    store.events!.push({ ...store.events![0], id: "ev-3", circle_id: C }); // as routes/events.ts stores it; ev-1 is an older row
+    await engine.rebuildIntelligenceGraph(makeDb(store).db);
+    store.compass_graph_nodes!.push({ id: "phantom-node", node_type: "circle", node_key: C, city: null, attrs: {} });
+    store.compass_graph_edges!.push({ id: "phantom-edge", src_type: "event", src_key: "ev-3", dst_type: "circle", dst_key: C, edge_type: "hosted_by", weight: 1, observed_count: 1 });
+    const report = await engine.rebuildIntelligenceGraph(makeDb(store).db);
+    const hosted = store.compass_graph_edges!.filter((e) => e.edge_type === "hosted_by").map((e) => `${e.src_key}>${e.dst_key}`).sort();
+    assert.deepEqual(hosted, ["ev-1>ci-1", "ev-3>ci-1"]);
+    assert.deepEqual(nodeSet(store, ["circle"]), ["circle|ci-1", "circle|ci-2"]);
+    assert.equal(supportReport(report).undecided, 0);
+    await assertEqualsScratch(store);
+  });
+
+  it("G2b — the owner's id alone is enough: no older row has to name the same circle by its own id", async () => {
+    const store = sources();
+    store.events!.push({ ...store.events![0], id: "ev-3", circle_id: C });
+    for (const e of store.events!) if (e.id !== "ev-3") e.circle_id = null;
+    await engine.rebuildIntelligenceGraph(makeDb(store).db);
+    await engine.rebuildIntelligenceGraph(makeDb(store).db);
+    assert.deepEqual(store.compass_graph_edges!.filter((e) => e.edge_type === "hosted_by").map((e) => `${e.src_key}>${e.dst_key}`), ["ev-3>ci-1"]);
+  });
+
+  it("G3 — an unreadable circles table retires no hosted_by edge, and holds up no other edge of the event", async () => {
+    const { store, report } = await revokeAndRebuild((s) => { s.events!.find((e) => e.id === "ev-1")!.category = "Market"; }, { failSelect: new Set(["circles"]) });
+    assert.ok(hasEdge(store, (e) => e.src_key === "ev-1" && e.edge_type === "hosted_by"), "a failed read was taken as a deleted circle");
+    assert.ok(supportReport(report).undecidedFamilies.includes("event_link"));
+    assert.ok(!hasEdge(store, (e) => e.src_key === "ev-1" && e.dst_key === "festival"), "the event's old vibe stayed because the circles could not be read");
+  });
+});

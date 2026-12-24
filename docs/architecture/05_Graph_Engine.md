@@ -29,7 +29,7 @@ real sources for:
 
 | Kind | Source | Builder | Edges emitted |
 |---|---|---|---|
-| `circle` | `public.circles` (owner, city, visibility) + `events.circle_id` | §6 | `person —owns_circle→ circle`, `circle —in_city→ city`, `event —hosted_by→ circle` |
+| `circle` | `public.circles` (owner, city, visibility) + `events.circle_id` (the circle's owner; on older rows the circle) | §6 | `person —owns_circle→ circle`, `circle —in_city→ city`, `event —hosted_by→ circle` |
 | `experience` | `public.memories` (published, not `only_me`) | §7 | `person —experienced→ experience`, `experience —at_place / during_trip / at_event / in_city→ …` |
 
 Privacy is built into the builders, not bolted on:

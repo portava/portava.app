@@ -860,6 +860,30 @@ describe("D32-1 — the list is complete", () => {
     } finally { fs.rmSync(root, { recursive: true }); }
   });
 
+  it("such a route is also named when its list is filled later, and when its path is a parameter with the name of an outer constant", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "reach-"));
+    try {
+      fs.writeFileSync(path.join(root, "late.ts"), `const p = "/x"; const own = "/own"; const SETS = { more: ["/m"], late: [] };
+        function add(r: Router, p, h) { r.post(p, h); }
+        function part(r: Router, { p }, h) { r.put(p, h); }
+        const r = Router(); function outer(r, p, h) { r.delete(p, h); }
+        export function later(req, res, at) {
+          const L = []; L.push(at.x()); r.get(L, (q, s) => s.end());
+          const GROWN = ["/a"]; GROWN.push(at.y()); r.patch(GROWN, (q, s) => s.end());
+          for (const g of GROWN) r.all(g, (q, s) => s.end());
+          const PUT = ["/b"]; PUT[1] = at.z(); r.post(PUT, (q, s) => s.end());
+          SETS.more.unshift(at.m()); r.get(SETS.more, (q, s) => s.end()); r.get(SETS.late, (q, s) => s.end());
+          for (const [p, h] of at.all()) r.get(p, h);
+          at.each((own) => r.head ? r.get(own, (q, s) => s.end()) : null);
+          const seen = []; seen.push(own); r.get(own, (q, s) => s.end()); r.get(p, (q, s) => s.end());
+          r(req, res);
+        }`);
+      const found = handlersReaching(new Set(), new Set(), root);
+      assert.deepEqual(found.unnamed, ["POST p", "PUT p", "DELETE p", "GET L", "PATCH GROWN", "ALL g", "POST PUT", "GET SETS.more", "GET SETS.late", "GET p", "GET own"].map((name) => `late.ts: ${name}`));
+      assert.deepEqual(found.handlers.filter((key) => /x$|own$/.test(key)), ["GET /own", "GET /x"]);
+    } finally { fs.rmSync(root, { recursive: true }); }
+  });
+
   it("the scan follows a whole module, a loop, a route() and a nested function (control)", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "reach-"));
     try {

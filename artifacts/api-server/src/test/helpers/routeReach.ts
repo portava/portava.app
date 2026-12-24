@@ -77,18 +77,51 @@ function assigned(name: ts.Identifier): ts.Expression[] {
   return [];
 }
 
-/** The values a name has where it is used: its initializer, or the elements its loop goes through. */
-function declared(name: ts.Identifier): ts.Expression[] {
+/** Whether a declaration gives this name, also from inside { … } or [ … ]. */
+function binds(binding: ts.BindingName, name: string): boolean {
+  return ts.isIdentifier(binding) ? binding.text === name : binding.elements.some((e) => ts.isBindingElement(e) && binds(e.name, name));
+}
+
+/** The loop a name is declared in, unless a nearer declaration has it. */
+function loopOf(name: ts.Identifier): ts.ForOfStatement | null {
   for (let at: ts.Node = name; at; at = at.parent) {
-    if (ts.isForOfStatement(at) && ts.isVariableDeclarationList(at.initializer) && at.initializer.declarations[0]!.name.getText() === name.text) {
+    if (ts.isForOfStatement(at) && ts.isVariableDeclarationList(at.initializer) && binds(at.initializer.declarations[0]!.name, name.text)) return at;
+    if (ts.isFunctionLike(at) && at.parameters.some((p) => binds(p.name, name.text))) return null;
+    if ((ts.isSourceFile(at) || ts.isBlock(at)) && at.statements.some((s) => ts.isVariableStatement(s) && s.declarationList.declarations.some((d) => binds(d.name, name.text)))) return null;
+  }
+  return null;
+}
+
+/**
+ * The values a name has where it is used: its initializer, or the elements its loop goes through. Nothing for a
+ * parameter or a part of an object: what it gets is not known here, and a constant of the same name further out is
+ * another thing. `past`: look at that constant too, for a caller to whom one router too many does no harm.
+ */
+function declared(name: ts.Identifier, past = false): ts.Expression[] {
+  for (let at: ts.Node = name; at; at = at.parent) {
+    if (ts.isForOfStatement(at) && ts.isVariableDeclarationList(at.initializer) && binds(at.initializer.declarations[0]!.name, name.text)) {
+      if (!ts.isIdentifier(at.initializer.declarations[0]!.name)) return [];
       const over = bare(at.expression);
-      return (ts.isIdentifier(over) ? declared(over) : [over]).map(bare).flatMap((list) => ts.isArrayLiteralExpression(list) ? [...list.elements] : []);
+      return (ts.isIdentifier(over) ? declared(over, past) : [over]).map(bare).flatMap((list) => ts.isArrayLiteralExpression(list) ? [...list.elements] : []);
     }
+    if (!past && ts.isFunctionLike(at) && at.parameters.some((p) => binds(p.name, name.text))) return [];
     if (!ts.isSourceFile(at) && !ts.isBlock(at)) continue;
     for (const s of at.statements) if (ts.isVariableStatement(s))
-      for (const d of s.declarationList.declarations) if (d.name.getText() === name.text && d.initializer) return [d.initializer];
+      for (const d of s.declarationList.declarations) if (binds(d.name, name.text) && (!past || (d.initializer && ts.isIdentifier(d.name)))) return d.initializer && ts.isIdentifier(d.name) ? [d.initializer] : [];
   }
   return [];
+}
+
+/** Whether something is put into the list after its declaration: list.push(x), list[0] = x, lists.own.push(x). */
+function filled(list: ts.Identifier | ts.PropertyAccessExpression): boolean {
+  const text = list.getText();
+  const into = (node: ts.Expression) => bare(node).getText() === text;
+  const visit = (node: ts.Node): boolean =>
+    (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && /^(push|unshift|splice|fill)$/.test(node.expression.name.text) && into(node.expression.expression))
+    || (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      && ((ts.isElementAccessExpression(node.left) && into(node.left.expression)) || (ts.isPropertyAccessExpression(node.left) && into(node.left))))
+    || !!ts.forEachChild(node, (child) => visit(child) || undefined);
+  return visit(list.getSourceFile());
 }
 
 /** The path a call registers a handler for: x.get("/path", handler), or x.route("/path").get(handler). */
@@ -115,7 +148,7 @@ function isRouter(node: ts.Expression, seen: readonly string[] = []): boolean {
   }
   if (ts.isPropertyAccessExpression(value)) return /router$/i.test(value.name.text);
   if (!ts.isIdentifier(value) || seen.includes(value.text)) return false; // seen: x = x.use(…)
-  return typed(value) || [...declared(value), ...assigned(value)].some((from) => isRouter(from, [...seen, value.text]));
+  return typed(value) || [...declared(value, true), ...assigned(value)].some((from) => isRouter(from, [...seen, value.text]));
 }
 
 /** Whether a parameter or a variable around `name` declares it with the type of a router. */
@@ -136,7 +169,7 @@ function isHandler(node: ts.Expression): boolean {
   if (ts.isCallExpression(value)) return value.arguments.some(isHandler);
   if (ts.isArrayLiteralExpression(value)) return value.elements.some(isHandler);
   if (!ts.isIdentifier(value)) return false;
-  return declared(value).some(isHandler) || value.getSourceFile().statements.some((s) => ts.isImportDeclaration(s) && !s.importClause?.isTypeOnly
+  return declared(value, true).some(isHandler) || value.getSourceFile().statements.some((s) => ts.isImportDeclaration(s) && !s.importClause?.isTypeOnly
     && (s.importClause?.name?.text === value.text || !!s.importClause?.namedBindings && ts.isNamedImports(s.importClause.namedBindings) && s.importClause.namedBindings.elements.some((e) => e.name.text === value.text)))
     || functionAround(value);
 }
@@ -153,11 +186,15 @@ function readable(node: ts.Expression): boolean {
   const value = bare(node);
   const all = (parts: readonly ts.Expression[]) => parts.length > 0 && parts.every(readable);
   if (ts.isSpreadElement(value)) return readable(value.expression);
-  if (ts.isArrayLiteralExpression(value)) return value.elements.every(readable);
+  if (ts.isArrayLiteralExpression(value)) return all(value.elements); // an empty list is one that something else fills
   if (ts.isTemplateExpression(value)) return value.templateSpans.every((span) => readable(span.expression));
   if (ts.isBinaryExpression(value)) return texts(value).length > 0 && readable(value.left) && readable(value.right);
-  if (ts.isIdentifier(value)) return !assigned(value).length && all(declared(value)); // texts() reads the declaration only
-  return ts.isPropertyAccessExpression(value) ? all(member(value)) : texts(value).length > 0;
+  if (ts.isIdentifier(value)) {
+    const over = loopOf(value) && bare(loopOf(value)!.expression);
+    if (over && ts.isIdentifier(over) && filled(over)) return false;
+    return !assigned(value).length && !filled(value) && all(declared(value)); // texts() reads the declaration only
+  }
+  return ts.isPropertyAccessExpression(value) ? !filled(value) && all(member(value)) : texts(value).length > 0;
 }
 
 /**

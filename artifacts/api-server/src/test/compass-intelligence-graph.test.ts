@@ -1018,6 +1018,18 @@ describe("graph substrate — circle and experience kinds (2290)", () => {
     assert.ok(types.has("person") && types.has("city"));
     assert.ok(!types.has("circle") && !types.has("experience"));
   });
+
+  it("maps events.circle_id, which holds the circle OWNER's id, to that owner's circle and never makes a circle out of a person", async () => {
+    seedCircleAndExperienceData(fake.store);
+    const at = friEvening, circle = (id: string, owner_id: string) => ({ id, owner_id, city: "Cebu", visibility: "public", created_at: at });
+    fake.store.circles!.push(circle("circle-b1", USER_B), circle("circle-b2", USER_B));
+    const event = (id: string, circle_id: string) => ({ id, city: "Cebu", category: "food", starts_at: at, circle_id });
+    fake.store.events!.push(event("evt-owner", USER_ID), event("evt-of-two", USER_B), event("evt-none", "nobody-with-a-circle"));
+    await buildGraphFromSources(fake.fakeClient);
+    const hosted = (fake.store.compass_graph_edges ?? []).filter((e) => e.edge_type === "hosted_by").map((e) => [e.src_key, e.dst_key]).sort();
+    assert.deepEqual(hosted, [["evt-hosted", CIRCLE_ID], ["evt-owner", CIRCLE_ID]], "the owner's id and an older row's circles.id reach the same node; an owner of two circles, and one without, reach none");
+    assert.deepEqual((fake.store.compass_graph_nodes ?? []).filter((n) => n.node_type === "circle").map((n) => n.node_key).sort(), [CIRCLE_ID, "circle-b1", "circle-b2"].sort(), "a circle node exists only for a circle");
+  });
 });
 
 /* ── Destination World Model ──────────────────────────────────────────────── */
