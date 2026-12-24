@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { AppState, Linking, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'; import { FormScrollView } from '../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader } from '../src/components/ui/AppHeader.tsx';
@@ -8,7 +8,7 @@ import { SharedVideoPlayer } from '../src/components/ui/SharedVideoPlayer.tsx';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../src/services/messagingOwnerRequest.ts';
 import { color } from '../src/theme/tokens.ts';
-import { createGenerationDraft, deleteGenerationDraft, generationRequestId, getGenerationDrafts, previewGenerationDraft, subscribeGenerationDrafts, type GeneratedDraft, type GenerationAvailability, type GenerationRequest } from '../src/services/media/generation.ts';
+import { createGenerationDraft, deleteGenerationDraft, generationRequestId, getGenerationDrafts, previewGenerationDraft, subscribeGenerationDrafts, type GeneratedDraft, type GenerationAvailability, type GenerationRequest } from '../src/services/media/generation.ts'; import { errorCopy } from '../src/lib/errorCopy.ts';
 
 export default function CreateAiPage() {
   const scope = usePrivateSurfaceKey();
@@ -69,7 +69,7 @@ function CreationStudio() {
       if (valid()) {
         if (action === 'create') setUncertain(true);
         if (action === 'refresh') setAvailability(null);
-        setMessage(error instanceof Error ? error.message : 'Could not confirm the action. Refresh to check your drafts.');
+        setMessage(errorCopy(error, 'Could not confirm the action. Refresh to check your drafts.'));
       }
     } finally { if (pending.current === controller) {
       pending.current = null; if (mounted.current) setBusy(false);
@@ -98,7 +98,7 @@ function CreationStudio() {
   const canCreate = !busy && consent && availability?.[kind] === true && prompt.trim().length >= 3;
   return <SafeAreaView edges={['bottom']} style={styles.screen}>
     <AppHeader variant="detail" title="AI creation" onBack={() => router.back()} />
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <FormScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <Text style={styles.title}>Imagine something new</Text>
       <Text style={styles.copy}>Create an image or a silent 5-second video. Preview it privately, then save it when you’re happy with it.</Text>
       <View style={styles.row}>{(['image', 'video'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: kind === value, disabled: locked }} disabled={locked} onPress={() => { setKind(value); setConsent(false); }} style={[styles.choice, kind === value && styles.selected]}><Text style={styles.copy}>{value === 'image' ? 'Image' : 'Video · 5s'}</Text></Pressable>)}</View>
@@ -120,7 +120,7 @@ function CreationStudio() {
           {job.state !== 'deleting' && <Pressable accessibilityRole="button" disabled={busy} style={styles.choice} onPress={() => void run('delete', job.id)}><Text style={styles.copy}>Delete</Text></Pressable>}
         </View>
       </View>)}
-    </ScrollView>
+    </FormScrollView>
   </SafeAreaView>;
 }
 const styles = StyleSheet.create({

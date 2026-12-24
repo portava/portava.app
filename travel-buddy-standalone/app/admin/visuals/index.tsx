@@ -42,7 +42,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
-import { color, space, radius, type as t, dot} from '../../../src/theme/tokens';
+import { color, space, radius, type as t, dot} from '../../../src/theme/tokens'; import { staffErrorCopy } from '../../../src/lib/errorCopy';
 import {
   getVisualStats,
   getPendingReview,
@@ -190,14 +190,14 @@ function VisualDetailSheet({
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={sc.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={sc.backdrop} onPress={onClose} />
       <View style={[sc.sheet, { paddingBottom: insets.bottom + space.md }]}>
         {/* Header */}
         <View style={sc.sheetHeader}>
           <Text style={sc.sheetTitle} numberOfLines={1}>
             Visual Detail
           </Text>
-          <Pressable onPress={onClose} hitSlop={10} style={sc.closeBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10} style={sc.closeBtn}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
@@ -760,7 +760,7 @@ function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
     <View style={{ flex: 1 }}>
       {/* Filters */}
       <View style={sc.filterBar}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={sc.chipScroll}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={sc.chipScroll}>
           {/* Entity type chips */}
           {ENTITY_TYPES.map((type) => (
             <Pressable
@@ -772,7 +772,7 @@ function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
             </Pressable>
           ))}
         </ScrollView>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={sc.chipScroll}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={sc.chipScroll}>
           {/* Status chips */}
           {STATUSES.map((s) => (
             <Pressable
@@ -803,7 +803,7 @@ function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
             autoCorrect={false}
           />
           {!!search && (
-            <Pressable onPress={() => { setSearch(''); setEntityId(''); }} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => { setSearch(''); setEntityId(''); }} hitSlop={8}>
               <X size={14} color={color.mute ?? '#6B7280'} />
             </Pressable>
           )}
@@ -815,7 +815,7 @@ function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
           <ActivityIndicator color={color.ink} />
         </View>
       ) : (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={visuals}
           keyExtractor={(v) => v.id}
           renderItem={({ item }) => <HistoryRow visual={item} onPress={() => onSelect(item)} />}
@@ -891,7 +891,7 @@ export default function AdminVisualsScreen() {
           : prev,
       );
     } else {
-      Alert.alert('Error', res.error ?? 'Failed to toggle flag');
+      Alert.alert('Error', staffErrorCopy(res.error, 'Failed to toggle flag'));
     }
     setFlagBusy((prev) => ({ ...prev, [flag]: false }));
   }, []);
@@ -906,29 +906,29 @@ export default function AdminVisualsScreen() {
   // Action handlers
   const handleVerify = useCallback(async (id: string) => {
     const res = await verifyVisual(id);
-    if (!res.ok) Alert.alert('Error', res.error ?? 'Failed to verify');
+    if (!res.ok) Alert.alert('Error', staffErrorCopy(res.error, 'Failed to verify'));
   }, []);
 
   const handleDisable = useCallback(async (id: string) => {
     const res = await disableVisual(id);
-    if (!res.ok) Alert.alert('Error', res.error ?? 'Failed to disable');
+    if (!res.ok) Alert.alert('Error', staffErrorCopy(res.error, 'Failed to disable'));
   }, []);
 
   const handleRegenerate = useCallback(async (id: string) => {
     const res = await regenerateVisual(id);
-    if (!res.ok) Alert.alert('Error', res.error ?? 'Failed to regenerate');
+    if (!res.ok) Alert.alert('Error', staffErrorCopy(res.error, 'Failed to regenerate'));
     else Alert.alert('Queued', 'Regeneration job has been queued.');
   }, []);
 
   const handleBlockEntity = useCallback(async (id: string) => {
     const res = await blockVisualEntity(id);
-    if (!res.ok) Alert.alert('Error', res.error ?? 'Failed to block entity');
+    if (!res.ok) Alert.alert('Error', staffErrorCopy(res.error, 'Failed to block entity'));
     else Alert.alert('Blocked', 'Entity has been blocked from future generation.');
   }, []);
 
   const handleDelete = useCallback(async (id: string) => {
     const res = await deleteVisual(id);
-    if (!res.ok) Alert.alert('Error', res.error ?? 'Failed to delete');
+    if (!res.ok) Alert.alert('Error', staffErrorCopy(res.error, 'Failed to delete'));
   }, []);
 
   const TABS: { key: TabKey; label: string }[] = [
@@ -941,7 +941,7 @@ export default function AdminVisualsScreen() {
     <View style={[styles.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.title}>AI Visuals</Text>

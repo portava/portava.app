@@ -30,8 +30,9 @@ jest.mock('expo-router', () => ({
 const mockProfile = jest.fn();
 const mockLanguage = { preferredLanguage: null as string | null, unread: false, reload: jest.fn(), updateLanguage: jest.fn() };
 // NOTE: intentionally exhaustive — one signed-in person.
+const mockSignOut = jest.fn(async () => {});
 jest.mock('../../../src/context/SessionContext', () => ({
-  useSession: () => ({ userId: 'me', configured: true, isAuthed: true, signOut: jest.fn() }),
+  useSession: () => ({ userId: 'me', configured: true, isAuthed: true, signOut: mockSignOut }),
 }));
 // NOTE: intentionally exhaustive — the pages ask only for the session and the role.
 jest.mock('../../../src/lib/supabase', () => ({
@@ -51,7 +52,9 @@ jest.mock('../../../src/services/messagingOwnerRequest.ts', () => ({
 // NOTE: intentionally exhaustive — the question whose account an action belongs to has its own suite.
 jest.mock('../../../src/services/forThisAccount', () => ({ forThisAccount: (run: () => unknown) => run }));
 // NOTE: intentionally exhaustive — isolate the deletion lookup.
-jest.mock('../../../src/services/profile', () => ({ getAccountDeletionRequest: async () => ({ ok: false }) }));
+jest.mock('../../../src/services/profile', () => ({ getAccountDeletionRequest: async () => ({ ok: false }), deactivateAccount: async () => ({ ok: true }) }));
+// NOTE: intentionally exhaustive — the question about a running location share has its own suite.
+jest.mock('../../../src/features/trips/crew/ownShares.ts', () => ({ mayLogOut: async () => true }));
 // NOTE: intentionally exhaustive — the three preference calls are the subject.
 jest.mock('../../../src/services/intelligence', () => ({
   fetchPreferences: jest.fn(), patchPreferences: jest.fn(), resetLearnedPreferences: jest.fn(),
@@ -173,6 +176,18 @@ describe('Settings, the account status', () => {
     await render(<Settings />);
     await screen.findByText('Deactivate account');
     expect(screen.queryByText(RETRY)).toBeNull();
+  });
+
+  it('signs out on every device after deactivating, and only on this one with "Log out"', async () => {
+    readPrefs.mockResolvedValue(mine([]));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<Settings />);
+    await fireEvent.press(await screen.findByText('Deactivate account'));
+    await act(async () => { alert.mock.calls.at(-1)![2]!.find((button) => button.text === 'Deactivate')!.onPress!(); });
+    expect(mockSignOut.mock.calls).toEqual([['everywhere']]);
+    await fireEvent.press(screen.getByText('Log out'));
+    expect(mockSignOut.mock.calls).toEqual([['everywhere'], []]);
+    alert.mockRestore();
   });
 });
 

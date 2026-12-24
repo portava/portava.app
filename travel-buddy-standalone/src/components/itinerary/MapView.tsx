@@ -106,7 +106,7 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
   const viewport = computeViewport(coordItems);
 
   return (
-    <ScrollView contentContainerStyle={mv.wrap} showsVerticalScrollIndicator={false}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={mv.wrap} showsVerticalScrollIndicator={false}>
       {coordItems.length > 0 && viewport ? (
         <View style={mv.mapSection}>
           <Text style={mv.sectionLabel}>On the map</Text>

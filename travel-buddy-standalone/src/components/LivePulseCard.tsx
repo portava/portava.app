@@ -28,7 +28,7 @@ import { shareEventLink } from '../lib/shareEventLink.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { getActiveSession, confirmSafe, extendTimer } from '../services/safeReturn.ts';
 import { isLivePulseSession } from '../services/pendingVisibleEvidence.ts';
-import { useRankOutcome } from '../hooks/useRankOutcome.ts';
+import { useRankOutcome } from '../hooks/useRankOutcome.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 interface LivePulseCardProps {
   item: LivePulseItem;
@@ -181,8 +181,8 @@ async function handleAction(
       // same rule useEventRsvp applies on the event screen.
       const res = await rsvpEvent(item.item_id, 'going').catch(() => null);
       if (!current()) return;
-      if (!res?.ok) Alert.alert('Could not RSVP', res?.message ?? 'Refresh the event and try again.');
-      else if (res.data?.status === 'waitlisted') Alert.alert('Added to waitlist', res.data.message);
+      if (!res?.ok) Alert.alert('Could not RSVP', errorCopy(res?.message, 'Refresh the event and try again.'));
+      else if (res.data?.status === 'waitlisted') Alert.alert('Added to waitlist', errorCopy(res.data.message, 'We will tell you when a place is free.'));
       else if (res.data?.status === 'going' && res.data.eventId === item.item_id) onOutcome?.('rsvp');
       onDone?.();
       break;

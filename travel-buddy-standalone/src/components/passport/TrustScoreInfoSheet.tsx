@@ -132,7 +132,7 @@ export function TrustScoreInfoSheet({ visible, onClose, score, label, breakdown 
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={s.backdrop} onPress={onClose} testID="trust-sheet-backdrop" />
+      <Pressable accessible={false} style={s.backdrop} onPress={onClose} testID="trust-sheet-backdrop" />
       <View style={s.sheet}>
         {/* Handle bar */}
         <View style={s.handle} />

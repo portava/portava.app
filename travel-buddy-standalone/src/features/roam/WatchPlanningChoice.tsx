@@ -1,6 +1,6 @@
 import { watchTrips } from "../../services/roamOutings.ts";
 import React, { useState } from "react";
-import { Button, Modal, Text, TextInput, View } from "react-native";
+import { Button, Modal, Text, TextInput } from "react-native"; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../components/ui/FormScrollView.tsx';
 export function WatchPlanningChoice({
   city,
   select,
@@ -8,7 +8,7 @@ export function WatchPlanningChoice({
   city?: string;
   select: (city: string | null, trip?: string) => Promise<void>;
 }) {
-  const [open, setOpen] = useState(false),
+  const insets = useSafeAreaInsets(); const [open, setOpen] = useState(false),
     [value, setValue] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -43,8 +43,8 @@ export function WatchPlanningChoice({
         onRequestClose={() => setOpen(false)}
         animationType="slide"
         presentationStyle="pageSheet"
-      >
-        <View style={{ padding: 24, gap: 16 }}>
+      ><ClockRoom sheet ground="#fff" />
+        <FormScrollView sheetTop={insets.top} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 24, gap: 16 }}>
           <Text>Choose the city for your For You feed</Text>
           <Button
             title="Choose one of my trips"
@@ -86,7 +86,7 @@ export function WatchPlanningChoice({
             onPress={() => setOpen(false)}
           />
           {!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
-        </View>
+        </FormScrollView>
       </Modal>
     </>
   );

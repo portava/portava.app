@@ -3,7 +3,7 @@ import {
   View, Text, Pressable, Modal, TextInput, ActivityIndicator,
   Alert, StyleSheet, useWindowDimensions,
 } from 'react-native';
-import { CachedImage, withStorageParams } from './CachedImage.tsx';
+import { CachedImage, withStorageParams } from './CachedImage.tsx'; import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import { useHydratedMedia } from '../services/mediaUrl.ts';
 import { router } from 'expo-router';
 import { MapPin, Pin, MoreHorizontal, Plus, Clock, AlertCircle, Layers, ChevronDown, Lock, Ban, EyeOff, CloudOff, Image as ImageIcon } from 'lucide-react-native';
@@ -119,8 +119,8 @@ function CardMenu({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={mn.overlay} onPress={onClose} />
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
+      <Pressable accessible={false} style={mn.overlay} onPress={onClose} />
       <View style={mn.sheet}>
         {noteMode ? (
           <>
@@ -172,7 +172,7 @@ function CardMenu({
           </>
         )}
       </View>
-    </Modal>
+    </KeyboardSafeView></Modal>
   );
 }
 

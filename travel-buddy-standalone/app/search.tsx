@@ -36,7 +36,7 @@ import type { InputSuggestion } from '../src/platform/input-assistance/types/inp
 import { TripWishlistPicker, type AddToTripPayload } from '../src/components/discovery/TripWishlistPicker';
 import { usePlainBottomInset } from '../src/hooks/useBottomInset';
 import { resolveRoute, taxonomySearchTerm } from '../src/components/search/searchNav';
-import { color, space, radius, type as t } from '../src/theme/tokens';
+import { color, space, radius, type as t } from '../src/theme/tokens'; import { errorCopy } from '../src/lib/errorCopy.ts';
 
 type TabKey = 'all' | 'travelers' | 'events' | 'trips' | 'places' | 'hashtags';
 
@@ -251,7 +251,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
       if (trimmed !== activeQueryRef.current || tab !== activeTabRef.current) return;
 
       if (!res.ok) {
-        if (isFirstPage) setError(res.error);
+        if (isFirstPage) setError(errorCopy(res.error, 'The search did not work. Please try again.'));
         return;
       }
 
@@ -638,7 +638,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
 
       {/* Filter tabs */}
       {showTabs && (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           horizontal
           showsHorizontalScrollIndicator={false}
           style={styles.tabScrollView}
@@ -974,7 +974,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
               /* Follow-up filter chips — re-query backend when toggled */
               <View style={styles.followUpSection}>
                 <Text style={styles.followUpLabel}>Refine results</Text>
-                <ScrollView
+                <ScrollView keyboardShouldPersistTaps="handled"
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.followUpRow}
@@ -1062,7 +1062,7 @@ const styles = StyleSheet.create({
   },
   tabScrollView: {
     marginBottom: space.sm,
-    flexGrow: 0,
+    flexGrow: 0, flexShrink: 0,
   },
   tabRow: {
     paddingHorizontal: space.lg,

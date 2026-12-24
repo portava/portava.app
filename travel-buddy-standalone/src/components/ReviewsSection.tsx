@@ -45,9 +45,9 @@ function Stars({ rating, size = 14 }: { rating: number; size?: number }) {
       {[1, 2, 3, 4, 5].map((star) => (
         <Text
           key={star}
-          style={{ fontSize: size, color: star <= Math.round(rating) ? '#F59E0B' : '#E8E5DE' }}
+          style={{ fontSize: size, color: star <= Math.round(rating) ? '#F59E0B' : '#6B6862' }}
         >
-          ★
+          {star <= Math.round(rating) ? '★' : '☆'}
         </Text>
       ))}
     </View>

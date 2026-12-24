@@ -105,7 +105,7 @@ import { mapCache } from '../features/map/cache/mapCache.ts';
 import type { Staleness } from '../features/map/cache/mapCache.ts';
 import { advanceStage, type LoadingStage } from '../features/map/cache/loadingStrategy.ts';
 import { choicesSent, fromMapObject, hiddenNow, hiddenSince, isHiddenCard, NOTHING_HIDDEN, savedChoices, useHiddenChoices, type HiddenSets } from '../services/hiddenChoices.ts';
-import { useSession } from '../context/SessionContext.tsx'; import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
+import { useSession } from '../context/SessionContext.tsx'; import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 /**
  * Which contract kind the gateway is asked for, per legacy layer toggle.
@@ -400,8 +400,8 @@ export interface UseMapEntitiesResult {
    * unreadable circle is indistinguishable from a circle where nobody is
    * sharing unless something says so.
    *
-   * Always empty on the legacy path, where each fetcher already swallows its
-   * own failure into `[]` and the distinction is unrecoverable.
+   * On the legacy path it names each layer whose reader threw. Without a login
+   * there are no own trips and no circle, so those two are not named there.
    */
   unreadLayers: ToggleableEntityType[];
 }
@@ -868,7 +868,7 @@ export function useMapEntities(opts: {
       // The legacy path's half of the same signal.
       const unread: ToggleableEntityType[] = usedGateway
         ? gatewayUnread
-        : settled.filter((r) => r.objects === null).map((r) => r.layer);
+        : settled.filter((r) => r.objects === null && (userId !== null || (r.layer !== 'trips' && r.layer !== 'friends'))).map((r) => r.layer);
       // A settle superseded this fetch while the legacy transports were in
       // flight — discard so the newer viewport's answer is the one that paints.
       if (!current()) return;
@@ -942,7 +942,7 @@ export function useMapEntities(opts: {
     } catch (err: any) {
       // Only the newest fetch may surface an error; a superseded one's failure
       // (an abort included) is not the user's current view.
-      if (current()) { showNoAnswer(); if (!hasLoaded.current) setError(err?.message ?? 'Failed to load map entities'); }
+      if (current()) { showNoAnswer(); if (!hasLoaded.current) setError(errorCopy(err, 'Failed to load map entities')); }
     } finally {
       // Only the newest fetch owns the loading flag — a superseded fetch's
       // finally must not clear the spinner an in-flight newer fetch still needs.

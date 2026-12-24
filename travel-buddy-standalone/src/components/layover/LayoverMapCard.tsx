@@ -532,12 +532,13 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
         </View>
       ) : null}
 
-      {/* Place detail sheet — shown when a STOP pin is tapped */}
+      {/* Place detail sheet, shown when a STOP pin is tapped. A stop belongs to this layover and is no place of the app's
+          list: its id can be neither bookmarked nor put into a trip, and it is in the plan already. */}
       <PlaceDetailSheet
         place={selectedPlace}
         visible={placeSheetVisible}
         onClose={() => setPlaceSheetVisible(false)}
-        onAddToPlan={() => setPlaceSheetVisible(false)}
+        saveId={null}
       />
     </View>
   );
@@ -576,7 +577,7 @@ const styles = StyleSheet.create({
   envelopeScale:   { ...t.small, color: color.faint },
   envelopeCaveat:  { ...t.small, color: color.mute },
   staleBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: color.haze, borderRadius: radius.sm, paddingVertical: 4, paddingHorizontal: space.sm },
-  staleText:  { ...t.small, color: color.ink },
+  staleText:  { ...t.small, color: color.ink, flexShrink: 1 },
   bands:      { gap: 6 },
   bandRow:    { borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze, padding: space.sm, gap: 2 },
   bandRowBlocked: { borderColor: color.signalDim, backgroundColor: 'rgba(255,77,46,0.06)' },

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, TextInput, ScrollView, Pressable, StyleSheet, ActivityIndicator, Alert, Linking, Platform } from 'react-native';
+import { View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator, Alert, Linking, Platform } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { useSession } from '../../src/context/SessionContext.tsx';
 import { Stamp, Chip } from '../../src/components/ui';
@@ -233,9 +233,9 @@ function SignedInOnboarding() {
         )))}
       </View>
 
-      <ScrollView
+      <FormScrollView
         contentContainerStyle={{ padding: space.lg, paddingTop: space.xl, gap: space.xl, paddingBottom: plainInset }}
-        keyboardShouldPersistTaps="handled"
+        keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
       >
         {step === 0 && (
@@ -420,7 +420,7 @@ function SignedInOnboarding() {
             </View>
           </View>
         )}
-      </ScrollView>
+      </FormScrollView>
 
       <View style={styles.navRow}>
         {step > 0 ? (

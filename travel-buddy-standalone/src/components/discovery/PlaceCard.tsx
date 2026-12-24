@@ -14,7 +14,7 @@ import { ImageSourceBadge } from '../visuals/ImageSourceBadge.tsx';
 import { usePlaceImage } from '../../hooks/usePlaceImage.ts';
 import { checkSaved, saveItem, unsaveItem } from '../../services/collections.ts';
 import { onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
-import { getSavedListIds } from '../../services/discoveryBookmarks.ts'; import { tripPlaceIds } from '../../lib/tripPlaceId.ts';
+import { getSavedListIds } from '../../services/discoveryBookmarks.ts'; import { bookmarkPlaceId, tripPlaceIds } from '../../lib/tripPlaceId.ts'; import { useMapPlaceBookmark } from '../../hooks/useMapPlaceBookmark.ts';
 import { usePlanPicker } from '../PlanPickerController.tsx';
 import { useRankOutcome, type RankSurface } from '../../hooks/useRankOutcome.ts';
 import type { RouteStopDraft } from '../RouteBuilderSheet.tsx';
@@ -66,11 +66,11 @@ interface PlaceCardProps {
    * owner of the screen is the only thing that knows which case it is in — the
    * same rule `rankSurface` already follows.
    */
-  onDismissed?: (placeId: string) => void; /** Id to bookmark, when it is not `place.id`. Null: this is no place to bookmark, so there is no such control. */ saveId?: string | null; /** The answer this card came from, and whether its detail sheet is open: see useReadSavedAgain. */ answer?: unknown; sheetOpen?: boolean; /** What can be hidden from here; absent where the card is no suggestion. */ hideable?: HideableCard;
+  onDismissed?: (placeId: string) => void; /** Id to bookmark, when it is not the place's own. Null: this is no place, so there is nothing to bookmark or to put into a trip. */ saveId?: string | null; /** The answer this card came from, and whether its detail sheet is open: see useReadSavedAgain. */ answer?: unknown; sheetOpen?: boolean; /** What can be hidden from here; absent where the card is no suggestion. */ hideable?: HideableCard;
 }
 
-export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDistance = true, rankSurface, onDismissed, saveId = place.id, answer, sheetOpen = false, hideable }: PlaceCardProps) {
-  const [saved, setSaved]               = useState(false);
+export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDistance = true, rankSurface, onDismissed, saveId = bookmarkPlaceId(place.id), answer, sheetOpen = false, hideable }: PlaceCardProps) {
+  const listed = useMapPlaceBookmark(saveId), itemId = listed ? null : saveId; /* collections refuse an id of the map data */ const [itemSaved, setSaved] = useState(false); const saved = listed?.saved ?? itemSaved;
   const [pickerVisible, setPickerVisible] = useState(false);
   const [savedCount, setSavedCount]     = useState(0);
   // The header spans the card, so it never needs more pixels than the window
@@ -162,21 +162,21 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
 
   const revision = useRef(0);
   const saving = useRef(false);
-  const [savePending, setSavePending] = useState(false);
-  const [saveError, setSaveError] = useState(false);
+  const [itemPending, setSavePending] = useState(false); const savePending = listed?.busy ?? itemPending;
+  const [itemError, setSaveError] = useState(false); const saveError = listed?.failed ?? itemError;
   const itemGeneration = useRef(0);
 
-  const readSaved = useCallback(async (ticket: number, again = false) => { if (saveId === null) return;
+  const readSaved = useCallback(async (ticket: number, again = false) => { if (itemId === null) return;
     try {
-      const answer = await checkSaved('place', saveId);
+      const answer = await checkSaved('place', itemId);
       if (ticket === revision.current && answer.ok !== false) { setSaved(answer.saved); if (again) setSaveError(false); }
     } catch { /* An unreadable result cannot replace the last confirmed state. */ }
-  }, [saveId]);
+  }, [itemId]);
 
   const refreshSavedCount = useCallback(() => {
     const ticket = itemGeneration.current;
     Promise.all(tripPlaceIds(place.id).map(id => getSavedListIds(id))).then(found => {
-      if (ticket === itemGeneration.current) setSavedCount(new Set(found.flatMap(lists => [...lists])).size);
+      if (ticket === itemGeneration.current) setSavedCount(new Set(found.flatMap(lists => [...lists]).filter(list => list !== 'global')).size); // the general list is no trip
     }).catch(() => {});
   }, [place.id]);
 
@@ -198,13 +198,13 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
   }, [readSaved, refreshSavedCount]); useReadSavedAgain(answer, sheetOpen, () => { if (!saving.current) void readSaved(++revision.current, true); });
 
   const toggleSaved = async () => {
-    if (saving.current || saveId === null) return;
+    if (listed) { if (await listed.toggle(place)) reportSave(place.id, place.recommendationId); return; } if (saving.current || itemId === null) return;
     saving.current = true;
     const ticket = ++revision.current;
     const next = !saved;
     setSavePending(true); setSaveError(false); setSaved(next);
     try {
-      const ok = await (next ? saveItem('place', saveId) : unsaveItem('place', saveId));
+      const ok = await (next ? saveItem('place', itemId) : unsaveItem('place', itemId));
       if (revision.current !== ticket) return;
       if (!ok) throw new Error('unacknowledged bookmark');
       if (next) reportSave(place.id, place.recommendationId);
@@ -430,7 +430,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               </View>
             )}
 
-            {saveError && <Text accessibilityRole="alert" style={styles.actionText}>Bookmark update could not be confirmed. Tap to try again.</Text>}
+            {saveError && <Text accessibilityRole="alert" style={styles.actionText}>Bookmark update could not be confirmed. Tap to try again.</Text>}{listed?.waiting && <Text style={[styles.actionText, { color: color.mute }]}>Waiting to sync</Text>}
             {/* Saved-to-trips badge */}
             {savedCount > 0 && (
               <View style={styles.savedBadge}>
@@ -525,8 +525,8 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               <Bookmark size={14} color={saved ? color.signal : color.faint} fill={saved ? color.signal : 'none'} />
             </Pressable>}
 
-            {/* Unnamed until V4's sweep, and it writes to a trip. */}
-            <Pressable
+            {/* It writes to a trip, whose list takes places only. */}
+            {saveId !== null && <Pressable
               style={({ pressed }) => [styles.wishlistBtn, pressed && { opacity: 0.7 }]}
               onPress={() => setPickerVisible(true)}
               hitSlop={6}
@@ -535,7 +535,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               testID={`place-card-wishlist-${place.id}`}
             >
               <ListPlus size={14} color={color.deep} />
-            </Pressable>
+            </Pressable>}
 
             {/*
               "Not interested". Rendered only when the owner passed BOTH a

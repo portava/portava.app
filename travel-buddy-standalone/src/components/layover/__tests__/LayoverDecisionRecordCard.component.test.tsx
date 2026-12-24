@@ -139,7 +139,7 @@ describe('L189 — explain the stored answer on screen', () => {
     await mount();
     await fireEvent.press(screen.getByTestId('layover-decision-explain'));
     await waitFor(() => expect(screen.getByTestId('layover-decision-explain-not_explained')).toBeTruthy());
-    expect(screen.getByText(/will not explain this stored answer.*\(hard_return_time\)/)).toBeTruthy();
+    expect(screen.getByText(/will not explain this stored answer.*\(hard return time\)/)).toBeTruthy();
     expect(screen.queryByTestId('layover-decision-explanation')).toBeNull();
   });
 

@@ -101,6 +101,33 @@ describe('toggleSave — add/remove behaviour', () => {
   });
 });
 
+describe('toggleSave — with the state to reach', () => {
+  let storage: FakeStorage;
+  const stored = () => (JSON.parse(storage.store.get(BOOKMARKS_KEY) ?? '[]') as Array<{ id: string }>).map((row) => row.id);
+
+  beforeEach(() => {
+    storage = fakeStorage({ [BOOKMARKS_KEY]: serialise('place-1', 'place-2') });
+    _setTestStorage(storage);
+  });
+
+  it('keeps a place that this device has already, once', async () => {
+    assert.equal((await toggleSave(makePlace('place-2'), 'global', true)).added, true);
+    assert.deepEqual(stored(), ['place-2', 'place-1']);
+  });
+
+  it('adds one that it does not have', async () => {
+    assert.equal((await toggleSave(makePlace('place-3'), 'global', true)).added, true);
+    assert.deepEqual(stored(), ['place-3', 'place-1', 'place-2']);
+  });
+
+  it('removes a place, and no other when this device does not have it', async () => {
+    assert.equal((await toggleSave(makePlace('place-3'), 'global', false)).added, false);
+    assert.deepEqual(stored(), ['place-1', 'place-2']);
+    assert.equal((await toggleSave(makePlace('place-1'), 'global', false)).added, false);
+    assert.deepEqual(stored(), ['place-2']);
+  });
+});
+
 describe('toggleSave — stale filter key cleanup (default listId = global)', () => {
   let storage: FakeStorage;
 

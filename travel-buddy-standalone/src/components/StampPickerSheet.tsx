@@ -21,7 +21,7 @@ import { getStampOverlayOptions } from '../services/postcards.ts';
 import type { StampOverlayOption } from '../lib/stampOverlay.ts';
 import { ProceduralStamp } from './StampOverlayBadge.tsx';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
+import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { errorCopy } from '../lib/errorCopy.ts';
 
 interface Props {
   visible: boolean;
@@ -51,7 +51,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
       if (cancelled) return;
       setLoading(false);
       if (!res.ok) {
-        setLoadError(res.message);
+        setLoadError(errorCopy(res.message, 'The stamps could not be loaded. Please try again.'));
         return;
       }
       setSuggested(Array.isArray(res.data.suggested) ? res.data.suggested : []);
@@ -74,7 +74,7 @@ export function StampPickerSheet({ visible, onClose, onSelect, city, country }: 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardSafeScrollView style={sp.backdropWrap}>
-        <Pressable style={sp.backdrop} onPress={onClose} />
+        <Pressable accessible={false} style={sp.backdrop} onPress={onClose} />
         <View style={[sp.panel, { paddingBottom: Math.max(insets.bottom, space.lg) }]}>
           <View style={sp.header}>
             <Text style={sp.title}>Add a stamp</Text>

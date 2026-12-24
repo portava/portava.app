@@ -590,7 +590,7 @@ export function CompassPicksSection({
     return (
       <View style={s.container}>
         <SectionHeader city={effectiveCity} onSwitchCity={onSwitchCity} />
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={s.row}

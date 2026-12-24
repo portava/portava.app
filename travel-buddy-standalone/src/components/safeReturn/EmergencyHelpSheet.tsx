@@ -135,7 +135,7 @@ export function EmergencyHelp({ onClose, tripId, countryCode, onMessageTrustedCi
           You're in control. Nothing happens automatically — every action below requires your tap.
         </Text>
 
-        <ScrollView showsVerticalScrollIndicator={false}>
+        <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           {numbers.state === 'loading' && (
             <View style={[styles.option, styles.callBox]} testID="emergency-number-loading">
               <ActivityIndicator color={color.signal} />

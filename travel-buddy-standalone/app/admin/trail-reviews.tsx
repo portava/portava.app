@@ -6,7 +6,7 @@ import { useRequireAdmin } from '../../src/hooks/useRequireAdmin.ts';
 import { useSession } from '../../src/context/SessionContext.tsx';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { AdminButton, AdminEmpty, AdminError, AdminHeader, AdminLoading, adminStyles as a } from '../../src/components/admin/AdminConsoleParts.tsx';
-import { decidePendingTrailReview, getPendingTrailReviews, type PendingTrailReview, type TrailReviewCursor } from '../../src/services/trailReviewsAdmin.ts';
+import { decidePendingTrailReview, getPendingTrailReviews, type PendingTrailReview, type TrailReviewCursor } from '../../src/services/trailReviewsAdmin.ts'; import { staffErrorCopy } from '../../src/lib/errorCopy.ts';
 
 export default function TrailReviewsScreen() {
   const pending = useRequireAdmin();
@@ -51,7 +51,7 @@ function ReviewQueue() {
       setRows(previous => after ? [...new Map([...previous, ...result.trails].map(row => [row.id, row])).values()] : result.trails);
       setNext(result.next);
     } catch (err) {
-      if (alive.current && read.current === controller && !controller.signal.aborted) setError(err instanceof Error ? err.message : 'The queue could not be loaded.');
+      if (alive.current && read.current === controller && !controller.signal.aborted) setError(staffErrorCopy(err, 'The queue could not be loaded.'));
     } finally { if (alive.current && read.current === controller) setLoading(false); }
   }
   useEffect(() => {
@@ -73,11 +73,11 @@ function ReviewQueue() {
       setSelected(null); setReason('');
       setNotice(intent.decision === 'approve' ? 'Trail approved.' : 'Trail rejected. Its creator can see your reason.');
     } catch (err) {
-      if (alive.current && !controller.signal.aborted) setError(err instanceof Error ? err.message : 'The decision could not be confirmed.');
+      if (alive.current && !controller.signal.aborted) setError(staffErrorCopy(err, 'The decision could not be confirmed.'));
     } finally { if (alive.current) { busy.current = false; setSaving(false); } }
   }
 
-  return <FlatList ref={list} data={rows} keyExtractor={item => item.id} contentContainerStyle={a.body} keyboardShouldPersistTaps="handled"
+  return <FlatList ref={list} data={rows} keyExtractor={item => item.id} contentContainerStyle={a.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
     ListHeaderComponent={<>
       <AdminButton label="Refresh queue" disabled={saving || loading} onPress={() => { setSelected(null); setReason(''); void load(); }} />
       {notice ? <Text style={a.notice} accessibilityLiveRegion="polite">{notice}</Text> : null}

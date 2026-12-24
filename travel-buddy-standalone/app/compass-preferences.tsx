@@ -9,7 +9,7 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View, Text, Pressable, ScrollView, StyleSheet, Switch,
-  ActivityIndicator, Alert, SafeAreaView,
+  ActivityIndicator, Alert,
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -306,7 +306,7 @@ function ViewerPreferences() {
   // first tap on a chip replaced the stored list with that one entry.
   if (loading || !prefs) {
     return (
-      <SafeAreaView style={[s.root, { paddingTop: insets.top }]}>
+      <View style={[s.root, { paddingTop: insets.top }]}>
         <View style={s.header}>
           <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}>
             <ArrowLeft size={22} color={color.ink} />
@@ -317,7 +317,7 @@ function ViewerPreferences() {
           {loading ? <ActivityIndicator size="large" color={color.signal} />
             : <ErrorState message="Your Compass preferences could not be loaded. Nothing you saved was changed." onRetry={reload} />}
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 

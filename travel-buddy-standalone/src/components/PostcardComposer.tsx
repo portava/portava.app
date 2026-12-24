@@ -22,7 +22,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, Modal, Pressable, StyleSheet,
   ActivityIndicator, Alert, Image, ScrollView, PanResponder,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import { WritingAssistControl } from '../platform/input-assistance/compass/WritingAssistControl.tsx';
@@ -558,8 +558,8 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
       animationType="slide"
       presentationStyle="pageSheet"
       onRequestClose={handleClose}
-    >
-      <View style={[s.root, { paddingTop: insets.top }]}>
+    ><ClockRoom sheet />
+      <View style={s.root}>
         {/* Header */}
         <View style={s.header}>
           <Pressable accessibilityRole="button" accessibilityLabel="Close postcard composer" style={s.headerBtn} onPress={handleClose} hitSlop={8}>
@@ -581,8 +581,8 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
           )}
         </View>
 
-        {draft.error ? <Text accessibilityRole="alert">{draft.error}</Text> : null}
-        {phase === 'pick' && !checkingJob && draft.ready && postcardDraftNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel="Discard postcard draft" onPress={() => void discardDraft()}><Text>Discard draft</Text></Pressable> : null}
+        {draft.error ? <Text accessibilityRole="alert" style={[s.errorText, s.draftLine]}>{draft.error}</Text> : null}
+        {phase === 'pick' && !checkingJob && draft.ready && postcardDraftNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel="Discard postcard draft" style={s.draftLine} onPress={() => void discardDraft()}><Text style={s.discardText}>Discard draft</Text></Pressable> : null}
         {checkingJob && (
           <View style={s.uploadingWrap}>
             {error ? (
@@ -1080,6 +1080,8 @@ const s = StyleSheet.create({
     backgroundColor: color.signal,
   },
   stampHint: { ...t.small, color: color.faint },
+  draftLine: { paddingHorizontal: space.lg, paddingVertical: space.md },
+  discardText: { ...t.small, fontWeight: '600', color: color.mute },
 });
 
 // §37 MD282 (census-media §37): device video compression seam. Imported at the TAIL so the

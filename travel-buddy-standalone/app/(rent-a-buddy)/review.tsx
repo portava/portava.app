@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react';
 import {
-  View, Text, ScrollView, Pressable, StyleSheet, TextInput, Alert,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, TextInput, Alert,
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Star, Lock } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, layout } from '../../src/theme/tokens';
@@ -27,7 +27,7 @@ function StarPicker({ value, onChange, size = 22 }: { value: number; onChange: (
   return (
     <View style={{ flexDirection: 'row', gap: 4 }}>
       {[1, 2, 3, 4, 5].map(i => (
-        <Pressable key={i} hitSlop={layout.hitSlop} onPress={() => onChange(i)}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${i} ${i === 1 ? 'star' : 'stars'}`} accessibilityState={{ selected: i === value }} key={i} hitSlop={layout.hitSlop} onPress={() => onChange(i)}>
           <Star size={size} color={color.warn} fill={i <= value ? color.warn : 'none'} />
         </Pressable>
       ))}
@@ -119,7 +119,7 @@ export default function RentABuddyReview() {
     <KeyboardSafeScrollView style={styles.page}>
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityLabel="Back"
           style={({ pressed }) => [styles.backBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}
         >
@@ -128,7 +128,7 @@ export default function RentABuddyReview() {
         <Text style={styles.headerTitle}>Leave a Review</Text>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <FormScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {/* Double-blind notice */}
         <View style={styles.blindNotice}>
           <Lock size={14} color={color.deep} />
@@ -174,7 +174,7 @@ export default function RentABuddyReview() {
             value={publicBody}
             onChangeText={setPublicBody}
             placeholder="What was your meetup like? What made your Buddy stand out?"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             multiline
             numberOfLines={4}
           />
@@ -206,14 +206,14 @@ export default function RentABuddyReview() {
             value={privateNote}
             onChangeText={setPrivateNote}
             placeholder="Any concerns or feedback for the Portava team only…"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             multiline
             numberOfLines={3}
           />
         </View>
 
         <View style={{ height: 120 + insets.bottom }} />
-      </ScrollView>
+      </FormScrollView>
 
       {/* Submit */}
       <View style={[styles.stickyBottom, { paddingBottom: insets.bottom + space.md }]}>
@@ -226,7 +226,7 @@ export default function RentABuddyReview() {
           onPress={handleSubmit}
           disabled={!canSubmit}
         >
-          <Text style={styles.submitBtnText}>
+          <Text style={[styles.submitBtnText, !canSubmit && { color: color.mute }]}>
             {submitting ? 'Submitting…' : overallRating === 0 ? 'Select a rating to continue' : 'Submit review'}
           </Text>
         </Pressable>

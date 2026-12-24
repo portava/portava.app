@@ -17,7 +17,7 @@ import {
 } from '../../src/services/events';
 import { Avatar } from '../../src/components/ui';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
-import { formatEventLocation } from '../../src/lib/location/formatEventLocation';
+import { formatEventLocation } from '../../src/lib/location/formatEventLocation'; import { errorCopy } from '../../src/lib/errorCopy';
 
 function formatDate(iso: string | null | undefined): string {
   if (!iso) return 'Date TBD';
@@ -40,7 +40,7 @@ export default function EventInvitesScreen() {
     else setLoading(true);
     setError(null);
     const res = await getMyEventInvites();
-    if (!res.ok) setError(res.message ?? 'Failed to load invites');
+    if (!res.ok) setError(errorCopy(res.message, 'Failed to load invites'));
     else setInvites(res.data?.invites ?? []);
     setLoading(false);
     setRefreshing(false);
@@ -56,7 +56,7 @@ export default function EventInvitesScreen() {
       setInvites((prev) => prev.filter((i) => i.id !== invite.id));
       router.push(`/event/${invite.eventId}` as any);
     } else {
-      Alert.alert("Couldn't accept invite", res.message ?? 'Please try again.');
+      Alert.alert("Couldn't accept invite", errorCopy(res.message, 'Please try again.'));
     }
   }
 
@@ -65,7 +65,7 @@ export default function EventInvitesScreen() {
     const res = await declineEventInvite(invite.eventId, invite.id);
     setActionLoading(null);
     if (res.ok) setInvites((prev) => prev.filter((i) => i.id !== invite.id));
-    else Alert.alert("Couldn't decline invite", res.message ?? 'Please try again.');
+    else Alert.alert("Couldn't decline invite", errorCopy(res.message, 'Please try again.'));
   }
 
   const pending = invites.filter((i) => i.status === 'pending');

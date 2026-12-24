@@ -98,7 +98,8 @@ describe('SECURE_KEYS on a phone', () => {
     .flatMap((folder) => readdirSync(folder, { recursive: true, encoding: 'utf8' }).map((file) => join(folder, file)))
     .filter((file) => /\.tsx?$/.test(file) && !/__tests__|__mocks__|\.test\./.test(file));
   // Every constant that some screen or service hands to the store as it stands. (it.each fails if this finds none.)
-  const asTheyStand = new Set(shipped.flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/\b(?:get|set|delete)Secure\(\s*SECURE_KEYS\.(\w+)/g)].map((m) => m[1] as Constant)));
+  const asTheyStand = new Set<Constant>();
+  for (const file of shipped) for (const m of readFileSync(file, 'utf8').matchAll(/\b(?:get|set|delete)Secure\(\s*SECURE_KEYS\.(\w+)/g)) asTheyStand.add(m[1] as Constant);
 
   it.each([...asTheyStand])('%s, handed to the store as it stands, is a name the store accepts', async (constant) => {
     await setSecure(SECURE_KEYS[constant], 'kept');

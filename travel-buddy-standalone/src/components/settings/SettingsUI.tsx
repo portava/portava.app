@@ -11,7 +11,7 @@
  *   SettingsRow      — icon + title + subtitle + chevron/right control (min 44px)
  *   SettingsDivider  — hairline divider between rows in a group
  *   SaveButton       — idle / saving / saved / error states
- *   useUnsavedGuard  — beforeRemove navigation-block hook for dirty forms
+ *   useUnsavedGuard  — asks before a page with unsaved edits is left
  *   FieldLabel / FieldHint / TextField — form field helpers
  *   ChipGrid         — multi/single select chips
  *   ToggleRow        — label + Switch row
@@ -23,12 +23,13 @@ import {
   type StyleProp, type ViewStyle, type TextInputProps,
 } from 'react-native';
 import { KeyboardSafeView } from '../ui/KeyboardSafeView.tsx';
-import { useNavigation, router } from 'expo-router';
+import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, ChevronRight, Check, AlertCircle, RotateCcw } from 'lucide-react-native';
 import { PP } from '../../theme/passportTokens.ts';
 import { space, radius, type as t } from '../../theme/tokens.ts';
 import { PlainBottomFiller } from '../../hooks/useBottomInset.ts';
+import { useLeaveQuestion } from '../../hooks/useLeaveQuestion.ts';
 
 // ── Post-save success flow ──────────────────────────────────────────────────
 
@@ -39,55 +40,54 @@ import { PlainBottomFiller } from '../../hooks/useBottomInset.ts';
  * history to go back to. The pending timer is cleared on unmount so a user who
  * leaves early is never popped twice.
  */
-export function useSavedThenBack(setSaveState: (s: SaveState) => void, delayMs = 900) {
+export function useSavedThenBack(setSaveState: React.Dispatch<React.SetStateAction<SaveState>>, delayMs = 900) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   return useCallback(() => {
     setSaveState('saved');
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      timer.current = null;
-      if (router.canGoBack()) router.back();
-      else setSaveState('idle');
+      if (!router.canGoBack()) { setSaveState('idle'); return; }
+      router.back();
+      // Still here a moment later: something was typed meanwhile, and the
+      // person chose to keep editing. It must be possible to save that too.
+      timer.current = setTimeout(() => setSaveState(s => (s === 'saved' ? 'idle' : s)), 600);
     }, delayMs);
   }, [setSaveState, delayMs]);
 }
 
 // ── Unsaved-change guard ────────────────────────────────────────────────────
 
+/**
+ * "Discard changes?" before a page with unsaved edits is left, by a swipe, a
+ * back button or the app itself. Not after a save, which clears `dirty`, and
+ * not after a sign-out.
+ *
+ * `dirty` has to be known before the person tries to leave: the iPhone decides
+ * by it whether a swipe may take the page away at all.
+ */
 export function useUnsavedGuard(dirty: boolean) {
-  const navigation = useNavigation();
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
-
-  useEffect(() => {
-    const unsub = (navigation as any).addListener('beforeRemove', (e: any) => {
-      if (!dirtyRef.current) return;
-      e.preventDefault();
-      const proceed = () => (navigation as any).dispatch(e.data.action);
-      // RN's Alert.alert is a silent no-op on web — calling it here after an
-      // unconditional preventDefault() would block every future back/tab-nav
-      // attempt with no dialog and no way out short of a full reload. Use the
-      // browser's native confirm() there instead.
-      if (Platform.OS === 'web') {
-        if (typeof window !== 'undefined' && window.confirm(
-          'You have unsaved changes. Are you sure you want to leave?',
-        )) {
-          proceed();
-        }
-        return;
-      }
-      Alert.alert(
-        'Discard changes?',
+  useLeaveQuestion(dirty, leave => {
+    // RN's Alert.alert is a silent no-op on web — calling it here would block
+    // every future back/tab-nav attempt with no dialog and no way out short of
+    // a full reload. Use the browser's native confirm() there instead.
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm(
         'You have unsaved changes. Are you sure you want to leave?',
-        [
-          { text: 'Keep editing', style: 'cancel' },
-          { text: 'Discard', style: 'destructive', onPress: proceed },
-        ],
-      );
-    });
-    return unsub;
-  }, [navigation]);
+      )) {
+        leave();
+      }
+      return;
+    }
+    Alert.alert(
+      'Discard changes?',
+      'You have unsaved changes. Are you sure you want to leave?',
+      [
+        { text: 'Keep editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: leave },
+      ],
+    );
+  });
 }
 
 // ── Header ──────────────────────────────────────────────────────────────────

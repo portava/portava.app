@@ -2,7 +2,7 @@ import { bookingErrorCopy, changeNotice, noReply } from '../../../src/services/r
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Button, Text, TextInput, View } from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { useOneAtATime } from '../../../src/hooks/useOneAtATime';
 import { RabAdminScaffold, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
@@ -317,7 +317,7 @@ export default function ServiceCases() {
       activeTab={tab}
       onTab={setTab}
     >
-      <ScrollView contentContainerStyle={c.list}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={c.list}>
         {/* The same words with and without such a case: they must not tell this person that there is one. */}
         {onlyAdmin && (
           <Text>
@@ -331,7 +331,7 @@ export default function ServiceCases() {
           ? appeals.map((item) => <Appeal key={item.id} item={item} refresh={refresh} locked={locked} />)
           : cases.map((item) => <Settlement key={item.id} item={item} refresh={refresh} locked={locked} />)}
         <Button title="Refresh cases" onPress={refresh} />
-      </ScrollView>
+      </FormScrollView>
     </RabAdminScaffold>
   );
 }

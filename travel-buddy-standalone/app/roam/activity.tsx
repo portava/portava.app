@@ -4,7 +4,7 @@ import { mediaReturnHeader } from "../../src/components/ui/RouteBackButton.tsx";
 import { Stack, router, useFocusEffect } from "expo-router";
 import { useFeatureFlags } from "../../src/context/FeatureFlagsContext";
 import { useSession } from "../../src/context/SessionContext";
-import { fetchOwnedApi } from "../../src/services/ownedApiRequest";
+import { fetchOwnedApi } from "../../src/services/ownedApiRequest"; import { errorCopy } from "../../src/lib/errorCopy.ts";
 
 const labels = {
   meeting_point: "Meeting updated",
@@ -100,7 +100,7 @@ function Inbox() {
         setItems([]);
         setCursor(null);
         setMessage(
-          err instanceof Error ? err.message : "Could not check activity.",
+          errorCopy(err, "Could not check activity."),
         );
       }
     } finally {

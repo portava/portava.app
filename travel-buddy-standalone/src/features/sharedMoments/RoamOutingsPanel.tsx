@@ -3,6 +3,7 @@ import { readRoamDraft, saveRoamDraft } from "../../services/roamRecovery.ts";
 import { router } from "expo-router";
 import { InterruptedRoamActions } from "../roam/InterruptedRoamActions.tsx";
 import { HoldNotice, partyState } from "../roam/HoldNotice.tsx";
+import { receiptMessage } from "../roam/receiptWords.ts";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -13,7 +14,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useSession } from "../../context/SessionContext.tsx";
+import { useSession } from "../../context/SessionContext.tsx"; import { errorCopy } from "../../lib/errorCopy.ts";
 import { uuid } from "expo-modules-core";
 import {
   actOnOuting,
@@ -366,38 +367,6 @@ export function Schedule({
     </View>
   );
 }
-
-const receiptMessage: Record<string, string> = {
-  moved: "The meeting was updated.",
-  ended: "The outing has ended.",
-  invalid_meeting_time: "Choose a future meeting deadline within the outing.",
-  checked_in: "Your party checked in.",
-  started: "The outing started.",
-  paused: "Admissions are paused.",
-  open: "Admissions are open.",
-  waitlist_enabled: "New waitlist requests are open.",
-  waitlist_disabled: "New waitlist requests are closed.",
-  pending: "The host received the party request.",
-  approved: "The approval was recorded.",
-  withdrawn: "The withdrawal was recorded.",
-  waitlisted: "The party joined the waitlist.",
-  held: "The places are held until the offer expires.",
-  waitlist:
-    "There are too few places for this party. You can join the waitlist.",
-  request: "Places are available. You can request them now.",
-  full: "There are too few places for the whole party.",
-  party_mismatch: "The party size changed. Review the current request.",
-  request_changed: "This request changed. Review its current state.",
-  refresh_checkpoint: "The meeting changed. Review the new meeting point.",
-  traveler_must_confirm_change:
-    "The traveler must accept the changed meeting first.",
-  approval_closed: "Approval is closed for this request.",
-  joining_closed: "The outing is closed to new requests.",
-  no_active_change: "The meeting confirmation window has closed.",
-  active_parties: "This outing still has active parties.",
-  unpublished: "The outing was removed from public Live Plans.",
-  cohost_removed: "Cohost approval access has been removed.",
-};
 
 function HostMeetingControls({
   row,
@@ -778,7 +747,7 @@ function OutingsForMember({ momentId, canSchedule }: PanelProps) {
         setRows([]);
         setMembers([]);
         setMessage(
-          err instanceof Error ? err.message : "Refresh to check this outing.",
+          errorCopy(err, "Refresh to check this outing."),
         );
       }
     } finally {

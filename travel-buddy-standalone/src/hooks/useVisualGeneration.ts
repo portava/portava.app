@@ -15,7 +15,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
-import { freshToken } from '../services/apiToken.ts';
+import { freshToken } from '../services/apiToken.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 // ── Client-side type mirrors (no server import) ───────────────────────────────
 
@@ -239,7 +239,7 @@ export function useVisualGeneration(
     setIsLoading(false);
 
     if (!res.ok || !res.data) {
-      setError(res.message ?? 'Generation failed');
+      setError(errorCopy(res.message, 'Generation failed'));
       setStatus('failed');
       return;
     }
@@ -275,7 +275,7 @@ export function useVisualGeneration(
     );
     if (!mountedRef.current) return;
     setIsLoading(false);
-    if (!res.ok || !res.data) { setError(res.message ?? 'Regeneration failed'); setStatus('failed'); return; }
+    if (!res.ok || !res.data) { setError(errorCopy(res.message, 'Regeneration failed')); setStatus('failed'); return; }
 
     const nextStatus = res.data.status as GenerationStatus;
     const visual: GeneratedVisual = {
@@ -293,14 +293,14 @@ export function useVisualGeneration(
     if (!generatedVisual || status !== 'ready') return;
     const res = await apiReq('POST', `/api/visuals/${generatedVisual.id}/accept`);
     if (!mountedRef.current) return;
-    if (!res.ok) setError(res.message ?? 'Accept failed');
+    if (!res.ok) setError(errorCopy(res.message, 'Accept failed'));
   }, [generatedVisual, status]);
 
   const remove = useCallback(async () => {
     if (!generatedVisual) return;
     const res = await apiReq('DELETE', `/api/visuals/${generatedVisual.id}`);
     if (!mountedRef.current) return;
-    if (!res.ok) { setError(res.message ?? 'Remove failed'); return; }
+    if (!res.ok) { setError(errorCopy(res.message, 'Remove failed')); return; }
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
     setStatus('not_requested');
     setGeneratedVisual(null);

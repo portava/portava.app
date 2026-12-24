@@ -267,7 +267,7 @@ const styles = StyleSheet.create({
     fontFamily: 'Courier',
     fontSize: 8,
     fontWeight: '700',
-    color: color.haze,
+    color: color.mute,
     letterSpacing: 0.3,
   },
   connector: {

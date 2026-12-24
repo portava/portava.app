@@ -8,7 +8,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { errorCopy, isMachineString } from './errorCopy.ts';
+import { errorCopy, isMachineString, staffErrorCopy, UNCONFIRMED_CHANGE } from './errorCopy.ts';
 
 const FALLBACK = 'Could not block user';
 
@@ -33,7 +33,6 @@ describe('isMachineString', () => {
     for (const s of [
       'You are not a member of this context.',
       'This buddy is not available on that date.',
-      'Network request failed',
       'Your account is currently restricted from sending messages.',
     ]) {
       assert.equal(isMachineString(s), false, s);
@@ -70,5 +69,83 @@ describe('errorCopy', () => {
       assert.equal(copy, FALLBACK, code);
       assert.doesNotMatch(copy, /Rent a Buddy/i);
     }
+  });
+});
+
+/** What the server, iOS, Android, the browsers and the libraries really say. */
+const MACHINE = [
+  'feature_disabled', 'HTTP 404', 'API 404', 'http_500', 'HTTP_500', 'Forbidden', 'Not Found', 'Not found.', 'TypeError: Network request failed',
+  'Load failed', 'Network request failed', 'Network request timed out', 'Failed to fetch', 'Failed to fetch (api.example.com)',
+  'NetworkError when attempting to fetch resource.', 'The Internet connection appears to be offline.', 'The network connection was lost.',
+  'The request timed out.', 'Could not connect to the server.', 'A server with the specified hostname could not be found.',
+  'Unable to resolve host "x.y": No address associated with hostname', 'Failed to connect to /10.0.0.2:443', 'timeout',
+  'Software caused connection abort', 'Connection reset', 'unexpected end of stream on com.android.okhttp.Address@1',
+  'java.net.SocketTimeoutException: timeout', 'Aborted', 'The operation was aborted.', 'The user aborted a request.', 'signal timed out',
+  'signal is aborted without reason', 'This operation was aborted', 'Network error', 'network_error', 'JSON Parse error: Unexpected character: <',
+  'JSON Parse error: Unexpected end of input', "Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON", 'Unexpected end of JSON input',
+  "undefined is not an object (evaluating 'a.b')", "Cannot read property 'x' of undefined", "Cannot read properties of undefined (reading 'x')",
+  'x is not a function', 'Date value out of bounds', "Property 'x' doesn't exist", 'Maximum call stack size exceeded',
+  'duplicate key value violates unique constraint "x"', 'new row violates row-level security policy for table "x"', 'permission denied for table x',
+  "Could not find the table 'public.x' in the schema cache", 'JSON object requested, multiple (or no) rows returned',
+  'Cannot coerce the result to a single JSON object', 'JWT expired', 'Invalid Refresh Token: Refresh Token Not Found', 'Auth session missing!',
+  'Service client not ready', 'service client unavailable', 'Invalid tripId', 'Invalid ID', 'Invalid trip id.', 'Missing token',
+  'At most 100 messageIds per request', 'Upload failed (HTTP 500)', 'Request failed with status code 500', 'updatePlanItem 500', 'city is required',
+  'title: String must contain at least 1 character(s)', 'Storage not configured', 'A secure API origin is required.', 'Unknown error',
+  'An unexpected error', 'The operation couldn’t be completed. (NSURLErrorDomain error -1009.)',
+  "Calling the 'start' function has failed\n→ Caused by: The network connection was lost.",
+  'INTERNAL_API_SECRET is not set; internal endpoints are disabled', 'Near Me requires X-User-Lat and X-User-Lng headers', 'unauthorized', 'DB error',
+  'Post ID is required', '',
+];
+/** Written for a person, by the server or by a service of this app, although some of it looks technical. */
+const GOOD = [
+  // The event editor knows a refused link by the first two words of these, after they passed through here.
+  'Ticket URL must be an https link', 'Ticket URL is not a valid URL', 'Ticket URL host is not on the allowlist (eventbrite.com, lu.ma)',
+  'You are not a member of this context.', 'This buddy is not available on that date.', 'Your account is currently restricted from sending messages.',
+  'Request timed out. Try again.', 'The signed-in account changed. Reload to continue.', 'A database error occurred. Please try again.',
+  'An unexpected error occurred.', 'ID verification is required to book in this location. Please verify your ID to continue.',
+  'Invalid login credentials', 'Invalid username', 'Email not confirmed', 'User already registered', 'Password should be at least 6 characters.',
+  'For security purposes, you can only request this after 43 seconds.',
+  'nightlife bookings require both you and the Buddy to be verified. Please complete identity verification.', 'Trip not found', 'Event not found',
+  'You already reported @some_one.', 'iPhone photos of this kind cannot be read.', 'The header image could not be saved.',
+  'Boarding time must fall between arrival and departure', 'Too many uploads — please wait a moment and try again.',
+  'Network error. Please try again.', "Couldn't reach Portava. Check your connection and try again.",
+  'You must be at least 18 years old to use this app.', 'Cannot invite yourself', 'Only the owner can archive a trip',
+  'Your booking note contains content that violates Rent a Buddy policy. Please review our policy and try again.',
+  'This image is on your bucket list already.', 'A trip can have at most 200 stops.', 'Only 3 of 500 seats are left.',
+];
+
+describe('a person never reads a code', () => {
+  for (const text of MACHINE) it(`replaces ${JSON.stringify(text)}`, () => {
+    const said = errorCopy(text, 'Your reports could not be loaded. Try again.');
+    assert.match(said, /^Your reports could not be loaded\. (?:Try again\.|Check your connection and try again\.)$/);
+    assert.equal(errorCopy(new Error(text), 'Your reports could not be loaded. Try again.'), said, 'an error says the same');
+  });
+  for (const text of GOOD) it(`keeps ${JSON.stringify(text)}`, () => assert.equal(errorCopy(text, 'x'), text));
+
+  it('names a missing connection, once, and keeps what the sentence says', () => {
+    const offline = (said?: string, unanswered?: string) => errorCopy('Network request failed', said, unanswered);
+    assert.equal(offline('Your reports could not be loaded.'), 'Your reports could not be loaded. Check your connection.');
+    assert.equal(offline('Please try again.'), 'Check your connection and try again.');
+    assert.equal(offline("Couldn't reach Portava. Check your connection and try again."), "Couldn't reach Portava. Check your connection and try again.");
+    assert.equal(offline(''), 'Check your connection.');
+    assert.equal(offline('Your change was not saved.', UNCONFIRMED_CHANGE), UNCONFIRMED_CHANGE);
+    assert.equal(errorCopy('db_error', 'Your change was not saved.', UNCONFIRMED_CHANGE), 'Your change was not saved.', 'a refusal is an answer');
+  });
+
+  it('answers at once, however long the text is', () => {
+    const long = 'a'.repeat(5000);
+    for (const text of [`Invalid ${long}!`, `Missing ${long}-${long}!`, `Invalid ${'a '.repeat(2500)}!`, `HTTP${' status'.repeat(700)}!`, `${'a_'.repeat(2500)}!`, `${'java.'.repeat(1000)}!`, `property '${long}`]) {
+      const start = performance.now();
+      errorCopy(text, 'x');
+      assert.ok(performance.now() - start < 200, text.slice(0, 20));
+    }
+  });
+});
+
+describe('staffErrorCopy', () => {
+  it("keeps a sentence that names a table or a flag, but no bare code, status or missing answer", () => {
+    for (const kept of ['Ban write failed: duplicate key value violates unique constraint "x". Nothing is in force — retry.', "Flag 'x_y' not found"]) assert.equal(staffErrorCopy(kept, 'x'), kept);
+    for (const text of ['forbidden', 'HTTP 500', 'db_error', 'TypeError: x is not a function', '']) assert.equal(staffErrorCopy(text, 'The flag was not changed.'), 'The flag was not changed.', text);
+    assert.equal(staffErrorCopy('Network request failed', 'The flag was not changed.'), 'The flag was not changed. Check your connection.');
   });
 });

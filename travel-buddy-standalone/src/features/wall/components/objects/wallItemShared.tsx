@@ -47,7 +47,7 @@ import { useInputAccountEpoch } from '../../../../platform/input-assistance/hook
 import { useWallActionOptions, type WallActionOptions } from '../WallActionContext.tsx';
 import { followUser } from '../../../../services/follows.ts';
 import { bumpSocialVersion } from '../../../../hooks/useSocialVersion.ts';
-import { openDirectThread } from '../../../../services/messaging.ts'; import { chatNotOpened } from '../../../../features/telegraph/sharing/chatNotOpened.ts';
+import { openDirectThread } from '../../../../services/messaging.ts'; import { chatNotOpened } from '../../../../features/telegraph/sharing/chatNotOpened.ts'; import { errorCopy } from '../../../../lib/errorCopy.ts';
 import type {
   DisplayMedia,
   PublicActorRef,
@@ -270,7 +270,7 @@ export async function runWallAction(action: WallAction, projection: WallProjecti
       trackAction(projection, actionEventFor(action.type));
       return true;
     } catch (error) {
-      if (current()) Alert.alert(action.type === 'follow' ? 'Could not follow' : 'Could not open chat', error instanceof Error ? error.message : 'Please try again.');
+      if (current()) Alert.alert(action.type === 'follow' ? 'Could not follow' : 'Could not open chat', errorCopy(error, 'Please try again.'));
       return false;
     }
   }

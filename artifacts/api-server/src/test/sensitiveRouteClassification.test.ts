@@ -335,7 +335,7 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
     "GET (site) /posts/:id",
     "GET (site) /shared-moments/:id",
     "GET (site) /stamp/:id",
-    "GET (site) /trips/:id",
+    "GET (site) /trip/:id", "GET (site) /trips/:id",
     "GET (site) /u/:username",
   ]],
   ["No person's session: an internal key, a signature or an opaque credential decides", [

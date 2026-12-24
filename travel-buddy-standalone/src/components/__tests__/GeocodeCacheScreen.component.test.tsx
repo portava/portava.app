@@ -240,7 +240,7 @@ describe('GeocodeCacheScreen — PUT correction warning banner', () => {
       // Alert.alert is called in handleCorrect's continuation; waitFor flushes
       // the microtask and commits setCorrectingBusy(false) in the same pass.
       await waitFor(() =>
-        expect(alertSpy).toHaveBeenCalledWith('Correction failed', 'Forbidden'),
+        expect(alertSpy).toHaveBeenCalledWith('Correction failed', 'Please try again.'),
       );
       expect(screen.queryByTestId('xx-warning-paris__fr')).toBeNull();
     } finally {

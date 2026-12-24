@@ -153,7 +153,7 @@ export function RouteMinimapView({ routePlan, userLat, userLng, onExpand, height
       </Map>
 
       {onExpand && (
-        <Pressable style={styles.expandBtn} onPress={onExpand} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Open the full map" style={styles.expandBtn} onPress={onExpand} hitSlop={8}>
           <Maximize2 size={14} color={color.ink} />
         </Pressable>
       )}

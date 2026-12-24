@@ -12,7 +12,7 @@ import { TravelLoadingState, TravelErrorState } from '../../src/components/primi
 import { getBooking, addExtraTime, reportBooking, safetyCheckin, endBookingEarly, type BuddyBooking, bookingErrorCopy, completeBooking, submitCheckIn, triggerEmergencyPhrase, type EmergencyPhraseOption } from '../../src/services/rentABuddy';
 import { changeNotice, mayHaveArrived, noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../src/lib/refreshFailure'; import { StaleNote } from '../../src/components/rentabuddy/StaleNote'; import { DANGER, EmergencyStrip, NO_PROMISE, SafetyAlertPanel, alertInstead, askAndAlert, callForHelp, loginEnded, type Told } from '../../src/components/rentabuddy/SafetyAlertPanel'; import { whyNotEnded } from '../../src/services/rentABuddySafetyBooking'; import { currentAccountKey } from '../../src/services/observedOwnerSnapshot';
 import { describeGateRefusal, type GateRefusal } from '../../src/services/rentABuddyGates';
-import { RabGateRefusalState } from '../../src/components/rentabuddy/RabGateRefusalState';
+import { RabGateRefusalState } from '../../src/components/rentabuddy/RabGateRefusalState'; import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader';
 import {
   getActiveSession,
   startLiveShare,
@@ -102,11 +102,11 @@ function AddTimeModal({ visible, onClose, onAdd }: { visible: boolean; onClose: 
           <Text style={modal.title}>Add time</Text>
           <Text style={modal.sub}>Extend your session with your Buddy. Rate: same as booked.</Text>
           <View style={modal.stepper}>
-            <Pressable style={modal.stepBtn} onPress={() => setHours(h => Math.max(1, h - 1))}>
+            <Pressable accessibilityRole="button" accessibilityLabel="One hour less" style={modal.stepBtn} onPress={() => setHours(h => Math.max(1, h - 1))}>
               <Text style={modal.stepBtnText}>−</Text>
             </Pressable>
             <Text style={modal.stepVal}>{hours} hour{hours !== 1 ? 's' : ''}</Text>
-            <Pressable style={modal.stepBtn} onPress={() => setHours(h => Math.min(6, h + 1))}>
+            <Pressable accessibilityRole="button" accessibilityLabel="One hour more" style={modal.stepBtn} onPress={() => setHours(h => Math.min(6, h + 1))}>
               <Text style={modal.stepBtnText}>+</Text>
             </Pressable>
           </View>
@@ -410,7 +410,7 @@ export default function RentABuddyActive() {
     if (id === 'emergency') { Linking.openURL('tel:112'); }
   };
 
-  const withHelp = (state: React.ReactNode) => <View style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom, backgroundColor: color.paper }}><View style={{ flex: 1 }}>{state}</View><SafetyAlertPanel bookingId={bookingId || null} /></View>; if (loading) return withHelp(<TravelLoadingState label="Loading session…" />);
+  const withHelp = (state: React.ReactNode) => <View style={{ flex: 1, paddingBottom: insets.bottom, backgroundColor: color.paper }}><BuddyPageHeader title="Session" /><View style={{ flex: 1 }}>{state}</View><SafetyAlertPanel bookingId={bookingId || null} /></View>; if (loading) return withHelp(<TravelLoadingState label="Loading session…" />);
   if (gate && !booking) return withHelp(<RabGateRefusalState refusal={gate} onRetry={() => { setGate(null); void load(); }} />);
   if (error) return withHelp(<TravelErrorState title="Couldn't load session" sub={error} onRetry={load} />);
 
@@ -418,7 +418,7 @@ export default function RentABuddyActive() {
     <View style={styles.page}>
       {/* Header — dark for immersive feel */}
       <View style={[styles.header, { paddingTop: insets.top + space.sm }]}><FrontStatusBar style="light" />
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityLabel="Back"
           style={({ pressed }) => [styles.backBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}
         >

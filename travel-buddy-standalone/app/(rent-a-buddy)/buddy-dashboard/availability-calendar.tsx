@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  View, Text, ScrollView, StyleSheet, Pressable, Switch, Alert, TextInput,
-} from 'react-native';
+  View, Text, StyleSheet, Pressable, Switch, Alert, TextInput,
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Zap, ZapOff, Save } from 'lucide-react-native';
@@ -91,22 +91,22 @@ export default function AvailabilityCalendar() {
     setSettings((prev) => ({ ...prev, [key]: val }));
   }, []);
 
-  if (loading) return <TravelLoadingState label="Loading availability…" />;
-  if (error) return <TravelErrorState title="Failed to load" sub={error} onRetry={() => { void load(); }} />;
-
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={s.backBtn}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Availability</Text>
-        <Pressable style={s.saveBtn} onPress={save} disabled={saving}>
+        {!loading && !error && <Pressable accessibilityRole="button" accessibilityLabel="Save" style={s.saveBtn} onPress={save} disabled={saving}>
           <Save size={18} color={color.deep} />
-        </Pressable>
+        </Pressable>}
       </View>
 
-      <ScrollView contentContainerStyle={[s.content, { paddingBottom: insets.bottom + space.xxxl }]} showsVerticalScrollIndicator={false}>
+      {loading ? <TravelLoadingState label="Loading availability…" />
+        : error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title="Failed to load" sub={error} onRetry={() => { void load(); }} /></View>
+        :
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[s.content, { paddingBottom: insets.bottom + space.xxxl }]} showsVerticalScrollIndicator={false}>
         <View style={s.card}>
           <View style={s.availableNowRow}>
             <View style={{ flex: 1 }}>
@@ -220,7 +220,7 @@ export default function AvailabilityCalendar() {
           <Save size={16} color="#fff" />
           <Text style={s.saveBottomBtnLabel}>{saving ? 'Saving…' : 'Save Settings'}</Text>
         </Pressable>
-      </ScrollView>
+      </FormScrollView>}
     </View>
   );
 }

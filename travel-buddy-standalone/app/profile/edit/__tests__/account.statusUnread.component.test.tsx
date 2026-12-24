@@ -7,9 +7,10 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { act, render, screen, fireEvent } from '@testing-library/react-native';
 import AccountScreen from '../account.tsx';
-import { getAccountStatus } from '../../../../src/services/profile.ts';
+import { deactivateAccount, getAccountStatus } from '../../../../src/services/profile.ts';
 
 // NOTE: intentionally exhaustive; the screen only calls router.replace on log out.
 jest.mock('expo-router', () => ({ router: { replace: jest.fn(), push: jest.fn(), back: jest.fn() } }));
@@ -22,13 +23,17 @@ jest.mock('../../../../src/lib/supabase', () => ({
   supabase: { auth: { getSession: () => Promise.resolve({ data: { session: { user: { id: 'mira', email: 'mira@example.test' } } } }) } },
 }));
 // NOTE: intentionally exhaustive; one signed-in person.
+const mockSignOut = jest.fn(async () => {});
 jest.mock('../../../../src/context/SessionContext', () => ({
-  useSession: () => ({ signOut: jest.fn(), userId: 'mira', isAuthed: true, configured: true }),
+  useSession: () => ({ signOut: mockSignOut, userId: 'mira', isAuthed: true, configured: true }),
 }));
 jest.mock('../../../../src/services/profile', () => ({
   ...jest.requireActual('../../../../src/services/profile'),
   getAccountStatus: jest.fn(),
+  deactivateAccount: jest.fn(),
 }));
+// NOTE: the question about a running location share has its own suite.
+jest.mock('../../../../src/features/trips/crew/ownShares.ts', () => ({ mayLogOut: async () => true }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -65,4 +70,17 @@ it('CONTROL: a status that was read shows no retry', async () => {
   await render(<AccountScreen />);
   await screen.findByText('Deactivate account');
   expect(screen.queryByTestId('account-status-retry')).toBeNull();
+});
+
+it('signs out on every device after deactivating, and only on this one with "Log out"', async () => {
+  read.mockReset().mockResolvedValue({ ok: true, data: { accountStatus: 'active' } });
+  jest.mocked(deactivateAccount).mockResolvedValue({ ok: true, data: { deactivated: true, reactivateUntil: '2027-12-24' } } as Awaited<ReturnType<typeof deactivateAccount>>);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await render(<AccountScreen />);
+  await fireEvent.press(await screen.findByText('Deactivate account'));
+  await act(async () => { alert.mock.calls.at(-1)![2]!.find(button => button.text === 'Deactivate')!.onPress!(); });
+  expect(mockSignOut.mock.calls).toEqual([['everywhere']]);
+  await fireEvent.press(screen.getByText('Log out'));
+  expect(mockSignOut.mock.calls).toEqual([['everywhere'], []]);
+  alert.mockRestore();
 });

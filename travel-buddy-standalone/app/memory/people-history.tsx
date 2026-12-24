@@ -10,7 +10,7 @@ import React, { useCallback } from 'react';
 import { firstParam } from '../../src/lib/routeParams.ts';
 import { useLocalSearchParams } from 'expo-router';
 import { MemoryRowsScreen, formatMemoryDate, placeLine, type MemoryRowsLoad } from '../../src/features/memories/social/MemoryRowsScreen.tsx';
-import { getMemoryPeopleHistory } from '../../src/services/memorySocial.ts';
+import { getMemoryPeopleHistory } from '../../src/services/memorySocial.ts'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 export default function MemoryPeopleHistoryRoute() {
   const params = useLocalSearchParams<{ personId?: string; name?: string }>();
@@ -19,7 +19,7 @@ export default function MemoryPeopleHistoryRoute() {
   const load = useCallback<MemoryRowsLoad>(async access => {
     if (!personId) return { ok: false, message: 'No person was given.' };
     const res = await getMemoryPeopleHistory(personId, access);
-    if (!res.ok) return { ok: false, message: res.kind === 'not_found' ? 'There is no shared history with this person.' : res.message };
+    if (!res.ok) return { ok: false, message: res.kind === 'not_found' ? 'There is no shared history with this person.' : errorCopy(res.message, 'This history could not be loaded.') };
     return {
       ok: true,
       truncated: res.truncated,

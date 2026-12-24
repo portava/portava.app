@@ -3,7 +3,7 @@ import {Pressable,Text,View} from 'react-native';
 import {useMediaSurfaceActivity} from '../../../hooks/useMediaSurfaceActivity.ts';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
 import {useTelegraphPalette} from '../theme/telegraphTheme.ts';
-import {fetchOutcomeContext,saveOutcomeResponse,removeOutcomeResponse,type OutcomeContext,type OutcomeResponse} from './memoryApi.ts';
+import {fetchOutcomeContext,saveOutcomeResponse,removeOutcomeResponse,type OutcomeContext,type OutcomeResponse} from './memoryApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 /** Mounted only inside the private, owner-keyed recap. Opening it writes nothing. */
 export function OutcomeFeedback({threadId,planId}:{threadId:string;planId:string}){
@@ -27,7 +27,7 @@ export function OutcomeFeedback({threadId,planId}:{threadId:string;planId:string
   const request={owner,signal:requestController?.signal,isCurrent:activity.isCurrent};
   const result=response===null?await removeOutcomeResponse(threadId,planId,request):await saveOutcomeResponse(threadId,planId,response,request);
   if(requestController!==controller.current||!current())return;locked.current=false;setBusy(false);
-  if(result.ok)setContext(old=>old?{...old,response:result.data.response}:old);else setError(result.message??'Your response could not be saved. Try again.');
+  if(result.ok)setContext(old=>old?{...old,response:result.data.response}:old);else setError(errorCopy(result.message, 'Your response could not be saved. Try again.'));
  }
  const button=(label:string,action:()=>void)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled:busy}} disabled={busy} onPress={action} style={{minHeight:44,justifyContent:'center',paddingHorizontal:14,borderRadius:20,backgroundColor:p.chipFill}}><Text style={{color:p.recvText}}>{label}</Text></Pressable>;
  if(!activity.active||!owner?.isCurrent()||context?.enabled===false)return null;

@@ -165,21 +165,20 @@ export default function BuddyAvailabilityScreen() {
     }
   }
 
-  if (loading) return <TravelLoadingState label="Loading availability…" />;
-
   const header = (
     <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-      <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
         <ArrowLeft size={20} color={color.onInk} />
       </Pressable>
       <Text style={s.headerTitle}>Availability</Text>
     </View>
   );
-  if (error) {
+  if (loading || error) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         {header}
-        <TravelErrorState title="Couldn't load your availability" sub={error} onRetry={() => { void load(); }} />
+        {loading ? <TravelLoadingState label="Loading availability…" />
+          : <TravelErrorState title="Couldn't load your availability" sub={error ?? undefined} onRetry={() => { void load(); }} />}
       </View>
     );
   }
@@ -239,7 +238,7 @@ export default function BuddyAvailabilityScreen() {
                 {DAYS.map((d) => {
                   const on = grid[d]?.[block.key] ?? false;
                   return (
-                    <Pressable
+                    <Pressable accessibilityRole="checkbox" accessibilityLabel={`${d}, ${block.label}`} accessibilityState={{ checked: on }}
                       key={d}
                       style={[grid_.cell, on && grid_.cellOn]}
                       onPress={() => toggleSlot(d, block.key)}
@@ -272,14 +271,14 @@ export default function BuddyAvailabilityScreen() {
         {/* Max bookings */}
         <Text style={[s.sectionTitle, { marginTop: space.xl }]}>Max bookings per day</Text>
         <View style={stepper.wrap}>
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityLabel="One booking less per day"
             style={stepper.btn}
             onPress={() => setMaxPerDay((v) => Math.max(1, v - 1))}
           >
             <Minus size={16} color={color.ink} />
           </Pressable>
           <Text style={stepper.val}>{maxPerDay}</Text>
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityLabel="One booking more per day"
             style={stepper.btn}
             onPress={() => setMaxPerDay((v) => Math.min(10, v + 1))}
           >
@@ -369,7 +368,7 @@ const grid_ = StyleSheet.create({
   row: { flexDirection: 'row', marginBottom: 2 },
   blockCol: { width: 90, justifyContent: 'center', paddingRight: space.sm },
   blockLabel: { ...t.small, color: color.ink, fontWeight: '600', fontSize: 11 },
-  blockSub: { fontFamily: 'Courier', fontSize: 8, color: color.haze, letterSpacing: 0.3 },
+  blockSub: { fontFamily: 'Courier', fontSize: 8, color: color.mute, letterSpacing: 0.3 },
   dayHeader: { width: 42, alignItems: 'center', paddingBottom: 4 },
   dayText: { ...t.stamp, color: color.mute },
   dayTextOn: { color: color.signal },
@@ -403,5 +402,5 @@ const fi = StyleSheet.create({
     backgroundColor: color.paperRaised, justifyContent: 'center',
   },
   inputText: { ...t.body, color: color.ink },
-  inputPlaceholder: { ...t.body, color: color.haze },
+  inputPlaceholder: { ...t.body, color: color.mute },
 });

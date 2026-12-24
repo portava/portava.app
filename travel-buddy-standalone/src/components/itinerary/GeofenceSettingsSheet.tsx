@@ -14,7 +14,7 @@ import { GpsLocationCapture } from '../location/GpsLocationCapture.tsx';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import { resolvePickedPlace } from '../../lib/location/applyPickedPlace.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
-import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
+import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   setGeofence, revealExactLocation,
   type PublicPreviewLevel, type ExactVisibility, type GeofenceData,
@@ -140,7 +140,7 @@ export function GeofenceSettingsSheet({
       onSaved();
       onClose();
     } catch (e: any) {
-      setErr(e.message ?? 'Could not save geofence settings');
+      setErr(errorCopy(e, 'Could not save geofence settings'));
     } finally {
       setSaving(false);
     }
@@ -161,7 +161,7 @@ export function GeofenceSettingsSheet({
               showAlert('Location revealed', 'Accepted members can now see the exact meetup details.');
               onSaved();
             } catch (e: any) {
-              showAlert('Error', e.message ?? 'Could not reveal location');
+              showAlert('Error', errorCopy(e, 'Could not reveal location'));
             } finally {
               setRevealing(false);
             }
@@ -174,7 +174,7 @@ export function GeofenceSettingsSheet({
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={s.sheet}>
           <View style={s.handle} />
 

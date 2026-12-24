@@ -35,7 +35,7 @@ import React from 'react';
 import { act, render, screen, fireEvent } from '@testing-library/react-native';
 import { CreateMemoryModal, MemoriesTab } from '../MemoriesTab.tsx';
 import { uploadMedia } from '../../services/media.ts';
-import { createPassportMemory } from '../../services/passportStamps.ts';
+import { createPassportMemory } from '../../services/passportStamps.ts'; jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }) }));
 
 // ── Module-scope stub ref (write-only in factory — allowed by Jest's hoisting) ──
 // Refreshed on every render of the stub; test calls it directly for the re-pick.

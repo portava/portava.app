@@ -14,7 +14,7 @@ import { showClock, showMeetupDay, showMeetupTime } from '../lib/meetupTime.ts';
 import { getMeetup, rsvpMeetup } from '../services/meetups.ts'; import { ageRefusalPresentation } from '../lib/ageRefusal.ts'; import { showAlert } from '../lib/showAlert.ts';
 import type { AttendeePreview, MeetupCounts, MeetupCreator, MeetupTimeOption, RsvpStatus } from '../services/meetups.ts';
 import type { Message } from '../services/messaging.ts';
-import { icon, radius, space, type as t } from '../theme/tokens.ts';
+import { icon, radius, space, type as t } from '../theme/tokens.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 /** "YYYY-MM-DD" or full ISO → "Fri Jun 27" */
 function fmtDate(isoDate: string): string {
@@ -254,7 +254,7 @@ export function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine
         setMyRsvp(prev);
         setCounts(prevCounts);
         const age = ageRefusalPresentation(res.reason, res.message, 'meetup'); const act = age?.action;
-        if (!age) showAlert('Error', res.message ?? 'Could not RSVP');
+        if (!age) showAlert('Error', errorCopy(res.message, 'Could not RSVP'));
         else showAlert(age.title, age.body, act ? [{ text: 'Not now', style: 'cancel' }, { text: act.label, onPress: () => router.push(act.route as never) }] : undefined);
       }
     } finally {

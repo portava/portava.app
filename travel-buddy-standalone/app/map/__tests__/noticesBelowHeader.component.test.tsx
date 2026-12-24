@@ -32,7 +32,7 @@ const mockMapRender = jest.fn();
 // Passport mode (the mode pill) with the legacy places layer armed (the partial notice) — Discovery's arming.
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  router: { push: jest.fn(), replace: jest.fn(), back: jest.fn(), navigate: jest.fn(), dismiss: jest.fn() },
+  router: { push: jest.fn(), replace: jest.fn(), back: jest.fn(), navigate: jest.fn(), dismiss: jest.fn(), canGoBack: () => true },
   useRouter: () => ({ push: jest.fn(), back: jest.fn() }),
   useLocalSearchParams: () => ({ mode: 'passport', entityTypes: 'places', title: 'Da Nang', ...mockQuery }),
   usePathname: () => '/',
@@ -185,6 +185,14 @@ describe('return from location settings', () => {
     mockFix = null;
     mockPermission = 'denied';
     Object.keys(mockQuery).forEach(key => { delete mockQuery[key]; });
+  });
+
+  it('can be left without answering the question', async () => {
+    await render(<FullScreenMapScreen />);
+    expect(browse()).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('map-view')).toBeNull();
   });
 
   it('opens Settings on request, checks once on return and uses the granted device fix', async () => {

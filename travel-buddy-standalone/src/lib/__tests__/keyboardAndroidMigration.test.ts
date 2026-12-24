@@ -18,7 +18,11 @@
  *
  * Screens confirmed here:
  *   • Previously had no Android avoidance → now get 'height' via the wrapper
- *       sign-in, post/[id], meetup/[id], ConciergeCommandBar
+ *       sign-in, post/[id]
+ *   • The same, but they stand inside the list of their page. There the list makes the room on both phones
+ *     (FormScrollView with automaticallyAdjustKeyboardInsets); a wrapper inside a list grows without end
+ *     (see src/components/ui/__tests__/keyboardRoom.test.ts)
+ *       meetup/[id], ConciergeCommandBar
  *   • Already used 'height' (regression guard — must not have regressed)
  *       GroupChatScreen, HostDashboardPanel, PulseCreate
  */
@@ -98,18 +102,13 @@ describe('post detail screen — migrated from no Android avoidance', () => {
 describe('meetup edit screen — migrated from no Android avoidance', () => {
   const src = read('app/meetup/[id].tsx');
 
-  it('imports KeyboardSafeScrollView from the shared UI module', () => {
-    assert.ok(
-      src.includes('KeyboardSafeScrollView') && src.includes('KeyboardSafeView'),
-      'meetup/[id] must import KeyboardSafeScrollView from ui/KeyboardSafeView',
-    );
+  it('its list makes the room — edit-form inputs are keyboard-safe on Android', () => {
+    assert.match(src, /import \{ FormScrollView \} from '[./]+src\/components\/ui\/FormScrollView(\.tsx)?'/);
+    assert.match(src, /<FormScrollView [^>]*automaticallyAdjustKeyboardInsets/, 'the list of meetup/[id] must make room for the keyboard');
   });
 
-  it('renders <KeyboardSafeScrollView — edit-form inputs are keyboard-safe on Android', () => {
-    assert.ok(
-      src.includes('<KeyboardSafeScrollView'),
-      'meetup/[id] JSX must include <KeyboardSafeScrollView so the edit form is accessible above the keyboard',
-    );
+  it('has no wrapper inside that list', () => {
+    assert.ok(!src.includes('<KeyboardSafe'), 'a wrapper inside the list of meetup/[id] would grow without end');
   });
 
   it('does not hand-roll a bare KeyboardAvoidingView', () => {
@@ -123,18 +122,14 @@ describe('meetup edit screen — migrated from no Android avoidance', () => {
 describe('ConciergeCommandBar — migrated from no Android avoidance', () => {
   const src = read('src/components/ConciergeCommandBar.tsx');
 
-  it('imports KeyboardSafeScrollView from the shared UI module', () => {
-    assert.ok(
-      src.includes('KeyboardSafeScrollView') && src.includes('KeyboardSafeView'),
-      'ConciergeCommandBar must import KeyboardSafeScrollView from ui/KeyboardSafeView',
-    );
+  it('the list of the trip page makes the room — the command input is keyboard-safe on Android', () => {
+    const page = read('app/trip/[id].tsx');
+    assert.match(page, /<EventMenuScrollView automaticallyAdjustKeyboardInsets[\s\S]*<ConciergeCommandBar\b/, 'the list around the bar must make room for the keyboard');
+    assert.match(read('src/features/eventMenu/EventMenuScrollView.tsx'), /<FormScrollView [^>]*\{\.\.\.props\}/, 'and it must be a FormScrollView, which does so on Android too');
   });
 
-  it('renders <KeyboardSafeScrollView — the command input is keyboard-safe on Android', () => {
-    assert.ok(
-      src.includes('<KeyboardSafeScrollView'),
-      'ConciergeCommandBar JSX must include <KeyboardSafeScrollView',
-    );
+  it('has no wrapper inside that list', () => {
+    assert.ok(!src.includes('<KeyboardSafe'), 'a wrapper inside the list of the trip page would grow without end');
   });
 
   it('does not hand-roll a bare KeyboardAvoidingView', () => {

@@ -17,8 +17,8 @@
  * stays on screen with Retry.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Check, AlertTriangle, MapPin } from 'lucide-react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'; import { ClockRoom } from '../../../components/ui/ClockRoom.tsx';
+import { Check, AlertTriangle, MapPin } from 'lucide-react-native'; import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
 import { color, icon as iconToken, radius, space, type as t } from '../../../theme/tokens.ts';
 import type { InputContext } from '../types/inputContext.ts'; import type { InputSuggestion } from '../types/inputSuggestion.ts';
 import { extractPastedEntities } from './pasteExtraction.ts'; import { usePrefersReducedMotion } from '../components/reducedMotion.ts';
@@ -147,7 +147,7 @@ export function PasteReviewSheet({
       statusBarTranslucent
       testID="paste-review-modal"
     >
-      <View style={styles.screen} testID="paste-review-sheet" accessibilityViewIsModal>
+      <ClockRoom /><View style={styles.screen} testID="paste-review-sheet" accessibilityViewIsModal>
         <View style={styles.header}>
           <Text style={styles.title} accessibilityRole="header">
             {phase === 'review' || phase === 'applying' ? 'Review before adding' : (composeTitle ?? 'Paste a list, link or coordinates')}
@@ -158,7 +158,7 @@ export function PasteReviewSheet({
         </View>
 
         {phase === 'compose' || phase === 'error' ? (
-          <View style={styles.body}>
+          <KeyboardSafeView contentContainerStyle={styles.body}>
             <Text style={styles.help}>
               {composeHelp ?? 'One stop per line, a Google Maps, Apple Maps or OpenStreetMap link, or coordinates. Nothing is added until you review it.'}
             </Text>
@@ -192,7 +192,7 @@ export function PasteReviewSheet({
             >
               <Text style={styles.primaryText}>{phase === 'error' && error?.retryable ? 'Try again' : 'Find places'}</Text>
             </Pressable>
-          </View>
+          </KeyboardSafeView>
         ) : null}
 
         {phase === 'extracting' ? (
@@ -296,10 +296,10 @@ export function PasteReviewSheet({
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: color.paper, paddingTop: space.xxl, paddingHorizontal: space.md },
+  screen: { flex: 1, backgroundColor: color.paper, paddingTop: space.md, paddingHorizontal: space.md },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: space.md },
   title: { ...t.heading, color: color.ink, flex: 1 },
-  body: { gap: space.md },
+  body: { gap: space.md, paddingBottom: space.lg },
   help: { ...t.small, color: color.mute },
   warnText: { ...t.small, color: color.mute },
   inputRow: { flexDirection: 'row', gap: space.sm, alignItems: 'flex-start' },

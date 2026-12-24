@@ -539,7 +539,7 @@ function EventsTabScreen() {
             </Pressable>
           )}
         </View>
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           horizontal
           showsHorizontalScrollIndicator={false}
           data={items}
@@ -616,7 +616,7 @@ function EventsTabScreen() {
       {showFilters && (
         <View style={styles.filterDrawer}>
           {/* Date presets */}
-          <ScrollView
+          <ScrollView keyboardShouldPersistTaps="handled"
             horizontal showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chipRow}
           >
@@ -669,7 +669,7 @@ function EventsTabScreen() {
 
           {/* Radius chips — shown when near-me has results or location is available */}
           {(nearMeEvents.length > 0 || locationState.coords) && (
-            <ScrollView
+            <ScrollView keyboardShouldPersistTaps="handled"
               horizontal showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.chipRow}
             >
@@ -689,7 +689,7 @@ function EventsTabScreen() {
           )}
 
           {/* Category chips */}
-          <ScrollView
+          <ScrollView keyboardShouldPersistTaps="handled"
             horizontal showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chipRow}
           >
@@ -760,7 +760,7 @@ function EventsTabScreen() {
       )}
 
       {loading && !refreshing ? (
-        <ScrollView contentContainerStyle={styles.body} scrollEnabled={false}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body} scrollEnabled={false}>
           {[1, 2, 3].map((i) => (
             <View key={i} style={styles.section}>
               <View style={styles.sectionHeader}>
@@ -776,7 +776,7 @@ function EventsTabScreen() {
       ) : error && !hasContent && drafts.length === 0 ? (
         <ErrorState message={error ?? 'Failed to load events'} onRetry={retry} />
       ) : (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           testID="events-list"
           contentContainerStyle={styles.body}
           onScroll={navScrollHandler}

@@ -22,7 +22,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator,
   RefreshControl, AppState,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Bell, BellRing, Navigation, Plane, Power, Send } from 'lucide-react-native'; import { openDirectionsTo } from '../../src/lib/maps'; // census-layover L120 — directions by the OS maps app
@@ -81,7 +81,7 @@ import {
   readCachedPlan,
   type CachedLayoverPlan,
 } from '../../src/lib/layoverPlanCache';
-import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
+import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 /**
  * The ONE sentence on this screen that is not the server's, and the one case
@@ -381,7 +381,7 @@ export default function LayoverDashboardScreen() {
       // `recs` with `recsError` null is a measured "nothing fits"; a non-null
       // `recsError` is the server's refusal and carries its sentence.
       setRecs(recRes.ok ? recRes.recommendations : []); lastMap.current = map; setRoutedMap(map);
-      setRecsError(recRes.ok ? null : recRes.message); setRecsLandside(recRes.ok ? recRes.landsideSuppression : null);
+      setRecsError(recRes.ok ? null : errorCopy(recRes.message, 'Suggestions could not be loaded.')); setRecsLandside(recRes.ok ? recRes.landsideSuppression : null);
     } catch {
       if (!current(version)) return;
       setRecsLoading(false);
@@ -661,7 +661,7 @@ export default function LayoverDashboardScreen() {
       <View style={styles.centerFill}>
         <Stack.Screen options={{ headerShown: false }} />
         <ActivityIndicator size="large" color={color.signal} />
-        <Text style={styles.centerText}>Loading your layover…</Text>{id ? <LayoverCrewLocationCard sessionId={id} timezone={null} only="known" /> : null}{/* a share of mine that may run keeps its Stop: while the page loads, */}
+        <Text style={styles.centerText}>Loading your layover…</Text>{id ? <LayoverCrewLocationCard sessionId={id} timezone={null} only="known" /> : null}{/* a share of mine that may run keeps its Stop: while the page loads, */}<Pressable style={styles.backLink} onPress={() => router.back()}><Text style={styles.backLinkText}>Go back</Text></Pressable>
       </View>
     );
   }
@@ -735,7 +735,7 @@ export default function LayoverDashboardScreen() {
       ? describeDeadline(cachedDeadlineAsBundle(cached), cached.hardReturnTime, nowMs)
       : null;
     return (
-      <ScrollView style={styles.failureScroll} contentContainerStyle={styles.failureContent} testID="layover-load-error">
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.failureScroll} contentContainerStyle={styles.failureContent} testID="layover-load-error">
         <Stack.Screen options={{ headerShown: false }} />
         <Text style={styles.centerTitle}>
           {gone ? 'This layover is no longer here' : "Couldn't load this layover"}
@@ -743,7 +743,7 @@ export default function LayoverDashboardScreen() {
         <Text style={styles.centerText}>
           {gone
             ? 'It may have been removed, or it belongs to another account.'
-            : (loadFailure?.message ?? UNREACHABLE_COPY)}
+            : errorCopy(loadFailure?.message, UNREACHABLE_COPY)}
         </Text>{id ? <LayoverCrewLocationCard sessionId={id} timezone={plan?.airport.timezone ?? null} only={gone ? 'known' : 'mine'} /> : null}{/* when it cannot be loaded, */}
         {cached && cachedTruth && (
           <View style={styles.cachedDeadline} testID="layover-cached-deadline">
@@ -772,7 +772,7 @@ export default function LayoverDashboardScreen() {
         <Pressable style={styles.backLink} onPress={() => router.back()}>
           <Text style={styles.backLinkText}>Go back</Text>
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
     );
   }
 
@@ -824,7 +824,7 @@ export default function LayoverDashboardScreen() {
 
       {/* Top bar */}
       <View style={[styles.topBar, { paddingTop: insets.top + space.sm }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={styles.topTitle}>Layover</Text>

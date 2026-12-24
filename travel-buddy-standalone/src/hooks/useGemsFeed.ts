@@ -11,7 +11,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../services/ownedApiRequest.ts';
 import { trackMediaWindow } from '../services/mediaFeed.ts';
-import { useMediaStore, useVisibleMedia, type GeoAreaMode, type GemCategory } from '../stores/mediaStore.ts';
+import { useMediaStore, useVisibleMedia, type GeoAreaMode, type GemCategory } from '../stores/mediaStore.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 import type { GemState, GemConfidence } from '../lib/gems/gemStateDisplay.ts';
 
 function newWindow() {
@@ -213,7 +213,7 @@ export function useGemsFeed(opts: UseGemsFeedOptions): UseGemsFeedResult {
         setGemsModeState({ sessionId: '', cursor: null, activeItemId: null });
       }
       setErrorKind(denied ? 'unauthenticated' : expired ? 'refresh' : 'other');
-      setError(e.message ?? 'Failed to load gems');
+      setError(errorCopy(e, 'Failed to load gems'));
     } finally {
       // Only a SUPERSEDED request declines to clear the flag — a newer request
       // is in flight and owns the state. An aborted request that is still the

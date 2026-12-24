@@ -94,7 +94,7 @@ it('a failed read of the plans or of who is going is said, not drawn as nobody g
   const loadStructure = jest.fn().mockResolvedValue(structureOf([]));
   await render(<TripPlanAttendanceCard tripId="t1" currentUserId="me" loadPlans={loadPlans} loadStructure={loadStructure} />);
   await waitFor(() => screen.getByTestId('plan-attendance-read-failed'));
-  expect(screen.getByText(/fetchTripPlan 503\. That isn.t the same as nobody going/)).toBeTruthy();
+  expect(screen.getByText(/plans and who.s going\. That isn.t the same as nobody going\.$/)).toBeTruthy();
   await fireEvent.press(screen.getByTestId('plan-attendance-reread'));
   await waitFor(() => screen.getByTestId('plan-attendance-card'));
   expect(loadStructure).toHaveBeenCalledTimes(2);

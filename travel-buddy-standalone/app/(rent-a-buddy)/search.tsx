@@ -290,7 +290,7 @@ export default function RentABuddySearch() {
     <View style={styles.page}>
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityLabel="Back"
           style={({ pressed }) => [styles.backBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={handleBack}
           hitSlop={layout.hitSlop}
@@ -301,12 +301,12 @@ export default function RentABuddySearch() {
         <View style={styles.searchBar}>
           <Search size={14} color={color.mute} />
           <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
-            <Text style={[styles.searchInput, !city && { color: color.haze }]} numberOfLines={1}>
+            <Text style={[styles.searchInput, !city && { color: color.mute }]} numberOfLines={1}>
               {city || 'City or destination…'}
             </Text>
           </Pressable>
           {city.length > 0 && (
-            <Pressable onPress={() => { setCity(''); setCityLat(undefined); setCityLng(undefined); setBuddies([]); setMode('categories'); }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear city" onPress={() => { setCity(''); setCityLat(undefined); setCityLng(undefined); setBuddies([]); setMode('categories'); }}>
               <X size={14} color={color.mute} />
             </Pressable>
           )}
@@ -338,7 +338,7 @@ export default function RentABuddySearch() {
         )}
       </View>
 
-      <Pressable style={styles.quizBtn} accessibilityRole="button" onPress={()=>
+      <Pressable style={[styles.quizBtn, { marginHorizontal: space.lg }]} accessibilityRole="button" onPress={()=>
         router.push({ pathname: '/(rent-a-buddy)/appointments' as any, params: {
           market: city, tripId: params.tripId, bookingDate, service: selectedCategory,
           party: mode === 'quizResults' ? (quizAnswers[2] === 'Just me' ? '1' : quizAnswers[2] === '2 people' ? '2' : '') : undefined,
@@ -348,7 +348,7 @@ export default function RentABuddySearch() {
 
       {/* Category filter row in results mode */}
       {mode === 'results' && (
-        <View style={styles.filterRow}>
+        <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={styles.filterBar} contentContainerStyle={styles.filterRow}>
           <Pressable
             style={[styles.filterChip, !selectedCategory && styles.filterChipActive]}
             onPress={() => { setSelectedCategory(undefined); doSearch(true); }}
@@ -366,7 +366,7 @@ export default function RentABuddySearch() {
               </Text>
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
       )}
 
       {/* CATEGORIES mode */}
@@ -695,8 +695,8 @@ const styles = StyleSheet.create({
   quizBtnText: { fontSize: 12, fontWeight: '700', color: color.signal },
   filterRow: {
     flexDirection: 'row', paddingHorizontal: space.lg, paddingVertical: space.sm,
-    gap: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
+    gap: space.sm,
+  }, filterBar: { flexGrow: 0, flexShrink: 0, borderBottomWidth: 1, borderBottomColor: color.haze },
   filterChip: {
     paddingHorizontal: space.md, paddingVertical: space.xs,
     borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze,
@@ -744,7 +744,7 @@ const styles = StyleSheet.create({
     padding: space.lg, ...shadow.card,
   },
   quizOptionText: { ...t.bodyStrong, color: color.ink },
-  resultsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
+  resultsHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.xs, marginBottom: space.md },
   resultsCount: { ...t.small, color: color.mute, fontWeight: '600' },
   matchedBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#EEF8F3', borderRadius: 999, paddingHorizontal: space.sm, paddingVertical: 3 },
   matchedText: { fontSize: 10, fontWeight: '700', color: color.success, fontFamily: 'Courier', letterSpacing: 0.3 },

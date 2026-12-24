@@ -20,11 +20,11 @@ import {
   FlatList,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context'; // React Native's own keeps clear of the clock on an iPhone only
 import { router } from 'expo-router';
 import { ArrowLeft, Clock, MapPin, XCircle, Zap } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../src/theme/tokens';
@@ -38,7 +38,7 @@ import {
 } from '../src/services/posts';
 import { decisionNeeded, DECISION_TEXT, phoneCannotTellExit } from '../src/lib/postsWaitingForAuthor';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy';
 
 function statusLabel(post: PendingPostRow): string {
   switch (post.postStatus) {
@@ -143,7 +143,7 @@ export default function PendingPostsScreen() {
       setPosts(result.data);
       setError(null);
     } else {
-      setError(result.message ?? 'Could not load pending posts');
+      setError(errorCopy(result.message, 'Could not load pending posts'));
     }
     setLoading(false);
     setRefreshing(false);
@@ -167,7 +167,7 @@ export default function PendingPostsScreen() {
             if (result.ok) {
               setPosts((prev) => prev.filter((p) => p.id !== post.id));
             } else {
-              Alert.alert('Error', result.message ?? 'Could not update post');
+              Alert.alert('Error', errorCopy(result.message, 'Could not update post'));
             }
           },
         },
@@ -189,7 +189,7 @@ export default function PendingPostsScreen() {
             if (result.ok) {
               setPosts((prev) => prev.filter((p) => p.id !== post.id));
             } else {
-              Alert.alert('Error', result.message ?? 'Could not publish');
+              Alert.alert('Error', errorCopy(result.message, 'Could not publish'));
             }
           },
         },
@@ -211,7 +211,7 @@ export default function PendingPostsScreen() {
             if (result.ok) {
               setPosts((prev) => prev.filter((p) => p.id !== post.id));
             } else {
-              Alert.alert('Error', result.message ?? 'Could not cancel');
+              Alert.alert('Error', errorCopy(result.message, 'Could not cancel'));
             }
           },
         },

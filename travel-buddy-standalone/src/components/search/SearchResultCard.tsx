@@ -23,7 +23,7 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { VerifiedStamp } from '../ui/VerifiedStamp.tsx';
 import { TypeIcon, resolveRoute } from './searchNav.tsx';
 // Straight from the pure module: component tests stub searchNav with resolveRoute only.
-import { taxonomySearchTerm } from './searchRoute.ts';
+import { taxonomySearchTerm } from './searchRoute.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 export type { UnifiedSearchResult };
 
@@ -282,7 +282,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
     try {
       const res = await rsvpEvent(result.id, 'going');
       if (!res.ok) {
-        Alert.alert('Could not RSVP', res.message ?? 'Refresh the event before trying again.');
+        Alert.alert('Could not RSVP', errorCopy(res.message, 'Refresh the event before trying again.'));
         return;
       }
       if (res.data && (res.data as any).status === 'waitlisted') {

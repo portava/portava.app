@@ -159,7 +159,7 @@ export default function Marketplace() {
       {/* Header */}
       <View style={s.header}>
         <View style={s.titleRow}>
-          <Pressable onPress={() => router.back()} hitSlop={8} style={{ padding: 4, marginRight: 4 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={{ padding: 4, marginRight: 4 }}>
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
           <Text style={s.title}>Find a Buddy</Text>
@@ -176,7 +176,7 @@ export default function Marketplace() {
               {city || 'City (e.g. Cebu)'}
             </Text>
           </Pressable>
-          <Pressable style={s.searchBtn} onPress={onSearch}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Search" style={s.searchBtn} onPress={onSearch}>
             <Search size={15} color={color.onInk} />
           </Pressable>
         </View>
@@ -196,7 +196,7 @@ export default function Marketplace() {
         />
 
         {/* Category filter chips */}
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           horizontal showsHorizontalScrollIndicator={false}
           style={s.chipsScroll} contentContainerStyle={s.chipsContent}
         >
@@ -212,7 +212,7 @@ export default function Marketplace() {
         </ScrollView>
 
         {/* Sort + filter row */}
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           horizontal showsHorizontalScrollIndicator={false}
           style={s.sortScroll} contentContainerStyle={s.sortContent}
         >
@@ -347,7 +347,7 @@ export default function Marketplace() {
           <Text style={s.emptyText}>No Buddies found. Try a different category or city.</Text>
         </View>
       ) : (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           contentContainerStyle={[s.list, { paddingBottom: plainInset }]}
@@ -437,7 +437,7 @@ const s = StyleSheet.create({
     ...t.body, color: color.ink, backgroundColor: color.haze,
     borderRadius: radius.sm, padding: space.sm,
   },
-  budgetRow: { flexDirection: 'row', gap: space.xs },
+  budgetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   budgetChip: {
     borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.sm, paddingVertical: 4, backgroundColor: color.paperRaised,

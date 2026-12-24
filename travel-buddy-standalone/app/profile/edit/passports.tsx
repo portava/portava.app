@@ -11,13 +11,13 @@ import {
   FlatList,
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Switch,
   Text,
   TextInput,
   View,
-} from 'react-native';
+} from 'react-native'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
+import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { useFocusEffect } from 'expo-router';
 import { Plus, X, ShieldCheck } from 'lucide-react-native';
 import {
@@ -183,7 +183,7 @@ function CountrySelectorModal({ visible, onSelect, onClose }: CountrySelectorPro
       animationType="slide"
       presentationStyle="pageSheet"
       onRequestClose={onClose}
-    >
+    ><ClockRoom sheet />
       <View style={cs.root}>
         {/* Header */}
         <View style={cs.header}>
@@ -274,7 +274,7 @@ interface PassportFormProps {
 }
 
 function PassportFormModal({ visible, initial, editingId, onSave, onClose }: PassportFormProps) {
-  const [form, setForm] = useState<FormState>(initial);
+  const insets = useSafeAreaInsets(); const [form, setForm] = useState<FormState>(initial);
   const [showCountrySelector, setShowCountrySelector] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>('idle');
 
@@ -312,7 +312,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
         animationType="slide"
         presentationStyle="pageSheet"
         onRequestClose={onClose}
-      >
+      ><ClockRoom sheet />
         <View style={fm.root}>
           {/* Header */}
           <View style={fm.header}>
@@ -322,7 +322,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
             </Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={fm.body} keyboardShouldPersistTaps="handled">
+          <FormScrollView sheetTop={insets.top} contentContainerStyle={fm.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
             {/* Privacy note */}
             <View style={fm.privacyNote} testID="privacy-note">
               <ShieldCheck size={16} color={color.success} />
@@ -410,7 +410,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
                 testID="passport-form-save-btn"
               />
             </View>
-          </ScrollView>
+          </FormScrollView>
         </View>
 
         {/* Inside the form, and drawn only while open: iOS shows no sheet beside an open one. */}

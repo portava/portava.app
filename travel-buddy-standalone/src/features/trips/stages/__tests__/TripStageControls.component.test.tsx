@@ -137,7 +137,7 @@ it('a structure read that failed is said, not drawn as no stages; Try again read
   const load = jest.fn().mockResolvedValueOnce({ state: 'unavailable', detail: 'HTTP 503' }).mockResolvedValueOnce(structureOf([stage(S1, 1)]));
   const { unmount } = await render(<TripStageControls tripId="t1" load={load} />);
   await waitFor(() => screen.getByTestId('stage-controls-read-failed'));
-  expect(screen.getByText(/Couldn.t read this trip.s stages — HTTP 503/)).toBeTruthy();
+  expect(screen.getByText(/^Couldn.t read this trip.s stages\. That isn.t the same as it having none\.$/)).toBeTruthy();
   await fireEvent.press(screen.getByTestId('stage-controls-reread'));
   await waitFor(() => screen.getByTestId('stage-controls'));
   await unmount();

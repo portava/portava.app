@@ -10,7 +10,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { color, space, type as typeTokens } from '../theme/tokens.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { reactivateAccount, cancelAccountDeletion } from '../services/profile.ts';
+import { reactivateAccount, cancelAccountDeletion } from '../services/profile.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 function formatDate(iso: string | null): string {
   if (!iso) return 'soon';
@@ -47,7 +47,7 @@ function RecoveryScreen({ kind, deadline }: { kind: 'deactivation' | 'deletion';
     try {
       const result = personal ? await reactivateAccount() : await cancelAccountDeletion();
       if (result.ok) await refreshAccountStatus();
-      else setError(result.message ?? 'Recovery could not be confirmed. Please try again.');
+      else setError(errorCopy(result.message, 'Recovery could not be confirmed. Please try again.'));
     } catch {
       setError('Recovery could not be confirmed. Please try again.');
     } finally { setLoading(false); }
@@ -81,7 +81,7 @@ function RecoveryScreen({ kind, deadline }: { kind: 'deactivation' | 'deletion';
         >
           {loading ? <ActivityIndicator color={color.onInk} /> : <Text style={styles.primaryBtnLabel}>{personal ? 'Reactivate my account' : 'Recover my profile'}</Text>}
         </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={signOut} activeOpacity={0.7}>
+        <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={() => signOut()} activeOpacity={0.7}>
           <Text style={styles.secondaryBtnLabel}>Sign out</Text>
         </TouchableOpacity>
       </ScrollView>
@@ -122,7 +122,7 @@ function StatusErrorScreen() {
           ) : (
             <Text style={styles.primaryBtnLabel}>Try again</Text>
           )}
-        </TouchableOpacity><TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={signOut} activeOpacity={0.7}><Text style={styles.secondaryBtnLabel}>Sign out</Text></TouchableOpacity>
+        </TouchableOpacity><TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={() => signOut()} activeOpacity={0.7}><Text style={styles.secondaryBtnLabel}>Sign out</Text></TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
   );

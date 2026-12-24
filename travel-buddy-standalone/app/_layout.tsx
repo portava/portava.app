@@ -64,7 +64,7 @@ import { CallRealtimeBinding } from '../src/components/calls/CallRealtimeBinding
 import { CallSurface } from '../src/components/calls/CallSurface';
 import { createLiveKitBridge } from '../src/services/livekitBridge';
 import { HiddenChoiceToast } from '../src/components/compass/HiddenChoiceToast'; import { AccountStatusGate } from '../src/components/AccountStatusGate';
-import { AgeGate } from '../src/components/AgeGate';
+import { AgeGate } from '../src/components/AgeGate'; import { EndedLogin } from '../src/navigation/EndedLogin.tsx';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { reportCrash } from '@/src/lib/crashReporter';
 import { useCryptoInit } from '../src/hooks/useCryptoInit';
@@ -349,7 +349,7 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                       <StatusBar style="dark" />
                       <Stack
                         screenOptions={{
-                          headerShown: false,
+                          headerShown: false, headerBackTitle: 'Back', // else iOS writes the name of the page below, "(tabs)", on the back button
                           freezeOnBlur: false, // on a phone either: see hiddenPages.test.ts, frozen pages made the whole app hang
                           contentStyle: { backgroundColor: color.paper },
                           animation: 'slide_from_right',
@@ -357,18 +357,18 @@ function RootLayoutApp() { // the app; RootLayout (at the foot) renders it only 
                       >
                         <Stack.Screen name="(tabs)" />
                         <Stack.Screen name="(auth)" />
-                        <Stack.Screen name="create" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />{/* owner's iPhone 2026-10-22: as a card, an edge-swipe dismissed the composer and silently lost a captured photo/video; a full-screen modal with no gesture leaves its own X (which asks before discarding) as the only way out */}
-                        <Stack.Screen name="notifications" options={{ presentation: 'modal' }} />
-                        <Stack.Screen name="compass-preferences" options={{ presentation: 'card' }} />
-                        <Stack.Screen name="compass-memories" options={{ presentation: 'card' }} />
+                        <Stack.Screen name="create" options={{ animation: 'slide_from_bottom', gestureEnabled: false }} />{/* No swipe may close the composer: only its own X keeps the draft and waits while a post or a photo is being saved. Not a sheet either: iOS shows every page opened above a sheet as another sheet, with a strip left free on top and no swipe back. */}
+                        <Stack.Screen name="notifications" />{/* Not a sheet: the page a notice opens would be one too (see create). */}
+                        <Stack.Screen name="compass-preferences" />{/* Never `presentation: 'card'`: it is the default, and named here it puts the page out of sight below an open sheet. */}
+                        <Stack.Screen name="compass-memories" />
                         <Stack.Screen name="safety-number" options={{ presentation: 'modal', headerShown: false }} />
                         {/* Intelligence Gathering capture surfaces (flag-gated, off by default) */}
                         <Stack.Screen name="intel/quick-signal" options={{ presentation: 'modal' }} />
                         <Stack.Screen name="intel/trail" options={{ presentation: 'modal' }} />
                         <Stack.Screen name="intel/moment" options={{ presentation: 'modal' }} />
-                        <Stack.Screen name="settings/intel-prompts" options={{ presentation: 'card' }} /><Stack.Screen name="media/add-gem" options={{ presentation: 'transparentModal', animation: 'slide_from_bottom', contentStyle: { backgroundColor: 'transparent' } }} />{/* owner's iPhone 2026-10-22: unregistered, add-gem pushed as an opaque card and a grey band showed above its sheet instead of the Media tab; a transparent modal keeps the tab visible under the dimmed backdrop. Shares this line so no cited line moves */}
+                        <Stack.Screen name="settings/intel-prompts" /><Stack.Screen name="media/add-gem" options={{ presentation: 'transparentModal', animation: 'slide_from_bottom', contentStyle: { backgroundColor: 'transparent' } }} />{/* owner's iPhone 2026-10-22: unregistered, add-gem pushed as an opaque card and a grey band showed above its sheet instead of the Media tab; a transparent modal keeps the tab visible under the dimmed backdrop. Shares this line so no cited line moves */}
                       </Stack>
-                      <HiddenChoiceToast /><RecoveryNavigation request={recoveryRequest} />
+                      <HiddenChoiceToast /><RecoveryNavigation request={recoveryRequest} /><EndedLogin />
                       <CallSurface /><CompactPlaybackHost />{/* §6.3 T62: the one thread-video player — after the Stack, outside every list */}
                       </CallProvider>
                       </AgeGate>

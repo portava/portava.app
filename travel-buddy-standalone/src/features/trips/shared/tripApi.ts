@@ -20,7 +20,7 @@
  * (see `intentKey`) and reused when that intent is retried, so a retry after
  * a lost response is a duplicate receipt, not a second transition.
  */
-import { isConfigured, apiBase, bearerToken } from './auth.ts'; import { trailPaymentNotice, type TrailPaymentNotice } from './trailPaymentNotice.ts';
+import { isConfigured, apiBase, bearerToken } from './auth.ts'; import { trailPaymentNotice, type TrailPaymentNotice } from './trailPaymentNotice.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 export type ApiRead<T> =
   | { state: 'ok'; data: T }
@@ -122,8 +122,8 @@ export async function sendTripWrite<T = unknown>(
 
 /** What to say about a failed write, for an Alert or an inline line. Only a refusal, or a request that was never made, means that nothing was saved. */
 export function writeFailureText(w: Exclude<ApiWrite<unknown>, { state: 'done' }>): string {
-  if (w.state === 'unavailable' && w.sent === false) return `Nothing was saved, because the change was not sent (${w.detail}).`;
-  return w.state === 'refused' ? w.detail : `We could not confirm this change. Check it before you try again. (${w.detail})`;
+  if (w.state === 'unavailable' && w.sent === false) return `Nothing was saved, because the change was not sent${w.detail === 'not signed in' ? ' (not signed in)' : ''}.`;
+  const said = errorCopy(w.detail, '', ''); return w.state === 'refused' ? said || 'This change was not accepted. Nothing was saved.' : `We could not confirm this change. Check it before you try again.${said && ` (${said})`}`;
 }
 
 /** Whether a write that failed may be stored all the same, so that only a new read tells. */

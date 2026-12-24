@@ -32,7 +32,7 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { ChevronDown, ChevronRight, Layers } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   useHighlightSources,
   type HighlightSourcesState,
@@ -74,7 +74,7 @@ function refusalText(kind: HighlightErrorKind | null, message: string | null): s
     case 'config_error':
       return 'Highlight sources aren’t available on this build.';
     default:
-      return message ?? 'We couldn’t check what this was built from.';
+      return errorCopy(message, 'We couldn’t check what this was built from.');
   }
 }
 

@@ -49,7 +49,7 @@ jest.mock('../../src/hooks/useBottomInset', () => ({ PlainBottomFiller: () => nu
 // NOTE: intentionally exhaustive; the nudges panel is not under test.
 jest.mock('../../src/features/live/SenseNudgesPanel', () => ({ SenseNudgesPanel: () => null }));
 // NOTE: intentionally exhaustive; no SafeAreaProvider is mounted.
-jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual<object>('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 // NOTE: intentionally exhaustive; no navigation happens here.
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() }, useFocusEffect: jest.fn() }));
 

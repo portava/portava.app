@@ -108,7 +108,7 @@ function Pulse() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <EventMenuScrollView
+      <EventMenuScrollView automaticallyAdjustKeyboardInsets
         testID="pulse-overview"
         contentContainerStyle={{ paddingBottom: bottomInset }}
         refreshControl={
@@ -230,7 +230,7 @@ function Pulse() {
               </Pressable>
             </View>
             {/* Top category chips */}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.buddyCategoryRow}>
+            <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.buddyCategoryRow}>
               {buddyCategories.map(([label, category]) => (
                 <Pressable
                   key={category}

@@ -17,7 +17,7 @@ import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-nati
 import { CalendarClock, MapPin, Link } from 'lucide-react-native';
 import { previewSharedEvent, type EventSummary } from '../../services/events.ts';
 import { CachedImage } from '../CachedImage.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 interface Props {
   token: string;
@@ -46,7 +46,7 @@ export function SharedEventLinkPreview({ token }: Props) {
     setState({ status: 'loading' });
     const res = await previewSharedEvent(token);
     if (res.ok && res.data?.event) { setState({ status: 'ready', event: res.data.event }); return; }
-    const message = res.message ?? "We couldn't open this share link.";
+    const message = errorCopy(res.message, "We couldn't open this share link.");
     setState(ENDED.test(message)
       ? { status: 'ended', message: 'This share link has expired or is no longer available.' }
       : { status: 'error', message });
