@@ -130,7 +130,7 @@ function RequestOffers({ requestId }: { requestId?: string }) {
   const now = useDeadlineClock([request?.expiresAt, ...offers.map((offer) => offer.expiresAt)]);
 
   const load = useCallback(async (silent = false) => {
-    if (!requestId) { setError('No request ID'); setLoading(false); return; }
+    if (!requestId) { setError('Open your offers from the request they belong to.'); setLoading(false); return; }
     const read = ++reads.current;
     if (!silent) setLoading(true);
 

@@ -135,8 +135,8 @@ export default function RentABuddyWaitlist() {
           <Text style={styles.fieldLabel}>City *</Text>
           <View style={styles.inputRow}>
             <MapPin size={14} color={color.mute} />
-            <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
-              <Text style={[styles.input, !city && { color: color.mute }]} numberOfLines={1}>
+            <Pressable accessibilityRole="button" style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
+              <Text style={[styles.input, { flex: 0 }, !city && { color: color.mute }]} numberOfLines={1}>
                 {city || 'Which city are you visiting?'}
               </Text>
             </Pressable>

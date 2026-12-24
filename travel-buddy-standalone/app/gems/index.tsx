@@ -239,7 +239,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
           </View>
         ) : gems.length === 0 ? (
           <View style={styles.center}>
-            <Ionicons name="diamond-outline" size={48} color="#8A9BB5" />
+            <Ionicons accessible={false} name="diamond-outline" size={48} color="#8A9BB5" />
             <Text style={styles.emptyTitle}>No hidden gems found</Text>
             <Text style={styles.emptySubtitle}>Try a different city or category</Text>
           </View>
@@ -283,7 +283,7 @@ function SavedTab() {
   if (gems.length === 0) {
     return (
       <View style={styles.center}>
-        <Ionicons name="bookmark-outline" size={48} color="#8A9BB5" />
+        <Ionicons accessible={false} name="bookmark-outline" size={48} color="#8A9BB5" />
         <Text style={styles.emptyTitle}>No saved gems yet</Text>
         <Text style={styles.emptySubtitle}>Save gems you want to revisit</Text>
       </View>
@@ -352,7 +352,7 @@ function LayoverTab() {
         </TouchableOpacity>
       ) : gems.length === 0 ? (
         <View style={styles.center}>
-          <Ionicons name="airplane-outline" size={48} color="#8A9BB5" />
+          <Ionicons accessible={false} name="airplane-outline" size={48} color="#8A9BB5" />
           <Text style={styles.emptyTitle}>No quick gems nearby</Text>
           <Text style={styles.emptySubtitle}>Try a longer window</Text>
         </View>

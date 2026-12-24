@@ -171,8 +171,8 @@ export default function Marketplace() {
         {/* City search */}
         <View style={s.cityRow}>
           <MapPin size={15} color={color.signal} />
-          <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
-            <Text style={[s.cityInput, !city && { color: color.mute }]} numberOfLines={1}>
+          <Pressable accessibilityRole="button" style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
+            <Text style={[s.cityInput, { flex: 0 }, !city && { color: color.mute }]} numberOfLines={1}>
               {city || 'City (e.g. Cebu)'}
             </Text>
           </Pressable>

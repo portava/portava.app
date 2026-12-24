@@ -108,7 +108,7 @@ function CheckinModal({
 
         {!done ? (
           <>
-            <Ionicons name="location-outline" size={56} color="#4C8BF5" style={styles.modalIcon} />
+            <Ionicons accessible={false} name="location-outline" size={56} color="#4C8BF5" style={styles.modalIcon} />
             <Text style={styles.modalDesc}>
               Stand within 200 m of this gem and tap to verify your visit. GPS verification
               earns community trust points and can upgrade the gem's verification level.
@@ -129,7 +129,7 @@ function CheckinModal({
           <>
             {result!.withinRange && !result!.isSuspicious ? (
               <>
-                <Ionicons name="checkmark-circle" size={56} color="#4CAF7D" style={styles.modalIcon} />
+                <Ionicons accessible={false} name="checkmark-circle" size={56} color="#4CAF7D" style={styles.modalIcon} />
                 <Text style={styles.modalSuccessTitle}>Visit Verified!</Text>
                 <Text style={styles.modalDesc}>
                   You were {result!.distanceM != null ? `${result!.distanceM} m` : 'nearby'}.
@@ -138,7 +138,7 @@ function CheckinModal({
               </>
             ) : (
               <>
-                <Ionicons name="warning-outline" size={56} color="#FF8F00" style={styles.modalIcon} />
+                <Ionicons accessible={false} name="warning-outline" size={56} color="#FF8F00" style={styles.modalIcon} />
                 <Text style={[styles.modalSuccessTitle, { color: '#FF8F00' }]}>
                   {result!.error === 'too_far' ? 'Too Far Away' : 'Check-in Flagged'}
                 </Text>
@@ -180,7 +180,7 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
     return (
       <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet ground="#0A1628" />
         <View style={styles.modal}>
-          <Ionicons name="checkmark-circle" size={56} color="#4CAF7D" style={styles.modalIcon} />
+          <Ionicons accessible={false} name="checkmark-circle" size={56} color="#4CAF7D" style={styles.modalIcon} />
           <Text style={styles.modalSuccessTitle}>Report Submitted</Text>
           <Text style={styles.modalDesc}>Thank you. Our team will review this gem.</Text>
           <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={onClose}>
@@ -362,7 +362,7 @@ function GemDetailForViewer() {
     return (
       <DarkPage style={styles.root} edges={['top']}>
         <View style={styles.loadingContainer}>
-          <Ionicons name="alert-circle-outline" size={48} color="#FF6B6B" />
+          <Ionicons accessible={false} name="alert-circle-outline" size={48} color="#FF6B6B" />
           <Text key={attempt} accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.errorText}>
             {loadProblem}
           </Text>
