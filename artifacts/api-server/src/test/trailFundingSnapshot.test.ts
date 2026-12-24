@@ -63,7 +63,7 @@ interface World {
   recordDispute?:(args:Record<string,unknown>)=>unknown;
   /** The carrier's refund authorization for a booking line, if any. */
   refundCredit?:(ref:Locator,payer:string)=>unknown;
-  priorRefund?:{operation:string|null;state:string;unsure?:boolean};
+  priorRefund?:{operation?:string|null;state:string;unsure?:boolean;rejected?:boolean};
   searchRefund?:(key:string)=>unknown;
   closeRefund?:boolean;
   /** Runs before every store read is answered. */
@@ -156,7 +156,7 @@ function install(t:TestContext,w:World) {
         // A refund offer is read; a refund request reserves its credit.
         if(fn==='trail_fare_credit' && w.priorRefund) {
           return Response.json(args.p.mode==='read' ? {state:w.priorRefund.state} :
-            {reserved:true,operation:args.p.operation??w.priorRefund.operation,rejected:false,unsure:w.priorRefund.unsure});
+            {reserved:true,operation:args.p.operation??w.priorRefund.operation,rejected:w.priorRefund.rejected??false,unsure:w.priorRefund.unsure});
         }
         if(fn==='trail_fare_credit') return Response.json(args.p.mode==='read' ? {state:'available'} : {reserved:true});
         if(fn==='trail_fare_credit_refused') return Response.json(w.closeRefund??null);
@@ -891,13 +891,14 @@ it('unanswered refund retries look up the original request and stop on uncertain
   const scope={actor:A,target:w.job.trip,request_id:OTHER_REQUEST};
   const token=(await fareHistory(A,w.job.trip,OTHER_REQUEST,owners(w))).find(r=>r.id===row.id)!.refund_offer?.token;
   assert.ok(token);
-  for(const mode of ['found','missing','wrong key','wrong charge','incomplete','ambiguous','linked during search','no decision','closed','still owed']) {
+  for(const mode of ['found','missing','wrong key','wrong charge','incomplete','ambiguous','linked during search','refused during search','no decision','closed','still owed']) {
     w.priorRefund={operation:null,state:'pending',unsure:['no decision','closed','still owed'].includes(mode)};
-    w.closeRefund=mode==='closed'?true:['missing','still owed'].includes(mode)?false:undefined;
+    w.closeRefund=mode==='closed'?true:['missing','still owed','refused during search'].includes(mode)?false:undefined;
     w.searchRefund=requestKey=>{
       const intent=structuredClone(w.intents.get(row.intent.intentRef)!);
       if(mode==='wrong charge') intent.intentRef='different';
       if(mode==='linked during search') w.priorRefund!.operation='other';
+      if(mode==='refused during search') w.priorRefund!.rejected=true;
       const refund={...row.intent,requestKey:mode==='wrong key'?'different':requestKey,refundRef:'original',
         amount:{currency:'USD',amountMinor:60},state:'pending',livemode:false};
       return {provider:'fake',status:'ok',value:{intent,complete:mode!=='incomplete',
@@ -914,6 +915,74 @@ it('unanswered refund retries look up the original request and stop on uncertain
     // Before a second send the database is always asked whether the refund is still owed, and without a clear answer nothing is sent.
     assert.equal(w.writes.includes('trail_fare_credit_refused'),['missing','no decision','closed','still owed'].includes(mode),mode);
     assert.deepEqual(answer,{state:mode==='closed'?'refund_rejected':'refund_pending'},mode);
+  }
+});
+
+/** A captured charge whose refund the carrier has granted, and the payer's request for it. */
+async function grantedRefund(t:TestContext) {
+  const {w}=world();
+  install(t,w);
+  const row=rowOf(w,A,'paid-A'), b=row.binding;
+  w.refundCredit=(ref,payer)=>key(ref)===key(b.locator) && payer===A ? {locator:b.locator,issuer:'museum',booking:b.booking,
+    native_receipt:b.native_receipt,credit:'linked-A',payer:A,currency:'USD',amount_minor:60,state:'refund_authorized'} : null;
+  const scope={actor:A,target:w.job.trip,request_id:OTHER_REQUEST};
+  const token=(await fareHistory(A,w.job.trip,OTHER_REQUEST,owners(w))).find(r=>r.id===row.id)!.refund_offer?.token;
+  assert.ok(token);
+  return {w,intent:w.intents.get(row.intent.intentRef)!,request:()=>decideFare(scope,{action:'request_refund',instruction:row.id,token},owners(w))};
+}
+
+it('before a refund without an answer is sent again, what the processor says is on record and the database is told what else went back',async t=>{
+  const {w,intent,request}=await grantedRefund(t);
+  const other=(refundRef:string,state:string,amountMinor:number)=>({intentRef:intent.intentRef,recipientRef:null,refundRef,requestKey:null,state,
+    amount:{currency:'USD',amountMinor},livemode:false});
+  let refunded=7;
+  const asked:unknown[]=[];
+  w.searchRefund=()=>{
+    asked.length=0;
+    w.priorRefund!.operation=null; // by now the database has the request on record
+    return {provider:'fake',status:'ok',value:{intent:{...structuredClone(intent),amountRefundedMinor:refunded},complete:true,refund:null,
+      seen:[other('by-hand','succeeded',7),other('on-its-way','pending',3),other('failed','failed',60),other('canceled','canceled',60)]}};
+  };
+  w.onRead=(fn,args)=>{
+    const p=args.p as {mode?:string;looks?:boolean}|undefined, sent=w.external.includes('processor.refundPayment');
+    // A database that hears of no search gives no answer while other money is unexplained.
+    if(fn==='trail_fare_credit' && p!.mode!=='read') assert.equal(p!.looks,true);
+    if(fn==='trail_link_fare_intent') asked.push([fn,(args.observed as {refunded:number}).refunded,sent]);
+    else if(fn==='trail_fare_credit') asked.push([fn,sent]);
+    else if(fn==='trail_fare_credit_refused') asked.push([fn,args.reason,args.seen,sent]);
+  };
+  // `operation` is missing on a request that is new to the database: while other money is unexplained the processor is asked all the same.
+  for(const operation of [null,undefined]) {
+    w.priorRefund={operation,state:'pending',unsure:operation===undefined};
+    w.closeRefund=false;
+    w.external.length=0;
+    assert.deepEqual(await request(),{state:'refund_pending'});
+    assert.deepEqual(asked.slice(0,3),[['trail_link_fare_intent',7,false],['trail_fare_credit',false],
+      ['trail_fare_credit_refused','not_made',[{refund:'by-hand',request:null,minor:7},{refund:'on-its-way',request:null,minor:3}],false]]);
+    assert.ok(w.external.includes('processor.refundPayment'));
+  }
+  // More went back than was taken: that cannot be put on record, so nobody is asked and nothing is sent.
+  refunded=61;
+  w.external.length=0;
+  assert.deepEqual(await request(),{state:'refund_pending'});
+  assert.deepEqual(asked,[]);
+  assert.ok(!w.external.includes('processor.refundPayment'));
+});
+
+it('a refund that went through since the payment was read is told from a new reading',async t=>{
+  for(const [how,state,expected] of [['the ledger has it','confirmed','refunded'],['the processor has it','pending','refunded'],
+    ['the ledger has it, and the payment cannot be read again','confirmed','refund_pending']] as const) {
+    const {w,intent,request}=await grantedRefund(t);
+    const goesThrough=()=>{if(expected==='refunded') intent.amountRefundedMinor=60; else w.intents.clear();};
+    w.priorRefund={operation:'refund-1',state};
+    w.onRead=(fn,args)=>{if(state==='confirmed' && fn==='trail_fare_credit' && (args.p as {mode?:string}).mode==='read') goesThrough();};
+    w.searchRefund=requestKey=>{
+      goesThrough();
+      return {provider:'fake',status:'ok',value:{intent,complete:true,seen:[],refund:{intentRef:intent.intentRef,recipientRef:null,requestKey,refundRef:'refund-1',
+        amount:{currency:'USD',amountMinor:60},state:'succeeded',livemode:false}}};
+    };
+    assert.deepEqual(await request(),{state:expected},how);
+    assert.ok(!w.external.includes('processor.refundPayment'),how);
   }
 });
 
