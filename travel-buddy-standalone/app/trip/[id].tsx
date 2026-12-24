@@ -1,5 +1,5 @@
 import { EventMenuScrollView } from '../../src/features/eventMenu/EventMenuScrollView.tsx'; import { showAlert } from '../../src/lib/showAlert.ts';
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { ScreenErrorBoundary } from '@/components/ScreenErrorBoundary';
 import { View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, Alert, Share, RefreshControl, type LayoutChangeEvent } from 'react-native';
 import { CachedImage } from '../../src/components/CachedImage';
@@ -22,7 +22,7 @@ import { TripHeartbeatCard } from '../../src/components/compass/TripHeartbeatCar
 import { SafeReturnSetupSheet } from '../../src/components/safeReturn/SafeReturnSetupSheet';
 import { SafeReturnFrame } from '../../src/components/safeReturn/SafeReturnFrame';
 import { SafeReturnCheckingSign } from '../../src/components/safeReturn/SafeReturnCheckingSign';
-import { useSafeReturnSetup } from '../../src/components/safeReturn/useSafeReturnSetup';
+import { endSafeReturnCheck, useSafeReturnSetup } from '../../src/components/safeReturn/useSafeReturnSetup';
 import { useTimerReadOnReturn, useTripSafeReturn } from '../../src/features/trips/planning/useTripSafeReturn';
 import { useTripPlanFocus } from '../../src/features/trips/planning/useTripPlanFocus';
 import {TripContinuity} from '../../src/features/trips/planning/TripContinuity.tsx';
@@ -180,6 +180,9 @@ function TripDetailScreen() {
   const activeSafeReturnSession = safeReturn.session && (safeReturn.session.tripId === id || safeReturn.session.tripId === null)
     ? safeReturn.session : null;
   const safeReturnSetup = useSafeReturnSetup(safeReturn.refresh);
+  // iOS loses the setup form beside another sheet, for good. Opening one of this page's own calls the check off, as in the plan.
+  const sheetOpen = layoverOpen || linksSheetOpen || meetupDate !== null || (inviteTarget !== null && inviteTarget === inviteOwner);
+  useLayoutEffect(() => { if (sheetOpen) endSafeReturnCheck(); }, [sheetOpen]);
   const [planSafeReturnSign, setPlanSafeReturnSign] = useState<string | null>(null);
   const [completingTrip, setCompletingTrip] = useState(false);
   const [shareLoading, setShareLoading] = useState(false);

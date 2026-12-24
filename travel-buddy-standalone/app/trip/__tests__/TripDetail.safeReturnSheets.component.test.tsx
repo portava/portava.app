@@ -135,8 +135,16 @@ jest.mock('../../../src/features/trips/planning/TripPlanSettingsSheet.tsx', () =
 jest.mock('../../../src/components/itinerary/MapView', () => ({ ItineraryMapView: () => null }));
 // NOTE: intentional stub — the plan is read once per case, without a poll.
 jest.mock('../../../src/hooks/usePlanSync.ts', () => ({ usePlanSync: () => ({ syncNow: async () => {} }) }));
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/TripAvailabilitySection',          () => ({ TripAvailabilitySection: () => null }));
+/** A sheet of the page, empty but for its name: what it holds is not under test here, only that it is a sheet. */
+function mockSheet(name: string) {
+  const { Modal, Text } = jest.requireActual('react-native');
+  return ({ visible = true }: { visible?: boolean }) => <Modal visible={visible}><Text>{name}</Text></Modal>;
+}
+// NOTE: intentional stub — its way to a meetup is a button of the page; the grid has its own suite.
+jest.mock('../../../src/components/TripAvailabilitySection',          () => ({ TripAvailabilitySection: ({ onPlanMeetup }: { onPlanMeetup: (day: string) => void }) => {
+  const { Text } = jest.requireActual('react-native');
+  return <Text onPress={() => onPlanMeetup('2031-05-10')}>Plan a meetup</Text>;
+} }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/ReviewsSection',                   () => ({ ReviewsSection:          () => null }));
 // NOTE: intentional stub — not under test here.
@@ -145,14 +153,14 @@ jest.mock('../../../src/components/DailyBriefCard',                   () => ({ D
 jest.mock('../../../src/components/ConciergeCommandBar',              () => ({
   ConciergeCommandBar: require('react').forwardRef((_p: any, _r: any) => null),
 }));
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/MeetupCreationSheet',   () => ({ MeetupCreationSheet:   () => null }));
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/TripInviteSheet',       () => ({ TripInviteSheet:       () => null }));
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/TripInviteLinksSheet',  () => ({ TripInviteLinksSheet:  () => null }));
-// NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/layover/LayoverModeSheet', () => ({ LayoverModeSheet: () => null }));
+// NOTE: intentional stub — see mockSheet.
+jest.mock('../../../src/components/MeetupCreationSheet',   () => ({ MeetupCreationSheet:   mockSheet('Sheet of the meetup') }));
+// NOTE: intentional stub — see mockSheet.
+jest.mock('../../../src/components/TripInviteSheet',       () => ({ TripInviteSheet:       mockSheet('Sheet of the invites') }));
+// NOTE: intentional stub — see mockSheet.
+jest.mock('../../../src/components/TripInviteLinksSheet',  () => ({ TripInviteLinksSheet:  mockSheet('Sheet of the links') }));
+// NOTE: intentional stub — see mockSheet.
+jest.mock('../../../src/components/layover/LayoverModeSheet', () => ({ LayoverModeSheet: mockSheet('Sheet of the layover') }));
 
 
 // ── WP-10 cards: marker stubs that echo the props the screen passes ─────────
@@ -312,7 +320,10 @@ it.each([[FROM_PAGE, async () => {}], [FROM_STOP, () => openStop()]] as const)('
   await before();
   await press(button);
   await wait(MOVE_MS + 50);
+  expect(sign()).toBe(true);
   await pressStop('Harbour');
+  await wait(50);
+  expect(sign()).toBe(false); // at once, and not only when the answer is there
   await wait(3000);
   expect(screen.getByText(FROM_STOP)).toBeTruthy();
   expect([form(), sign(), phone.frozen]).toEqual([false, false, false]);
@@ -320,6 +331,21 @@ it.each([[FROM_PAGE, async () => {}], [FROM_STOP, () => openStop()]] as const)('
   await press(FROM_STOP);
   await wait(3000);
   expect(form()).toBe(true);
+});
+
+it.each([
+  ['Layover at this destination?', 'Sheet of the layover'], ['Links', 'Sheet of the links'],
+  ['Invite', 'Sheet of the invites'], ['Plan a meetup', 'Sheet of the meetup'],
+])('"%s" opened while it checks calls it off, instead of losing the form beside that sheet', async (button, sheet) => {
+  server.slow = 900;
+  await press(FROM_PAGE);
+  await wait(300);
+  expect(sign()).toBe(true);
+  await press(button);
+  await wait(50);
+  expect(sign()).toBe(false);
+  await wait(3000);
+  expect([screen.queryByText(sheet) !== null, form(), phone.frozen, alerts()]).toEqual([true, false, false, []]);
 });
 
 it('a stop opened at once, before the check has begun, calls it off as well', async () => {
