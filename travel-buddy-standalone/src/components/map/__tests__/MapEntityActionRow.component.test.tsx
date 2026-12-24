@@ -330,7 +330,7 @@ describe('MapEntityActionRow', () => {
       const pick = mapObjectToEntity(projectCompassResult({ id: served, type, title: 'Pick', data: { lat: 14.5, lng: 120.9 } })!)!;
       const view = await render(<MapEntityActionRow entity={{ ...pick, actionCapabilities: ['save'] }} />);
       await fireEvent.press(screen.getByTestId('map-action-save'));
-      expect(screen.getByTestId('wishlist-picker').props.accessibilityLabel).toBe(savedAs);
+      expect(JSON.parse(screen.getByTestId('wishlist-picker').props.accessibilityLabel).id).toBe(savedAs);
       await view.unmount();
     }
   });
@@ -348,7 +348,7 @@ describe('MapEntityActionRow', () => {
     for (const idea of ideas) {
       const view = await render(<MapEntityActionRow entity={{ ...mapObjectToEntity(idea)!, actionCapabilities: ['save'] }} />);
       await fireEvent.press(screen.getByTestId('map-action-save'));
-      savedAs.push(screen.getByTestId('wishlist-picker').props.accessibilityLabel);
+      savedAs.push(JSON.parse(screen.getByTestId('wishlist-picker').props.accessibilityLabel).id);
       await view.unmount();
     }
     expect(savedAs).toEqual([event, place, event]);

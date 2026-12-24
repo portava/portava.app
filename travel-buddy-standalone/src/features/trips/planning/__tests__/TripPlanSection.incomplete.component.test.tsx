@@ -36,11 +36,12 @@ const item = (id: string, sourceType: string) => ({
   dayDate: '2031-05-10', startsAt: null, endsAt: null, locationName: null, notes: null, sortOrder: 1, visibility: 'members', lat: null, lng: null,
   locationIsPrivate: false, lockType: 'flexible', warnings: [], createdAt: '2031-01-01T00:00:00Z', updatedAt: '2031-01-01T00:00:00Z',
 });
+const safeReturn = { session: null, asking: false, failed: false, reading: false, answers: 0, layoverFailed: false, update: jest.fn(), dismiss: jest.fn(), refresh: jest.fn(), recheck: jest.fn() };
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
 const show = async (answer: object) => {
   globalThis.fetch = jest.fn(async () => new Response(JSON.stringify(answer))) as never;
-  await render(<TripPlanSection tripId="t1" currentUserId="me" isOwner />);
+  await render(<TripPlanSection tripId="t1" currentUserId="me" isOwner safeReturn={safeReturn} />);
   await act(async () => {});
 };
 const notice = () => screen.queryByTestId('trip-plan-incomplete');
