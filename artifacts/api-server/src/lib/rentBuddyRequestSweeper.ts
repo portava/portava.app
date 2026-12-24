@@ -573,7 +573,8 @@ async function tickOnce(): Promise<void> {
       for(let i=0;i<50;i++) {
         const repair=await db.rpc("rab_repair_trip_projection",{p_request:null});
         if (repair.error || repair.data==="retry") logger.warn({err:repair.error},"RAB itinerary repair pending");
-        if (repair.error || !["applied","released_before_projection"].includes(repair.data)) break;
+        if (repair.data==="refused") logger.warn("Trips refused a RAB appointment; rab_trip_projections.last_error says why");
+        if (repair.error || !["applied","released_before_projection","refused"].includes(repair.data)) break; // one refused is not due again now
       }
     }
     _status.lastRunAt = new Date().toISOString();
