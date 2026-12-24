@@ -8,7 +8,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  AVOIDABLE, BUDGET_STYLES, choiceSlug, locationPrivacyInUse, parseCompassChoices, travelStylesInUse,
+  AVOIDABLE, BUDGET_STYLES, WIDER_THAN_CITY, choiceSlug, locationPrivacyInUse, parseCompassChoices, travelStylesInUse,
   type CompassPreferencesPatch, type LocationPrivacyMode,
 } from "../lib/compassChoices.js";
 import { _clearMapTravelersCache } from "../lib/mapTravelers.js";
@@ -127,18 +127,22 @@ function nextColumns(now: Row, patch: Omit<CompassPreferencesPatch, "boost_visib
 }
 
 /** What each choice becomes in the real location settings. "Full sharing" keeps a wider one that is set already. */
-function locationColumns(mode: LocationPrivacyMode, now: unknown): Row {
+function locationColumns(mode: LocationPrivacyMode, now: Row | null): Row {
   if (mode === "private") return { sharing_paused: true };
-  if (mode === "city_only") return { sharing_paused: false, location_mode: "city_only" };
-  return { sharing_paused: false, location_mode: locationPrivacyInUse({ location_mode: now }, "city_only") === "full_sharing" ? now : "nearby" };
+  if (mode === "city_only") {
+    const opened = (["pulse_visibility", "discovery_visibility"] as const).filter((column) => WIDER_THAN_CITY.includes(now?.[column]));
+    return { sharing_paused: false, location_mode: "city_only", ...Object.fromEntries(opened.map((column) => [column, null])) };
+  }
+  const wide = locationPrivacyInUse({ location_mode: now?.location_mode }, "city_only") === "full_sharing";
+  return { sharing_paused: false, location_mode: wide ? now?.location_mode : "nearby" };
 }
 
 /** `location_preferences` is what the map and the crew read. It is written first; its stricter copy here wins until both are saved. */
 async function saveLocationMode(db: SupabaseClient, userId: string, mode: LocationPrivacyMode) {
-  const { data, error } = await db.from("location_preferences").select("location_mode").eq("user_id", userId).maybeSingle();
+  const { data, error } = await db.from("location_preferences").select("location_mode, pulse_visibility, discovery_visibility").eq("user_id", userId).maybeSingle();
   if (error) return { error };
   const saved = await db.from("location_preferences").upsert(
-    { user_id: userId, ...locationColumns(mode, (data as Row | null)?.location_mode), updated_at: new Date().toISOString() } as never, { onConflict: "user_id" });
+    { user_id: userId, ...locationColumns(mode, data as Row | null), updated_at: new Date().toISOString() } as never, { onConflict: "user_id" });
   if (!saved.error && mode === "private") presenceFusion.revokeSubject(userId, "trip_crew");
   return { error: saved.error };
 }
@@ -193,7 +197,7 @@ export async function forgetCachedChoices(db: SupabaseClient, userId: string): P
 /** The stored row as the page shows it. Null when a part of it could not be read. */
 export async function describePreferences(db: SupabaseClient, userId: string, row: Row | null): Promise<Row | null> {
   const [location, profile] = await Promise.all([
-    db.from("location_preferences").select("location_mode, sharing_paused").eq("user_id", userId).maybeSingle(),
+    db.from("location_preferences").select("location_mode, sharing_paused, pulse_visibility, discovery_visibility").eq("user_id", userId).maybeSingle(),
     db.from("profiles").select("travel_styles").eq("id", userId).maybeSingle(),
   ]);
   if (location.error || profile.error) return null;

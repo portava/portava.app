@@ -106,6 +106,15 @@ describe("one truth", () => {
     assert.deepEqual([real()?.location_mode, await shown()], ["city_only", "city_only"]);
   });
 
+  it("location: 'City only' takes back what was opened wider for the map or posts, and keeps what is stricter", async () => {
+    const db = world(); db.tables.location_preferences = [{ user_id: ME, location_mode: "city_only", sharing_paused: false, pulse_visibility: "venue_tagged", discovery_visibility: "no_location" }];
+    assert.equal((await describePreferences(db as any, ME, stored(db)) as any).location_privacy_mode, "full_sharing");
+    await save(db, { location_privacy_mode: "city_only" });
+    const real = db.tables.location_preferences[0]!;
+    assert.deepEqual([real.pulse_visibility, real.discovery_visibility], [null, "no_location"]);
+    assert.equal((await describePreferences(db as any, ME, stored(db)) as any).location_privacy_mode, "city_only");
+  });
+
   it("location: an old 'private' wins, an old 'full sharing' opens nothing, unread is no answer", async () => {
     for (const [mode, expected] of [["private", "private"], ["full_sharing", "city_only"]]) {
       const db = world({ location_privacy_mode: mode });

@@ -177,14 +177,18 @@ export function travelStylesInUse(onProfile: unknown, choices: Pick<CompassChoic
   return unique([...strings(onProfile), ...choices.travelStyles]);
 }
 
+/** The settings screen can open the map or posts wider than the mode; "City only" must not leave that standing. */
+export const WIDER_THAN_CITY: readonly unknown[] = ["neighborhood", "venue_tagged"];
+
 /** What the page shows as location privacy: the real setting, or a stricter one that was saved here before. */
 export function locationPrivacyInUse(
-  row: { location_mode?: unknown; sharing_paused?: unknown } | null | undefined,
+  row: { location_mode?: unknown; sharing_paused?: unknown; pulse_visibility?: unknown; discovery_visibility?: unknown } | null | undefined,
   stored: LocationPrivacyMode,
 ): LocationPrivacyMode {
   if (stored === "private" || row?.sharing_paused === true || row?.location_mode === "off") return "private";
   const mode = row?.location_mode ?? "city_only";
-  return mode === "nearby" || mode === "live_during_activity" || mode === "trusted_circle_live" ? "full_sharing" : "city_only";
+  const opened = WIDER_THAN_CITY.includes(row?.pulse_visibility) || WIDER_THAN_CITY.includes(row?.discovery_visibility);
+  return opened || mode === "nearby" || mode === "live_during_activity" || mode === "trusted_circle_live" ? "full_sharing" : "city_only";
 }
 
 // ── What the server accepts ──────────────────────────────────────────────────
