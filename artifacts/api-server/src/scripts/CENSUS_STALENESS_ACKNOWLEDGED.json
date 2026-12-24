@@ -3500,7 +3500,7 @@
         "artifacts/api-server/src/services/hiddenGems/gemViewer.ts": "246272559c46fd5725f3549906a5df6222665290",
         "artifacts/api-server/src/services/hiddenGems/gemWithdrawal.ts": "37753e6929aab7bee8ccc2124d28d81078ca3b19",
         "artifacts/api-server/src/services/media/MediaViewRequestService.ts": "f592f23e0afd223f35295824108bd0a0fcfad4a3",
-        "artifacts/api-server/src/lib/postReleaseEffects.ts": "89a68f2fcda2ed8b98ff8dd89653598c31d301d7"
+        "artifacts/api-server/src/lib/postReleaseEffects.ts": "4986761127dd479e1472c357d9384e9e38198c43"
       },
       "review20261217Destination": "Find here opens Search with the existing place name or city. No change to media eligibility, viewers, playback or posting. The mounted action covers a place, blank name and missing place.",
       "review20261113Activation": {
