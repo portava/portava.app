@@ -365,7 +365,7 @@ Every request tells the provider to delete by itself three hours after the pictu
 
 | The file | What happens |
 |---|---|
-| Is the cover of an event, a trip or a circle that stays, or a photo of a place that the person sent in for everybody | Stays with its smaller copies. The reply counts it. No mark (decision 5) |
+| Is the cover of an event, a trip or a circle that stays, or a photo of a place that the person sent in for everybody | Stays with its smaller copies as long as the row names it. The reply counts it. No mark. The approved rulings take the name out first (decision 5) |
 | Is evidence for a report that stays: `moderation_reports`, `moderation_report_captures`, `telegraph_report_evidence` | The same |
 | Is named by a media record or a post of somebody else, in any spelling | Stays. Its name is kept and the receipt is marked |
 | Was not confirmed gone, or its name could lead out of the folder | The same |
@@ -423,9 +423,8 @@ A worker holding an old request, or waking after another finished, changes nothi
    - Two captions in somebody else's moment that would become the same nameless row.
    - An unresolved dispute on a booking they made. This one stops the deletion only because nobody has ruled on it. **Some can never clear today.** Either person can report a booking, which opens a dispute and leaves the booking as it was. The only way to resolve one refuses a booking that is not `disputed`. The same tool refuses a `disputed` booking with two open disputes, or with none until one of them reports it. One such report holds the traveller's account until somebody corrects the record.
    - A booking that is agreed, under way or waiting for confirmation. **Decided:** it stops the deletion of both people, see [above](#two-decisions-of-the-owner).
-   - A cover photo on an event, trip or circle that stays without the person. The file stays with it. Should it go? Today it depends on chance: a cover that also has a `media_assets` row goes with that row, and the event's `cover_url` then points to nothing. **Most covers that stay are seen by nobody:** once the owner is gone, the media rules open such a cover to the crew only of a trip that was handed over before. So either the crew may see it, or it could go everywhere else.
-   - Photos of a place that the person sent in for everybody. The place stays, and they stay with it. No screen shows them today.
-   - A photo that only the evidence of somebody else's report still names. It stays, and nothing ends that. The admin screens do not show it to a moderator today. How long is it needed?
+   - A cover photo on an event, trip or circle that stays without the person, and the photos of a place that they sent in for everybody. **Decided on 24 December 2026: they go.** The owner approved groups 1 to 14 of the [table rulings](https://github.com/portava/portava.app/tree/claude/deletion-table-rulings-20261224/docs/qualification/deletion-table-rulings). Their steps empty the column just before the [folders](#three-steps-of-24-december) are read, and then nothing keeps the file. Until those steps are installed the row still shows the picture, and it stays. With a private join of both branches that was tried: the covers and the photos of places went, and nothing in this branch had to change for it.
+   - A photo that only the evidence of a report still names. It stays, also after those rulings, and nothing ends that. The admin screens do not show it to a moderator today. How long is it needed? A lawyer has to say. **One case is not as it was approved:** in the copy of a conversation around a report, the ruling for `telegraph_report_evidence.context` puts a random number in the place of the person, also inside the address of their photo. Then nothing leads to that photo, and it goes with the folder. The approved text says that such a file stays.
    - **An open report against the person.** The report stays and leads to nobody once the account is gone. It stops nothing today; the admin report shows it (`open_reports`). Should it hold the deletion until somebody has reviewed it?
 6. **An identity vendor that never answered.** **Decided:** the deletion finishes, and only a reference that leads to nobody is kept, see [above](#two-decisions-of-the-owner). A vendor that keeps **refusing** now ends the same way, after three times. Is that what you meant? Is three right?
 7. **Old receipts.** May one with no confirmed result be closed by hand after checking the identity provider? And is a finished one from a worker that kept no record checked, or accepted as it is? The report holds both until you say.
@@ -817,7 +816,7 @@ What is new in the cases:
 | `accountDeletionInterruption.db.test.ts` | 236 pass |
 | `accountDeletionRecovery` and `accountRecovery` | 83 and 60 pass |
 | `accountDeletionTargetCheck` and `layoverPressedErasure` | 21 and 8 pass |
-| `accountDeletionGeneratedMedia`, `accountDeletionLeftoverFiles` and `accountDeletionWriteBlock`, all new | 30, 46 and 16 pass |
+| `accountDeletionGeneratedMedia`, `accountDeletionLeftoverFiles` and `accountDeletionWriteBlock`, all new | 30, 47 and 16 pass |
 | Checks of the repository | 49 of 53 pass. The other four ask a hosted test database |
 | Source types of the server and types of the app | No errors |
 | Tests of the app's admin screens and of the request they use | 601 pass |

@@ -177,6 +177,14 @@ describe('files of a leaving person that no row names', { skip: PRESSED_SKIP_REA
     await assertFinished(s);
     for (const { file } of files) assert.equal((await db.query<Row>(`SELECT 1 FROM telegraph_report_evidence e WHERE to_jsonb(e)::text LIKE '%${file}%'`)).length, 0);
   });
+  it('the same when a message of theirs names the file: it is left for the last step, and goes with the report', async () => {
+    const other = await neighbour(), s = await leaver(), file = upload(s.user), chat = randomUUID();
+    await db.exec(`INSERT INTO message_threads(id,thread_type,created_by) VALUES('${chat}','direct','${other.id}'); INSERT INTO messages(thread_id,sender_id,body,msg_type,media_type,media_url) VALUES('${chat}','${s.user}','','image','image','${file[0]}')`);
+    await db.exec(ROWS['telegraph_report_evidence.media_url_snapshot']!(file[0]!, s.user));
+    const outcome = await attempt(s), aside = outcome.steps.find(({ step }) => step === 'set_aside_needed_files');
+    assert.deepEqual([outcome.ok, aside?.ok, (aside?.count ?? 0) > 0, outcome.warnings], [true, true, true, []], wrong(outcome));
+    await assertFinished(s); other.untouched();
+  });
   // Such rows are older than the triggers that refuse them today.
   const unguarded = (sql: string) => db.exec(`BEGIN; SET LOCAL session_replication_role=replica; ${sql}; COMMIT`).catch(async error => { await db.exec('ROLLBACK'); throw error; });
   it('a file in a post or a media record of somebody else stays, its name is kept, and the receipt is marked', async () => {

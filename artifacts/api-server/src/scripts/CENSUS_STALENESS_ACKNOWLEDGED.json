@@ -5163,7 +5163,7 @@
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
         "artifacts/api-server/src/test/db/accountDeletionWriteBlock.db.test.ts": "5ba8874716a3d7c98c8fd292b0d5d112963e9a48",
-        "artifacts/api-server/src/test/db/accountDeletionLeftoverFiles.db.test.ts": "29618174bb3a2d8fd7cc04f19214d3c6007f7464",
+        "artifacts/api-server/src/test/db/accountDeletionLeftoverFiles.db.test.ts": "940c8c742d469d903bbad5b09ab53c756e62a51d",
         "artifacts/api-server/src/test/db/accountDeletionGeneratedMedia.db.test.ts": "0edb02827a21fb6f3ca1e8c822d8f02bfc7f72a9",
         "artifacts/api-server/src/test/db/fixtures/compassOutcomeProposal.sql": "03f5368693995c269a3b8a93d3f77a6835e74cf3",
         "artifacts/api-server/src/test/db/tripInvitationApiProcess.ts": "d7de5adbc66ee4290d1a3cd916ec666e341d62e0",

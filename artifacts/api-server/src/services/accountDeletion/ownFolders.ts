@@ -38,8 +38,9 @@ export const PERSON_FOLDERS: Readonly<Record<string, readonly string[]>> = {
 type Because = 'cover' | 'place' | 'report';
 type StayingRow = { table: string; column: string; because: Because; read: (sc: any, like: string, userId: string) => any; order?: string };
 /** Rows that stay without the person and can name a file of theirs, whoever made the row.
- * Whether a cover goes is the owner's question (decision 5), and so are the photos of a
- * place that somebody sent in for everybody: the place stays. A report needs its evidence:
+ * The owner has decided that covers go, and the photos of a place that somebody sent in for
+ * everybody (decision 5). The approved rulings empty the column first, and then nothing here
+ * keeps the file. Without them the row still shows it, and it stays. A report needs its evidence:
  * the photo that was sent in, a second one among its words (openReportAddition.ts), and
  * the copy of what was reported, where an album is a text. That copy of a message goes
  * with the report, and the report with whoever made it, so `report_id` is read beside it.
@@ -172,10 +173,14 @@ async function everyRow(table: string, ask: () => any, order = 'id'): Promise<an
 }
 /** Which files the staying rows need. Each text in them that has the person's id as a
  * folder is searched for the file. The deletion asks this before its first removal by name
- * as well, because a post or a message of theirs can name the same file. */
-export async function neededFiles(sc: any, userId: string): Promise<(file: NamedFile) => Because | undefined> {
+ * as well, because a post or a message of theirs can name the same file.
+ *
+ * A report by this person goes with them, and its evidence too, unless the approved rulings
+ * keep the report (docs/qualification/deletion-table-rulings). They run in between, so only
+ * the last question knows it. The first one counts with every report (`everyReport`). */
+export async function neededFiles(sc: any, userId: string, everyReport = false): Promise<(file: NamedFile) => Because | undefined> {
   const id = userId.toLowerCase(), texts: Array<[text: string, because: Because]> = [];
-  const ownReports = new Set((await everyRow('reports', () => sc.from('reports').select('id').eq('reporter_id', userId))).map(report => report.id));
+  const ownReports = new Set(everyReport ? [] : (await everyRow('reports', () => sc.from('reports').select('id').eq('reporter_id', userId))).map(report => report.id));
   for (const { table, column, because, read, order } of STAYING_ROWS) for (const row of await everyRow(table, () => read(sc, `%${id}%`, userId), order)) {
     if (row.report_id && ownReports.has(row.report_id)) continue;
     for (const text of textsIn(row[column]).map(readings)) if (text.includes(`${id}/`)) texts.push([text, because]);

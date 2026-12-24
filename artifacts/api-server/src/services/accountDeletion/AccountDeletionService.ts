@@ -78,7 +78,7 @@ import { eraseAccountComposerUploads } from './composerUploads.js';
  *
  *   NOT COLLECTED:
  *     events.cover_url, trips.cover_url, circles.cover_image_url, discovery_places.photos
- *     — the row stays, and whether the picture goes is the owner's question. Nor what a
+ *     — the row stays. The approved rulings empty the column, then the picture goes. Nor what a
  *     report needs. It stays also if a post of theirs names it (setAsideNeeded). One with
  *     a media_assets row goes with that row, and the column then leads nowhere.
  *     Files that no row names (a replaced photo, an upload never attached): the last step before the identity reads the person's folders for them, see ownFolders.ts.
@@ -2129,7 +2129,7 @@ async function setAsideNeeded(sc: any, userId: string, steps: DeletionStepResult
   if (targets.length === 0) return;
   let staying: FileTargets[number][] = [];
   const asked = await step(steps, 'set_aside_needed_files', async () => {
-    const needed = await neededFiles(sc, userId); staying = targets.filter(file => needed(file)); return staying.length;
+    const needed = await neededFiles(sc, userId, true); staying = targets.filter(file => needed(file)); return staying.length;
   });
   if (!asked) targets.unread.push('who still needs a file');
   const going = asked ? targets.filter(file => !staying.includes(file)) : [];
