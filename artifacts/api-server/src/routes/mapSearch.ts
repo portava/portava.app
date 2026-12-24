@@ -86,7 +86,7 @@ export async function loadNearbyEvents(
     // `expiresAt` is what stops a started event rendering as LIVE forever
     // (spec §37: "Do not let stale claims remain visually live"). It was absent
     // from this list, so every gateway-served event had expiresAt undefined.
-    .select("id, host_id, title, location_name, location_lat, location_lng, show_exact_location, starts_at, ends_at, cover_url, visibility, state, age_min, age_max, trust_score_min, verified_only")
+    .select("id, host_id, title, location_name, location_lat, location_lng, show_exact_location, starts_at, ends_at, cover_url, visibility, state, age_min, age_max, trust_score_min, verified_only, category, tags")
     .not("state", "in", '("draft","cancelled","archived")')
     .in("visibility", ["public", "friends_only"])
     .gte("location_lat", lat - latDelta).lte("location_lat", lat + latDelta)

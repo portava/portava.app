@@ -129,7 +129,7 @@ import {
 } from "../lib/buddyMapRead.js";
 // The ONE bidirectional, fail-closed block resolver — the same one the map
 // reader and POST /rent-a-buddy/search consume.
-import { fetchBlockedSet } from "../lib/blocks.js"; import { onlySuggestable, withoutLift } from "../lib/chosenVisibility.js";
+import { fetchBlockedSet } from "../lib/blocks.js"; import { onlySuggestable, withoutLift } from "../lib/chosenVisibility.js"; import { choicesForRecommendations, keepRecommendations, recommendedBuddy } from "../lib/recommendationChoices.js"; import type { CompassChoices } from "../lib/compassChoices.js";
 import { requireAdmin } from "../lib/requireAdmin.js"; import { FLAG_PEOPLE, isOwnCase, ownCasesOr500, refusedOwnAccount, refusedOwnAmong, refusedOwnBuddy } from "../lib/adminOwnCases.js";
 
 import { getDisplayTrustScores, getTrustProfileResult } from "../services/trust/TrustScoreService.js";
@@ -849,7 +849,7 @@ router.get("/rent-a-buddy/sections", async (req, res) => {
   // Narrowed alias: TypeScript resets `blockedSet`'s narrowing inside the nested
   // `section` helper below, and this keeps the fail-closed guard the single
   // place null is handled.
-  const blocked: Set<string> = blockedSet;
+  const blocked: Set<string> = blockedSet; const choices = await choicesForRecommendations(svc as any, user.id); // once for all thirteen
 
   // Helper to run a filtered query.
   //
@@ -885,7 +885,7 @@ router.get("/rent-a-buddy/sections", async (req, res) => {
   async function section(filter: (q: any) => any, limit: number): Promise<any[]> {
     const q = svc.from("rent_buddy_profiles").select(BUDDY_PUBLIC_COLUMNS).eq("status", "active").eq("admin_status", "active");
     const rows = (await filter(q).limit(limit * SHELF_READS)).data;
-    return shelf(svc, user.id, rows, blocked, limit);
+    return shelf(svc, user.id, rows, blocked, limit, choices);
   }
 
   const cityFilter = (q: any) => city ? q.eq("city", city) : q;
@@ -1006,7 +1006,7 @@ router.get("/rent-a-buddy/cities/:city/top", async (req, res) => {
     .limit(20 * SHELF_READS);
 
   if (error) return sendError(res, 'db_error', error.message);
-  const rows = await shelf(svc, auth.user.id, data, blockedSet, 20);
+  const rows = await shelf(svc, auth.user.id, data, blockedSet, 20, await choicesForRecommendations(svc as any, auth.user.id));
   res.json({ buddies: rows.map(mapMarketplaceBuddy) });
 });
 
@@ -3232,9 +3232,11 @@ router.get("/rent-a-buddy/me/sent-requests", async (req, res) => {
 /** So many times as many rows are read as a shelf shows: who is left out must not leave a hole. */
 const SHELF_READS = 5;
 
-/** A shelf that recommends: nobody across a block, nobody who does not want to be recommended, and then the first `limit`. */
-async function shelf(svc: Parameters<typeof onlySuggestable>[0], viewerId: string, rows: unknown, blocked: Set<string>, limit: number): Promise<any[]> {
-  const open = withoutBlocked((rows as any[] | null) ?? [], blocked, (r) => r.user_id);
+/** A shelf that recommends: nobody across a block, nobody who does not want to be recommended, and then the first `limit`. With `choices` also
+ * nobody whom the viewer left out; "available now" goes without, so that it shows as many as are announced. */
+async function shelf(svc: Parameters<typeof onlySuggestable>[0], viewerId: string, rows: unknown, blocked: Set<string>, limit: number, choices?: CompassChoices): Promise<any[]> {
+  const all = withoutBlocked((rows as any[] | null) ?? [], blocked, (r) => r.user_id);
+  const open = choices ? await keepRecommendations(svc, viewerId, all, recommendedBuddy, { choices }) : all;
   return (await onlySuggestable(svc, viewerId, open, (r) => ({ type: "buddy", personId: r.user_id }))).slice(0, limit);
 }
 

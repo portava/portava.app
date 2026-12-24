@@ -180,7 +180,7 @@ export interface CandidateFilter {
   category?: string | null;
   limit?: number;
   catalog?: boolean;
-  followedPublicPostIds?: ReadonlySet<string>;
+  followedPublicPostIds?: ReadonlySet<string>; /** The viewer's Compass choices: only the World suggests. A place page, a search or an opened item does not. */ choices?: CompassChoices;
   /**
    * The clock the DELAYED-PUBLISH gate is judged on. Optional, and defaulted to
    * the wall clock inside `filterEligibleMediaCandidates`, so a caller that
@@ -409,7 +409,7 @@ export async function loadEligibleCandidatesOrRefuse(
     followedPublicPostIds: filter.followedPublicPostIds,
     viewerCountry: viewer.viewerCountry,
     viewerAge: viewer.viewerAge,
-    viewerTripIds: viewer.viewerTripIds,
+    viewerTripIds: viewer.viewerTripIds, choices: filter.choices,
   };
 
   const { eligible, blockFetchFailed, softFailedSources } = await filterEligibleMediaCandidates(
@@ -863,7 +863,7 @@ export async function buildWorldProjection(
 ): Promise<WorldProjection> {
   const generatedAt = new Date(nowMs).toISOString();
   const candidates = await loadEligibleCandidatesOrRefuse(sc, viewer, {
-    feedType: "for_you",
+    feedType: "for_you", choices: await choicesForRecommendations(sc, viewer.viewerId),
     city: city ?? undefined,
     catalog: true, limit: DEFAULT_CANDIDATE_LIMIT,
     nowMs,
@@ -2043,3 +2043,5 @@ export function keepDisclosedAtPlace(media: MediaProjection[], placeId: string |
 }
 // census-media §36 (MD82–MD85): tail import, ESM hoists it.
 import { loadPerspectiveVantages, withPerspectiveVantage } from "../../lib/media/perspectiveVantage.js";
+import type { CompassChoices } from "../../lib/compassChoices.js";
+import { choicesForRecommendations } from "../../lib/recommendationChoices.js";

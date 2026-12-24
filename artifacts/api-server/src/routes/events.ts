@@ -1448,7 +1448,7 @@ router.get("/events/city/:city", async (req, res) => {
   const category = (req.query.category as string) ?? null;
 
   // perf-trim: explicit column list replaces SELECT * — only formatEvent fields fetched
-  let query = sc
+  const browse = () => { let query = sc
     .from("events")
     .select(
       "id, host_id, title, description, location_name, location_lat, location_lng, " +
@@ -1461,12 +1461,12 @@ router.get("/events/city/:city", async (req, res) => {
     .not("state", "in", '("draft","cancelled","archived")')
     .in("visibility", ["public","friends_only"])
     .ilike("city", `%${city}%`)
-    .order("starts_at", { ascending: true, nullsFirst: false })
-    .range(offset, offset + limit - 1);
+    .order("starts_at", { ascending: true, nullsFirst: false }).order("id", { ascending: true });
 
   if (category) query = query.eq("category", category);
-
-  const { data: events, error } = await query;
+  return query; };
+  const own = await chosenEventPage(req, res, sc, user, browse, offset, limit); if (own === "answered") return;
+  const { data: events, error } = own ?? await browse().range(offset, offset + limit - 1);
   if (error) { req.log.error({ err: error }, "city events"); sendError(res, "db_error", error.message); return; }
 
   const filtered: any[] = [];
@@ -1501,7 +1501,7 @@ router.get("/events/city/:city", async (req, res) => {
     }
   }
 
-  await leaveOutUnchosen(sc, user.id, filtered, cityRsvpMap); // BUG AY fix: same cached-vs-live going_count drift as the main list
+  // BUG AY fix: same cached-vs-live going_count drift as the main list
   // endpoint — recompute from event_rsvps so this alias never disagrees
   // with the detail screen either.
   if (cityEventIds.length > 0) {
@@ -1558,7 +1558,7 @@ router.get("/events/nearby", async (req, res) => {
   const limit  = Math.min(50, Math.max(1, parseInt((req.query.limit as string) ?? "20")));
   const offset = (page - 1) * limit;
 
-  const { data: events, error } = await sc
+  const browse = () => sc
     .from("events")
     .select("*")
     .not("state", "in", '("draft","cancelled","archived")')
@@ -1567,9 +1567,9 @@ router.get("/events/nearby", async (req, res) => {
     .lte("location_lat", lat + latDelta)
     .gte("location_lng", lng - lngDelta)
     .lte("location_lng", lng + lngDelta)
-    .order("starts_at", { ascending: true, nullsFirst: false })
-    .range(offset, offset + limit - 1);
-
+    .order("starts_at", { ascending: true, nullsFirst: false }).order("id", { ascending: true });
+  const own = await chosenEventPage(req, res, sc, user, browse, offset, limit); if (own === "answered") return;
+  const { data: events, error } = own ?? await browse().range(offset, offset + limit - 1);
   if (error) { req.log.error({ err: error }, "nearby events"); sendError(res, "db_error", error.message); return; }
 
   const filtered: any[] = [];
@@ -1604,7 +1604,7 @@ router.get("/events/nearby", async (req, res) => {
     }
   }
 
-  await leaveOutUnchosen(sc, user.id, filtered, nearbyRsvpMap); res.json({
+  res.json({
     events: filtered.map((e: any) => ({
       ...formatEvent(e, user.id),
       myRsvp:             nearbyRsvpMap[e.id] ?? null,
@@ -7455,7 +7455,7 @@ function refuseTicketUrlOnUpdate(
 function isHttpsUrl(url: string): boolean {
   try { return new URL(url).protocol === "https:"; } catch { return false; }
 }
-import { readVerifiedBadges, identityBadgeField } from "../services/identityVerification/verifiedBadges.js"; import { keepRecommendations, recommendedEvent } from "../lib/recommendationChoices.js"; // census-trust TV-2c
+import { readVerifiedBadges, identityBadgeField } from "../services/identityVerification/verifiedBadges.js"; import { choicesForRecommendations, keepRecommendations, readUntilEnough, recommendedEvent, removesNothing } from "../lib/recommendationChoices.js"; // census-trust TV-2c
 
 /**
  * census-trust (wave 5, 2026-10-17) — GET /api/events/:id/reviews reads its
@@ -8204,10 +8204,50 @@ function isOver(e: any, at: number): boolean {
 const approvalRefusal = (refused: EligibilityFail) => refused.unavailable
   ? "We could not check whether this person can join. Please try again." : "This request cannot be approved, because this person cannot join the event.";
 
-/** Takes the events out of a browse list that the person's Compass choices leave out. An event they answered stays. */
+/** Takes the events out of a browse list that the person's Compass choices leave out. One they answered, wait for or saved is theirs and stays. */
 async function leaveOutUnchosen(sc: NonNullable<ReturnType<typeof getServiceClient>>, userId: string, events: any[], answers: Record<string, string> = {}): Promise<void> {
-  const kept = await keepRecommendations(sc, userId, events, (event) => ({ ...recommendedEvent(event), theirs: Boolean(answers[event.id]) }));
-  if (kept !== events) events.splice(0, events.length, ...kept);
+  const choices = await choicesForRecommendations(sc, userId);
+  if (removesNothing(choices) || events.length === 0) return;
+  const theirs = await eventsOfTheirs(sc, userId, events.map((event) => event.id));
+  for (const [id, answer] of Object.entries(answers)) if (answer && answer !== "cant_go") theirs.add(id);
+  const kept = await keepRecommendations(sc, userId, events, (event) => ({ ...recommendedEvent(event), theirs: theirs.has(event.id) }), { choices });
+  events.splice(0, events.length, ...kept);
+}
+
+/** Of these events the ones the person answered, waits for or saved. What cannot be read is not theirs. */
+async function eventsOfTheirs(sc: NonNullable<ReturnType<typeof getServiceClient>>, userId: string, ids: string[]): Promise<Set<string>> {
+  const [answered, waiting, saved, lists] = await Promise.all([
+    sc.from("event_rsvps").select("event_id").eq("user_id", userId).in("status", ["going", "maybe", "interested"]).in("event_id", ids),
+    sc.from("event_waitlist").select("event_id").eq("user_id", userId).in("event_id", ids),
+    sc.from("event_saves").select("event_id").eq("user_id", userId).in("event_id", ids),
+    sc.from("collections").select("id").eq("owner_id", userId),
+  ]);
+  const mine = lists.error ? [] : (lists.data ?? []).map((list: any) => String(list.id));
+  const collected = mine.length === 0 ? null
+    : await sc.from("collection_items").select("entity_id").eq("entity_type", "event").in("collection_id", mine).in("entity_id", ids);
+  return new Set([
+    ...[answered, waiting, saved].flatMap((read) => (read.error ? [] : (read.data ?? []).map((row: any) => String(row.event_id)))),
+    ...(!collected || collected.error ? [] : (collected.data ?? []).map((row: any) => String(row.entity_id))),
+  ]);
+}
+
+/**
+ * A page of a browse list for somebody whose choices leave events out. The page
+ * is cut out of what they may see, from the start of the list each time, so that
+ * it is full while there is more and the next one goes on exactly where it ended.
+ * Null: they left nothing out, and the page is read as it always was.
+ */
+async function chosenEventPage(
+  req: import("express").Request, res: import("express").Response, sc: NonNullable<ReturnType<typeof getServiceClient>>, user: { id: string },
+  browse: () => any, offset: number, limit: number,
+): Promise<{ data: any[] | null; error: any } | "answered" | null> {
+  if (removesNothing(await choicesForRecommendations(sc, user.id))) return null;
+  const read = await readUntilEnough<any>((from, to) => browse().range(from, to), async (rows) => {
+    await leaveOutUnchosen(sc, user.id, rows);
+    return rows.length === 0 ? rows : await filterEventCards(req, res, sc, user, rows, undefined, undefined, true) ?? null;
+  }, { enough: offset + limit, window: 200, most: 2_000 });
+  if (!read.data && !read.error) return "answered";
+  return { data: read.data && read.data.slice(offset, offset + limit), error: read.error };
 }
 
 /** Which of these events the person goes to, or may go to, in one read. */

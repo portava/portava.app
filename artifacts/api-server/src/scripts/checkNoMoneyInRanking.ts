@@ -291,6 +291,8 @@ export const ALLOWLIST: readonly AllowEntry[] = [
     identifier: "promoted",
     why: "NOT MONEY HERE. A local binding for the shared opportunity projection's entry whose decision is GO_NOW or GO_SOON — \"an opportunity promotes the candidate\" — weighted by the viewer's own relevance and reachability. The projection carries no payment, sponsor or advertiser field, and `08` §6.2 holds that no promoted-listing surface exists.",
   },
+  { file: "services/wall/LiveForYouService.ts", identifier: "price_range", why: "NOT MONEY TO PORTAVA. `hidden_gems.price_range` is what a place costs a visitor ($ to $$$$), as the traveller who added it said. It is read only to leave out a gem of a budget style that the viewer chose not to see on the Compass Preferences page; no order depends on it and nobody pays for it." },
+  { file: "services/wall/ContextThreadService.ts", identifier: "price_range", why: "NOT MONEY TO PORTAVA. `hidden_gems.price_range` is what a place costs a visitor ($ to $$$$), as the traveller who added it said. It is read only to leave out a gem of a budget style that the viewer chose not to see on the Compass Preferences page; no order depends on it and nobody pays for it." },
   {
     file: "lib/coverageScore.ts",
     identifier: "price",

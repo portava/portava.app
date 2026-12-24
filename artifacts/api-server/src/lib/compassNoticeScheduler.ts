@@ -5,10 +5,12 @@
  * Off until the owner switches `compass_personal_notices_enabled` on: no row,
  * off and unreadable all mean that a pass reads two flags and ends.
  *
- * It asks only people with a phone registered for pushes, a page of them per
- * pass, in the order of their ids. A process starts at a random id, so several
- * processes and frequent restarts still reach everybody. Two processes that
- * meet at one person cannot tell them twice; see the producer.
+ * It asks only people with a phone registered for pushes, a share of them per
+ * pass, in the order of their ids. The share grows with their number, so that
+ * everybody is asked again within about eight hours: a round of a whole day
+ * would find the same people asleep every time. A process starts at a random id,
+ * so several processes and frequent restarts still reach everybody. Two processes
+ * that meet at one person cannot tell them twice; see the producer.
  */
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -23,7 +25,12 @@ const JOB_KEY = "compass_notices";
 
 const STARTUP_DELAY_MS = 7 * 60_000;
 const NOTICE_SWEEP_INTERVAL_MS = 30 * 60_000;
-const PHONES_PER_PASS = 300;
+/** The least of a pass, and the most of one read. */
+const PHONES_PER_READ = 300;
+/** Sixteen passes of half an hour: eight hours. */
+const PASSES_PER_ROUND = 16;
+/** People at the same moment. More of them only once there are more to ask, so that the load stays level through the half hour. */
+const MOST_AT_ONCE = 8;
 /** One slow person must not hold up the others. */
 const PER_PERSON_MS = 30_000;
 
@@ -48,15 +55,24 @@ function within<T>(work: Promise<T>): Promise<T> {
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
-/** The next page of people with a phone; from the start again when the end is reached. Null: unreadable. */
-async function nextPeople(db: SupabaseClient): Promise<string[] | null> {
-  const page = (from: string) => db.from("notification_devices").select("user_id").gt("user_id", from).order("user_id", { ascending: true }).limit(PHONES_PER_PASS);
+/** The next page of phones; from the start again when the end is reached. Null: unreadable. */
+async function nextPhones(db: SupabaseClient, most: number): Promise<{ people: string[]; phones: number } | null> {
+  const page = (from: string) => db.from("notification_devices").select("user_id").gt("user_id", from).order("user_id", { ascending: true }).limit(Math.min(PHONES_PER_READ, most));
   let read = await page(after);
   if (!read.error && read.data?.length === 0) read = await page("00000000-0000-0000-0000-000000000000");
   if (read.error || !Array.isArray(read.data)) return null;
   const people = [...new Set(read.data.map((row) => String(row.user_id)))];
   after = people.at(-1) ?? after;
-  return people;
+  return { people, phones: read.data.length };
+}
+
+let share = PHONES_PER_READ;
+/** How many phones this pass has to reach. */
+async function shareOfARound(db: SupabaseClient): Promise<number> {
+  const { count, error } = await db.from("notification_devices").select("user_id", { count: "exact", head: true });
+  if (error) logger.warn({ err: error }, "compassNotices: the phones could not be counted; the share of the last pass is taken");
+  else share = Math.max(PHONES_PER_READ, Math.ceil((count ?? 0) / PASSES_PER_ROUND));
+  return share;
 }
 
 /** One pass. Never throws. `db` is for tests. */
@@ -69,12 +85,22 @@ export async function runCompassNoticeSweep(db?: SupabaseClient): Promise<Readon
     Object.assign(_status, { lastRunAt: new Date().toISOString(), people: 0, sent: 0, errors: 0 });
     _status.off = (await compassNoticesState(client)) !== "on" || !(await isCompassEnabled(client));
     if (!_status.off) {
-      const people = await nextPeople(client);
-      if (!people) failed = true;
-      for (const userId of people ?? []) {
-        _status.people += 1;
-        try { if ((await within(tellOnePerson(client, userId))).sent) _status.sent += 1; }
-        catch (err) { _status.errors += 1; logger.warn({ err }, "compassNotices: one person failed; going on"); }
+      const wanted = await shareOfARound(client), asked = new Set<string>();
+      const atOnce = Math.min(MOST_AT_ONCE, Math.ceil(wanted / PHONES_PER_READ));
+      for (let reached = 0; reached < wanted;) {
+        const next = await nextPhones(client, wanted - reached);
+        if (!next) { failed = true; break; }
+        const waiting = next.people.filter((userId) => !asked.has(userId));
+        if (waiting.length === 0) break; // once round already
+        for (const userId of waiting) asked.add(userId);
+        reached += next.phones;
+        await Promise.all(Array.from({ length: atOnce }, async () => {
+          for (let userId = waiting.shift(); userId; userId = waiting.shift()) {
+            _status.people += 1;
+            try { if ((await within(tellOnePerson(client, userId))).sent) _status.sent += 1; }
+            catch (err) { _status.errors += 1; logger.warn({ err }, "compassNotices: one person failed; going on"); }
+          }
+        }));
       }
       failed ||= _status.people > 0 && _status.errors === _status.people;
       logger.info({ people: _status.people, sent: _status.sent, errors: _status.errors }, "compassNotices: pass finished");

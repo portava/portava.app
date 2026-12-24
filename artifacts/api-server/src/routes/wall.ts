@@ -911,7 +911,7 @@ async function assembleLiveCandidates(
   viewer: WallViewerContext,
   viewerId: string,
   placeRefs: PublicPlaceRef[],
-  rabEnabled: boolean,
+  rabEnabled: boolean, asked: AskedFor,
 ): Promise<LiveForYouCandidate[]> {
   const placeState: LiveForYouCandidate[] = placeRefs.map((p) => ({
     subjectId: p.placeId,
@@ -919,7 +919,7 @@ async function assembleLiveCandidates(
     subject: p,
   }));
   const [gems, social, buddies, events, tripSignals] = await Promise.all([
-    buildGemLiveCandidates(sc, placeRefs).catch((err) => {
+    buildGemLiveCandidates(sc, placeRefs, { asked }).catch((err) => {
       logger.warn({ err }, "wall: gem live producer failed");
       return [] as LiveForYouCandidate[];
     }),
@@ -927,11 +927,11 @@ async function assembleLiveCandidates(
       logger.warn({ err }, "wall: social presence live producer failed");
       return [] as LiveForYouCandidate[];
     }),
-    buildBuddyLiveCandidates(sc, placeRefs, { rabEnabled }).catch((err) => {
+    buildBuddyLiveCandidates(sc, placeRefs, { rabEnabled, asked }).catch((err) => {
       logger.warn({ err }, "wall: buddy live producer failed");
       return [] as LiveForYouCandidate[];
     }),
-    buildEventStateLiveCandidates(sc, viewerId, placeRefs).catch((err) => {
+    buildEventStateLiveCandidates(sc, viewerId, placeRefs, { asked }).catch((err) => {
       logger.warn({ err }, "wall: event state live producer failed");
       return [] as LiveForYouCandidate[];
     }),
@@ -1010,7 +1010,7 @@ router.get(
       return;
     }
 
-    const viewer = await loadViewerContext(sc, user.id), choices = mode === "for_you" ? await choicesForRecommendations(getServiceClient() ?? sc, user.id) : DEFAULT_CHOICES;
+    const viewer = await loadViewerContext(sc, user.id), asked = await askedBy(sc, user.id), choices = mode === "for_you" ? asked.choices : DEFAULT_CHOICES; // the Following list is the viewer's own; what is said around it is not
 
     // ── Session intent (spec §17). A per-request `session_intent` query param is
     //    a TEMPORARY steer (parsed fresh, not persisted); otherwise the stored
@@ -1194,7 +1194,7 @@ router.get(
 
       // ── Gate + project (eligibility/block/visibility BEFORE ordering, §23/§24).
       const projectViewer: ProjectViewerContext = {
-        viewerId: user.id,
+        viewerId: user.id, asked,
         viewerTripIds: viewer.viewerTripIds,
         followedCreatorIds: viewer.followedCreatorIds,
         currentCity: viewer.currentCity,
@@ -1469,7 +1469,7 @@ router.get(
     const liveStrip = await buildLiveStrip(
       sc,
       liveEnabled,
-      () => assembleLiveCandidates(sc, viewer, user.id, feedPlaceRefs, rabEnabled),
+      () => assembleLiveCandidates(sc, viewer, user.id, feedPlaceRefs, rabEnabled, asked),
       { limit: MAX_LIVE_FOR_YOU },
     );
     const liveForYou = liveStrip.items;
@@ -1568,7 +1568,7 @@ router.get(
           seen.add(placeRef.placeId);
           placeRefs.push(placeRef);
         }
-        return assembleLiveCandidates(sc, viewer, user.id, placeRefs, rabEnabled);
+        return assembleLiveCandidates(sc, viewer, user.id, placeRefs, rabEnabled, await askedBy(sc, user.id));
       },
       { limit },
     );
@@ -2075,7 +2075,13 @@ async function readFollowedSpine(
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { getServiceClient } from "../lib/supabase.js";
 import { DEFAULT_CHOICES, type CompassChoices } from "../lib/compassChoices.js";
-import { choicesForRecommendations, feedbackOf, keepRecommendations, liftLanguages } from "../lib/recommendationChoices.js";
+import { choicesForRecommendations, feedbackOf, keepRecommendations, liftLanguages, type AskedFor } from "../lib/recommendationChoices.js";
+
+/** The viewer's Compass choices, and the client that may read who the authors are. */
+async function askedBy(sc: any, viewerId: string): Promise<AskedFor> {
+  const db = getServiceClient() ?? sc;
+  return { db, viewerId, choices: await choicesForRecommendations(db, viewerId) };
+}
 
 /** For You without what the viewer's Compass choices leave out. A moment they are part of is theirs. The Following list is not asked. */
 function chosenForWall(viewerId: string, loaded: Pick<LoadedWallCandidates, "candidates" | "signals">, choices: CompassChoices): Promise<WallCandidate[]> {

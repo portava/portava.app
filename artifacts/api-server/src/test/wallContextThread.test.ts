@@ -62,7 +62,7 @@ function projectionWithPlace(placeId = "place-1", city = "Bangkok"): WallProject
  * production.
  */
 const LIVE_HIDDEN_GEM_COLUMNS = [
-  "id",
+  "id", "name", "category", "vibe_tags", "price_range", "submitted_by", "moderation_status",
   "sensitivity_level",
   "visibility",
   "verification_level",

@@ -92,13 +92,14 @@ function client(db: ReturnType<typeof makeChoicesDb>): any {
       like: (a: any, v: string) => String(a ?? "").startsWith(v.replaceAll("%", "")),
       ilike: (a: any, v: string) => String(a ?? "").toLowerCase().includes(v.replaceAll("%", "").toLowerCase()),
     })) b[op] = (key: string, value: any) => add((row) => holds(row[key], value));
-    let most = Infinity;
+    let first = 0, most = Infinity;
     b.limit = (n: number) => { most = n; return b; };
+    b.range = (from: number, to: number) => { first = from; most = to - from + 1; return b; };
     b.or = () => b; b.not = () => b; b.contains = () => b; b.overlaps = () => b;
     b.throwOnError = () => b; b.abortSignal = () => b;
     const plain = b.then;
     b.then = (done: any, failed: any) => plain((read: any) => {
-      if (Array.isArray(read.data)) read.data = read.data.filter((row: Row) => more.every((test) => test(row))).slice(0, most);
+      if (Array.isArray(read.data)) read.data = read.data.filter((row: Row) => more.every((test) => test(row))).slice(first, first + most);
       return { ...read, count: read.data?.length ?? null };
     }).then(done, failed);
     return b;
@@ -502,5 +503,177 @@ describe("the lists that are not Compass", () => {
     db.tables.rent_buddy_profiles = [UNA, VERA].map((id) => ({ id: `b-${id.slice(-2)}`, user_id: id, city: "Rome", status: "active", admin_status: "active", verified: true, categories: ["food"], languages: [] }));
     const ids = async () => (await http("/compass/recommendations?surface=buddy")).recommendations.map((one: any) => one.data.userId);
     await proveList(ids, UNA, VERA, VERIFIED, ANYBODY);
+  });
+});
+
+describe("a page is full while there is more", () => {
+  const many = (n: number) => String(n).padStart(4, "0");
+  const lists = [
+    ["/pulse?limit=20", "posts", 20], ["/posts?limit=20", "posts", 20],
+  ] as const;
+
+  it("posts: older windows are read until it is, each post once, and the next page goes on", async () => {
+    // The newest 150 are of somebody unverified; then 45 of a verified person.
+    db.tables.posts = [
+      ...Array.from({ length: 150 }, (_, i) => post(1000 + i, UNA, `no ${many(i)}`, { created_at: soon(-1 - i / 100) })),
+      ...Array.from({ length: 45 }, (_, i) => post(2000 + i, VERA, `yes ${many(i)}`, { created_at: soon(-10 - i / 100) })),
+    ];
+    await save({ verified_users_only: true });
+    for (const [path, key, size] of lists) {
+      const got: string[] = [];
+      for (let before = "", page = 0; page < 3; page++) {
+        const { [key]: rows } = await served([(await import(`../routes/${path.startsWith("/pulse") ? "pulse" : "posts"}.js`)).default], path + before);
+        assert.equal(rows.length, page < 2 ? size : 5, `${path} page ${page + 1}`);
+        got.push(...rows.map((row: any) => row.id));
+        const oldest = rows.map((row: any) => row.createdAt ?? row.created_at).sort()[0];
+        before = `&before=${encodeURIComponent(oldest)}`;
+      }
+      assert.deepEqual([got.length, new Set(got).size], [45, 45], path);
+    }
+  });
+
+  it("events: the app's fifty, page after page, none left out and none twice; without choices the list is read as before", async () => {
+    const { default: events } = await import("../routes/events.js");
+    const here = { location_lat: 41.9, location_lng: 12.5, show_exact_location: true };
+    db.tables.events = Array.from({ length: 330 }, (_, i) => event(3000 + i, VERA, `e${many(i)}`, { ...here, starts_at: soon(1 + i / 100), category: i % 3 ? "Nightlife" : "Culture" }));
+    const pages = async (path: string) => {
+      const got: string[][] = [];
+      for (let page = 1; page <= 4; page++) {
+        got.push((await served([events], `${path}page=${page}&limit=50`)).events.map((one: any) => one.id));
+        if (got.at(-1)!.length < 50) break; // what an installed app takes as the end
+      }
+      return got;
+    };
+    for (const path of ["/events/nearby?lat=41.9&lng=12.5&", "/events/city/Rome?"]) {
+      assert.deepEqual((await pages(path)).flat(), db.tables.events.slice(0, 200).map((one) => one.id), path);
+      await save({ list_changes: { hidden_categories: { add: ["nightlife"] } } });
+      const mine = await pages(path);
+      assert.deepEqual(mine.map((one) => one.length), [50, 50, 10], path);
+      assert.deepEqual(mine.flat(), db.tables.events.filter((one) => one.category === "Culture").map((one) => one.id), path);
+      await save({ list_changes: { hidden_categories: { remove: ["nightlife"] } } });
+    }
+  });
+
+  it("events one answered, waits for or saved stay in every list; one they refused does not", async () => {
+    const { default: events } = await import("../routes/events.js");
+    const here = { location_lat: 41.9, location_lng: 12.5, category: "Nightlife" };
+    db.tables.events = [11, 12, 13, 14, 15, 16].map((n) => event(n, VERA, `e${n}`, here));
+    db.tables.event_rsvps = [{ event_id: uuid(11), user_id: ME, status: "going" }, { event_id: uuid(15), user_id: ME, status: "cant_go" }];
+    db.tables.event_waitlist = [{ event_id: uuid(12), user_id: ME, position: 1 }];
+    db.tables.event_saves = [{ event_id: uuid(13), user_id: ME }];
+    db.tables.collections = [{ id: "c", owner_id: ME }];
+    db.tables.collection_items = [{ collection_id: "c", entity_type: "event", entity_id: uuid(14) }];
+    await save({ list_changes: { hidden_categories: { add: ["nightlife"] } } });
+    for (const path of ["/events", "/events/nearby?lat=41.9&lng=12.5", "/events/city/Rome"])
+      assert.deepEqual((await served([events], path)).events.map((one: any) => one.id).sort(), [11, 12, 13, 14].map(uuid), path);
+  });
+});
+
+describe("words that say something else", () => {
+  const left = async (choice: object, item: Partial<Recommended>) => {
+    const { DEFAULT_CHOICES } = await import("../lib/compassChoices.js");
+    return (await keepRecommendations(sc, ME, [1], () => ({ kind: "place", ...item }), { choices: { ...DEFAULT_CHOICES, ...choice } as any })).length === 0;
+  };
+  it("what a card offers to mute is found again: as it is written and as the server stores it", async () => {
+    for (const [muted, text, gone] of [["caf", "#café", true], ["café", "#cafe\u0301", true], ["food", "#food_tour", true], ["food_tour", "#food_tour", true], ["foo", "#food", false]] as const)
+      assert.equal(await left({ mutedTopics: [muted] }, { kind: "post", text }), gone, `${muted}: ${text}`);
+  });
+  it("alcohol and clubs", async () => {
+    for (const [labels, title, gone] of [
+      [["alcohol"], "x", true], [["drinks"], "x", true], [["Drink"], "x", true], [["Food & Drinks"], "x", false], [["alcohol-free"], "x", false], [["non alcoholic bar"], "x", false],
+      [["Social"], "Alcohol-free beer night", false], [["Social"], "Sober wine evening", false], [["Culture"], "Walk through Beer Sheva", false], [["Social"], "Beer in the park", true], [["espresso bar"], "x", false],
+    ] as const) assert.equal(await left({ avoid: ["alcohol"] }, { labels: [...labels], title }), gone, `${labels} ${title}`);
+    assert.deepEqual([await left({ avoid: ["clubs"] }, { labels: ["night clubs"] }), await left({ safety: "cautious" }, { labels: ["Strip Clubs"] })], [true, true]);
+  });
+  it("tabs", async () => {
+    for (const [hidden, label, gone] of [
+      ["food", "Flea market", false], ["food", "markets", false], ["nightlife", "Airport lounge", false], ["nightlife", "lounge", true], ["activities", "car park", false], ["activities", "parks", true], ["nightlife", "Cocktail bars", true],
+    ] as const) assert.equal(await left({ hiddenCategories: [hidden] }, { labels: [label] }), gone, `${hidden}: ${label}`);
+  });
+});
+
+describe("what is said around the Wall", () => {
+  const PLACE = uuid(71), at = { placeId: PLACE, name: "Piazza", city: "Rome", country: "IT" };
+  const asked = async () => ({ db: sc, viewerId: ME, choices: await (await import("../lib/recommendationChoices.js")).choicesForRecommendations(sc, ME) });
+  beforeEach(() => {
+    db.tables.feature_flags!.push(...["rent_buddy_enabled", "wall_context_threads_enabled"].map((flag) => ({ flag, enabled: true })));
+    db.tables.places = [{ id: PLACE, name: "Piazza", city: "Rome", latitude: 41.9, longitude: 12.5, status: "active", merged_into_place_id: null }];
+    db.tables.rent_buddy_profiles = [{ id: "b", user_id: VERA, city: "Rome", status: "active", admin_status: "active", available_now: true, categories: ["nightlife"] }];
+    Object.assign(db.tables.hidden_gems![0]!, { category: "bar", canonical_place_id: PLACE, verification_level: "gps_verified", updated_at: soon(-1), save_count: 1, visit_count: 9 });
+    db.tables.hidden_gems = [db.tables.hidden_gems![0]!];
+    db.tables.hidden_gem_verifications = [VERA, UNA, LOW].map((who) => ({ gem_id: GEMS.cheap, user_id: who, result: "approved", created_at: soon(-2) }));
+    db.tables.events = [event(12, VERA, "Big night", { category: "Nightlife", starts_at: soon(-0.5), location_lat: 41.9, location_lng: 12.5, show_exact_location: true })];
+  });
+
+  it("the live strip: no gem, no Buddy and no event that was refused", async () => {
+    const live = await import("../services/wall/LiveForYouService.js");
+    const kinds = async () => {
+      const mine = await asked();
+      return [
+        ...await live.buildGemLiveCandidates(sc, [at] as any, { asked: mine }),
+        ...await live.buildBuddyLiveCandidates(sc, [at] as any, { rabEnabled: true, asked: mine }),
+        ...await live.buildEventStateLiveCandidates(sc, ME, [at] as any, { asked: mine }),
+      ].map((one) => one.liveObjectType).sort();
+    };
+    const before = await kinds();
+    assert.deepEqual(before, ["buddy", "event_state", "hidden_gem"]);
+    await save({ list_changes: { hidden_categories: { add: ["nightlife"] } } });
+    assert.deepEqual(await kinds(), []);
+    await save({ list_changes: { hidden_categories: { remove: ["nightlife"] } } });
+    assert.deepEqual(await kinds(), before);
+  });
+
+  it("the threads under a post", async () => {
+    const { attachContextThreads } = await import("../services/wall/WallProjectionService.js");
+    const thread = async () => (await attachContextThreads(sc, [{ canonicalObjectId: "p", objectType: "social_post", place: at }] as any,
+      { viewerId: ME, viewerTripIds: new Set<string>(), asked: await asked() } as any, { rabEnabled: true }))[0]!.contextThread?.kind;
+    const gems = db.tables.hidden_gems, buddies = db.tables.rent_buddy_profiles;
+    for (const kind of ["hidden_gem", "buddy"]) {
+      Object.assign(db.tables, { hidden_gems: kind === "buddy" ? [] : gems, rent_buddy_profiles: kind === "buddy" ? buddies : [] });
+      assert.equal(await thread(), kind);
+      await save({ list_changes: { hidden_categories: { add: ["nightlife"] } } });
+      assert.equal(await thread(), undefined, kind);
+      await save({ list_changes: { hidden_categories: { remove: ["nightlife"] } } });
+    }
+  });
+});
+
+describe("the lists that had been forgotten", () => {
+  const NIGHT = { list_changes: { hidden_categories: { add: ["nightlife"] } } };
+  it("the World of Media; the page of a place is opened and stays whole", async () => {
+    const media = await import("../services/media/MediaProjectionService.js");
+    db.tables.posts = [1, 2].map((n) => post(n, VERA, "x", { category: n === 2 ? "nightlife" : "food", canonical_place_id: null,
+      post_media: [{ id: uuid(40 + n), media_type: "image", public_url: "https://x.test/a.jpg", processing_status: "ready", moderation_status: "approved", sort_order: 0 }], profiles: { id: VERA, username: "v", account_status: "active", is_private: false } }));
+    const viewer = await media.resolveViewer(sc, ME, { needFollows: false } as any);
+    const kinds = async () => (await media.buildWorldProjection(sc, viewer, null, Date.now())).forYouNow.map((one) => one.category).sort();
+    assert.deepEqual(await kinds(), ["food", "nightlife"]);
+    await save(NIGHT);
+    assert.deepEqual(await kinds(), ["food"]);
+    assert.equal((await media.loadEligibleCandidatesOrRefuse(sc, viewer, { feedType: "for_you" })).length, 2);
+  });
+
+  it("gems for a layover and for the town of a trip", async () => {
+    const { default: gems } = await import("../routes/hiddenGems.js");
+    db.tables.feature_flags!.push(...["hidden_gems_enabled", "hidden_gems_layover_enabled"].map((flag) => ({ flag, enabled: true })));
+    for (const gem of db.tables.hidden_gems!) Object.assign(gem, { layover_safe: true, minimum_layover_minutes: 30 });
+    db.tables.hidden_gems![0]!.category = "bar";
+    const trip = uuid(81);
+    db.tables.trips = [{ id: trip, owner_id: ME, destination_city: "Rome" }];
+    db.tables.trip_members = [{ trip_id: trip, user_id: ME, role: "owner", status: "accepted" }];
+    const paths = ["/hidden-gems/layover-safe?availableMinutes=120&city=Rome", `/hidden-gems/trip-city/${trip}`];
+    const ids = async (path: string) => (await served([gems], path)).gems.map((one: any) => one.id);
+    for (const path of paths) assert.ok((await ids(path)).includes(GEMS.cheap), path);
+    await save(NIGHT);
+    for (const path of paths) { const got = await ids(path); assert.deepEqual([got.includes(GEMS.cheap), got.includes(GEMS.mid)], [false, true], path); }
+  });
+
+  it("the shelves of Buddies", async () => {
+    const { default: shelves } = await import("../routes/rentABuddyMarketplace.js");
+    db.tables.rent_buddy_profiles = [UNA, VERA].map((who) => ({ id: `b-${who.slice(-2)}`, user_id: who, city: "Rome", status: "active", admin_status: "active", available_now: true, categories: ["food"], languages: [] }));
+    const shown = async () => JSON.stringify((await served([shelves], "/rent-a-buddy/sections?city=Rome")).sections);
+    assert.ok((await shown()).includes("b-a2"));
+    await save({ verified_users_only: true });
+    const left = await shown();
+    assert.deepEqual([left.includes("b-a2"), left.includes("b-a1")], [false, true]);
   });
 });

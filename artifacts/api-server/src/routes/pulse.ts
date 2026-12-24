@@ -188,9 +188,9 @@ router.get("/pulse", async (req, res) => {
     for (const r of hiddenRows ?? []) hiddenPostIds.push((r as any).post_id);
   } catch { /* best-effort: feed continues even if the hide table is unreachable */ }
 
-  const suggests = tab !== "crew", choices = await choicesForRecommendations(sc, user.id); let query = sc // what the people they follow post is the person's own list; every other tab is a suggestion
+  const suggests = tab !== "crew", choices = await choicesForRecommendations(sc, user.id), overlay = await stampOverlayCol(sc); const browse = (from?: number, to = 0) => { let query = sc // what the people they follow post is the person's own list; every other tab is a suggestion
     .from("posts")
-    .select(`${POST_SAFE_COLUMNS}, post_media(${POST_MEDIA_COLUMNS}${await stampOverlayCol(sc)}), pulse_geo_tags${destinationScope ? "!inner" : ""}(${GEO_TAG_COLUMNS}), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_official)`)
+    .select(`${POST_SAFE_COLUMNS}, post_media(${POST_MEDIA_COLUMNS}${overlay}), pulse_geo_tags${destinationScope ? "!inner" : ""}(${GEO_TAG_COLUMNS}), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_official)`)
     .eq("status", "active")
     .eq("visibility", "public")
     // Delayed-publish gate (§23/§37) — same canonical predicate as the Wall,
@@ -199,7 +199,7 @@ router.get("/pulse", async (req, res) => {
     // the post the moment it was created.
     .eq("post_status", "published")
     .order("created_at", { ascending: false })
-    .limit(suggests && !removesNothing(choices) ? limit * 3 : limit); // more are read, so that a page is not short because of a choice
+    .limit(limit); if (from !== undefined) query = query.order("id", { ascending: false }).range(from, to);
 
   if (before) {
     query = query.lt("created_at", before);
@@ -223,8 +223,8 @@ router.get("/pulse", async (req, res) => {
   } else if (tab === "airport" && airportCity) {
     query = query.ilike("location_city", `%${airportCity}%`);
   }
-
-  const { data, error } = await query;
+  return query; }; // An app takes a short page as the end: for somebody with choices older windows are read until it is full, and some more for the checks below.
+  const { data, error } = await (!suggests || removesNothing(choices) ? browse() : readUntilEnough<any>(browse, (some) => keepRecommendations(sc, user.id, some, recommendedPost, { choices }), { enough: limit * 2, window: limit * 3 }));
   if (error) {
     req.log.error({ err: error }, "pulse feed query failed");
     sendError(res, "db_error", error.message);
@@ -332,7 +332,7 @@ router.get("/pulse", async (req, res) => {
     return ready.length > 0;
   });
 
-  if (suggests) rows = (await keepRecommendations(sc, user.id, rows, recommendedPost, { choices })).slice(0, limit); // Enrich posts with positioned @mention + #hashtag spans
+  rows = rows.slice(0, limit); // Enrich posts with positioned @mention + #hashtag spans
   const spansMap = await enrichPostSpans(
     sc, req,
     rows,
@@ -2132,7 +2132,7 @@ function pulseEngagementOf(byPost: ReadonlyMap<string, PostEngagement>, postId: 
   return { likeCount: eng.likeCount, commentCount: eng.commentCount, likedByMe: eng.likedByMe };
 }
 
-import { choicesForRecommendations, keepRecommendations, liftLanguages, placeSubmitters, recommendedGem, recommendedPost, removesNothing } from "../lib/recommendationChoices.js";
+import { choicesForRecommendations, keepRecommendations, liftLanguages, placeSubmitters, readUntilEnough, recommendedGem, recommendedPost, removesNothing } from "../lib/recommendationChoices.js";
 
 // Events with no end time. Declared at the tail so no cited line moves.
 import { EVENT_CHECKIN_ASSUMED_DURATION_MS } from "./events.js";
