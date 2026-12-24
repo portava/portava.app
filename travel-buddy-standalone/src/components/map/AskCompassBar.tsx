@@ -8,7 +8,7 @@
  * Keyboard-aware via KeyboardSafeScrollView so the bar lifts above the keyboard
  * without resizing the map itself.
  */
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -17,7 +17,7 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
-  Platform,
+  Platform, Keyboard,
   Animated,
 } from 'react-native';
 import { Compass, Send, X } from 'lucide-react-native';
@@ -101,8 +101,8 @@ export function AskCompassBar({
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const inputRef = useRef<TextInput>(null);
-
+  const inputRef = useRef<TextInput>(null); // Android's "back" closes the keyboard and leaves the field in use, so nobody would hear that the asking is over.
+  useEffect(() => { if (Platform.OS !== 'android') return; const s = Keyboard.addListener('keyboardDidHide', () => inputRef.current?.blur()); return () => s.remove(); }, []);
   // §35 telemetry context. Optional store: this bar renders inside the map
   // screen's MapStoreProvider, but the hook fails soft so a stray mount (or a
   // test) can never crash on a missing provider.
