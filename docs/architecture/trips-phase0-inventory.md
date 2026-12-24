@@ -49,7 +49,7 @@ exists, where, and whether it goes through the kernel.
 **What "do not big-bang rewrite" means here.** Every legacy route in the
 `direct` and `both` rows keeps serving. A `both` row is a route whose kernel
 path runs under `trip_kernel_enabled` and whose legacy path runs without it;
-the flag is FALSE in production, so production runs the legacy path today. The
+the flag is ON in production since 2026-10-23, so production runs the kernel path. The
 migration of a route from `direct` to `kernel` is one row moving in the block
 below, reviewed as such, one at a time.
 
