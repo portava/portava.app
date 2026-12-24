@@ -21,7 +21,11 @@ Files in `artifacts/api-server/src/test/db/proposals/`: `voted_plan_visible.sql`
 
 On a public trip that is shown in Discover, `GET /api/discovery/search` finds the crew's plans for any signed-in person, title included (`artifacts/api-server/src/lib/inputAssistance/searchCandidates.ts:970#async function searchPlans(`). That holds today for every plan somebody adds, and `discoverySearch.test.ts` expects it. A voted plan was missing there only because of the fault; with the proposal it is found like the others (test B2). It is never found on a private trip, or when it is private.
 
-**Decided by the owner on 2026-12-24:** strangers may still find them, unless the trip has opted out. Search is not changed. The opt-out is the trip setting `show_in_discovery`: only the trip's owner can change it, and while it is off a stranger finds none of the trip's plans, voted or added (test B2). It is off when a trip is created (`artifacts/api-server/src/migrations/0077_trips_expansion.sql:27#show_in_discovery`).
+**Decided by the owner on 2026-12-24:** strangers may still find them, unless the trip has opted out. Search is not changed. The opt-out is the trip setting `show_in_discovery`: only the trip's owner can change it, and while it is off a stranger finds none of the trip's plans, voted or added (test B2). Today it is off when a trip is created (`artifacts/api-server/src/migrations/0077_trips_expansion.sql:27#show_in_discovery`).
+
+**Also decided on 2026-12-24:** it is on until the owner turns it off. That is a second, independent proposal, `trip_shown_in_discovery.sql` with its rollback and `tripShownInDiscovery.db.test.ts`: a new trip starts with the setting on. It has no effect while the trip is private, and the app creates every trip private; when its owner makes it public, the edit form shows the switch already on. The same setting also shows the trip itself in search and in Pulse.
+
+Trips that exist keep what they have. The edit form writes the setting whenever anything else is saved, so a stored `false` does not tell whether the owner chose it. Switching those on would show trips to strangers without their owners having done anything, so that is left for the owner to decide.
 
 ## Who creates such proposals
 
