@@ -524,8 +524,8 @@ export async function createBooking(payload: {
   category: BuddyCategory;
   notes?: string;
   addonIds?: string[];
-  acceptSafety?: boolean; layoverSessionId?: string;
-}): Promise<ApiResult<{ booking: BuddyBooking | null }>> {
+  acceptSafety?: boolean; layoverSessionId?: string; /** The traveller's "Safe Return check-in". */ safeReturnEnabled?: boolean;
+}): Promise<ApiResult<{ booking: BuddyBooking | null; /** The choice above is kept. Absent: an older server, which keeps none. */ safeReturnStored?: boolean }>> {
   return apiFetch('/api/rent-a-buddy/bookings', {
     method: 'POST',
     body: JSON.stringify(payload),

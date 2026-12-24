@@ -23,9 +23,10 @@ import { join } from 'path';
 import { Alert } from 'react-native';
 import { render, fireEvent, waitFor, act } from '@testing-library/react-native';
 
+const mockPush = jest.fn();
 // NOTE: intentional stub — expo-router is mocked so the screen can mount with a bookingId.
 jest.mock('expo-router', () => ({
-  router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true },
+  router: { push: (...args: unknown[]) => mockPush(...args), back: jest.fn(), replace: jest.fn(), canGoBack: () => true },
   useLocalSearchParams: () => ({ bookingId: 'booking-1' }),
   useFocusEffect: (cb: () => unknown) => { require('react').useEffect(cb, []); },
   useRouter: () => ({ push: jest.fn() }),
@@ -202,6 +203,17 @@ describe('Buddy live location', () => {
     const [title, text] = jest.mocked(Alert.alert).mock.calls.at(-1)!;
     expect(title).toBe('Sharing did not start');
     expect(text).not.toMatch(/may (already )?be active/);
+  });
+
+  it('without a Safe Return timer that shares, it says so and leads to the start of one', async () => {
+    mockActive.mockReturnValue({session:{id:'session', liveShareEnabled:false}});
+    const {screen} = await mountAndFindSafeReturnSwitch();
+    await fireEvent.press(screen.getByLabelText('Choose trusted contact'));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('Safe Return required', expect.stringContaining('“Share my approximate area”'), expect.any(Array)));
+    expect(mockPush).not.toHaveBeenCalled();
+    jest.mocked(Alert.alert).mock.calls.at(-1)![2]!.find((button) => button.text === 'Start Safe Return')!.onPress!();
+    // `setup=1` opens the form at once. Without it the page has a start button only while the history is empty.
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/safety-history', params: { setup: '1' } });
   });
 
   it('drops a selection when the account changed while the picker was open', async () => {

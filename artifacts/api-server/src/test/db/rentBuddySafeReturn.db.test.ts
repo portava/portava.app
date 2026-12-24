@@ -1,0 +1,261 @@
+/**
+ * The checkout's "Safe Return check-in" from the request to the question on the
+ * traveller's phone, against the real schema: the body the app sends goes to the
+ * real booking route, the choice must be in the database, and when the session is
+ * over the real loop must leave one notice for the traveller and none for the Buddy.
+ *
+ * What is checked is always what is stored, read over a connection of its own.
+ * supabase-js, the routes and PostgreSQL are real; PostgREST is postgrestSqlBridge.
+ * The Rent-a-Buddy flag and the city are answered "on" for this process only.
+ */
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { after, before, beforeEach, describe, it } from "node:test";
+import express from "express";
+import pg from "pg";
+import { remindOfEndedSessions } from "../../lib/rentBuddySafeReturn.js";
+import { startSafeReturnScheduler, stopSafeReturnScheduler } from "../../lib/safeReturnScheduler.js";
+import { _setTestServiceClient } from "../../lib/supabase.js";
+import { HAVE_DB, LOCAL_DB_URL, exec, rows, seedUser } from "./localDb.js";
+import { lit, makeBridge, type Bridge, type BridgeEngine } from "./postgrestSqlBridge.js";
+
+const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
+type Row = Record<string, any>;
+
+const pool = HAVE_DB ? new pg.Pool({ connectionString: LOCAL_DB_URL, max: 4 }) : null;
+const last = (r: pg.QueryResult | pg.QueryResult[]) => (Array.isArray(r) ? r.at(-1)! : r);
+const engine: BridgeEngine = {
+  query: async (sql) => last(await pool!.query(sql)).rows,
+  async request(statements, role, claims) {
+    const c = await pool!.connect();
+    try {
+      await c.query(`BEGIN; SET LOCAL ROLE ${role}; SET LOCAL TIME ZONE 'UTC'; SELECT set_config('request.jwt.claims', ${lit(JSON.stringify(claims))}, true)`);
+      let out: pg.QueryResult | undefined;
+      for (const s of statements) out = last(await c.query(s));
+      await c.query("COMMIT");
+      const v = out?.rows[0] ? Object.values(out.rows[0])[0] : null;
+      return typeof v === "string" ? v : JSON.stringify(v ?? null);
+    } catch (e) { await c.query("ROLLBACK"); throw e; } finally { c.release(); }
+  },
+};
+
+let traveler: string, buddy: string, profile: string;
+let bridge: Bridge, server: Server, origin: string;
+const logged: string[] = [];
+const MINUTE = 60_000, HOUR = 60 * MINUTE;
+
+before(async () => {
+  if (!HAVE_DB) return;
+  traveler = seedUser("safereturntraveler"); buddy = seedUser("safereturnbuddy"); profile = randomUUID();
+  exec(`SET LOCAL session_replication_role = replica;
+    UPDATE public.profiles SET verification_level='id_verified',date_of_birth='1990-01-01',phone_verified_at=now() WHERE id IN ('${traveler}','${buddy}');
+    INSERT INTO public.identity_verifications(user_id,provider,provider_session_id,provider_mode,status,is_over_18,document_country,verified_at)
+      SELECT id,'stripe','fixture-'||id,'live','verified',true,'PT',now() FROM public.profiles WHERE id IN ('${traveler}','${buddy}');
+    INSERT INTO public.rent_buddy_profiles(id,user_id,display_name,city,country,status,admin_status,hourly_rate_usd,new_buddy_max_hours)
+      VALUES('${profile}','${buddy}','Synthetic Buddy','Lisbon','PT','active','active',20,4);
+    WITH party AS (INSERT INTO public.payment_parties(kind,profile_id) VALUES('user','${buddy}') RETURNING id)
+      INSERT INTO public.rent_buddy_payment_recipients(party_id,provider,recipient_ref,country,settlement_currency,onboarding,charges_enabled,payouts_enabled,livemode)
+      SELECT id,'stripe','acct_${profile.slice(0, 8)}','PT','EUR','verified',true,true,false FROM party;`, { single: true });
+  bridge = makeBridge(engine, { url: "https://safe-return.invalid", tokens: () => ({ [traveler]: traveler, [buddy]: buddy }) });
+  bridge.faults.push(({ method, target, params }) =>
+    method === "GET" && target === "feature_flags" && params.get("flag") === "eq.rent_buddy_enabled"
+      ? { status: 200, body: [{ flag: "rent_buddy_enabled", enabled: true }] }
+      : method === "GET" && target === "rent_buddy_city_rollouts" ? { status: 200, body: [{ id: profile, status: "public_mvp" }] } : null);
+  _setTestServiceClient(bridge.client);
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => { (req as any).log = { info() {}, warn() {}, error(_why: Row, text: string) { logged.push(text); }, debug() {} }; next(); });
+  app.use("/api", (await import("../../routes/rentABuddy.js")).default);
+  server = createServer(app);
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/rent-a-buddy`;
+});
+
+const clear = () => exec(`SET LOCAL session_replication_role = replica;
+  DELETE FROM public.rab_ending_notices WHERE booking_id IN (SELECT id FROM public.rent_buddy_bookings WHERE traveler_id='${traveler}');
+  DELETE FROM public.buddy_booking_events WHERE booking_id IN (SELECT id FROM public.rent_buddy_bookings WHERE traveler_id='${traveler}');
+  DELETE FROM public.rent_buddy_earnings_ledger WHERE booking_id IN (SELECT id FROM public.rent_buddy_bookings WHERE traveler_id='${traveler}');
+  DELETE FROM public.rent_buddy_emergency_contacts_snapshot WHERE user_id IN ('${traveler}','${buddy}');
+  DELETE FROM public.rent_buddy_bookings WHERE traveler_id='${traveler}';
+  DELETE FROM public.notifications WHERE user_id IN ('${traveler}','${buddy}');`, { single: true });
+
+beforeEach(() => { if (HAVE_DB) { clear(); bridge.faults.length = 1; logged.length = 0; } });
+
+after(async () => {
+  if (!HAVE_DB) return;
+  server.closeAllConnections();
+  await new Promise((ok) => server.close(ok));
+  _setTestServiceClient(null as any);
+  clear();
+  exec(`SET LOCAL session_replication_role = replica;
+    DELETE FROM public.rent_buddy_payment_recipients WHERE party_id IN (SELECT id FROM public.payment_parties WHERE profile_id='${buddy}');
+    DELETE FROM public.payment_parties WHERE profile_id='${buddy}';
+    DELETE FROM public.identity_verifications WHERE user_id IN ('${traveler}','${buddy}');
+    DELETE FROM public.rent_buddy_profiles WHERE id='${profile}';
+    SET LOCAL session_replication_role = origin;
+    DELETE FROM auth.users WHERE id IN ('${traveler}','${buddy}');`, { single: true });
+  await pool!.end();
+});
+
+const tomorrow = () => new Date(Date.now() + 24 * HOUR).toISOString().slice(0, 10);
+async function post(who: string, path: string, body: Row): Promise<{ status: number; body: Row }> {
+  const res = await fetch(origin + path, { method: "POST", headers: { authorization: `Bearer ${who}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+  return { status: res.status, body: await res.json() as Row };
+}
+/** What the checkout sends for a request without a start time. */
+const request = (over: Row = {}) => post(traveler, "/bookings", {
+  buddyId: profile, bookingDate: tomorrow(), durationH: 2, groupSize: 1, city: "Lisbon", category: "city",
+  meetupLocation: "Main square / city centre", reviewedTotalMinor: 4000, acceptSafety: false, ...over,
+});
+const choices = (id: string) => rows<Row>(`SELECT user_id, safe_return_enabled FROM public.rent_buddy_emergency_contacts_snapshot WHERE booking_id='${id}'`);
+const bookings = () => rows<Row>(`SELECT id, status FROM public.rent_buddy_bookings WHERE traveler_id='${traveler}'`);
+const notices = () => rows<Row>(`SELECT user_id, event_type, category, priority, body, action_url, source_id FROM public.notifications WHERE event_type='safe_return.reminder' AND user_id IN ('${traveler}','${buddy}')`);
+const ago = (ms: number) => `'${new Date(Date.now() - ms).toISOString()}'`;
+const set = (id: string, columns: string) => exec(`SET LOCAL session_replication_role = replica; UPDATE public.rent_buddy_bookings SET ${columns} WHERE id='${id}';`, { single: true });
+/** The day and the hour in Lisbon at which a booking of two hours began that is just over. */
+const justOver = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Lisbon", dateStyle: "short", timeStyle: "short" }).format(new Date(Date.now() - 2 * HOUR - 2 * MINUTE)).split(" ");
+async function booked(over: Row = {}): Promise<string> {
+  const r = await request({ safeReturnEnabled: true, ...over });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  return r.body.booking.id;
+}
+
+describe("the choice of the checkout is stored with the booking", { skip }, () => {
+  it("on: one row of the traveller, and the answer says that it is kept", async () => {
+    const r = await request({ safeReturnEnabled: true });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.safeReturnStored, true);
+    assert.deepEqual(choices(r.body.booking.id), [{ user_id: traveler, safe_return_enabled: true }]);
+  });
+
+  it("off, and an older app that says nothing: no row", async () => {
+    const off = await request({ safeReturnEnabled: false }), old = await request();
+    assert.deepEqual([off.status, old.status], [201, 201]);
+    assert.deepEqual([choices(off.body.booking.id), choices(old.body.booking.id)], [[], []]);
+    assert.equal("safeReturnStored" in old.body, false);
+  });
+
+  it("a choice that the database refuses is told, and the booking is there all the same", async () => {
+    bridge.faults.push(({ method, target }) => (method === "POST" && target === "rent_buddy_emergency_contacts_snapshot" ? { status: 500, body: { message: "no" } } : null));
+    const r = await request({ safeReturnEnabled: true });
+    assert.deepEqual([r.status, r.body.safeReturnStored], [201, false]);
+    assert.deepEqual([bookings().map((b) => b.id), choices(r.body.booking.id)], [[r.body.booking.id], []]);
+    assert.equal(logged.filter((t) => /NOT stored/.test(t)).length, 1);
+  });
+
+  it("a write that failed once is done the second time", async () => {
+    let refused = 0;
+    bridge.faults.push(({ method, target }) => (method === "POST" && target === "rent_buddy_emergency_contacts_snapshot" && refused++ === 0 ? { status: 500, body: { message: "no" } } : null));
+    const id = await booked();
+    assert.deepEqual([refused, choices(id)], [2, [{ user_id: traveler, safe_return_enabled: true }]]);
+  });
+});
+
+describe("the question at the end of the session", { skip }, () => {
+  it("comes once, to the traveller alone, when the booked length is over", async () => {
+    const id = await booked();
+    set(id, `status='in_progress', started_at=${ago(2 * HOUR - 5 * MINUTE)}`);
+    await remindOfEndedSessions(bridge.client);
+    assert.deepEqual(notices(), [], "five minutes are left");
+    set(id, `started_at=${ago(2 * HOUR + MINUTE)}`);
+    assert.deepEqual(await remindOfEndedSessions(bridge.client), { sent: 1, failed: 0 });
+    await remindOfEndedSessions(bridge.client);
+    assert.deepEqual(notices(), [{
+      user_id: traveler, event_type: "safe_return.reminder", category: "safe_return", priority: "urgent", source_id: id,
+      body: "Your time with your Buddy is over. Are you all right? Tap to open your booking.", action_url: `/rent-a-buddy/bookings/${id}`,
+    }]);
+  });
+
+  it("does not come to somebody who switched it off, nor for a choice of the Buddy", async () => {
+    const off = await request({ safeReturnEnabled: false }), id = off.body.booking.id as string;
+    exec(`INSERT INTO public.rent_buddy_emergency_contacts_snapshot(booking_id,user_id,safe_return_enabled) VALUES('${id}','${buddy}',true),('${id}','${traveler}',false);`);
+    set(id, `status='in_progress', started_at=${ago(3 * HOUR)}`);
+    assert.deepEqual([await remindOfEndedSessions(bridge.client), notices()], [{ sent: 0, failed: 0 }, []]);
+  });
+
+  it("waits for time that was added, and asks about time that is added later once more", async () => {
+    const id = await booked();
+    set(id, `status='in_progress', started_at=${ago(2 * HOUR + MINUTE)}, duration_h=3`);
+    await remindOfEndedSessions(bridge.client);
+    assert.equal(notices().length, 0);
+    set(id, "duration_h=2"); await remindOfEndedSessions(bridge.client);
+    set(id, `duration_h=3, started_at=${ago(3 * HOUR + MINUTE)}`); await remindOfEndedSessions(bridge.client);
+    assert.equal(notices().length, 2);
+  });
+
+  it("a session ended early is asked about 15 minutes later, whoever ended it", async () => {
+    for (const status of ["completed", "completed_pending_traveler_confirmation"]) {
+      const id = await booked();
+      set(id, `status='${status}', started_at=${ago(HOUR)}, completed_at=${ago(14 * MINUTE)}`);
+      await remindOfEndedSessions(bridge.client);
+      assert.equal(notices().filter((n) => n.source_id === id).length, 0, "the two can still be together");
+      set(id, `completed_at=${ago(16 * MINUTE)}`);
+      await remindOfEndedSessions(bridge.client);
+      assert.equal(notices().filter((n) => n.source_id === id).length, 1);
+    }
+  });
+
+  it("nobody pressed Start: the booked time counts, where the start is known", async () => {
+    const id = await booked(), [day, time] = justOver();
+    set(id, `status='scheduled', booking_date='${day}', start_time=NULL`);
+    await remindOfEndedSessions(bridge.client);
+    assert.equal(notices().length, 0, "without a start time nothing says when it is over");
+    set(id, `start_time='${time}'`);
+    await remindOfEndedSessions(bridge.client);
+    assert.equal(notices().length, 1);
+  });
+
+  it("comes on a database without 4202 as well, where a booking has no instant and no zone of its own", async () => {
+    let refused = 0;
+    bridge.faults.push(({ method, target, params }) => (method === "GET" && target === "rent_buddy_bookings" && /rab_/.test(params.get("select") ?? "")
+      ? (refused++, { status: 400, body: { code: "42703", message: "column rent_buddy_bookings.rab_starts_at does not exist" } }) : null));
+    const started = await booked(), waiting = await booked(), [day, time] = justOver();
+    set(started, `status='in_progress', started_at=${ago(2 * HOUR + MINUTE)}`);
+    set(waiting, `status='confirmed', booking_date='${day}', start_time='${time}'`);
+    assert.deepEqual(await remindOfEndedSessions(bridge.client), { sent: 2, failed: 0 });
+    assert.ok(refused > 0, "the columns were asked for");
+    assert.deepEqual(notices().map((n) => n.source_id).sort(), [started, waiting].sort());
+  });
+
+  it("does not come for a booking that never took place, nor hours too late", async () => {
+    for (const status of ["requested", "declined", "expired", "cancelled_by_traveler", "cancelled_by_buddy"]) {
+      const [day, time] = justOver();
+      set(await booked(), `status='${status}', booking_date='${day}', start_time='${time}'`);
+    }
+    set(await booked(), `status='in_progress', started_at=${ago(7 * HOUR)}`);
+    assert.deepEqual([await remindOfEndedSessions(bridge.client), notices()], [{ sent: 0, failed: 0 }, []]);
+  });
+
+  it("the minute loop that the server starts sends it", async () => {
+    const id = await booked();
+    set(id, `status='in_progress', started_at=${ago(2 * HOUR + MINUTE)}`);
+    // Only the Buddy part of the loop is of interest here; Safe Return timers of other suites are not touched.
+    bridge.faults.push(({ target }) => (/safe_return/.test(target) ? { status: 200, body: [] } : null));
+    startSafeReturnScheduler();
+    try {
+      for (let waited = 0; notices().length === 0 && waited < 15_000; waited += 250) await new Promise((ok) => setTimeout(ok, 250));
+    } finally { stopSafeReturnScheduler(); }
+    assert.deepEqual(notices().map((n) => [n.user_id, n.source_id]), [[traveler, id]]);
+  });
+
+  it("a notice that could not be stored is counted, and comes a minute later", async () => {
+    const id = await booked();
+    set(id, `status='in_progress', started_at=${ago(2 * HOUR + MINUTE)}`);
+    bridge.faults.push(({ method, target }) => (method === "GET" && target === "rent_buddy_emergency_contacts_snapshot" ? { status: 500, body: { message: "no" } } : null));
+    assert.deepEqual(await remindOfEndedSessions(bridge.client), { sent: 0, failed: 1 });
+    bridge.faults.length = 1;
+    assert.deepEqual([await remindOfEndedSessions(bridge.client), notices().length], [{ sent: 1, failed: 0 }, 1]);
+  });
+});
+
+describe("a private meeting place", { skip }, () => {
+  it("is refused for every Buddy, and nothing is stored", async () => {
+    for (const meetupLocation of ["My apartment, 3rd floor", "Hotel room 12", "my Airbnb near the station"]) {
+      const r = await request({ meetupLocation });
+      assert.deepEqual([r.status, r.body.error], [400, "invalid_location"], meetupLocation);
+    }
+    assert.deepEqual(bookings(), []);
+  });
+});

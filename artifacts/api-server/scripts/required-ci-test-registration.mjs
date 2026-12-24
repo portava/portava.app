@@ -179,7 +179,7 @@ export function requiredCiTestFiles(scripts, workflow) {
 export function requiredLocalDatabaseTestFiles(scripts, workflow, runner, files) {
   if (scripts["test:db-local"] !== "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh") throw new Error("Required SQL command changed");
   requiredSQLJob(workflow);
-  if (createHash("sha256").update(runner).digest("hex") !== "96dcd3f197384fee499ea9b24e1b262624a5fe25fa92148c232a71e2d04f0777") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
+  if (createHash("sha256").update(runner).digest("hex") !== "64323b7bc4d3fb92c4dd108397a8179cc83879676c1330c55b852a512d399002") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
   requireEveryShard(workflow);
   if (!files.length || files.some(file => !/^src\/test\/db\/[A-Za-z0-9_.-]+\.db\.test\.ts$/.test(file))) throw new Error("Required SQL file inventory is invalid");
   return new Set(files);
@@ -251,6 +251,7 @@ export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunne
     "src/test/db/rabLostDisputeReconciliation.db.test.ts",
     "src/test/db/rabPayoutReceipts.db.test.ts",
     "src/test/db/rentBuddySafetyReportDelivery.db.test.ts",
+    "src/test/db/rentBuddySafeReturn.db.test.ts",
     "src/test/db/rentBuddySafetyExitParity.db.test.ts",
     "src/test/db/rentBuddySafetyAlertQueue.db.test.ts",
     "src/test/db/rentBuddyOffAppCase.db.test.ts",

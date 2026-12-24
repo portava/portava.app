@@ -359,3 +359,15 @@ async function namesOn(sc: SupabaseClient, rows: Row[], userId: string): Promise
     return out;
   })()).catch(() => new Map());
 }
+
+/** A session that was ended before its time is over, for a question to the traveller, so long after the button. The same wait as for every ending (4406). */
+const AFTER_AN_EARLY_END_MS = HOUR / 4;
+/**
+ * When the time of the two is over, as an instant: the end of its length, or a little
+ * after it was ended before that. Never started: the end of the booked time. NaN: not known.
+ */
+export function sessionOverAt(b: Row): number {
+  if (b.started_at) return earlier(ms(b.started_at) + lengthOf(b), ms(b.completed_at) + AFTER_AN_EARLY_END_MS);
+  const start = startOf(b, null);
+  return start.known ? start.to + lengthOf(b) : NaN;
+}

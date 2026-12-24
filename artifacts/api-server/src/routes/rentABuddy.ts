@@ -2084,7 +2084,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
     if(previous.error) { sendError(res,"degraded_unavailable","The appointment receipt could not be read."); return true; }
     if(!previous.data) return false;
     if(previous.data.rab_open_digest!==openDigest) res.status(409).json({error:"action_key_conflict"});
-    else res.json({booking:mapBooking(previous.data),replayed:true});
+    else res.json({booking:mapBooking(previous.data),replayed:true,...await keepSafeReturnChoice(serviceClient,req.log,previous.data.id,user.id,body.safeReturnEnabled)});
     return true;
   };
   if(openKey && await replayOpen()) return;
@@ -2246,7 +2246,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
   //     rejects private meetup locations for every buddy anyway.
   // src/test/rentBuddyWriterlessGateDirection.test.ts pins both directions.
   if (buddyProfile.new_buddy_public_only) {
-    if (isPrivateLocation(city)) {
+    if (isPrivateLocation(city) || (typeof meetupLocation === "string" && isPrivateLocation(meetupLocation))) {
       return res.status(400).json({
         error: "invalid_location",
         message: "First meetup must be at a public location (hotel lobby, airport, coffee shop, landmark, etc.). Private rooms and private homes are not allowed.",
@@ -2451,7 +2451,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
     if (successor && (!settlement && !successor.rab_settlement_terms || successor.rab_open_digest===openDigest) && successor.buddy_id===buddyId && successor.rab_terms_digest===appointmentColumns.rab_terms_digest &&
         successor.reviewed_total_minor===reviewedMinor && successor.package_id===(packageId ?? null) &&
         successor.rab_expected_quote===replaces.quoteVersion && successor.rab_expected_generation===replaces.generation)
-      return res.json({booking:mapBooking(successor),replayed:true});
+      return res.json({booking:mapBooking(successor),replayed:true,...await keepSafeReturnChoice(serviceClient,req.log,successor.id,user.id,body.safeReturnEnabled)});
     return res.status(409).json({error:"offer_already_replaced"});
   }
   if (error?.message==="rescue_changed" || error?.message==="booking_party_unavailable" || error?.message==="party_eligibility_changed" || error?.message==="cannot_reissue_quote" || error?.message==="appointment_review_required" || error?.message==="prior_payment_reconciliation_required") return res.status(409).json({error:error.message});
@@ -2462,7 +2462,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
   }
   // The private binding is never included in the booking wire response.
 
-  if (error) return sendError(res, "db_error", error.message);
+  if (error) return sendError(res, "db_error", error.message); const safeReturn = await keepSafeReturnChoice(serviceClient, req.log, (booking as any)?.id, user.id, body.safeReturnEnabled);
 
   if (booking) {
     // Estimated earnings-ledger row. GET /rent-a-buddy/me/earnings/ledger reads
@@ -2483,7 +2483,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
     await notifyBookingParty(getServiceClient(), buddyUserId, "rent_buddy.booking_requested", (booking as any).id);
   }
 
-  return res.status(201).json({ booking: mapBooking(booking), policyText: POLICY_TEXT, ...(tripFit ? { tripFit } : {}) });
+  return res.status(201).json({ booking: mapBooking(booking), policyText: POLICY_TEXT, ...safeReturn, ...(tripFit ? { tripFit } : {}) });
 });
 
 router.get("/rent-a-buddy/bookings", async (req, res) => {
@@ -2500,7 +2500,7 @@ router.get("/rent-a-buddy/bookings", async (req, res) => {
   if (error) return sendError(res, "db_error", error.message); // never "no bookings": the app looks here for one whose reply was lost
   return res.json({ bookings: (data ?? []).map(mapBooking) });
 });
-import { sendDueCancellations } from '../lib/rentBuddyEndingNotices.js';
+import { sendDueCancellations } from '../lib/rentBuddyEndingNotices.js'; import { keepSafeReturnChoice } from '../lib/rentBuddySafeReturn.js';
 import { cancellationPreview, cancelReviewedBooking, reviewedCancellationEnabled } from '../services/payments/bookingPayments/reviewedCancellation.js';
 router.get("/rent-a-buddy/bookings/:bookingId", async (req, res) => {
   const auth = await requireUser(req, res);

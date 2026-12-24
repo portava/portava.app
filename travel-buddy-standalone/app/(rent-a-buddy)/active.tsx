@@ -258,7 +258,7 @@ export default function RentABuddyActive() {
       if (!session?.liveShareEnabled) {
         setSafeReturnSessionId(null);
         setContactPickerVisible(false);
-        Alert.alert('Safe Return required', 'Start a Safe Return session with live sharing enabled first.');
+        Alert.alert('Safe Return required', 'Start a Safe Return timer with “Share my approximate area” first. Then come back and choose again.', [{ text: 'Not now', style: 'cancel' }, { text: 'Start Safe Return', onPress: () => router.push({ pathname: '/safety-history' as any, params: { setup: '1' } }) }]);
         return;
       }
       setSafeReturnSessionId(session.id);
