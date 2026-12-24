@@ -109,7 +109,7 @@ When a confirmed transfer is taken back, the answer has a list `countsFor`. It n
 
 A refund in the list with `failed: true` cannot be settled again: that answers `refund_not_made`. The report lists it as `failed_refund_had_twice`. Give it up with the listed amount as `--paid-outside`. When the traveller has nothing of that amount left, open it again after that. When another transfer still stands for a part, confirm that one again, pay the rest by a new transfer, and confirm the new one.
 
-When another transfer turns out to have arrived, settle the refund again with all that the traveller has twice now, and name the reference of that transfer. Without the reference, the amount counts for the transfers that are on record already, and the new one could be used for another refund as well.
+When another transfer turns out to have arrived, settle the refund again with all that the traveller has twice now, and name the reference of that transfer. Without the reference, the amount counts for the transfers that are on record already, and the new one could be used for another refund as well. Do the same when a transfer on record turns out to have brought more than was entered. When the traveller had not returned the money after all, settle the refund again without a reference.
 
 ### Given up, and listed again
 

@@ -490,12 +490,12 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     assert.deepEqual([(await f.transfer(refund, 3400)).httpStatus, await confirmed(b.payment), await listed(refund)], [200, 3400, [["transfer_not_confirmed", 600]]]);
   });
 
-  /** 11.00 of the payment was to go back. The bank turned it down, and Finance enters that Ana got it by bank transfer. */
-  async function entered(name: string): Promise<{ b: Earned; refund: string }> {
+  /** 11.00 of the payment, or this much, was to go back. The bank turned it down, and Finance enters that Ana got it by bank transfer. */
+  async function entered(name: string, minor = 1100): Promise<{ b: Earned; refund: string }> {
     const b = await earned(name);
-    await refunded(b, b.payment, 1100);
+    await refunded(b, b.payment, minor);
     const refund = await bounced(b.payment);
-    await givenUp(refund, 1100, 1100);
+    await givenUp(refund, minor, minor);
     return { b, refund };
   }
   const WAITS = "transfer_not_confirmed";
@@ -1263,6 +1263,76 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     assert.deepEqual([there.httpStatus, await backWith(b.payment)], [200, { refunded: 1100, outside: kept, left: 3300 - kept }], JSON.stringify(there.body));
     const back = await f.transferBack(String(there.body["decisionId"]));
     assert.deepEqual([back.body["countsFor"], await backWith(b.payment)], [[{ refundId: refund, amountMinor: brought, settledBy: by, failed: false }], { refunded: 1100, outside: 1100, left: 2200 }]);
+  });
+
+  /** Settles this refund again and again, each time after the last decision, and answers why it was refused, with how much is missing, or 200. */
+  function settling(refund: string) {
+    let by: string | null = null;
+    return { by: () => by, settle: async (minor: number, reference: string | null = null): Promise<unknown> => {
+      const r = await f.settledMade(refund, minor, { reference, ...(by === null ? {} : { closedBy: by }) });
+      if (r.httpStatus === 200) by = String(r.body["decisionId"]);
+      return r.httpStatus === 200 ? 200 : [r.body["error"], r.body["missingMinor"]];
+    } };
+  }
+  const onRecord = async (b: Earned) => (await transfersOf(b)).filter((d) => d["kind"] === "refund_made_after_all").at(-1)!["evidence"].transfers;
+
+  for (const [first, kept, noted, brought] of [[1100, 0, 500, 800], [1100, 300, 500, 800], [600, 0, 500, 2000]] as const) it(`Ana kept ${kept} of the ${first} that she had twice. Then a second transfer was noted with ${noted}, and had brought ${brought}: named again it is on record with all of that, and leaves with all of it`, async () => {
+    const id = `${first}_${kept}_${brought}`, { b, refund } = await entered(`more_${id}`, 2200), other = await entered(`more_other_${id}`, 2200), one = `RETURNED-${id}`, two = `BROUGHT-MORE-${id}`, { settle, by } = settling(refund);
+    await madeAfterAll(refund);
+    assert.deepEqual([await settle(first, one), await settle(kept), await settle(kept + noted, two), await settle(kept + brought, two)], [200, 200, 200, 200]);
+    assert.deepEqual([await onRecord(b), (await backWith(b.payment))["outside"]], [{ [one]: first, [two]: brought }, kept + brought]);
+    // It had been for another booking's refund: all of it leaves this one, so that a later refund here sends all that is missing.
+    const there = await f.transfer(other.refund, brought, { reference: two });
+    assert.deepEqual([there.httpStatus, await backWith(b.payment)], [200, { refunded: 2200, outside: kept, left: 2200 - kept }], JSON.stringify(there.body));
+    const back = await f.transferBack(String(there.body["decisionId"]));
+    assert.deepEqual([back.body["countsFor"], (await backWith(b.payment))["outside"]], [[{ refundId: refund, amountMinor: brought, settledBy: by(), failed: false }], kept + brought]);
+  });
+
+  for (const [wrong, right] of [[0, 1100], [700, 1100], [0, 400]] as const) it(`Finance entered that Ana still has ${wrong} of a transfer of 1100, and it was ${right}: put right with the same reference, it is on record with what it brought and no more, and a second transfer has to be named`, async () => {
+    const id = `${wrong}_${right}`, { b, refund } = await entered(`not_returned_${id}`, 2200), other = await entered(`not_returned_other_${id}`), one = `STAYED-${id}`, two = `SECOND-${id}`, { settle } = settling(refund);
+    await madeAfterAll(refund);
+    assert.deepEqual([await settle(1100, one), await settle(wrong), await settle(right, one), await onRecord(b)], [200, 200, 200, { [one]: 1100 }]);
+    assert.deepEqual([await settle(right + 1100), await settle(right + 1100, two), await onRecord(b)], [["reference_needed", right], 200, { [one]: 1100, [two]: 1100 }]);
+    const there = await f.transfer(other.refund, right, { reference: one });
+    assert.deepEqual([there.httpStatus, await backWith(b.payment)], [200, { refunded: 2200, outside: 1100, left: 1100 }], JSON.stringify(there.body));
+  });
+
+  it("a part of a transfer counts for a second refund that was made after all too, and Finance wrongly enters there that Ana returned it: that is put right without the reference, and the first refund keeps its part", async () => {
+    const one = await entered("part_stays_1"), two = await entered("part_stays_2"), same = "FOR-TWO", first = settling(one.refund), second = settling(two.refund), outside = async () => Promise.all([one, two].map(async ({ b }) => (await backWith(b.payment))["outside"]));
+    await madeAfterAll(one.refund);
+    assert.deepEqual([await first.settle(1100, same), (await f.transfer(two.refund, 500, { reference: same })).httpStatus], [200, 200]);
+    await madeAfterAll(two.refund);
+    assert.deepEqual([await second.settle(500), await outside(), await second.settle(0), await outside()], [200, [600, 500], 200, [600, 0]]);
+    assert.deepEqual([await second.settle(500, same), await second.settle(500), await onRecord(two.b), await outside()], [["transfer_already_used", undefined], 200, { [same]: 500 }, [600, 500]]);
+  });
+
+  it("Ana returned a part of a transfer that had been noted with too little: named again, only what she still has of it can leave, and all of that does", async () => {
+    const { b, refund } = await entered("part_returned", 2200), other = await entered("part_returned_other", 2200), two = "NOTED-WITH-LESS", { settle } = settling(refund);
+    await madeAfterAll(refund);
+    // 5.00 were noted, and she returned 2.00. It had brought 8.00, so she still has 6.00.
+    assert.deepEqual([await settle(500, two), await settle(300), await settle(600, two), (await backWith(b.payment))["outside"]], [200, 200, 200, 600]);
+    const all = await f.transfer(other.refund, 800, { reference: two }), there = await f.transfer(other.refund, 600, { reference: two });
+    assert.deepEqual([all.body["error"], all.body["leftMinor"], there.httpStatus, await backWith(b.payment)], ["returned_since", 600, 200, { refunded: 2200, outside: 0, left: 2200 }], JSON.stringify(there.body));
+    const back = await f.transferBack(String(there.body["decisionId"]));
+    assert.deepEqual([back.httpStatus, (await backWith(b.payment))["outside"]], [200, 600], JSON.stringify(back.body));
+  });
+
+  it("a part of the first transfer counts for another refund, Ana returned a part of the rest, and the second transfer had brought more than was noted: it is on record with all of that, and leaves with all of it", async () => {
+    const { b, refund } = await entered("part_elsewhere", 2200), other = await entered("part_elsewhere_other"), third = await entered("part_elsewhere_third"), one = "PART-ELSEWHERE", two = "SECOND-BROUGHT-MORE", { settle } = settling(refund);
+    await madeAfterAll(refund);
+    assert.deepEqual([await settle(1100, one), (await f.transfer(other.refund, 400, { reference: one })).httpStatus, (await backWith(b.payment))["outside"]], [200, 200, 700]);
+    assert.deepEqual([await settle(1100, two), await settle(600), await settle(1100, two), await onRecord(b), (await backWith(b.payment))["outside"]], [200, 200, 200, { [one]: 1100, [two]: 900 }, 1100]);
+    const there = await f.transfer(third.refund, 900, { reference: two });
+    assert.deepEqual([there.httpStatus, (await backWith(b.payment))["outside"]], [200, 200], JSON.stringify(there.body));
+  });
+
+  it("a transfer was confirmed with 7.00 before the refund was made after all, and had brought 11.00: Finance names it when it settles the refund, and it is on record once, with all of that", async () => {
+    const { b, refund } = await entered("confirmed_with_less"), other = await entered("confirmed_with_less_other"), one = "CONFIRMED-WITH-LESS", { settle } = settling(refund);
+    assert.equal((await f.transfer(refund, 700, { reference: one })).httpStatus, 200);
+    await madeAfterAll(refund);
+    assert.deepEqual([await settle(1100), await settle(1100, one), await onRecord(b), (await backWith(b.payment))["outside"]], [["reference_needed", 400], 200, { [one]: 1100 }, 1100]);
+    const there = await f.transfer(other.refund, 1100, { reference: one });
+    assert.deepEqual([there.httpStatus, (await backWith(b.payment))["outside"]], [200, 0], JSON.stringify(there.body));
   });
 
   it("one transfer was confirmed before the refund was made after all, and Finance names a second one: that one is noted with the rest only, and leaves with that when it counts elsewhere", async () => {

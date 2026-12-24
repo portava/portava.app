@@ -487,11 +487,14 @@ END $$;
 -- What they have twice came by transfers, and each one counts once (`transfers`): those that were confirmed when the refund was made,
 -- and for more than these the reference of the one that brought it (p_reference). When one of them counts for another refund by now
 -- and there is no room for the new one beside it, the new one takes its place, and the old one counts for nothing here any more.
--- A new reference is noted with all that it brought, also when the traveller had returned the money of another one before.
+-- The transfer that p_reference names is noted with what the traveller has now, less what the others must have brought of it, and
+-- never with less than before. So it is on record with all that it brought, also when it was noted with too little at first, or the
+-- money of another one had been returned. When Finance only puts right a return that it entered wrongly, nothing new arrived, and no
+-- reference belongs there. Named all the same, the only transfer on the list keeps its amount; beside others it can get too much.
 CREATE FUNCTION public.rab_settle_made_refund(p_operator uuid,p_refund uuid,p_closed_by uuid,p_twice bigint,p_reason text,p_reference text DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
 DECLARE p public.rent_buddy_booking_payments; r public.rent_buddy_payment_refunds; d public.rab_finance_decisions; decision uuid; entered bigint; again boolean; ref text:=nullif(upper(regexp_replace(coalesce(p_reference,''),'\s+','','g')),'');
- by_ jsonb; named bigint; moved bigint; had bigint;
+ by_ jsonb; named bigint; moved bigint; had bigint; noted bigint;
 BEGIN
  IF NOT public.rab_finance_operator(p_operator) THEN RETURN '{"refused":"not_a_finance_operator"}'; END IF;
  IF p_refund IS NULL OR p_closed_by IS NULL OR coalesce(p_twice,-1) NOT BETWEEN 0 AND 999999999999999 OR length(ref) NOT BETWEEN 4 AND 140 OR coalesce(length(trim(p_reason)),0) NOT BETWEEN 5 AND 2000 THEN RETURN '{"refused":"invalid_request"}'; END IF;
@@ -528,15 +531,11 @@ BEGIN
   moved:=public.rab_transfers_moved(r.id,by_);
  END IF;
  IF ref IS NOT NULL AND EXISTS(SELECT FROM public.rab_transfer_claims(ref) c WHERE c.refund_id<>r.id) THEN RETURN '{"refused":"transfer_already_used"}'; END IF;
- IF ref IS NOT NULL AND NOT by_ ? ref THEN
-  -- It brought what is new since the last figure. The others stay on the list with what the traveller returned of them.
-  had:=CASE WHEN again THEN coalesce((SELECT t.amount_minor FROM public.rab_had_twice(p.id) t WHERE t.refund_id=r.id),0) ELSE named-moved END;
-  IF p_twice<=had THEN RETURN '{"refused":"reference_not_needed"}'; END IF;
-  by_:=by_||jsonb_build_object(ref,p_twice-had);
- ELSIF p_twice>named-moved THEN
-  IF ref IS NULL THEN RETURN jsonb_build_object('refused','reference_needed','missingMinor',p_twice-named+moved,'currency',r.currency); END IF;
-  by_:=by_||jsonb_build_object(ref,(by_->>ref)::bigint+p_twice-named+moved);
- END IF;
+ -- What is new since the last figure came by the transfer that is named. The others stay on the list with what the traveller returned of them.
+ had:=CASE WHEN again THEN coalesce((SELECT t.amount_minor FROM public.rab_had_twice(p.id) t WHERE t.refund_id=r.id),0) ELSE named-moved END; noted:=coalesce((by_->>ref)::bigint,0);
+ IF ref IS NOT NULL AND p_twice>had THEN by_:=by_||jsonb_build_object(ref,greatest(noted,p_twice-greatest(0,had-noted)));
+ ELSIF ref IS NOT NULL AND NOT by_ ? ref THEN RETURN '{"refused":"reference_not_needed"}';
+ ELSIF p_twice>named-moved THEN RETURN jsonb_build_object('refused','reference_needed','missingMinor',p_twice-named+moved,'currency',r.currency); END IF;
  INSERT INTO public.rab_finance_decisions(kind,payment_id,refund_id,currency,amount_minor,operator_id,reason,evidence,previous)
  VALUES('refund_made_after_all',p.id,r.id,r.currency,0,p_operator,trim(p_reason),jsonb_build_object('closedBy',p_closed_by,'paidOutsideMinor',entered,'twiceMinor',p_twice,'transfers',by_,'movedMinor',moved,'refundRef',r.refund_ref),
    jsonb_build_object('givenUpMinor',r.given_up_minor,'paidOutsideMinor',r.paid_outside_minor,'coveredByHandMinor',r.given_up_by_hand_minor,'confirmedMinor',CASE WHEN again THEN 0 ELSE named END,'state',r.state,'refundedMinor',p.amount_refunded_minor,'payoutId',p.payout_id)) RETURNING id INTO decision;
