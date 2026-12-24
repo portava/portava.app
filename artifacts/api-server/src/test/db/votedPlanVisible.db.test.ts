@@ -44,7 +44,7 @@ describe("a plan the group voted for is the group's", { skip: PRESSED_SKIP_REASO
     await db.exec(UNDO); // changes nothing unless the release has already taken the proposal over
     await productionBaseFlags(db);
     await db.setFlags({ trip_kernel_enabled: true, trip_plan_selected_participants_enabled: true, trip_private_anchor_sharing_enabled: true });
-    const routers = await Promise.all([import("../../routes/trips.js"), import("../../server/trips/commandRoute.js"), import("../../routes/tripDecisions.js")]);
+    const routers = await Promise.all([import("../../routes/trips.js"), import("../../server/trips/commandRoute.js"), import("../../routes/tripDecisions.js"), import("../../routes/tripAnchorShares.js"), import("../../routes/discoverySearch.js")]);
     app = await startPressedLayoverApp(db, { extraRouters: routers.map((m) => (m as any).default) });
   });
   after(async () => {
@@ -125,16 +125,21 @@ describe("a plan the group voted for is the group's", { skip: PRESSED_SKIP_REASO
     const w = await world();
     const ids: Record<string, string> = {};
     for (const [name, plan] of Object.entries({
-      hidden: DINNER, renamed: DINNER, located: DINNER, moved: DINNER, "hidden again": DINNER, removed: DINNER, shown: DINNER,
-      "private on purpose": { ...DINNER, privacy_scope: "private" }, "place private on purpose": { ...DINNER, location_is_private: true },
+      hidden: DINNER, renamed: DINNER, located: DINNER, moved: DINNER, "hidden again": DINNER, removed: DINNER, shown: DINNER, "shared with Dee": DINNER, settled: DINNER,
+      "private on purpose": { ...DINNER, privacy_scope: "private" }, "place private on purpose": { ...DINNER, location_is_private: true }, "private in other words": { ...DINNER, locationIsPrivate: true },
     })) ids[name] = (await voted(w, plan)).id;
     for (const [name, body] of [["shown", { locationIsPrivate: false }], ["hidden again", { locationIsPrivate: false }], ["hidden again", { locationIsPrivate: true }]] as const) {
       const r = await change(w.cy, w.tripId, ids[name]!, body);
       assert.equal(r.status, 200, `${name}: ${r.raw}`);
     }
     // Written by a client that keeps no time of the change: the content alone has to tell it.
-    for (const [name, set] of [["renamed", "title = 'Dinner with my sister'"], ["located", "location_name = 'my sister''s flat'"], ["moved", "starts_at = starts_at + interval '1 hour'"]] as const) await db.exec(`UPDATE public.trip_plan_items SET ${set} WHERE id = '${ids[name]}'`);
+    for (const [name, set] of [["renamed", "title = 'Dinner with my sister'"], ["located", "location_name = 'my sister''s flat'"], ["moved", "starts_at = starts_at + interval '1 hour'"], ["settled", "status = 'confirmed'"]] as const) await db.exec(`UPDATE public.trip_plan_items SET ${set} WHERE id = '${ids[name]}'`);
     assert.equal((await app.call("DELETE", `/api/trips/${w.tripId}/plan/items/${ids["removed"]}`, w.cy)).status < 300, true);
+    const shared = await app.call("POST", `/api/trips/${w.tripId}/anchors/${ids["shared with Dee"]}/shares`, w.cy, { memberId: w.dee.id });
+    assert.equal(shared.status, 201, shared.raw);
+    const solo = await replacement(w, {}, "plan_scope = 'solo'"); // Dee's, and Dee accepts what replaces it
+    await vote(w, solo.id);
+    ids["replaced Dee's own"] = (await done(w.dee, w.tripId, "ACCEPT_PROPOSAL", { proposal_id: solo.id })).applied.plan_id;
     old = { w, ids };
   });
 
@@ -160,7 +165,7 @@ describe("a plan the group voted for is the group's", { skip: PRESSED_SKIP_REASO
   it("E2 neither file changes a function whose add_plan branch it does not know, wherever it differs; another branch may differ", async () => {
     const was = await kernelText();
     const differently = async (from: string, to: string) => { const text = await kernelText(); assert.equal(text.split(from).length, 2, from); await db.exec(text.replace(from, () => to)); };
-    for (const passage of ["VALUES (v_trip_id, v_actor, v_prop_payload->'plan'->>'title',", "DECLARE target uuid:=v_trip_id; actor uuid:=v_actor;", "ELSE actor END,privacy_scope"]) {
+    for (const passage of ["VALUES (v_trip_id, v_actor, v_prop_payload->'plan'->>'title',", "DECLARE target uuid:=v_trip_id; actor uuid:=v_actor;", "ELSE actor END,privacy_scope=original.privacy_scope,"]) {
       await differently(passage, passage.replace(/[,;](?=[^,;]*$)/, (end) => ` /* later */${end}`));
       await refuses(APPLY, /PRECONDITION FAILED \(voted_plan_visible\)/);
       await refuses(UNDO, /ROLLBACK REFUSED \(voted_plan_visible\)/);
@@ -199,16 +204,34 @@ describe("a plan the group voted for is the group's", { skip: PRESSED_SKIP_REASO
     } finally { await db.setFlag("trip_kernel_enabled", true); }
   });
 
-  it("B2 a stranger to the trip reads nothing of it", async () => {
+  /** What search finds for this person, by the titles that begin with this word. */
+  const finds = async (who: PressedUser, word: string) => {
+    const r = await app.call("GET", `/api/discovery/search?type=plans&q=${word}`, who);
+    assert.equal(r.status, 200, r.raw);
+    return r.body.results.map((x: any) => x.title).sort();
+  };
+
+  it("B2 a stranger to a private trip cannot read or find it", async () => {
     const w = await world(), stranger = await db.seedUser("stranger");
-    await voted(w);
+    await voted(w, { ...DINNER, title: "Zanzibarplan" });
     const r = await app.call("GET", `/api/trips/${w.tripId}/plan`, stranger);
-    assert.deepEqual([r.status >= 400, r.raw.includes(DINNER.title)], [true, false], r.raw);
+    assert.deepEqual([r.status >= 400, r.raw.includes("Zanzibarplan")], [true, false], r.raw);
+    assert.deepEqual(await finds(stranger, "Zanzibarplan"), []);
+  });
+
+  it("B2 on a public trip that is shown in Discover, search treats it as a plan that somebody added: a stranger finds both, and neither when it is private", async () => {
+    const w = await world(), stranger = await db.seedUser("stranger");
+    await db.exec(`UPDATE public.trips SET visibility = 'public', show_in_discovery = true, status = 'upcoming' WHERE id = '${w.tripId}'`);
+    await voted(w, { ...DINNER, title: "Samarkandplan voted" });
+    await voted(w, { ...DINNER, title: "Samarkandplan voted, private", privacy_scope: "private" });
+    for (const [title, privacy_scope] of [["Samarkandplan added", "crew"], ["Samarkandplan added, private", "private"]]) await kernel(w.tripId, w.ben, "ADD_PLAN", { ...DINNER, title, privacy_scope, location_is_private: false, override_conflicts: true });
+    assert.deepEqual(await finds(stranger, "Samarkandplan"), ["Samarkandplan added", "Samarkandplan voted"]);
   });
 
   for (const [how, leave] of Object.entries({
     "has left the trip": (w: World) => db.exec(`UPDATE public.trip_members SET status = 'left' WHERE trip_id = '${w.tripId}' AND user_id = '${w.ben.id}'`),
     "is not a member any more": (w: World) => db.exec(`DELETE FROM public.trip_members WHERE trip_id = '${w.tripId}' AND user_id = '${w.ben.id}'`),
+    "may only keep the record of the trip": (w: World) => db.exec(`UPDATE public.trip_members SET permissions = coalesce(permissions, '{}') || '{"access":"retained_record_only"}' WHERE trip_id = '${w.tripId}' AND user_id = '${w.ben.id}'`),
     "is not known (a deleted account)": (w: World) => db.exec(`UPDATE public.trip_proposals SET proposed_by = NULL WHERE trip_id = '${w.tripId}'`),
   })) it(`B3 when the person who proposed it ${how}, it belongs to whoever accepted, and the crew reads it`, async () => {
     const w = await world();
@@ -234,6 +257,17 @@ describe("a plan the group voted for is the group's", { skip: PRESSED_SKIP_REASO
     assert.deepEqual(await everybody(w, stored.id), { ...all(others), ben: DINNER.title });
   });
 
+  for (const [where, plan, more] of [
+    ["privacyScope", { privacyScope: "private" }, {}], ["locationIsPrivate", { locationIsPrivate: true }, {}],
+    ["privacy_scope beside the plan", {}, { privacy_scope: "private" }], ["privacyScope beside the plan", {}, { privacyScope: "selected_participants" }],
+    ["location_is_private beside the plan", {}, { location_is_private: true }], ["locationIsPrivate beside the plan", {}, { locationIsPrivate: true }],
+  ] as const) it(`C1 a wish for privacy in another place or spelling (${where}) is not published`, async () => {
+    const w = await world();
+    const stored = await voted(w, { ...DINNER, ...plan }, more);
+    assert.deepEqual([stored.creator_id, stored.location_is_private], [w.ben.id, true]);
+    assert.deepEqual(await everybody(w, stored.id), { ...all(WITHHELD), ben: DINNER.title });
+  });
+
   it("C2 the wider scopes, and a place said to be open, are readable; a scope nobody knows adds nothing", async () => {
     const w = await world();
     for (const plan of [{ privacy_scope: "trip" }, { privacy_scope: "friends_nearby" }, { privacy_scope: "public" }, { location_is_private: false }, { location_is_private: null }]) {
@@ -256,12 +290,12 @@ describe("a plan the group voted for is the group's", { skip: PRESSED_SKIP_REASO
   // ── D: the replacement of a plan ───────────────────────────────────────────
 
   /** Dee's plan of this kind, and a proposal of Ben's to put another in its place, as POST /trips/:id/replan writes one. */
-  async function replacement(w: World, over: Record<string, unknown> = {}, set = ""): Promise<{ original: any; id: string }> {
-    const { id } = await kernel(w.tripId, w.dee, "ADD_PLAN", { title: "Museum", starts_at: iso(t0), ends_at: iso(t0 + 2 * H), location_is_private: false, ...over });
+  async function replacement(w: World, over: Record<string, unknown> = {}, set = "", asks: Record<string, unknown> = {}): Promise<{ original: any; id: string }> {
+    const { id } = await kernel(w.tripId, w.dee, "ADD_PLAN", { title: "Museum", starts_at: iso(t0), ends_at: iso(t0 + 2 * H), location_is_private: false, override_conflicts: true, ...over });
     if (set) await db.exec(`UPDATE public.trip_plan_items SET ${set} WHERE id = '${id}'`);
     const original = await row(id);
     const travelers = original.plan_scope === "solo" ? [w.dee.id] : [w.host, w.ben, w.cy, w.dee].map((p) => p.id).sort();
-    return { original, id: await propose(w, { source: "replan", op: "add", replacement_for: id, travelers, plan: { ...DINNER, title: "Gallery" }, title: "Gallery" }) };
+    return { original, id: await propose(w, { source: "replan", op: "add", replacement_for: id, travelers, plan: { ...DINNER, title: "Gallery", ...asks }, title: "Gallery" }) };
   }
 
   it("D1 it is read by whoever could read the plan it replaces, and is Ben's", async () => {
@@ -281,6 +315,16 @@ describe("a plan the group voted for is the group's", { skip: PRESSED_SKIP_REASO
     const { applied } = await done(w.cy, w.tripId, "ACCEPT_PROPOSAL", { proposal_id: id });
     const stored = await row(applied.plan_id);
     assert.deepEqual([stored.creator_id, stored.plan_scope, stored.location_is_private], [w.dee.id, "solo", false]);
+  });
+
+  for (const scope of ["private", "selected_participants"]) it(`D2 a replacement that asks for ${scope} keeps it: nobody else sees even its hour`, async () => {
+    const w = await world();
+    const { id } = await replacement(w, { privacy_scope: "public" }, "", { privacy_scope: scope });
+    await vote(w, id);
+    const { applied } = await done(w.cy, w.tripId, "ACCEPT_PROPOSAL", { proposal_id: id });
+    const stored = await row(applied.plan_id);
+    assert.deepEqual([stored.creator_id, stored.privacy_scope, stored.visibility, stored.location_is_private], [w.ben.id, scope, "members", true]);
+    assert.deepEqual(await everybody(w, stored.id), { ...all(null), ben: "Gallery" });
   });
 
   for (const [what, set] of Object.entries({
@@ -306,14 +350,18 @@ describe("a plan the group voted for is the group's", { skip: PRESSED_SKIP_REASO
     const items = () => db.query(`SELECT * FROM public.trip_plan_items WHERE trip_id = '${w.tripId}' ORDER BY id`);
     const was = await items();
     const report = (await db.query<any>(REPORT)).filter((r) => r.trip_id === w.tripId);
-    const said = (id: string) => { const [r, ...more] = report.filter((x) => x.plan_id === id); assert.equal(more.length, 0); return [r?.state, r?.replacement, r?.belongs_to_accepter]; };
+    const said = (id: string) => { const [r, ...more] = report.filter((x) => x.plan_id === id); assert.equal(more.length, 0); return [r?.state, r?.replacement, r?.give_to]; };
+    const ben = w.ben.id;
     assert.deepEqual(Object.fromEntries(Object.entries({ ...ids, after, replaced }).map(([name, id]) => [name, said(id)])), {
-      hidden: ["hidden", false, true], renamed: ["hidden_since", false, true], located: ["hidden_since", false, true], moved: ["hidden_since", false, true], "hidden again": ["hidden_since", false, true],
-      removed: ["gone", false, true], shown: ["readable", false, true], "private on purpose": ["as_proposed", false, true], "place private on purpose": ["as_proposed", false, true],
-      after: ["readable", false, false], replaced: ["readable", true, false],
+      hidden: ["hidden", false, ben], removed: ["gone", false, null], shown: ["readable", false, ben],
+      ...Object.fromEntries(["renamed", "located", "moved", "settled", "hidden again", "shared with Dee"].map((name) => [name, ["hidden_since", false, ben]])),
+      ...Object.fromEntries(["private on purpose", "place private on purpose", "private in other words"].map((name) => [name, ["as_proposed", false, ben]])),
+      "replaced Dee's own": ["hidden", true, null], after: ["readable", false, null], replaced: ["readable", true, null],
     });
-    assert.equal(report.length, 11, "and no other plan of the trip: Dee added the museum herself");
+    assert.equal(report.length, 15, "and no other plan of the trip: Dee added the museums herself");
     assert.deepEqual(await items(), was);
     assert.equal(await reads(w.dee, w.tripId, ids["hidden"]!), WITHHELD, "applying the proposal corrects no earlier plan");
+    await db.exec(`UPDATE public.trip_members SET status = 'left' WHERE trip_id = '${w.tripId}' AND user_id = '${ben}'`);
+    assert.equal((await db.query<any>(REPORT)).find((r) => r.plan_id === ids["hidden"]).give_to, null, "not to somebody who has left");
   });
 });

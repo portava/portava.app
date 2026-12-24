@@ -22,9 +22,12 @@ DECLARE
                     coalesce(v_prop_payload->'plan'->>'privacy_scope','crew'),
                     CASE WHEN coalesce(v_prop_payload->'plan'->>'privacy_scope','crew') = 'public'
                          THEN 'public' ELSE 'members' END,
-                    -- The crew read this when they voted, so they read it afterwards, unless the proposal asks for less.
-                    coalesce(v_prop_payload->'plan'->>'privacy_scope','crew') IN ('private','selected_participants')
-                      OR coalesce(v_prop_payload->'plan'->>'location_is_private','false') <> 'false')
+                    -- The crew could read this in the proposal, so they can read it afterwards, unless it asks for less.
+                    EXISTS (SELECT FROM (VALUES (v_prop_payload->'plan'), (v_prop_payload)) asked(o)
+                             WHERE o->>'privacy_scope' IN ('private','selected_participants')
+                                OR o->>'privacyScope' IN ('private','selected_participants')
+                                OR coalesce(o->>'location_is_private','false') <> 'false'
+                                OR coalesce(o->>'locationIsPrivate','false') <> 'false'))
 $t$,
      $t$            INSERT INTO public.trip_plan_items
               (trip_id, creator_id, title, status, starts_at, ends_at, privacy_scope, visibility)
@@ -38,8 +41,11 @@ $t$,
 $t$],
     [$t$DECLARE target uuid:=v_trip_id; added uuid:=v_item_id; p jsonb:=v_prop_payload;$t$,
      $t$DECLARE target uuid:=v_trip_id; actor uuid:=v_actor; added uuid:=v_item_id; p jsonb:=v_prop_payload;$t$],
-    [$t$original.creator_id ELSE creator_id END,privacy_scope=original.privacy_scope$t$,
-     $t$original.creator_id ELSE actor END,privacy_scope=original.privacy_scope$t$]];
+    [$t$original.creator_id ELSE creator_id END,
+  -- What replaces a plan is read by whoever could read that one, unless the proposal asks for less.
+  privacy_scope=CASE WHEN privacy_scope IN ('private','selected_participants') THEN privacy_scope ELSE original.privacy_scope END,
+  visibility=CASE WHEN privacy_scope IN ('private','selected_participants') THEN visibility ELSE original.visibility END WHERE id=added$t$,
+     $t$original.creator_id ELSE actor END,privacy_scope=original.privacy_scope,visibility=original.visibility WHERE id=added$t$]];
   n int; here int; there int; untouched boolean := true; done boolean := true;
 BEGIN
   FOR n IN 1..array_length(swaps, 1) LOOP

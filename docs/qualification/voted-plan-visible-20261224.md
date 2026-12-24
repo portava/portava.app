@@ -12,10 +12,16 @@ On `claude/layover-trip-leg-20261224` (`c243ca600`) neither the trip's owner nor
 
 Files in `artifacts/api-server/src/test/db/proposals/`: `voted_plan_visible.sql`, its `.rollback.sql`, and `.report.sql`, which only reads.
 
-- **The crew reads it.** Only the title, the status and the times are taken from a proposal, and `GET /trips/:id/decisions` shows the whole payload to every member while they vote. So nothing becomes known that was not.
-- **Less stays less.** `privacy_scope` `private` or `selected_participants`, or a `location_is_private` that is anything but false, keeps the place private.
+- **The crew reads it.** Only the title, the status and the times are taken from a proposal, and `GET /trips/:id/decisions` shows the whole payload to every member while they vote. So the crew learns nothing new. The app's ballot shows only the title beside the plan, not the one in it or its scope (`travel-buddy-standalone/src/features/trips/planning/tripBallots.ts:98#export function proposalTitle(`). The replan writes both titles alike.
+- **Less stays less.** `privacy_scope` `private` or `selected_participants`, or a `location_is_private` that is anything but false, keeps the place private. So do those wishes in camelCase or beside the plan, which the kernel does not read as a scope. A replacement that asks for a narrower scope now keeps it, where 4307 gave it the scope of the original.
 - **It is the proposer's.** They wrote it; accepting only closes the vote. If they are no longer on the trip or their account is gone, it goes to whoever accepted, as before. The trip's owner can change it either way.
 - **Replacements.** One for a solo plan stays with the owner of the original. One whose original has become private is refused, as before.
+
+## Search on public trips: a decision for the owner
+
+On a public trip that is shown in Discover, `GET /api/discovery/search` finds the crew's plans for any signed-in person, title included (`artifacts/api-server/src/lib/inputAssistance/searchCandidates.ts:970#async function searchPlans(`). That holds today for every plan somebody adds, and `discoverySearch.test.ts` expects it. A voted plan was missing there only because of the fault; with the proposal it is found like the others (test B2). It is never found on a private trip, or when it is private.
+
+If strangers should find only plans whose scope is public, that is a change to search for all plans, and best made before this proposal is applied.
 
 ## Who creates such proposals
 
@@ -29,11 +35,11 @@ They can be recognised for certain: the acceptance wrote the plan's id into its 
 
 | State | Meaning | Suggested |
 | --- | --- | --- |
-| `hidden` | the fault; the row holds only what the proposal said and was not changed since | show it, and give it to the proposer |
-| `hidden_since` | the fault, but changed afterwards | leave it: the holder may have written something private, and only they can show it |
+| `hidden` | the fault; the row holds only what the proposal said and was not changed since | show it (on a public trip search then finds it too), and give it to the person named in `give_to` |
+| `hidden_since` | the fault, but changed afterwards, or shared with chosen people | leave it: the holder may have written something private, and only they can show it |
 | `readable`, `as_proposed`, `gone` | no fault left | nothing |
 
-The report also says whether it was a replacement and whether it belongs to the person who accepted. Nothing is corrected. Production was not read, so how many there are is not known.
+The report also says whether it was a replacement and, in `give_to`, whose it should be when that is not whose it is. It is empty when the proposer has left, and for what replaced a solo plan. Nothing is corrected. Production was not read, so how many there are is not known.
 
 ## For the release
 

@@ -8,9 +8,11 @@
 --
 -- After this file:
 --   * the place of a voted plan is not private. Only what the proposal itself said is stored (title, status, times), and
---     everybody on the trip could read that in the proposal, so nothing becomes known that was not;
+--     everybody on the trip could read that in the proposal, so the crew learns nothing new. For people outside the trip it
+--     becomes a crew plan like any other: on a public trip that is shown in Discover, search finds those too;
 --   * a proposal that asks for less keeps it: privacy_scope private or selected_participants, or location_is_private
---     anything but false, leaves the place private;
+--     anything but false, leaves the place private. So do the spellings privacyScope and locationIsPrivate, and either of
+--     them beside the plan instead of in it: 2775 does not read those as a scope, but the place stayed private;
 --   * the plan belongs to the person who proposed it, while they are on the trip; otherwise, as before, to whoever accepted.
 --     Two exceptions stay as 4307 wrote them: a replacement of a solo plan belongs to the owner of the plan it replaces, and
 --     a replacement whose original has become private, or is for chosen people, is refused.
@@ -49,14 +51,20 @@ $t$,
                     coalesce(v_prop_payload->'plan'->>'privacy_scope','crew'),
                     CASE WHEN coalesce(v_prop_payload->'plan'->>'privacy_scope','crew') = 'public'
                          THEN 'public' ELSE 'members' END,
-                    -- The crew read this when they voted, so they read it afterwards, unless the proposal asks for less.
-                    coalesce(v_prop_payload->'plan'->>'privacy_scope','crew') IN ('private','selected_participants')
-                      OR coalesce(v_prop_payload->'plan'->>'location_is_private','false') <> 'false')
+                    -- The crew could read this in the proposal, so they can read it afterwards, unless it asks for less.
+                    EXISTS (SELECT FROM (VALUES (v_prop_payload->'plan'), (v_prop_payload)) asked(o)
+                             WHERE o->>'privacy_scope' IN ('private','selected_participants')
+                                OR o->>'privacyScope' IN ('private','selected_participants')
+                                OR coalesce(o->>'location_is_private','false') <> 'false'
+                                OR coalesce(o->>'locationIsPrivate','false') <> 'false'))
 $t$],
     [$t$DECLARE target uuid:=v_trip_id; actor uuid:=v_actor; added uuid:=v_item_id; p jsonb:=v_prop_payload;$t$,
      $t$DECLARE target uuid:=v_trip_id; added uuid:=v_item_id; p jsonb:=v_prop_payload;$t$],
-    [$t$original.creator_id ELSE actor END,privacy_scope=original.privacy_scope$t$,
-     $t$original.creator_id ELSE creator_id END,privacy_scope=original.privacy_scope$t$]];
+    [$t$original.creator_id ELSE actor END,privacy_scope=original.privacy_scope,visibility=original.visibility WHERE id=added$t$,
+     $t$original.creator_id ELSE creator_id END,
+  -- What replaces a plan is read by whoever could read that one, unless the proposal asks for less.
+  privacy_scope=CASE WHEN privacy_scope IN ('private','selected_participants') THEN privacy_scope ELSE original.privacy_scope END,
+  visibility=CASE WHEN privacy_scope IN ('private','selected_participants') THEN visibility ELSE original.visibility END WHERE id=added$t$]];
   n int; here int; there int; untouched boolean := true; done boolean := true;
 BEGIN
   FOR n IN 1..array_length(swaps, 1) LOOP
