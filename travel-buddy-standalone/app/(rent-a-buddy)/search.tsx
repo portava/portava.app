@@ -348,7 +348,7 @@ export default function RentABuddySearch() {
 
       {/* Category filter row in results mode */}
       {mode === 'results' && (
-        <View style={styles.filterRow}>
+        <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={styles.filterBar} contentContainerStyle={styles.filterRow}>
           <Pressable
             style={[styles.filterChip, !selectedCategory && styles.filterChipActive]}
             onPress={() => { setSelectedCategory(undefined); doSearch(true); }}
@@ -366,7 +366,7 @@ export default function RentABuddySearch() {
               </Text>
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
       )}
 
       {/* CATEGORIES mode */}
@@ -695,8 +695,8 @@ const styles = StyleSheet.create({
   quizBtnText: { fontSize: 12, fontWeight: '700', color: color.signal },
   filterRow: {
     flexDirection: 'row', paddingHorizontal: space.lg, paddingVertical: space.sm,
-    gap: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
+    gap: space.sm,
+  }, filterBar: { flexGrow: 0, flexShrink: 0, borderBottomWidth: 1, borderBottomColor: color.haze },
   filterChip: {
     paddingHorizontal: space.md, paddingVertical: space.xs,
     borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze,
@@ -744,7 +744,7 @@ const styles = StyleSheet.create({
     padding: space.lg, ...shadow.card,
   },
   quizOptionText: { ...t.bodyStrong, color: color.ink },
-  resultsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
+  resultsHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.xs, marginBottom: space.md },
   resultsCount: { ...t.small, color: color.mute, fontWeight: '600' },
   matchedBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#EEF8F3', borderRadius: 999, paddingHorizontal: space.sm, paddingVertical: 3 },
   matchedText: { fontSize: 10, fontWeight: '700', color: color.success, fontFamily: 'Courier', letterSpacing: 0.3 },

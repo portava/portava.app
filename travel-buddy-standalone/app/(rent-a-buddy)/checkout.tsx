@@ -960,13 +960,13 @@ const styles = StyleSheet.create({
   policyText: { ...t.small, color: color.mute, flex: 1, lineHeight: 18 },
   stickyBottom: {
     position: 'absolute', bottom: 0, left: 0, right: 0,
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
+    gap: space.md, // the notice above the button: side by side it pushed the button off a phone's screen
     backgroundColor: color.paperRaised, borderTopWidth: 1, borderTopColor: color.haze,
     paddingHorizontal: space.lg, paddingTop: space.md,
     ...shadow.float,
   },
   confirmBtn: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
     backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.md,
   },
   confirmBtnDisabled: { backgroundColor: color.haze },

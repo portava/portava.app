@@ -373,7 +373,7 @@ export default function AdminApplicationsScreen() {
                 </View>
               </ScrollView>
             )}
-            <Pressable style={[modal.btn, modal.cancel, { marginTop: space.lg }]} onPress={() => setSelected(null)}>
+            <Pressable style={[modal.cancel, modal.close]} onPress={() => setSelected(null)}>
               <Text style={modal.cancelText}>Close</Text>
             </Pressable>
           </View>
@@ -427,7 +427,7 @@ const modal = StyleSheet.create({
   input: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.md, ...t.body, color: color.ink, minHeight: 72 },
   actions: { flexDirection: 'row', gap: space.md },
   btn: { flex: 1, padding: space.md, borderRadius: radius.md, alignItems: 'center' },
-  cancel: { backgroundColor: color.haze },
+  cancel: { backgroundColor: color.haze }, close: { padding: space.md, borderRadius: radius.md, alignItems: 'center', marginTop: space.lg },
   confirm: { backgroundColor: color.ink },
   cancelText: { ...t.bodyStrong, color: color.mute },
   confirmText: { ...t.bodyStrong, color: color.onInk },

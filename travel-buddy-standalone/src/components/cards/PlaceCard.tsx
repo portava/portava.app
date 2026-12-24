@@ -109,9 +109,9 @@ export function PlaceCard({
         <View style={styles.footer}>
           {/* Open/closed status */}
           {isOpen != null ? (
-            <View style={styles.metaRow}>
+            <View style={[styles.metaRow, { flexShrink: 1 }]}>
               <Clock size={11} color={isOpen ? color.success : color.warn} />
-              <Text style={[styles.meta, { color: isOpen ? color.success : color.warn, fontWeight: '600' }]}>
+              <Text style={[styles.openText, { color: isOpen ? color.success : color.warn }]}>
                 {isOpen ? 'Open' : 'Closed'}
               </Text>
             </View>
@@ -178,7 +178,7 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: color.mute,
     flex: 1,
-  },
+  }, openText: { ...typography.caption, fontWeight: '600', flexShrink: 1 },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',

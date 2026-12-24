@@ -84,7 +84,7 @@ const s = StyleSheet.create({
   wrapAlarm: { borderColor: color.signal },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
   title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
+  detail: { ...t.stamp, color: color.mute, marginTop: 2, flexShrink: 1 },
   pad: { paddingHorizontal: space.lg, paddingBottom: space.md },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.md },
   button: { paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.signal },

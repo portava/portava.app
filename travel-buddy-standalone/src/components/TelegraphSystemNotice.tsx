@@ -56,7 +56,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
     maxWidth: '80%',
   },
   text: {
-    ...t.small,
+    ...t.small, flexShrink: 1,
     color: p.mute,
     fontSize: 11,
     textAlign: 'center',

@@ -2,7 +2,7 @@
  * TripPlanSection: what it says when the server could not check everything that was shared, and what it calls an entry
  * made from a hidden gem. The answer goes through the real fetchTripPlan.
  */
-import React from 'react';
+import React from 'react'; import { StyleSheet } from 'react-native';
 import { act, render, screen } from '@testing-library/react-native';
 
 jest.mock('expo-router', () => ({
@@ -61,4 +61,11 @@ it('says nothing of the kind about a whole plan (control), and names both kinds 
   expect(notice()).toBeNull();
   expect(screen.getAllByText('Hidden Gem')).toHaveLength(2);
   expect(screen.getAllByText('Place')).toHaveLength(1);
+});
+
+it('the head of a plan with entries breaks into two lines: in one, "Add" lay beyond the edge of a phone', async () => {
+  await show({ items: [item('Cafe', 'place')], canEdit: true });
+  const head = StyleSheet.flatten(screen.getByText('Trip Plan').parent!.props.style);
+  expect(head).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end' });
+  expect(screen.getByText('Add')).toBeTruthy();
 });

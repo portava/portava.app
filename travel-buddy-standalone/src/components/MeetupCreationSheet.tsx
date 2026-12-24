@@ -814,7 +814,7 @@ export function MeetupCreationSheet({
 const sub = StyleSheet.create({
   chips:            { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginBottom: space.sm },
   chip:             { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: space.sm, paddingVertical: 5, borderRadius: radius.pill, borderWidth: 1, borderColor: color.signal, backgroundColor: color.paperRaised, maxWidth: 150 },
-  chipName:         { ...t.small, color: color.signal, fontWeight: '700', fontSize: 11, flex: 1 },
+  chipName:         { ...t.small, color: color.signal, fontWeight: '700', fontSize: 11, flexShrink: 1 },
   chipLocked:       { borderColor: color.haze, backgroundColor: color.paper },
   chipNameLocked:   { color: color.mute },
   blockRow:         { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },

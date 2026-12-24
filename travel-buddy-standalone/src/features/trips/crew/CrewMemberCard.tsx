@@ -209,5 +209,5 @@ const s = StyleSheet.create({
     borderRadius: radius.pill, borderWidth: 1,
     maxWidth: 130,
   },
-  badgeText: { ...t.small, fontWeight: '700', fontSize: 11 },
+  badgeText: { ...t.small, fontWeight: '700', fontSize: 11, flexShrink: 1 },
 });

@@ -223,7 +223,7 @@ describe('what the server would file twice', () => {
     on(find).mockResolvedValue(undefined);
     await open();
     await press(button());
-    expect(screen.getByTestId('sent-check')).toBeTruthy();
+    expect(StyleSheet.flatten(screen.getByTestId('sent-check').parent!.props.style)?.flexDirection).not.toBe('row'); // above the button: beside it, a phone has no room for both
     isShut(send, button);
     await press(button());
     expect(on(send)).toHaveBeenCalledTimes(1);

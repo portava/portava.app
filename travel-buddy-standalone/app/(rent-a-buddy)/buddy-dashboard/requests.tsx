@@ -675,7 +675,7 @@ const rc = StyleSheet.create({
   notesWrap: { backgroundColor: color.paper, borderRadius: radius.sm, padding: space.md, marginBottom: space.md },
   notesLabel: { fontFamily: 'Courier', fontSize: 9, color: color.haze, letterSpacing: 1, marginBottom: 4 },
   notesBody: { ...t.small, color: color.ink, lineHeight: 18 },
-  actions: { flexDirection: 'row', gap: space.xs, marginTop: space.xs, flexWrap: 'wrap' },
+  actions: { flexDirection: 'row', gap: space.xs, marginTop: space.xs },
 });
 
 const modal = StyleSheet.create({

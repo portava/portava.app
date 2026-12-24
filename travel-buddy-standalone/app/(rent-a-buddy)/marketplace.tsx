@@ -437,7 +437,7 @@ const s = StyleSheet.create({
     ...t.body, color: color.ink, backgroundColor: color.haze,
     borderRadius: radius.sm, padding: space.sm,
   },
-  budgetRow: { flexDirection: 'row', gap: space.xs },
+  budgetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   budgetChip: {
     borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.sm, paddingVertical: 4, backgroundColor: color.paperRaised,

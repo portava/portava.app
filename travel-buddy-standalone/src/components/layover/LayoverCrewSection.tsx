@@ -482,7 +482,7 @@ const styles = StyleSheet.create({
     color: color.ink,
     ...t.small,
   },
-  composerActions: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
+  composerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, alignItems: 'center' },
   primaryBtn: {
     backgroundColor: color.deep,
     borderRadius: radius.pill,
