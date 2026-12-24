@@ -5,7 +5,7 @@
  *
  * RNTL v14: always await render() and fireEvent.
  */
-import React from 'react';
+import React from 'react'; import { shownText } from '../../../../i18n/testing/shownText.ts';
 import { Pressable, Text } from 'react-native';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
@@ -60,7 +60,7 @@ it('adds a stage at the next free position, anchored to the picked city and its 
   expect(screen.getByText('pick (city, city_picker)')).toBeTruthy(); // cities only, through the canonical gateway (its rows carry a time zone)
   await fireEvent.press(screen.getByTestId('fake-picker-select'));
   expect(screen.getByText('City: Lisbon, Portugal')).toBeTruthy();
-  expect(screen.getByTestId('stage-timezone').props.children).toEqual(['Time zone: ', 'Europe/Lisbon', '']);
+  expect(shownText(screen.getByTestId('stage-timezone'))).toBe('Time zone: Europe/Lisbon');
   expect(screen.getByTestId('structure-compose-submit').props.accessibilityState).toEqual({ disabled: false });
   await fireEvent.press(screen.getByTestId('structure-compose-submit'));
   await waitFor(() => screen.getByTestId('structure-compose-recorded'));
@@ -90,7 +90,7 @@ it('a city with no canonical id is not sent; a city with no time zone takes the 
   await fireEvent.press(screen.getByTestId('stage-type-city'));
   await fireEvent.press(screen.getByTestId('stage-city-pick'));
   await fireEvent.press(screen.getByTestId('fake-picker-select'));
-  expect(screen.getByTestId('stage-timezone').props.children).toEqual(['Time zone: ', 'Asia/Manila', " (the trip's)"]);
+  expect(shownText(screen.getByTestId('stage-timezone'))).toBe("Time zone: Asia/Manila (the trip's)");
   await fireEvent.press(screen.getByTestId('structure-compose-submit'));
   await waitFor(() => screen.getByTestId('structure-compose-recorded'));
   expect(addStageEntry).toHaveBeenCalledWith('t1', { stageType: 'city', cityId: CITY, timezone: 'Asia/Manila', sequence: 1 }, expect.any(String));
@@ -108,7 +108,7 @@ it('a city with no time zone and a trip with none: nothing is sent until the pho
   expect(screen.getByTestId('structure-compose-submit').props.accessibilityState).toEqual({ disabled: true });
   expect(screen.getByLabelText("Use this phone's time zone, Europe/Berlin")).toBeTruthy();
   await fireEvent.press(screen.getByTestId('stage-timezone-device'));
-  expect(screen.getByTestId('stage-timezone').props.children).toEqual(['Time zone: ', 'Europe/Berlin', " (this phone's)"]);
+  expect(shownText(screen.getByTestId('stage-timezone'))).toBe("Time zone: Europe/Berlin (this phone's)");
   await fireEvent.press(screen.getByTestId('structure-compose-submit'));
   await waitFor(() => screen.getByTestId('structure-compose-recorded'));
   expect(addStageEntry).toHaveBeenCalledWith('t1', { stageType: 'city', cityId: CITY, timezone: 'Europe/Berlin', sequence: 1 }, expect.any(String));
@@ -172,8 +172,8 @@ it('a goal is listed and added by type, priority and whose it is; the goal list 
   await render(<TripStructureComposer tripId="t1" loadStructure={jest.fn().mockResolvedValue(structureOf([]))} loadDecisions={loadDecisions} addGoalEntry={addGoalEntry} onAdded={onAdded} />);
   await fireEvent.press(screen.getByTestId('structure-compose-goal'));
   await waitFor(() => screen.getByTestId('goal-list'));
-  expect(screen.getByTestId('goal-g1').props.children).toEqual(['Budget', ' · ', 'Normal', '', '']);
-  expect(screen.getByTestId('goal-g2').props.children).toEqual(['Rest', ' · ', 'High', ' · just you', ' · met']);
+  expect(shownText(screen.getByTestId('goal-g1'))).toBe('Budget · Normal');
+  expect(shownText(screen.getByTestId('goal-g2'))).toBe('Rest · High · just you · met');
   expect(screen.getByTestId('goal-priority-normal').props.accessibilityState).toEqual({ selected: true });
   await fireEvent.press(screen.getByTestId('goal-type-safety'));
   await fireEvent.press(screen.getByTestId('goal-priority-high'));
@@ -253,7 +253,7 @@ it('a stage can carry its start and end, typed as the city\'s wall clock and sen
   expect(screen.getByTestId('stage-bounds-problem').props.children).toBe('The stage would end before it starts.');
   expect(screen.getByTestId('structure-compose-submit').props.accessibilityState).toEqual({ disabled: true });
   await fireEvent.changeText(screen.getByTestId('stage-ends-date'), '2026-10-27');
-  expect(screen.getByTestId('stage-ends-reads').props.children).toEqual(['Tue 27 Oct 2026', ', ', '11:00', ' (', 'GMT', ')']);
+  expect(shownText(screen.getByTestId('stage-ends-reads'))).toBe('Tue 27 Oct 2026, 11:00 (GMT)');
   await fireEvent.press(screen.getByTestId('structure-compose-submit'));
   await waitFor(() => screen.getByTestId('structure-compose-recorded'));
   expect(addStageEntry).toHaveBeenCalledWith('t1', { stageType: 'city', cityId: CITY, timezone: 'Europe/Lisbon', sequence: 1, startsAt: '2026-10-24T15:00:00+01:00', endsAt: '2026-10-27T11:00:00+00:00' }, expect.any(String)); await waitFor(() => screen.getByTestId('structure-compose-hours')); expect(screen.getByTestId('structure-compose-hours').props.children).toBe('Hours in these days may now be shown in another time zone. Please check: Concert.'); // its days now show the plan on its clock: whoever added it is told what to check.

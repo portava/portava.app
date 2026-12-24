@@ -5,7 +5,7 @@
  *
  * RNTL v14: always await render() and fireEvent.
  */
-import React from 'react';
+import React from 'react'; import { shownText } from '../../../../i18n/testing/shownText.ts';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { TripStageControls } from '../TripStageControls.tsx';
@@ -30,8 +30,8 @@ it('shows each stage\'s state and its boundaries in the stage\'s own zone, and o
   await render(<TripStageControls tripId="t1" load={load} />);
   await waitFor(() => screen.getByTestId('stage-controls'));
   expect(screen.getByText('1. City · Planned')).toBeTruthy();
-  expect(screen.getByTestId(`stage-control-dates-${S1}`).props.children).toEqual(['Starts ', 'Tue 20 Oct 2026, 14:00', ' · Ends ', 'Fri 23 Oct 2026, 11:00', ' — ', 'Asia/Ho_Chi_Minh']);
-  expect(screen.getByTestId(`stage-control-dates-${S2}`).props.children).toEqual(['Starts ', 'not set', ' · Ends ', 'not set', ' — ', 'Asia/Ho_Chi_Minh']);
+  expect(shownText(screen.getByTestId(`stage-control-dates-${S1}`))).toBe('Starts Tue 20 Oct 2026, 14:00 · Ends Fri 23 Oct 2026, 11:00 — Asia/Ho_Chi_Minh');
+  expect(shownText(screen.getByTestId(`stage-control-dates-${S2}`))).toBe('Starts not set · Ends not set — Asia/Ho_Chi_Minh');
   expect(screen.getByLabelText('Start stage 1. City')).toBeTruthy();
   expect(screen.queryByTestId(`stage-control-complete-${S1}`)).toBeNull();
   expect(screen.getByLabelText('Complete stage 2. Lodging')).toBeTruthy();
@@ -67,7 +67,7 @@ it('Set dates: the typed wall times are read back in the stage\'s zone and only 
   expect(screen.getByTestId(`stage-control-save-${S1}`).props.accessibilityState).toEqual({ disabled: true });
   await fireEvent.changeText(screen.getByTestId(`stage-control-ends-${S1}-date`), '2026-10-23');
   await fireEvent.changeText(screen.getByTestId(`stage-control-ends-${S1}-time`), '11:00');
-  expect(screen.getByTestId(`stage-control-ends-${S1}-reads`).props.children).toEqual(['Fri 23 Oct 2026', ', ', '11:00', ' (', 'GMT+7', ')']);
+  expect(shownText(screen.getByTestId(`stage-control-ends-${S1}-reads`))).toBe('Fri 23 Oct 2026, 11:00 (GMT+7)');
   await fireEvent.press(screen.getByTestId(`stage-control-save-${S1}`));
   await waitFor(() => screen.getByText('Dates saved'));
   expect(setBounds).toHaveBeenCalledWith('t1', S1,
@@ -151,7 +151,7 @@ it('a stage whose zone cannot be computed here is not offered for dating, so an 
   await waitFor(() => screen.getByTestId('stage-controls'));
   expect(screen.getByTestId(`stage-control-zone-unusable-${S1}`)).toBeTruthy();
   expect(screen.queryByTestId(`stage-control-edit-${S1}`)).toBeNull();
-  expect(screen.getByTestId(`stage-control-dates-${S1}`).props.children[1]).toBe('2026-10-20T07:00:00+00:00');
+  expect(shownText(screen.getByTestId(`stage-control-dates-${S1}`))).toMatch(/^Starts 2026-10-20T07:00:00\+00:00 · /);
 });
 
 // Independent verification (wave 5, pass 2), hardening: a served boundary this

@@ -24,7 +24,7 @@
  */
 
 import React from 'react';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs'; import { sourceInEnglish } from '../../../../i18n/testing/sourceInEnglish.ts';
 import { join } from 'node:path';
 import { render, screen } from '@testing-library/react-native';
 
@@ -346,7 +346,7 @@ describe("§35 / W168 — no Portava architecture vocabulary reaches the viewer"
       if (text) out.push({ where: `${rel(file)}:${i + 1}`, text });
     };
     for (const file of FILES) {
-      readFileSync(file, 'utf8')
+      sourceInEnglish(readFileSync(file, 'utf8'))
         .split('\n')
         .forEach((line, i) => {
           for (const m of line.matchAll(/accessibilityLabel=(?:"([^"]*)"|\{`([^`]*)`\})/g)) {

@@ -2,7 +2,7 @@
  * A native question can still be on the screen after another person has signed
  * in. What it was about to send is then not theirs.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs'; import { sourceInEnglish } from '../../i18n/testing/sourceInEnglish.ts';
 import { join } from 'node:path';
 import { forThisAccount } from '../forThisAccount.ts';
 import { setDiscoveryViewerFromSession } from '../discoveryViewerScope.ts';
@@ -50,6 +50,6 @@ it.each([
   ['app/story-archive.tsx', [/text: 'Post again',\s+onPress: forThisAccount\(async \(\) => \{/]],
   ['app/map/index.tsx', [/text: 'Block',\s+style: 'destructive',\s+onPress: forThisAccount\(/]],
 ] as const)('%s', (file, wanted) => {
-  const source = readFileSync(join(__dirname, '../../..', file), 'utf8');
+  const source = sourceInEnglish(readFileSync(join(__dirname, '../../..', file), 'utf8'));
   for (const pattern of wanted) expect(source).toMatch(pattern);
 });
