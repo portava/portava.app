@@ -6,9 +6,10 @@
 -- the refusal was tried again on every sweep, for ever, with only a bare SQLSTATE to show for it.
 --
 -- Now the appointment is entered beside the other plan. Any other refusal is kept with its reason in last_error, tried
--- again each hour, and no longer once the appointment is over; the function then answers 'refused', a new answer.
+-- again each hour, and given up a week after the appointment. The function then answers 'refused', which is new.
 -- Appointments that are stuck today are still queued, so the first sweeps after this enter them. No table changes.
 --
+-- Deploy the server first: an older one also works, but ends its sweep at the first 'refused'.
 -- It refuses to replace a definition other than 4209's or its own.
 -- Rollback: rab_appointment_overlap.rollback.sql restores the function exactly.
 BEGIN;
@@ -16,7 +17,7 @@ SET LOCAL lock_timeout = '3s';
 DO $guard$
 BEGIN
   IF coalesce((SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=to_regprocedure('public.rab_repair_trip_projection(uuid)')),'')
-    <> ALL (ARRAY['4778f4ceacd3c328d74625d5fdd70c092a552637066bdcdf1a5d47c361d34a59','0e46b207b522b6c1461bf22d1bb01aa32facf5e4737579b6b7efd7c4ed37872a']) THEN
+    <> ALL (ARRAY['4778f4ceacd3c328d74625d5fdd70c092a552637066bdcdf1a5d47c361d34a59','0d44dccb5a60f6a4adb7c9ae6bba68d8ca0447c190c6d7debf484063586a641c']) THEN
     RAISE EXCEPTION 'PRECONDITION FAILED (rab_appointment_overlap): rab_repair_trip_projection is not the definition this replaces'; END IF;
 END $guard$;
 CREATE OR REPLACE FUNCTION public.rab_repair_trip_projection(p_request uuid DEFAULT NULL) RETURNS text
@@ -58,6 +59,11 @@ BEGIN
     outcome:=public.trip_kernel_execute(jsonb_build_object('command_id',gen_random_uuid(),'type',kind,'trip_id',link.trip_id,
       'actor_role','user','actor_user_id',b.traveler_id,'idempotency_key','rab/'||link.request_id||'/'||link.generation||'/'||link.active||CASE WHEN b.rab_assignment_ended_at IS NOT NULL THEN '/segment-end' WHEN b.rab_handoff_started_at IS NOT NULL THEN '/segment-start' ELSE '' END,
       'payload',payload));
+    -- A cancelled appointment that the traveler already took off the plan: nothing is left to change.
+    IF NOT link.active AND outcome->>'reason'='TRIP_PLAN_NOT_FOUND' THEN
+      UPDATE public.rab_trip_projections SET pending=false,last_error=NULL WHERE request_id=link.request_id;
+      RETURN 'applied';
+    END IF;
     IF NOT coalesce((outcome->>'ok')::boolean,false) OR nullif(outcome->'result'->>'id','') IS NULL THEN
       RAISE EXCEPTION USING ERRCODE='P4209',MESSAGE=concat_ws(': ',coalesce(outcome->>'reason','missing receipt'),outcome->>'detail');
     END IF;
@@ -65,15 +71,15 @@ BEGIN
       WHERE request_id=link.request_id;
   EXCEPTION WHEN OTHERS THEN
     problem:=left(CASE WHEN SQLSTATE='P4209' THEN SQLERRM ELSE SQLSTATE||': '||SQLERRM END,300);
-    -- A lost connection, a lock, a full server: soon over.
-    IF left(SQLSTATE,2) IN ('08','40','53','55','57','58') THEN
+    -- A deadlock, a full server, a lock that was not free: soon over.
+    IF left(SQLSTATE,2) IN ('40','53','55') THEN
       UPDATE public.rab_trip_projections SET last_error=problem,retry_at=now()+interval '1 minute' WHERE request_id=link.request_id;
       RETURN 'retry';
     END IF;
-    -- Anything else needs somebody to act, as when the traveler is let back into the trip. Look again each hour, and no
-    -- longer once the appointment is over. A later change of the booking queues it again (rab_queue_trip_projection).
-    UPDATE public.rab_trip_projections SET last_error=problem,retry_at=now()+interval '1 hour',pending=coalesce(now()<ends,false)
-      WHERE request_id=link.request_id;
+    -- Anything else needs somebody to act, as when the traveler is let back into the trip. Look again each hour. A refusal
+    -- by Trips is given up a week after the appointment; corrections of its hours are queued only once it has ended.
+    UPDATE public.rab_trip_projections SET last_error=problem,retry_at=now()+interval '1 hour',
+      pending=SQLSTATE<>'P4209' OR coalesce(now()<ends+interval '7 days',false) WHERE request_id=link.request_id;
     RETURN 'refused';
   END;
   RETURN 'applied';

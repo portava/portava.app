@@ -1,12 +1,12 @@
 -- Restores public.rab_repair_trip_projection as 4209 left it, and with it the endless retries. Appointments already
--- entered beside another plan stay in the trip. One that was given up stays given up until its booking changes.
+-- entered beside another plan stay in the trip. One that was given up stays given up until something queues it again.
 -- It refuses to replace a definition other than that file's or the one it restores.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $guard$
 BEGIN
   IF coalesce((SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=to_regprocedure('public.rab_repair_trip_projection(uuid)')),'')
-    <> ALL (ARRAY['4778f4ceacd3c328d74625d5fdd70c092a552637066bdcdf1a5d47c361d34a59','0e46b207b522b6c1461bf22d1bb01aa32facf5e4737579b6b7efd7c4ed37872a']) THEN
+    <> ALL (ARRAY['4778f4ceacd3c328d74625d5fdd70c092a552637066bdcdf1a5d47c361d34a59','0d44dccb5a60f6a4adb7c9ae6bba68d8ca0447c190c6d7debf484063586a641c']) THEN
     RAISE EXCEPTION 'ROLLBACK REFUSED (rab_appointment_overlap): rab_repair_trip_projection was redefined since'; END IF;
 END $guard$;
 CREATE OR REPLACE FUNCTION public.rab_repair_trip_projection(p_request uuid DEFAULT NULL) RETURNS text

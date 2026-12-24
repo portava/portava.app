@@ -120,7 +120,7 @@ describe("a Buddy appointment beside another confirmed plan", { skip: !HAVE_DB }
     assert.deepEqual((await lastEvent(a)).result.temporal_conflict, { commitment_id: train, plan_id: tour, overridden: true, reason: "TRIP_TEMPORAL_CONFLICT" });
   });
 
-  it("another refusal is named, tried again each hour, entered once it is cured, and dropped when the appointment is over", async () => {
+  it("another refusal is named, tried again each hour, entered once it is cured, and given up a week after the appointment", async () => {
     const a = await r.appointment();
     const owner = await r.person("owner");
     await confirmed(a);
@@ -138,7 +138,11 @@ describe("a Buddy appointment beside another confirmed plan", { skip: !HAVE_DB }
 
     // The traveler took it off the plan, and the appointment lies in the past.
     assert.equal((await remove(a, entry!.id)).ok, true);
-    await moved(a, -24 * 365 * 30);
+    const start = Date.parse(at(a, 0)), daysAgo = (days: number) => Math.round((Date.now() - days * 86_400_000 - start) / 3_600_000);
+    await moved(a, daysAgo(6));
+    assert.equal(await a.project(), "refused");
+    assert.equal((await queue(a)).pending, true, "over for six days: still tried");
+    await moved(a, -48);
     assert.equal(await a.project(), "refused");
     const gone = await queue(a);
     assert.deepEqual([gone.pending, gone.last_error], [false, "TRIP_PLAN_NOT_FOUND"]);
@@ -153,16 +157,47 @@ describe("a Buddy appointment beside another confirmed plan", { skip: !HAVE_DB }
     const failing = (code: string) => w.script(`CREATE OR REPLACE FUNCTION public.test_fail() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'made to fail' USING ERRCODE='${code}'; END $f$;
       DROP TRIGGER IF EXISTS test_fail ON public.trip_plan_items; CREATE TRIGGER test_fail BEFORE INSERT ON public.trip_plan_items FOR EACH ROW EXECUTE FUNCTION public.test_fail()`);
     try {
-      for (const [code, answer, minutes] of [["40P01", "retry", 1], ["55P03", "retry", 1], ["23505", "refused", 60]] as const) {
+      for (const [code, answer, minutes] of [["40P01", "retry", 1], ["55P03", "retry", 1], ["53300", "retry", 1], ["23505", "refused", 60]] as const) {
         await failing(code);
         await due(a);
         assert.equal(await a.project(), answer, code);
         assert.deepEqual(await queue(a), { pending: true, last_error: `${code}: made to fail`, plan_item_id: null, generation: 1, minutes });
       }
+      // Long over: an error is still no reason to give the appointment up.
+      await moved(a, -24 * 365 * 30);
+      assert.equal(await a.project(), "refused");
+      assert.equal((await queue(a)).pending, true);
     } finally { await w.script("DROP TRIGGER test_fail ON public.trip_plan_items"); }
     await due(a);
     assert.equal(await a.project(), "applied");
     assert.equal((await queue(a)).last_error, null);
+  });
+
+  it("a cancelled appointment leaves its hours, also when the traveler had already taken it off the plan", async () => {
+    const [kept, taken] = [await r.appointment(), await r.appointment()];
+    for (const a of [kept, taken]) { await confirmed(a); assert.equal(await a.project(), "applied"); }
+    const [entry] = await appointments(kept);
+    assert.equal((await remove(taken, (await appointments(taken))[0]!.id)).ok, true);
+    for (const a of [kept, taken]) {
+      assert.equal(await a.cancel(), 1);
+      assert.equal(await a.project(), "applied");
+      const { pending, last_error } = await queue(a);
+      assert.deepEqual([pending, last_error], [false, null]);
+    }
+    assert.deepEqual(await appointments(kept), [{ id: entry!.id, status: "cancelled", starts_at: null, ends_at: null }]);
+    assert.deepEqual(await appointments(taken), []);
+  });
+
+  it("an appointment that ended early gets its real hours beside the other plan", async () => {
+    const a = await r.appointment();
+    await plan(a, "Tour", 0, 2);
+    await confirmed(a);
+    assert.equal(await a.project(), "applied");
+    // What rab_plan_end_segment leaves behind (4406), without the session that leads to it.
+    await w.script(`SET session_replication_role=replica; UPDATE public.rent_buddy_bookings SET started_at='${at(a, 0.25)}',rab_assignment_ended_at='${at(a, 0.75)}' WHERE id='${a.booking}';
+      SET session_replication_role=origin; UPDATE public.rab_trip_projections SET pending=true,retry_at=now() WHERE request_id='${a.booking}'`);
+    assert.equal(await a.project(), "applied");
+    assert.deepEqual((await appointments(a)).map((i) => [i.status, i.starts_at.toISOString(), i.ends_at.toISOString()]), [["confirmed", at(a, 0.25), at(a, 0.75)]]);
   });
 
   it("the production sweeper goes past a refused appointment to the next, with and without the proposal", async () => {
