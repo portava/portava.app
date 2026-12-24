@@ -53,9 +53,7 @@ interface Props {
   contextType: 'trip' | 'event';
   contextId: string;
   /** Turns off the check-in buttons, as while sharing is paused. Never the call for help: it shares no location. */
-  disabled?: boolean;
-  /** Only the call for help, for somebody whose circle sharing is off: a check-in is for the circle, the call goes to the host. */
-  helpOnly?: boolean;
+  disabled?: boolean; /** Only the call for help, for somebody whose circle sharing is off: a check-in is for the circle, the call goes to the host. */ helpOnly?: boolean;
   onCheckInComplete?: (checkinType: CheckinType) => void;
   /** Opens Safe Return setup. */
   onNeedHelp: () => void;
