@@ -365,7 +365,7 @@ const DEFAULT_FILTERS: DiscoveryFilters = { radiusKm: 10, openNow: false, minRat
 interface DiscoveryCategoryTabProps {
   category: DiscoveryCategory;
   destination: string;
-  onSelectPlace: (place: DiscoveryPlace) => void;
+  onSelectPlace: (place: DiscoveryPlace) => void; /** The place whose detail sheet the screen shows. Its card asks for the saved state again when that closes. */ openPlaceId?: string | null;
   onAddToPlan: (place: DiscoveryPlace) => void;
   onAddToRoute?: (draft: import('../RouteBuilderSheet.tsx').RouteStopDraft) => void;
   onPickDestination?: (place: Place) => void;
@@ -405,7 +405,7 @@ interface DiscoveryCategoryTabProps {
 export function DiscoveryCategoryTab({
   category,
   destination,
-  onSelectPlace,
+  onSelectPlace, openPlaceId,
   onAddToPlan,
   onAddToRoute,
   onPickDestination,
@@ -729,7 +729,7 @@ export function DiscoveryCategoryTab({
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
             <VisibleRecommendation item={item.id} token={item.recommendationId}><PlaceCard
-              place={item}
+              place={item} sheetOpen={item.id === openPlaceId}
               onPress={() => onSelectPlace(item)}
               onAddToPlan={() => onAddToPlan(item)}
               onAddToRoute={onAddToRoute}

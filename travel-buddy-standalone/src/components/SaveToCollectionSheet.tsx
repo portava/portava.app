@@ -32,7 +32,7 @@ interface SaveToCollectionSheetProps {
   /** Render in an existing native modal, avoiding two simultaneous iOS presenters. */
   embedded?: boolean;
   /** Existing wishlist/provider entries can be filed without a collection-item UUID. */
-  savedPlace?: { collectionIds: string[]; fileInto: (collectionId: string) => Promise<boolean> };
+  savedPlace?: { collectionIds: string[]; fileInto: (collectionId: string) => Promise<boolean>; remove: () => Promise<boolean> };
 }
 
 const SUGGESTED_NAMES = ['Food', 'Nightlife', 'Beaches', 'Hidden Gems', 'Future Trips'];
@@ -199,7 +199,7 @@ export function SaveToCollectionSheet({
     setError(null);
     setConfirmation(null);
     try {
-      const ok = await unsaveItem(entityType, entityId);
+      const ok = await (savedPlace ? savedPlace.remove() : unsaveItem(entityType, entityId));
       if (request !== generation.current || !owner.current?.isCurrent()) return;
       if (!ok) { setError("Couldn't remove this saved item. Please try again."); return; }
       setSavedCollectionIds([]);

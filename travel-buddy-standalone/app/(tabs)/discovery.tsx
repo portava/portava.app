@@ -893,7 +893,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
               key={`${audienceEpoch}-${activeTab}-${destination}-${contextMode}-${effectiveIntentMode ?? ''}-${activeFilters.sortBy ?? ''}`}
               category={activeTab}
               destination={destination}
-              onSelectPlace={handleSelectPlace}
+              onSelectPlace={handleSelectPlace} openPlaceId={detailVisible ? selectedPlace?.id : null}
               onAddToPlan={handleAddToPlanFromPlace}
               onAddToRoute={handleAddToRoute}
               onPickDestination={handlePickDestination}
