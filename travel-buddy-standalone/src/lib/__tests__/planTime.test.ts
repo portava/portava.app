@@ -112,6 +112,10 @@ describe('two stops at the same place in the plan', () => {
     const without = [{ ...dinner, startsAt: null }, { ...event, startsAt: null, effectiveDay: '2031-05-10' }, { ...lost, startsAt: null }, booking];
     for (const a of without) for (const b of without) assert.equal(samePlanSlot(a, b), true, `${a.timeKind} and ${b.timeKind}`);
     for (const none of without) assert.equal(at({}, none) || samePlanSlot(none, { ...without[0], effectiveDay: '2031-05-11' }), false, `${none.timeKind} beside an hour, or on another day`);
+    // Somebody else's private item at 00:00: the server says no more than its day, and refuses to move it with those that have no hour.
+    const hidden = { ...booking, sourceId: null, locationWithheld: true };
+    for (const none of without) assert.equal(samePlanSlot(none, hidden) || samePlanSlot(hidden, none), false, `${none.timeKind} beside a private item`);
+    assert.equal(samePlanSlot(hidden, { ...hidden }) && samePlanSlot(without[0], { ...hidden, startsAt: null }), true, 'two of them, and one without any hour');
   });
 });
 

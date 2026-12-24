@@ -293,6 +293,20 @@ describe('itinerary ordering without dragging',()=>{
     expect(JSON.parse(String(init.body)).orderedItemIds).toEqual(['event','activity','booking']);
     expect(changed.mock.calls[0][0]([own,event,booking]).map((row:TripPlanItem)=>[row.id,row.sortOrder])).toEqual([['event',0],['activity',1],['booking',2]]);
   });
+  it('leaves a private stop of somebody else out of a move, of which it is only told the day',async()=>{
+    const send=jest.fn(async()=>result(200,{status:'reordered',order:['later','activity'],slots:[0,1]}));
+    global.fetch=send as unknown as typeof fetch;
+    const hidden={...item,id:'hidden',title:'Private plan',startsAt:day+'T00:00:00Z',timeKind:'day',timeZone:null,effectiveDay:day,locationWithheld:true};
+    const own=(over:Partial<TripPlanItem>):TripPlanItem=>({...item,timeKind:'written',timeZone:'Asia/Tokyo',effectiveDay:day,...over});
+    await render(<TimelineView buckets={[{key:day,items:[hidden,own({}),own({id:'later',title:'Gallery'})]}]} tripId="trip" currentUserId="author" canEdit isOwner
+      onItemPress={details} onEditPress={edit} onItemsChanged={changed}/>);
+    await options();
+    expect(screen.queryByText('Move earlier')).toBeNull();
+    await fireEvent.press(checkButton('Move later'));
+    await waitFor(()=>expect(changed).toHaveBeenCalledTimes(1));
+    const [,init]=send.mock.calls[0] as unknown as [string,RequestInit];
+    expect(JSON.parse(String(init.body)).orderedItemIds).toEqual(['later','activity']);
+  });
   it.each([result(503,{}),result(200,{status:'reordered',order:['activity','later'],slots:[0,1]})])('does not publish an unconfirmed move %#',async response=>{
     const notice=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
     global.fetch=jest.fn(async()=>response) as unknown as typeof fetch;
