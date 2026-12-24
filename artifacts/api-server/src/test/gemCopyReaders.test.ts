@@ -59,6 +59,8 @@ const NAMED: Record<string, string> = {
   "src/routes/mapProjectionTemporal.ts route_stops id, route_plan_id, structured_location, planned_arrival_time, planned_departure_time": "a point becomes a zone, counted over people who agreed",
   "src/routes/wishlist.ts wishlist_places place_id": "is there another save of an id the caller sent",
   "src/services/discovery/DiscoveryWishlistSave.ts wishlist_places place_id": "is there a save of an id the caller sent",
+  "src/lib/mapSuggestions.ts wishlist_places place_id": "the viewer's own ids; only compared with pins this viewer may see already, so that what they saved is not hidden from them",
+  "src/lib/mapSuggestions.ts trip_saved_places place_id": "the viewer's own ids; only compared with pins this viewer may see already, so that what they saved is not hidden from them",
 };
 /** Selects the scan cannot read, in a file that names one of the tables. */
 const UNRESOLVED: Record<string, string> = {
