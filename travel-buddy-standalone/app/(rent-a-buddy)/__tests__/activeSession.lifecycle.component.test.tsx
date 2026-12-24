@@ -168,6 +168,10 @@ describe('E6 what the page says about the session', () => {
   });
 
   it('after the end the clock stands at the length of the session', async () => {
+    const noEnd = await open({ status: 'disputed', startedAt: ago(9000), completedAt: null });
+    expect(noEnd.getByText('The session is no longer running. Its end is not recorded.')).toBeTruthy();
+    expect(noEnd.queryByText('The start time could not be read')).toBeNull();
+    await noEnd.unmount();
     const { getByText, queryByText } = await open({ status: 'completed', startedAt: ago(9000), completedAt: ago(5400) });
     getByText('SESSION OVER');
     getByText('01:00:00');

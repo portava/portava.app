@@ -132,7 +132,7 @@ export async function resolveGemReport(
   try {
     const { error: repErr } = await db
       .from("hidden_gem_reports")
-      .update({ status: outcome === "upheld" ? "upheld" : "dismissed" })
+      .update({ status: outcome === "upheld" ? "resolved" : "dismissed" })
       .eq("gem_id", gemId)
       .eq("status", "pending");
     if (repErr) logger.warn({ err: repErr, gemId }, "closing gem reports failed (non-fatal)");

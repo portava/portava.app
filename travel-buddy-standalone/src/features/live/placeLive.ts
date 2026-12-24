@@ -21,6 +21,7 @@
  * current reading", which is still not "quiet". An opportunity refused
  * `live_intelligence_unavailable` is "can't check", not "nothing here".
  */
+import { claimTypeLabel, formatClaimValue } from '../../lib/intel/display.ts';
 import { liveRequest, type LiveCall } from './liveApi.ts';
 
 type Failure = Exclude<LiveCall<unknown>, { kind: 'ok' }>;
@@ -92,6 +93,17 @@ export const DECISION_REASON_WORDS: Record<string, string> = {
   live_reachable_compatible: 'Live, reachable and a fit',
 };
 
+const CLASS_WORDS: Record<string, string> = {
+  observed: 'somebody there', corroborated: 'reports that agree', inferred: 'an estimate', predicted: 'a forecast', conflicting: 'reports that differ', stale: 'old reports',
+};
+const FRESH_WORDS: Record<string, string> = { live: 'just now', recent: 'recent', aging: 'a while ago', stale: 'out of date', historical: 'from the past' };
+const COVERAGE_WORDS: Record<string, string> = { few: 'few people', several: 'several people', many: 'many people' };
+/** What a reading rests on, in words; null when nothing is known about it. */
+export function truthWords(truth: Pick<Truth, 'truthClass' | 'freshness'> & { coverage?: string } | null | undefined): string | null {
+  if (!truth) return null;
+  return [CLASS_WORDS[truth.truthClass], FRESH_WORDS[truth.freshness], COVERAGE_WORDS[truth.coverage ?? '']].filter(Boolean).join(' · ') || null;
+}
+
 /** The line shown when the decision could not look at live intelligence — never a bare WAIT. */
 export function decisionCaveat(d: CompassDecisionView): string | null {
   if (!d.liveIntelligenceReadable || d.reasons.includes('live_intelligence_unavailable')) {
@@ -144,16 +156,22 @@ export function scalarOf(value: unknown): string | null {
   }
   return null;
 }
+/** "Crowd: Busy": the names and words the place card uses, and otherwise the value itself. */
+export function claimLine(claimType: string, value: unknown): string { return `${claimTypeLabel(claimType)}: ${claimValue(claimType, value)}`; }
+function claimValue(claimType: string, value: unknown): string {
+  const said = formatClaimValue(claimType, value);
+  return said !== '—' ? said : (scalarOf(value) ?? '—').replace(/_/g, ' ');
+}
 /** "Tue 18:00 — usually busy" lines, nearest to now first, at most `max`. */
 export function typicalLines(patterns: TypicalPattern[], now: Date = new Date(), max = 4): string[] {
   const nowKey = now.getUTCDay() * 24 + now.getUTCHours();
   const hourOf = (band: string) => { const m = /(\d{1,2})/.exec(band); return m ? Number(m[1]) : 0; };
   return patterns
-    .map((p) => ({ p, key: p.dow * 24 + hourOf(p.time_band), v: scalarOf(p.value) }))
+    .map((p) => ({ p, key: p.dow * 24 + hourOf(p.time_band), v: scalarOf(p.value) === null ? null : claimValue(p.claim_family, p.value).toLowerCase() }))
     .filter((x) => x.v !== null)
     .sort((a, b) => ((a.key - nowKey + 168) % 168) - ((b.key - nowKey + 168) % 168))
     .slice(0, max)
-    .map(({ p, v }) => `${DOW[p.dow] ?? '?'} ${String(hourOf(p.time_band)).padStart(2, '0')}:00 — ${p.claim_family.replace(/\./g, ' ')} usually ${v}${p.band ? ` (${p.band} confidence)` : ''}`);
+    .map(({ p, v }) => `${DOW[p.dow] ?? '?'} ${String(hourOf(p.time_band)).padStart(2, '0')}:00 — ${claimTypeLabel(p.claim_family)} usually ${v}${p.band ? ` (${p.band} confidence)` : ''}`);
 }
 
 // ── SEN-F07 ──────────────────────────────────────────────────────────────────

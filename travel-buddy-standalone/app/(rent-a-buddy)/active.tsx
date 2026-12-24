@@ -474,7 +474,7 @@ export default function RentABuddyActive() {
           <Text style={styles.timerLabel}>TIME ELAPSED</Text>
           <Text style={styles.timerElapsed}>{elapsed === null ? '--:--' : formatElapsed(elapsed)}</Text>
           {elapsed === null ? (
-            <Text style={styles.timerRemainingLabel}>{running || booking?.startedAt ? 'The start time could not be read' : 'The time runs from the start of the session'}</Text>
+            <Text style={styles.timerRemainingLabel}>{running || booking?.startedAt ? (Number.isFinite(from) ? 'The session is no longer running. Its end is not recorded.' : 'The start time could not be read') : 'The time runs from the start of the session'}</Text>
           ) : running && totalDurationS > 0 ? (<>
             <View style={styles.timerRow}>
               <Text style={styles.timerRemainingLabel}>Remaining</Text>

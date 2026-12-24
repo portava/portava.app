@@ -538,7 +538,6 @@ function GlobalControlsPanel() {
     { field: 'nightlife_paused',      label: 'Pause nightlife category',  desc: 'Blocks nightlife bookings globally.' },
     { field: 'force_full_in_app',     label: 'Force full in-app payment', desc: 'All bookings must use full in-app payment.' },
     { field: 'force_public_meetup',   label: 'Force public meetup',       desc: 'All meetups must be at public locations.' },
-    { field: 'force_delayed_posting', label: 'Force delayed posting',     desc: 'All location-tagged posts during bookings are delayed.' },
   ] as const;
 
   return (

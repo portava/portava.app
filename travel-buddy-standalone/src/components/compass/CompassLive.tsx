@@ -172,6 +172,7 @@ export function CompassLive({
     const r = await startCompassLive();
     setBusy(false);
     if (r.ok && r.compassEnabled === false) { setEnabled(false); return; }
+    if (!r.ok && r.error === 'network_error') { setRefused("No reply came, so it is not known whether the live session is on. Tap to try again."); return; }
     if (!r.ok || !r.session) { setRefused("Couldn't start the live session. Nothing is running. Tap to try again."); return; }
     setSession(r.session);
     setNudges([]);

@@ -29,7 +29,7 @@ type Routes = Partial<Record<'decision' | 'live' | 'typical' | 'pulse' | 'opps' 
 type Call = { method: string; url: URL; body: any };
 let calls: Call[] = [];
 
-const TRUTH = { truthClass: 'corroborated', confidence: 'high', freshness: 'fresh', coverage: 'several' };
+const TRUTH = { truthClass: 'corroborated', confidence: 'high', freshness: 'recent', coverage: 'several' };
 const DEFAULTS: Required<Routes> = {
   decision: { status: 200, body: { ok: true, subjectId: PLACE, decision: 'GO_NOW', reasons: ['interception_unknown', 'live_reachable_compatible'], grounding: TRUTH, summary: 'Go now. Crowd busy (corroborated by several, fresh).', interception: { reachable: null, etaMinutes: null, marginMinutes: null }, switchingCost: {}, confirmation: { required: false, reason: 'no_committed_plan_changes' }, liveIntelligenceReadable: true, generatedAt: new Date().toISOString() } },
   live: { status: 200, body: { schema_version: 1, source_label: 'consensus', subject_id: PLACE, state: 'live', valid_until: later, truth: TRUTH, claims: [{ claimType: 'crowd.level', value: { level: 'busy' }, truth: TRUTH }], live_read_failed: false } },
@@ -70,13 +70,20 @@ beforeEach(() => { calls = []; _setLiveTestToken(async () => 'tok'); });
 afterEach(() => _setLiveTestToken(null));
 
 describe('COMP-F15 the decision card', () => {
+  it('says nothing about what it rests on when nothing is known', async () => {
+    serve({ decision: { status: 200, body: { ...(DEFAULTS.decision as Ans).body as object, decision: 'WAIT', reasons: [], summary: 'Wait. No current crowd reading.', grounding: { truthClass: 'unknown', confidence: 'unknown', freshness: 'unknown', coverage: 'unknown' } } } });
+    const { findByTestId, queryByTestId } = await render(<PlaceLivePanel placeId={PLACE} />);
+    await findByTestId('place-decision-word');
+    expect(queryByTestId('place-decision-grounding')).toBeNull();
+  });
+
   it('shows the server\'s decision, its own sentence, its reasons in words and its grounding', async () => {
     serve();
     const { findByTestId, getByText, getByTestId } = await render(<PlaceLivePanel placeId={PLACE} />);
     expect((await findByTestId('place-decision-word')).props.children).toBe('Go now');
     expect(getByTestId('place-decision-summary').props.children).toBe('Go now. Crowd busy (corroborated by several, fresh).');
     expect(getByText("• Your arrival time isn't known")).toBeTruthy();
-    expect(getByTestId('place-decision-grounding').props.children.join('')).toMatch(/corroborated · fresh · several coverage/);
+    expect(getByTestId('place-decision-grounding').props.children).toBe('Based on: reports that agree · recent · several people');
     const d = calls.find((c) => c.url.pathname === '/api/compass/decision')!;
     expect(d.url.searchParams.get('subjectId')).toBe(PLACE);
     expect(d.url.searchParams.get('currentSubjectId')).toBeNull();
@@ -112,8 +119,8 @@ describe('SEN-F08 the read models', () => {
     serve();
     const { findByTestId, getByText, findByText } = await render(<PlaceLivePanel placeId={PLACE} neighborhood="An Hoi" />);
     expect((await findByTestId('place-live-word')).props.children).toBe('Live now');
-    expect(getByText('crowd level: busy (corroborated, fresh)')).toBeTruthy();
-    expect(await findByText('Tue 18:00 — crowd level usually packed (medium confidence)')).toBeTruthy();
+    expect(getByText('Crowd: Busy (reports that agree · recent · several people)')).toBeTruthy();
+    expect(await findByText('Tue 18:00 — Crowd usually packed (medium confidence)')).toBeTruthy();
     expect((await findByTestId('place-pulse-withheld')).props.children).toMatch(/not a reading of quiet/);
     expect(calls.some((c) => c.url.pathname === '/api/v1/neighborhoods/An%20Hoi/pulse')).toBe(true);
   });

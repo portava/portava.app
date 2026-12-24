@@ -214,9 +214,9 @@ const BY_CODE: Record<string, (gate?: string) => GateRefusal> = {
   }),
   category_not_available: () => ({
     gate: 'RENT_BUDDY_MVP_MODE (category list)',
-    plain: { title: "This category isn't open yet", body: 'For now you can book city, language, arrival, shopping and content.' },
+    plain: { title: "This category isn't open yet", body: 'For now you can book city, language, arrival, shopping, content and layover.' },
     title: "This category isn't open in the MVP phase",
-    body: 'RENT_BUDDY_MVP_MODE limits bookings to city, language, arrival, shopping and content.',
+    body: 'RENT_BUDDY_MVP_MODE limits bookings to city, language, arrival, shopping, content and layover.',
     unblock: 'Choose one of those categories, or an admin turns RENT_BUDDY_MVP_MODE off.',
   }),
   nightlife_disabled: () => ({

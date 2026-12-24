@@ -250,6 +250,23 @@ describe('browsing', () => {
     expect((Alert.alert as unknown as jest.Mock).mock.calls.at(-1)!.slice(0, 2).join(': ')).toMatch(/^No reply yet/);
     expect(router.replace).not.toHaveBeenCalled();
   });
+
+  it('the answers of the quiz go to the list, and the list searches with them', async () => {
+    on('saveMatchPreferences').mockResolvedValue(ok({}));
+    await render(<MatchQuiz />); await settle();
+    for (const answer of ['Language help', 'Flexible', 'Balanced', 'Spanish', '$20–$40/hr', 'Full day', 'Verified Buddies only']) {
+      await fireEvent.press(screen.getByText(answer));
+      await fireEvent.press(screen.getAllByText(/^(Next|Continue|Find|See|Show|Match).*/).at(-1)!); await settle();
+    }
+    const { params } = (router.replace as jest.Mock).mock.calls.at(-1)![0];
+    expect(params).toEqual({ fromQuiz: '1', category: 'language', language: 'Spanish', budget: '40', verified: '1' });
+    on('searchBuddies').mockReset().mockResolvedValue(found);
+    Object.assign(mockParams, params);
+    try {
+      await render(<Marketplace />); await later();
+      expect(on('searchBuddies').mock.calls[0]![0]).toMatchObject({ category: 'language', language: 'Spanish', maxBudgetUsd: 40, verifiedOnly: true, sortBy: 'best_match' });
+    } finally { for (const key of Object.keys(params)) delete (mockParams as Record<string, unknown>)[key]; }
+  });
 });
 
 it('the "available now" switch of the dashboard shows what the server holds after a change without an answer', async () => {

@@ -1000,15 +1000,26 @@ async function geocodeBuddyCity(city: string, country: string | null): Promise<{
   return coords;
 }
 
+/** The orders a traveller can choose: column and whether it goes up. "Best match" is none of them: nearness, then reviews. */
+const SEARCH_ORDER: ReadonlyMap<unknown, ReadonlyArray<readonly [string, boolean]>> = new Map([
+  ["highest_rated", [["average_rating", false]]],
+  ["available_soon", [["available_now", false], ["response_time_h", true]]],
+  ["price_low", [["hourly_rate_usd", true]]],
+  ["price_high", [["hourly_rate_usd", false]]],
+  ["response_time", [["response_time_h", true]]],
+  ["newest", [["created_at", false]]],
+] as const);
+
 router.post("/rent-a-buddy/search", async (req, res) => {
   const serviceClient = sc();
   if (!serviceClient) return res.json({ buddies: [], total: 0, page: 1, perPage: 20 });
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
   const {
-    city, category, language, maxBudgetUsd, buddyLevel,
+    city, category, language, maxBudgetUsd, buddyLevel, sortBy, verifiedOnly, minRating,
     nightlifeAvailable, publicMeetupOnly, lat, lng, page = 1, perPage = 20,
   } = req.body ?? {};
+  const wantedOrder = SEARCH_ORDER.get(sortBy);
 
   // Reject any non-numeric (but present) coord value — string, boolean, object, etc.
   if (isNonNumericCoord(lat) || isNonNumericCoord(lng)) {
@@ -1055,12 +1066,14 @@ router.post("/rent-a-buddy/search", async (req, res) => {
     .from("rent_buddy_profiles")
     .select(BUDDY_PUBLIC_COLUMNS, { count: "exact" })
     .eq("status", "active")
-    .eq("admin_status", "active")
-    .order("review_count", { ascending: false });
+    .eq("admin_status", "active");
+  for (const [column, ascending] of wantedOrder ?? []) query = query.order(column, { ascending, nullsFirst: false });
+  query = query.order("review_count", { ascending: false });
 
   // With an origin point, proximity ranking happens in JS across the whole
-  // candidate pool, so pagination must also happen after sorting.
-  query = origin
+  // candidate pool, so pagination must also happen after sorting. An order that was asked for goes before nearness.
+  const byNearness = origin !== null && !wantedOrder;
+  query = byNearness
     ? query.limit(500)
     : query.range((page - 1) * perPage, page * perPage - 1);
 
@@ -1071,6 +1084,8 @@ router.post("/rent-a-buddy/search", async (req, res) => {
   if (buddyLevel)    query = query.eq("buddy_level", buddyLevel);
   if (nightlifeAvailable) query = query.contains("categories", ["nightlife"]);
   if (publicMeetupOnly)   query = query.eq("new_buddy_public_only", true);
+  if (verifiedOnly === true) query = query.eq("verification_status", "verified");
+  if (Number(minRating) > 0) query = query.gte("average_rating", Number(minRating));
 
   const { data, count, error } = await query;
   if (error) return sendError(res, "db_error", error.message);
@@ -1123,7 +1138,7 @@ router.post("/rent-a-buddy/search", async (req, res) => {
       );
     }
 
-    rows = [...rows].sort((a, b) => {
+    if (byNearness) rows = [...rows].sort((a, b) => {
       const da = distanceById.get(String(a.id));
       const db = distanceById.get(String(b.id));
       if (da == null && db == null) return 0;
@@ -1131,7 +1146,7 @@ router.post("/rent-a-buddy/search", async (req, res) => {
       if (db == null) return -1;
       return da - db;
     });
-    rows = rows.slice((page - 1) * perPage, page * perPage);
+    if (byNearness) rows = rows.slice((page - 1) * perPage, page * perPage);
   }
 
   const badges = await readVerifiedBadges(serviceClient, rows.map((p: Record<string, unknown>) => p.user_id as string)); // census-trust TV-2c (flag seeded OFF → none)
@@ -6890,25 +6905,26 @@ router.get("/rent-a-buddy/admin/analytics", async (req, res) => {
   if (!admin) return;
   const { sc: serviceClient } = admin;
 
-  const [totalBuddies, activeBuddies, totalBookings, completedBookings, pendingApps] = await Promise.all([
+  // Bookings are those made in the last `days` days; Buddies, applications and flags are how things stand now.
+  const days = Number(req.query.days);
+  const since = Number.isFinite(days) && days > 0 ? new Date(Date.now() - Math.min(days, 3650) * 86_400_000).toISOString() : null;
+  const made = (query: any) => (since ? query.gte("created_at", since) : query);
+  const own = await ownCasesOr500(req, res, serviceClient, admin.userId, "rent_buddy_policy_flags"); if (!own) return;
+  const reads = await Promise.all([
     serviceClient.from("rent_buddy_profiles").select("id", { count: "exact" }),
     serviceClient.from("rent_buddy_profiles").select("id", { count: "exact" }).eq("status", "active"),
-    serviceClient.from("rent_buddy_bookings").select("id", { count: "exact" }),
-    serviceClient.from("rent_buddy_bookings").select("id", { count: "exact" }).eq("status", "completed"),
+    made(serviceClient.from("rent_buddy_bookings").select("id", { count: "exact" })),
+    made(serviceClient.from("rent_buddy_bookings").select("id", { count: "exact" }).eq("status", "completed")),
     serviceClient.from("rent_buddy_applications").select("id", { count: "exact" }).eq("status", "pending"),
-  ]);
-
-  const { data: revenueData } = await serviceClient
-    .from("rent_buddy_bookings")
-    .select("total_usd")
-    .eq("status", "completed");
-
-  const totalRevenueUsd = (revenueData ?? []).reduce((s: number, r: any) => s + Number(r.total_usd ?? 0), 0);
-
-  const own = await ownCasesOr500(req, res, serviceClient, admin.userId, "rent_buddy_policy_flags"); if (!own) return; const [{ data: bookingsForBreakdown }, { count: openFlagsCount }] = await Promise.all([
-    serviceClient.from("rent_buddy_bookings").select("status, city, category"),
+    made(serviceClient.from("rent_buddy_bookings").select("total_usd").eq("status", "completed")),
+    made(serviceClient.from("rent_buddy_bookings").select("status, city, category")),
     leaveOutOwnCases(serviceClient.from("rent_buddy_policy_flags").select("id", { count: "exact" }).eq("status", "open"), own, FLAG_PEOPLE),
   ]);
+  const unread = reads.find((read: any) => read.error);
+  if (unread) return sendError(res, "db_error", (unread as any).error.message); // a figure that was not read is not 0
+  const [totalBuddies, activeBuddies, totalBookings, completedBookings, pendingApps, { data: revenueData }, { data: bookingsForBreakdown }, { count: openFlagsCount }] = reads as any[];
+
+  const totalRevenueUsd = (revenueData ?? []).reduce((s: number, r: any) => s + Number(r.total_usd ?? 0), 0);
 
   const statusMap: Record<string, number> = {};
   const cityMap: Record<string, number> = {};

@@ -1007,14 +1007,14 @@ router.post('/admin/hashtags/merge', async (req, res) => {
   // Delete source follows + source hashtag row
   { const { error: refused } = await sc.from('user_hashtag_follows').delete().eq('hashtag_id', srcRow.id); if (refused) { sendError(res, 'db_error', refused.message); return; } }
 
-  // Update target usage_count to combined total
+  { const { error: refused } = await sc.from('hashtags').delete().eq('id', srcRow.id); if (refused) { sendError(res, 'db_error', refused.message); return; } }
+
+  // Update target usage_count to combined total. Last: after a refusal the merge is sent again, and must not count the source twice.
   const combinedCount = (srcRow.usage_count ?? 0) + (tgtRow.usage_count ?? 0);
   { const { error: refused } = await sc.from('hashtags').update({
     usage_count: combinedCount,
     updated_at: new Date().toISOString(),
-  }).eq('id', tgtRow.id); if (refused) { sendError(res, 'db_error', refused.message); return; } }
-
-  { const { error: refused } = await sc.from('hashtags').delete().eq('id', srcRow.id); if (refused) { sendError(res, 'db_error', refused.message); return; } }
+  }).eq('id', tgtRow.id); if (refused) { sendError(res, 'db_error', 'The hashtags are merged, but the number of uses could not be updated.', { exposeDetail: true }); return; } }
 
   res.status(200).json({ ok: true, merged: sourceSlug, into: targetSlug, combinedUsageCount: combinedCount });
 });

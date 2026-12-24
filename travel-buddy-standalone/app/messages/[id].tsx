@@ -599,7 +599,7 @@ function MessageBubble({
             }}
             onShare={() => {
               sendFeedback(recPayload.id ?? '', recPayload.category ?? '', 'share').catch(() => {});
-              Share.share({ message: `${recPayload.title} — ${recPayload.reason ?? ''}` }).catch(() => {});
+              Share.share({ message: [recPayload.title, recPayload.reason].filter(Boolean).join(' — ') }).catch(() => {});
             }}
             onNotInterested={() => {
               sendFeedback(recPayload.id ?? '', recPayload.category ?? '', 'not_for_me').catch(() => {});

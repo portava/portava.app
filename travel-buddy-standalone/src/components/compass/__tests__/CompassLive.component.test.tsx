@@ -105,6 +105,15 @@ describe('CompassLive', () => {
     expect(queryByTestId('live-refused')).toBeNull();
   });
 
+  it('does not say that nothing runs when no reply came', async () => {
+    mockFetchSession.mockResolvedValue({ ok: true, compassEnabled: true, active: false, session: null });
+    mockStart.mockResolvedValueOnce({ ok: false, error: 'network_error' });
+    const { getByTestId, findByText, queryByText } = await render(<CompassLive />);
+    await fireEvent.press(getByTestId('live-start'));
+    await findByText('No reply came, so it is not known whether the live session is on. Tap to try again.');
+    expect(queryByText(/Nothing is running/)).toBeNull();
+  });
+
   it('keeps the session on screen when it could not be ended', async () => {
     mockFetchSession.mockResolvedValue({ ok: true, compassEnabled: true, active: true, session: ACTIVE_SESSION });
     mockCheck.mockResolvedValue({ ok: true, active: true, session: ACTIVE_SESSION, delivered: [] });

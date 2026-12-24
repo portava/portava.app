@@ -89,8 +89,10 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
   const handleDismiss = async () => {
     if (!suggestion) return;
     setDismissing(true);
-    await dismissPassportSuggestion(suggestion.id);
+    setError('');
+    const res = await dismissPassportSuggestion(suggestion.id);
     setDismissing(false);
+    if (!res.ok) { setError(errorCopy(res.message, 'The suggestion was not dismissed. Please try again.', UNCONFIRMED_CHANGE)); return; }
     onDismissed(suggestion.id);
     onClose();
   };

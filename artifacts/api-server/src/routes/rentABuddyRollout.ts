@@ -1212,6 +1212,7 @@ router.patch("/admin/rent-buddy/global-controls", asyncHandler(async (req, res) 
   for (const field of allowed) {
     if ((req.body ?? {})[field] !== undefined) patch[field] = (req.body as any)[field];
   }
+  if (!allowed.some((field) => field in patch)) { sendError(res, "invalid_payload", "There is no such control, so nothing was changed."); return; }
 
   // `all_bookings_paused` and its siblings are the platform-wide kill switches
   // for Rent-A-Buddy. This UPDATE targets the singleton row id = 1, and if that

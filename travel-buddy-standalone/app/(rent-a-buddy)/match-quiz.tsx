@@ -163,7 +163,10 @@ export default function MatchQuiz() {
 
         const saved = await saveMatchPreferences(prefs);
         if (!saved.ok) { Alert.alert(...changeNotice(saved, 'Could not save', 'Your answers were not saved. Please try again.', REPEAT_IS_SAFE)); return; }
-        router.replace({ pathname: '/(rent-a-buddy)/marketplace', params: { fromQuiz: '1' } } as any);
+        router.replace({ pathname: '/(rent-a-buddy)/marketplace', params: {
+          fromQuiz: '1', ...(prefs.need ? { category: prefs.need } : {}), ...(prefs.language ? { language: prefs.language } : {}),
+          ...(budgetMaxUsd ? { budget: String(budgetMaxUsd) } : {}), ...(prefs.safetyPrefs.verifiedOnly ? { verified: '1' } : {}),
+        } } as any);
       } catch (err: any) {
         Alert.alert('Error', bookingErrorCopy(err?.message, 'Something went wrong'));
       } finally {
