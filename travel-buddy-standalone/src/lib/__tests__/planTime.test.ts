@@ -565,7 +565,7 @@ describe('reservations', () => {
       assert.match(refused.ok ? '' : refused.error, /^We do not know the trip's time zone, so a changed hour could be wrong by hours\. It cannot be kept as you write it either, because the end of this booking is an exact time\. Put the times back as they were, or clear the end\.$/, name);
       assert.match(bookingDraftNote(mixed, null, '2031-05-10 16:00', { endsAt: end }), /the hours cannot be changed here\.$/, name);
       assert.deepEqual(review('2031-05-10 16:00', '', mixed), { ok: true, startsAt: '2031-05-10T16:00:00.000Z', endsAt: null, written: ['startsAt'] }, `${name}: what the sentence offers helps`);
-      for (const of of [zoned, typed]) assert.equal(review('2031-05-10 16:00', '', { ...of, timeZone: b.timeZone, tripZones }).ok, false, `${name}: it was an instant itself`);
+      for (const other of [zoned, typed]) assert.equal(review('2031-05-10 16:00', '', { ...other, timeZone: b.timeZone, tripZones }).ok, false, `${name}: it was an instant itself`);
       const noText = review('2031-05-10 16:00', '', { ...typed, startsAt: null, tripZones });
       assert.equal(noText.ok, false, `${name}: without a text nothing could say that it is written`);
     }
