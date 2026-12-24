@@ -46,7 +46,7 @@ import {
   meteringToAmplitude,
   recordingShouldStop,
 } from './voicePolicy.ts';
-import { uploadVoiceRecording, sendVoiceMessage } from './voiceApi.ts'; import { keptBack, UNCONFIRMED } from '../sharing/sendSharedCard.ts';
+import { RECORDING_EXPIRED, uploadVoiceRecording, sendVoiceMessage } from './voiceApi.ts'; import { keptBack, UNCONFIRMED } from '../sharing/sendSharedCard.ts';
 import { forgetRecording, keepRecording, keptRecording, type Turn, type VoiceAttempt } from './keptRecordings.ts'; import { holdRecording } from './recordingFiles.ts';
 import { tellSentAnyway } from '../kinds/otherShares.ts';
 import { showAlert } from '../../../lib/showAlert.ts';
@@ -134,6 +134,9 @@ const WAY_BACK = 'The recording is kept: open Voice in that chat to send it agai
 const LOST_AWAY = `${MAY_BE_THERE} Look in the chat before sending again. ${WAY_BACK}`;
 const KEPT = 'We could not confirm this voice message. If it is in the chat, discard this recording. If it is not, you can send it again.';
 const NOT_SENT = 'This voice message was not sent. You can send it again or discard it.';
+const FILE_GONE = 'This recording can no longer be opened on this device. Please record it again.';
+const GONE_AND_UNCONFIRMED = 'This recording can no longer be opened on this device, and we could not confirm an earlier try. If it is not in the chat, please record it again.';
+const CANCELLED = 'Cancelled. Nothing was sent.';
 const HAS_LEFT = 'It has already left your phone. When we know whether it arrived, you can take it back.';
 const LEFT_APP = 'The recording ended when the app went to the background. What you said before that is here.';
 /** Nobody touches the screen while speaking. A phone that locks itself sends the app to the background, and that ends the recording. */
@@ -225,7 +228,7 @@ export function VoiceRecorderSheet({
     finalSecondsRef.current = waiting.seconds;
     finalWaveRef.current = waiting.waveform;
     setLocalUri(waiting.localUri);
-    const waits = () => { setPhase('review'); setError(waiting.unconfirmed ? KEPT : waiting.refused ?? NOT_SENT); };
+    const waits = () => { setPhase('review'); setError(waiting.gone ?? (waiting.unconfirmed ? KEPT : waiting.refused ?? NOT_SENT)); };
     const running = waiting.running;
     if (!running || stoppedIn(running)) { waits(); return; }
     // The sheet that sent it was closed, perhaps with its chat, so it cannot tell this one how that ends.
@@ -347,6 +350,7 @@ export function VoiceRecorderSheet({
     let end!: () => void;
     const turn: Turn = (turnRef.current = { cancelled: false, left: false, upload: new AbortController(), ended: new Promise<void>((resolve) => { end = resolve; }) });
     attempt.running = turn;
+    attempt.refused = attempt.gone = undefined; // this try finds out for itself
     const letFileGo = holdRecording(localUri);
     const unwatchLogin = onObservedLoginChange(() => turn.upload.abort()); // the voice of one person is not uploaded as another's
     const stopped = () => stoppedIn(turn);
@@ -363,7 +367,7 @@ export function VoiceRecorderSheet({
       if (open()) { tell(title, message); return; }
       if (currentAccountKey() !== account) return;
       keepRecording(threadId, attempt);
-      tell(title, `${message.replace(/[^.!?]$/, '$&.')} ${attempt.refused ? 'The recording is kept: open Voice in that chat to discard it.' : WAY_BACK}`);
+      tell(title, `${message.replace(/[^.!?]$/, '$&.')} ${attempt.gone ? 'Open Voice in that chat to discard it.' : attempt.refused ? 'The recording is kept: open Voice in that chat to discard it.' : WAY_BACK}`);
     };
     try {
       const kept = await keptBack(threadId, encrypted);
@@ -375,21 +379,41 @@ export function VoiceRecorderSheet({
         return;
       }
 
-      if (!attempt.payload) {
+      /** Null: it is not uploaded, this try ends here, and the person has been told. */
+      const uploadedPayload = async () => {
+        if (attempt.payload) return attempt.payload;
         const uploaded = await upload(localUri, 'audio/mp4', turn.upload.signal);
-        if (stopped()) return;
-        if (currentAccountKey() !== account) { if (open()) setPhase('review'); return; }
-        if (!uploaded.ok) { notSent('Voice message not sent', uploaded.message ?? 'The recording could not be uploaded.'); return; }
-        attempt.payload = {
+        if (stopped()) return null;
+        if (currentAccountKey() !== account) { if (open()) setPhase('review'); return null; }
+        if (!uploaded.ok) {
+          if (uploaded.error === 'read_failed') attempt.gone = attempt.unconfirmed ? GONE_AND_UNCONFIRMED : FILE_GONE; // the system may empty the folder it lies in
+          notSent('Voice message not sent', attempt.gone ?? uploaded.message ?? 'The recording could not be uploaded.');
+          return null;
+        }
+        return (attempt.payload = {
           url: uploaded.data.url,
           durationSeconds: seconds,
           waveform,
           mimeType: uploaded.data.mimeType,
           sizeBytes: uploaded.data.sizeBytes,
-        };
-      }
+        });
+      };
+      const sendIt = (payload: NonNullable<VoiceAttempt['payload']>) => send(threadId, payload, { replyToId: attempt.replyToId, clientId: attempt.clientId, uploadedBefore: attempt.uploadedBefore, mayLeave: () => !turn.cancelled && currentAccountKey() === account && (turn.left = true) });
 
-      const sent = await send(threadId, attempt.payload, { replyToId: attempt.replyToId, clientId: attempt.clientId, mayLeave: () => !turn.cancelled && currentAccountKey() === account && (turn.left = true) });
+      let payload = await uploadedPayload();
+      if (!payload) return;
+      let sent = await sendIt(payload);
+      if (!sent.ok && sent.error === RECORDING_EXPIRED) {
+        // It was uploaded too long ago, and this try sent nothing. The person need not know: the same message goes out with a new upload.
+        attempt.payload = undefined;
+        (attempt.uploadedBefore ??= []).push(payload.url);
+        if (!turn.cancelled && currentAccountKey() === account) {
+          turn.left = false;
+          payload = await uploadedPayload();
+          if (!payload) return;
+          sent = await sendIt(payload);
+        }
+      }
       if (stopped()) return;
       if (currentAccountKey() !== account) { if (open()) setPhase('review'); return; }
       if (!sent.ok) {
@@ -401,7 +425,8 @@ export function VoiceRecorderSheet({
           onUnconfirmed?.();
           return;
         }
-        notSent('Voice message not sent', sent.message ?? 'The voice message could not be sent.');
+        // After Cancel it was not uploaded again. That is no fault, and there is nothing to press.
+        notSent('Voice message not sent', turn.cancelled && sent.error === RECORDING_EXPIRED ? CANCELLED : sent.message ?? 'The voice message could not be sent.');
         // Nothing of it is on the server: the next try is a new one. One that is kept stays the same, so that it is forgotten when it is sent or discarded.
         if (open() && keptRecording(threadId) !== attempt) attemptRef.current = null;
         return;
@@ -431,7 +456,7 @@ export function VoiceRecorderSheet({
     if (turn.left) { setError(HAS_LEFT); return; }
     turn.upload.abort();
     cancelledAtRef.current = Date.now();
-    setError(attemptRef.current?.unconfirmed ? KEPT : 'Cancelled. Nothing was sent.');
+    setError(attemptRef.current?.unconfirmed ? KEPT : CANCELLED);
     setPhase('review');
   };
 

@@ -1030,6 +1030,12 @@ export function provenance(): Provenance {
   if (!adminLevelDdl.tables.has("hidden_gem_admin_levels")) throw new Error("Missing administrator level declaration");
   note(out.tables, "hidden_gem_admin_levels", adminLevels);
   for (const c of adminLevelDdl.columns.get("hidden_gem_admin_levels") ?? []) note(out.columns, `hidden_gem_admin_levels.${c}`, adminLevels);
+  // The same for the notes of uploaded recordings (services/telegraph/voiceUploadNotes.ts).
+  const voiceNotes = "src/test/db/proposals/voice_upload_notes.sql", voiceDdl = declarationsIn(fs.readFileSync(path.join(API_ROOT, voiceNotes), "utf8"));
+  if (!voiceDdl.tables.has("voice_upload_notes") || !voiceDdl.functions.has("voice_upload_unsent")) throw new Error("Missing voice upload note declaration");
+  note(out.tables, "voice_upload_notes", voiceNotes);
+  for (const c of voiceDdl.columns.get("voice_upload_notes") ?? []) note(out.columns, `voice_upload_notes.${c}`, voiceNotes);
+  note(out.functions, "voice_upload_unsent", voiceNotes);
   provCache = out;
   return out;
 }
