@@ -17,14 +17,17 @@ const generic = bookingErrorCopy('db_error');
 function refusals(): string[] {
   const handler = between(server('rentABuddy.ts'), 'router.post("/rent-a-buddy/bookings",', 'router.get("/rent-a-buddy/bookings",');
   const access = between(server('rentABuddyRollout.ts'), 'code: "globally_paused"', 'code: "beta_access_required"') + 'code: "beta_access_required"';
-  const codes = new Set([...handler.matchAll(/error: ?["']([a-z_]+)["']/g), ...access.matchAll(/code: ?["']([a-z_]+)["']/g)].map((m) => m[1]!));
+  // The checks it shares with the other ways to book: the place, the two people, and whether papers can be checked there.
+  const shared = between(server('rentABuddy.ts'), 'async function enforceCityRestrictions(', 'router.post("/rent-a-buddy/bookings",');
+  const people = between(server('../lib/rentBuddyKycGate.ts'), 'coverage.status === "unsupported"', '};') + between(server('../lib/rentBuddyKycGate.ts'), 'code: "verification_market_unknown"', '};') + between(server('../lib/rentBuddyIdentityEligibility.ts'), 'canJoinPrivatePlans', 'side: "traveler"');
+  const codes = new Set([...`${shared}${handler}`.matchAll(/error: ?["']([a-z_]+)["']/g), ...`${access}${people}`.matchAll(/code: ?["']([a-z_]+)["']/g)].map((m) => m[1]!));
   for (const [, code] of handler.matchAll(/error\?\.message===["']([a-z_]+)["']/g)) codes.add(code!);
   return [...codes].sort();
 }
 
 // The request itself is broken, the Buddy or the page is gone, or the case never comes up for a traveller: trying again,
 // or the general words, are right.
-const GENERAL = ['applications_paused', 'forbidden', 'invalid_payload', 'not_found', 'unauthenticated'];
+const GENERAL = ['applications_paused', 'forbidden', 'invalid_payload', 'not_found', 'restrictions_unavailable', 'unauthenticated'];
 
 describe('a refused request for a booking', () => {
   it('is told in its own words', () => {
