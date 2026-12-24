@@ -881,8 +881,10 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
 
   it("K139 what a case took over counts as if it had left: nothing that does not fit beside it goes back, by whatever way, and in the end all of the charge has gone back and nothing more", async () => {
     const A = "CASE-172", B = "CASE-173";
+    // As long as nobody took anything over, 4395 says why an amount is refused: here because its payer can take x.
+    let p = await paid(); await seen(p, "x", 700); await refuses(p, { error: "conflict" }, "nobody took anything over", () => byHand(p, 1300, A, "x"));
     // A has x. Whatever would let y go back beside it is refused, for A too.
-    let p = await two(); assert.equal(await takesOver(p, "x", A), 700, "nobody has y"); for (const ref of [A, B]) await notY(p, ref);
+    p = await two(); assert.equal(await takesOver(p, "x", A), 700, "nobody has y"); for (const ref of [A, B]) await notY(p, ref);
     assert.ok((await byHand(p, 500, B, "y")).entry, "that much is left beside x"); assert.equal((await byHand(p, 700, A, "x")).owed, 0); await settled(p, [], "both by hand");
     // Or A puts on record first what they sent for x. Then B can take y over.
     p = await two(); await takesOver(p, "x", A); assert.equal((await byHand(p, 700, A, "x")).owed, 500); assert.equal(await takesOver(p, "y", B), 500); assert.equal((await byHand(p, 500, B, "y")).owed, 0); await settled(p, [], "one after the other");
@@ -980,6 +982,12 @@ describe("PROPOSED: a credit goes back although its payer never asks for it", { 
       const p = await paid(); await refused(p, "r", 100); await closes(p, A, 400); p.credit("z", 200); await p.opens(); p.credit("x", minor); await p.opens();
       if (!fits) { await refuses(p, full, `${minor} beside 400`, () => byHand(p, 0, A, "x")); continue; }
       await ownMoney(p, "x", A); assert.equal(await offer(p), minor, `${minor} beside 400`); await p.presses(); await w.deliver(other); assert.deepEqual(await booked(p), [minor], `${minor} beside 400`);
+    }
+    // The case promised 100 for r and 300 for y. Then the carrier states the money of y under another name, x, and support says so. The promise is for that money still, whatever it is called, so z has to fit beside all of the 400.
+    for (const [minor, fits] of [[850, false], [800, true]] as const) {
+      const p = await paid(); await refused(p, "r", 100); await closes(p, A, 100); p.credit("y"); await p.opens(); await closes(p, A, 400); p.credit("x"); await p.opens(); assert.ok((await same(p, "y", "x", A)).entry); p.credit("z", minor); await p.opens();
+      if (!fits) { await refuses(p, full, `${minor} beside 400 under another name`, () => byHand(p, 0, A, "z")); continue; }
+      await ownMoney(p, "z", A); assert.equal(await offer(p), minor, `${minor} beside 400 under another name`); await p.presses(); await w.deliver(other); assert.deepEqual(await booked(p), [minor], `${minor} beside 400 under another name`);
     }
   });
 
