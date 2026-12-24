@@ -49,6 +49,7 @@
  * no embed, but it must not answer one PostgREST would refuse (PGRST200) as if
  * the join existed. The rule is `helpers/migrationForeignKeys.ts`.
  */
+import { orPredicate } from "./postgrestOrFilter.js";
 import http from "node:http";
 import express from "express";
 import { _setTestClient } from "../../lib/http.js";
@@ -96,24 +97,6 @@ function parseInList(raw: unknown): string[] {
     .split(",")
     .map((p) => p.trim().replace(/^"/, "").replace(/"$/, ""))
     .filter((p) => p !== "");
-}
-
-/**
- * Split at commas OUTSIDE parentheses. `and(a,b)` and `id.in.(u1,u2)` are each
- * one token; a bare `a.eq.x,b.eq.y` splits in two.
- */
-function splitOutsideParens(s: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let cur = "";
-  for (const ch of s) {
-    if (ch === "(") { depth++; cur += ch; }
-    else if (ch === ")") { depth--; cur += ch; }
-    else if (ch === "," && depth === 0) { if (cur.trim() !== "") out.push(cur.trim()); cur = ""; }
-    else cur += ch;
-  }
-  if (cur.trim() !== "") out.push(cur.trim());
-  return out;
 }
 
 /** PostgREST's answer when `application/vnd.pgrst.object+json` sees != 1 row. */
@@ -196,35 +179,7 @@ function buildQuery(spec: TableSpec, table: string) {
       return q;
     },
     or(expr: string) {
-      // "col.eq.val,col2.eq.val2", "and(a.eq.x,b.eq.y),and(...)" and
-      // "col.in.(a,b),col2.in.(c)" — the shapes the readers under test issue.
-      //
-      // Splitting is TOP-LEVEL ONLY. An in-list's own commas sit inside
-      // parentheses, and a naive `split(",")` turned `id.in.(u1,u2)` into
-      // `id.in.(u1` plus an unparseable `u2)`, so every id after the first
-      // silently matched nothing — a fake answering a multi-id filter with
-      // fewer rows than the database would, which is exactly the vacuous pass
-      // this helper exists to prevent.
-      const groups = splitOutsideParens(String(expr));
-      const conds = groups.map((g) => {
-        const inner = g.startsWith("and(") ? g.slice(4, -1) : g;
-        const parts = splitOutsideParens(inner)
-          .map((p) => p.trim().match(/^(\w+)\.(\w+)\.(.*)$/))
-          .filter(Boolean) as RegExpMatchArray[];
-        const all = g.startsWith("and(");
-        return (r: any) => {
-          const hits = parts.map((m) => {
-            const [, col, op, val] = m;
-            if (op === "eq") return String(r[col]) === val;
-            if (op === "in") return parseInList(val).includes(String(r[col]));
-            if (op === "is" && val === "null") return r[col] == null;
-            if (op === "gt") return r[col] != null && r[col] > val; // instants written the same way, as text
-            throw new Error(`fakeMapDb: unsupported or() operator ${op}`);
-          });
-          return all ? hits.every(Boolean) : hits.some(Boolean);
-        };
-      });
-      rows = rows.filter((r) => conds.some((c) => c(r)));
+      rows = rows.filter(orPredicate(String(expr)));
       return q;
     },
     maybeSingle() {
