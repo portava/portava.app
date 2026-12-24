@@ -1504,6 +1504,16 @@ const EXEMPT = [
       'NOT SAFE: if this file ever passes ambient credentials through, the exemption is void.',
   },
   {
+    file: 'src/test/highlightFileAudience.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered unit test for who opens the picture or video of a highlight (lib/mediaAccess.ts, 3e). Its client is ' +
+      'helpers/ownedFilesWorld.ts, whose injected fetch answers in memory. It sets SUPABASE_URL to a made-up origin to ' +
+      'build stored addresses and restores it afterwards; the file route\'s one request to that origin is answered by ' +
+      'helpers/mediaDeliveryFixture.ts, and every other request goes to its own express server on 127.0.0.1. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE: if this file ever passes ambient credentials through, the exemption is void.',
+  },
+  {
     file: 'src/test/deploymentEnvironmentGuard.test.ts',
     pinnedTestEnv: true,
     reason:
