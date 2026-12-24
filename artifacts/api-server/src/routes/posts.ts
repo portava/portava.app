@@ -11,7 +11,7 @@ import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine";
 const postsLogger = rootLogger.child({ route: "posts" });
 import { nameVisibilitySet, sanitizeIdentity, presentedName } from "../lib/publicIdentity";
 import { recordTrustEvent } from "../services/trust/TrustEventService.js";
-import { leftAfterMeters, newPostMode, waitingColumns } from "../lib/delayedPosting.js"; import { afterRelease, awardVerifiedCity, tellMentioned } from "../lib/postReleaseEffects.js"; import { decidePostReadable, isPostPublished, needsTripMembershipCheck, needsFollowerCheck } from "../lib/postVisibility.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
+import { decisionNeeded, leftAfterMeters, newPostMode, waitingColumns } from "../lib/delayedPosting.js"; import { afterRelease, awardVerifiedCity, tellMentioned } from "../lib/postReleaseEffects.js"; import { decidePostReadable, isPostPublished, needsTripMembershipCheck, needsFollowerCheck } from "../lib/postVisibility.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
 import {
   requireUser,
   sendError,
@@ -1757,7 +1757,7 @@ router.get("/posts/pending", async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-  res.status(200).json({ posts: await withPostMedia(getServiceClient() ?? client, data ?? []) });
+  res.status(200).json({ posts: await withPostMedia(getServiceClient() ?? client, (data ?? []).map((post: any) => ({ ...post, decision_needed: decisionNeeded(post) }))) });
 });
 
 /* ===========================================================================

@@ -47,14 +47,34 @@ export function leftAfterMeters(kind: string | null | undefined, sensitivity: Lo
   return Math.max(geofenceRadius(sensitivity, chosen ?? undefined), LEFT_AFTER_METERS[kind ?? ""] ?? 0);
 }
 
+function canBeWatched(at: { lat?: number | null; lng?: number | null } | null | undefined, radius: number): boolean {
+  return at?.lat != null && at.lng != null && radius <= WIDEST_WATCHED_METERS;
+}
+
+/**
+ * Why nothing will ever publish a waiting post, so that only its author can
+ * decide: "place", nobody can tell when that place is left; "time", it was to
+ * go out at a time and has none. Null: it goes out by itself. Posts from before
+ * the wait of a day are like this. They are not published after so long; their
+ * author is told (GET /posts/pending).
+ */
+export function decisionNeeded(post: {
+  post_status?: string | null; publish_eligible_at?: string | null;
+  location_lat?: number | null; location_lng?: number | null; geofence_radius_meters?: number | null;
+}): "place" | "time" | null {
+  if (post.publish_eligible_at) return null;
+  if (post.post_status === "pending_delay") return "time";
+  if (post.post_status !== "pending_location_exit") return null;
+  return canBeWatched({ lat: post.location_lat, lng: post.location_lng }, post.geofence_radius_meters ?? 0) ? null : "place";
+}
+
 /**
  * How a post waits. The author's phone watches the place and reports that they
  * have left. Without a position, or with one that cannot be watched, nothing
  * would ever let the post go, so it waits for a fixed day instead.
  */
 export function waitingColumns(at: { lat?: number | null; lng?: number | null } | null | undefined, radius: number) {
-  const watched = at?.lat != null && at.lng != null && radius <= WIDEST_WATCHED_METERS;
-  return watched
+  return canBeWatched(at, radius)
     ? { post_status: "pending_location_exit" as const, publish_after_exit: true, publish_eligible_at: null }
     : { post_status: "pending_delay" as const, publish_after_exit: false, publish_eligible_at: new Date(Date.now() + WAIT_WITHOUT_POSITION_MS).toISOString() };
 }
