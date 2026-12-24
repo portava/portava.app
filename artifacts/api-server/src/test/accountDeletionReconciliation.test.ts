@@ -426,10 +426,12 @@ describe('schema holds', () => {
     // A database without 4411 gives no answer. That is no permission.
     for (const operator of ['lost', null, 'false', 0, []]) assert.equal(await accountErasureHold(store({}, { rpc: { account_trail_payment_needs_operator: operator === 'lost' ? undefined : operator } }).client, USER), 'erasure_hold_unreadable', JSON.stringify(operator));
     assert.equal(await accountErasureHold(store({}, { operator: 'lost' }).client, USER), 'erasure_hold_unreadable');
-    const words = (holds: string) => erasureHoldRefusal({ ok: false, steps: [{ step: 'authorize_permanent_deletion', error: `erasure_held:${holds}` }] })!, open = /Trail payment that is still open/, taken = /was taken and still has to be settled by an operator/;
+    const words = (holds: string) => erasureHoldRefusal({ ok: false, steps: [{ step: 'authorize_permanent_deletion', error: `erasure_held:${holds}` }] })!, open = /Trail payment that is still open/, taken = /was taken and is not settled yet\. Usually an operator has to settle it/;
     assert.match(words('trail_payment_operator'), taken); assert.doesNotMatch(words('trail_payment_operator'), open); assert.doesNotMatch(words('trail_payment'), taken); assert.match(words('trail_payment'), open);
     // What ends it, and what closing a case does not end.
     assert.match(words('trail_payment_operator'), /asked to withdraw and that is paused.*went back twice.*ends once an operator closes the case.*For money that did not arrive, closing the case is not enough\. That ends once the payment provider reports it as returned, or an operator records that they sent it back by hand\./);
+    // A credit that nobody asked for is not on the operators' list, so the words must not end there.
+    assert.match(words('trail_payment_operator'), /If the payment is not on that list, the carrier credited money that this person has not asked for yet\. Closing a case does not help then, and no operator can settle it: only this person can take the credit/);
     assert.doesNotMatch(words('trail_payment,trail_payment_operator'), /owner decides/); assert.match(words('trail_payment_operator,ledger_records'), /owner decides what happens to them: ledger records\./);
   });
   it('says why it stopped before the rows that name the files, and that another attempt reads them again', () => {

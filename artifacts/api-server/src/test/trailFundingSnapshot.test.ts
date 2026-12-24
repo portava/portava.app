@@ -893,7 +893,7 @@ it('unanswered refund retries look up the original request and stop on uncertain
   assert.ok(token);
   for(const mode of ['found','missing','wrong key','wrong charge','incomplete','ambiguous','linked during search','no decision','closed','still owed']) {
     w.priorRefund={operation:null,state:'pending',unsure:['no decision','closed','still owed'].includes(mode)};
-    w.closeRefund=mode==='closed'?true:mode==='still owed'?false:undefined;
+    w.closeRefund=mode==='closed'?true:['missing','still owed'].includes(mode)?false:undefined;
     w.searchRefund=requestKey=>{
       const intent=structuredClone(w.intents.get(row.intent.intentRef)!);
       if(mode==='wrong charge') intent.intentRef='different';
@@ -911,7 +911,8 @@ it('unanswered refund retries look up the original request and stop on uncertain
     assert.ok(w.external.includes('processor.findRefund'),mode);
     assert.equal(w.external.includes('processor.refundPayment'),['missing','still owed'].includes(mode),mode);
     assert.equal(linked,mode==='found'?'original':undefined,mode);
-    assert.equal(w.writes.includes('trail_fare_credit_refused'),w.priorRefund.unsure,mode);
+    // Before a second send the database is always asked whether the refund is still owed, and without a clear answer nothing is sent.
+    assert.equal(w.writes.includes('trail_fare_credit_refused'),['missing','no decision','closed','still owed'].includes(mode),mode);
     assert.deepEqual(answer,{state:mode==='closed'?'refund_rejected':'refund_pending'},mode);
   }
 });

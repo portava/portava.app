@@ -22,7 +22,8 @@
 -- more. Let the sweep finish, or cancel each one as an operator, and read it back. Refused as well
 -- while a withdrawal is paused, and while a payment that was taken still has to be settled, or money of it still has to
 -- go back, also when its case was closed: once the operators' list is gone nobody would see any of them. Cancel the first, refund or close the
--- second, and send back and record the third. A credit that is offered to its payer, or that waits for an operator's word, is one of those.
+-- second, and send back and record the third. A credit that waits for an operator's word is one of those. So is one that its payer can take and never asked for, because that goes back all the same:
+-- it is named below, and its payer has to take it first. If one is on record all the same when 4395 is installed again, and its payer took another one meanwhile, the operators are asked about it.
 -- And while a refund was asked for and has no answer, however recently: nothing would send it again. Let the
 -- sweep finish. If the processor never answers, close the case as an operator, which is possible an hour after the
 -- refund was asked for: then it is not sent again. Only after that look at the processor, and settle what it does not have.
@@ -53,7 +54,7 @@ BEGIN
   FOR item IN SELECT * FROM (VALUES
     ('public.trail_fare_instruction_internal(uuid,uuid,uuid,text,jsonb)', '906b94b411889bbf4e834bb08e25a0f9063c6539f8b8a5fbf0b2a780c94390fa'),
     ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', 'a314e4d7b804fbbe5e934effce3b7807601aa307f46b34b8a77046f666387b30'),
-    ('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', '6387469d97ac35aa9d47d7ebda08a80d91e02d7e07d45e052c55f4c952fd0a3a')
+    ('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', 'b8cfd9f4d4b2730ab0ad9c82b5673b70ff443db49636d861664d269322c39eab')
   ) AS v(owner, body) LOOP
     IF (SELECT encode(sha256(convert_to(prosrc, 'UTF8')), 'hex') FROM pg_proc WHERE oid = to_regprocedure(item.owner)) IS DISTINCT FROM item.body THEN
       RAISE EXCEPTION '4395 rollback: unexpected installed definition for %', item.owner;
@@ -88,10 +89,15 @@ BEGIN
     RAISE EXCEPTION '4395 rollback: Unfinished Trail fare refunds: the processor accepted % refund(s) and has not said how they ended', unfinished
       USING HINT = 'Look at each one at the processor. While it is pending there, wait. Once it has ended, have the processor send that event again, and read it back.';
   END IF;
+  -- These have to go back as well, although nobody asked for them. The operators' list does not have them.
+  FOR item IN SELECT g.id, x.key, x.value->>'amount_minor' AS minor FROM public.trail_fare_instructions g CROSS JOIN LATERAL jsonb_each(g.held_credits) x
+    WHERE x.value ? 'open' AND NOT EXISTS (SELECT FROM public.trail_fare_credit_requests c WHERE c.instruction = g.id AND c.credit = x.key) AND public.trail_fare_unclaimed(g.id) > 0 ORDER BY g.id, x.key LOOP
+   RAISE NOTICE '4395 rollback: the payer of payment % has not asked for the credit % of % yet', item.id, item.key, item.minor;
+  END LOOP;
   SELECT count(*) INTO owing FROM public.trail_fare_instructions g WHERE public.trail_fare_settled(g.id) AND public.trail_fare_return_owed(g.id) > 0;
   IF owing > 0 THEN
     RAISE EXCEPTION '4395 rollback: Trail fares still to be returned: money of % payment(s) still has to go back', owing
-      USING HINT = 'The operators'' list has them, also those whose case was closed. Send the money back and record it, or let the payer take the credit.';
+      USING HINT = 'The operators'' list has them, also those whose case was closed: send the money back and record it. What a payer can take and never asked for is not on that list, and is named above: they have to take it first.';
   END IF;
   SELECT count(*) INTO held FROM public.trail_fare_instructions g
    WHERE g.claimed_at IS NOT NULL AND g.withdrawn_at IS NOT NULL AND NOT public.trail_fare_settled(g.id);
@@ -114,9 +120,10 @@ BEGIN
     WHEN (i.held_credits->prior.credit)-'now'='{}' THEN i.held_credits-prior.credit ELSE i.held_credits||jsonb_build_object(prior.credit,(i.held_credits->prior.credit)-'now') END
    WHERE i.id=g.id AND (i.held_credits->prior.credit->>'now')::bigint IS DISTINCT FROM CASE WHEN due<>prior.amount_minor THEN due END;
   UPDATE public.trail_fare_instructions i SET held_credits=n.held FROM (SELECT jsonb_object_agg(x.key,CASE WHEN EXISTS(SELECT FROM public.trail_fare_credit_requests r WHERE r.instruction=g.id AND r.credit=x.key) THEN x.value
-     ELSE (x.value-'open')||'{"past":true}' END) AS held FROM public.trail_fare_instructions h CROSS JOIN LATERAL jsonb_each(h.held_credits) x WHERE h.id=g.id) n WHERE i.id=g.id AND i.held_credits<>n.held;$new$),
+     ELSE (x.value-'open')||CASE WHEN x.value?'open' THEN jsonb_build_object('at',clock_timestamp()) ELSE '{}' END||'{"past":true}' END) AS held FROM public.trail_fare_instructions h CROSS JOIN LATERAL jsonb_each(h.held_credits) x WHERE h.id=g.id) n WHERE i.id=g.id AND i.held_credits<>n.held;$new$),
   ($new$  IF NOT p?'operation' AND prior.no_effect_event IS NULL THEN
    IF (SELECT b.undecided OR b.returned>0 FROM public.trail_fare_bank(g.id) b) THEN RETURN NULL; END IF;
+   IF prior.operation IS NULL AND NOT p?'looks' AND (SELECT x.direct+x.pending>0 FROM public.trail_fare_shown(g.id) x) THEN RETURN NULL; END IF;
    UPDATE public.trail_fare_credit_requests SET tried_at=statement_timestamp() WHERE instruction=g.id AND credit=prior.credit;
   END IF;
 $new$),
@@ -127,8 +134,10 @@ $new$),
   OR EXISTS(SELECT FROM public.trail_fare_outside_returns r WHERE r.instruction=g.id) OR EXISTS(SELECT FROM public.trail_fare_fallen(g.id))
   OR public.trail_fare_direct(g.id)>0 OR (SELECT b.undecided OR b.returned>0 FROM public.trail_fare_bank(g.id) b)
   OR greatest(obs.refunded,posted)+used-least(used,(SELECT x.pending FROM public.trail_fare_shown(g.id) x))+due+public.trail_fare_returned_outside(g.id)>obs.captured THEN
-  UPDATE public.trail_fare_instructions i SET held_credits=n.held FROM (SELECT coalesce((SELECT jsonb_object_agg(x.key,CASE WHEN x.value?'amount_minor' THEN (x.value-'open')||'{"past":true}' ELSE x.value END) FROM jsonb_each(g.held_credits) x WHERE x.key<>p->>'credit'),'{}')
-    ||jsonb_build_object(p->>'credit',CASE WHEN (g.held_credits->(p->>'credit')->>'amount_minor')::bigint=due THEN (g.held_credits->(p->>'credit'))-'past'-'open'
+  UPDATE public.trail_fare_instructions i SET held_credits=n.held FROM (SELECT coalesce((SELECT jsonb_object_agg(x.key,CASE WHEN x.value?'amount_minor' THEN (x.value-'open')||'{"past":true}'
+      ||CASE WHEN x.value?'open' AND NOT EXISTS(SELECT FROM public.trail_fare_credit_requests r WHERE r.instruction=g.id AND r.credit=x.key) THEN jsonb_build_object('at',clock_timestamp()) ELSE '{}' END ELSE x.value END)
+     FROM jsonb_each(g.held_credits) x WHERE x.key<>p->>'credit'),'{}')
+    ||jsonb_build_object(p->>'credit',CASE WHEN (g.held_credits->(p->>'credit')->>'amount_minor')::bigint=due THEN (g.held_credits->(p->>'credit'))-'past'-'open'||CASE WHEN g.held_credits->(p->>'credit')?'open' THEN jsonb_build_object('at',clock_timestamp()) ELSE '{}' END
      ELSE jsonb_build_object('amount_minor',due,'at',clock_timestamp()) END) AS held) n WHERE i.id=g.id AND i.held_credits IS DISTINCT FROM n.held;
   IF NOT EXISTS(SELECT FROM public.trail_fare_refunds(g.id) h WHERE h.credit=p->>'credit' AND h.state='offered' AND h.minor=due) THEN
    RETURN '{"state":"held"}';
@@ -218,7 +227,7 @@ BEGIN
 END; $$;
 
 DROP FUNCTION public.trail_fare_due_credits(integer);
-DROP FUNCTION public.trail_fare_credit_refused(uuid,text,text);
+DROP FUNCTION public.trail_fare_credit_refused(uuid,text,text,jsonb);
 -- 4285 takes a failure of a refund that ended with its case for one that is on record already, and nobody would hear of it.
 DO $late$
 BEGIN
@@ -264,12 +273,12 @@ DROP FUNCTION public.trail_fare_others_charged(uuid);
 DROP FUNCTION public.trail_fare_carrier_said(uuid,jsonb);
 DROP FUNCTION public.trail_fare_end_permission(uuid,uuid,uuid);
 DROP FUNCTION public.trail_fare_due_releases(integer,uuid);
-DROP FUNCTION public.trail_fare_open_payments(uuid);
 DROP FUNCTION public.trail_fare_payment_window(uuid);
 DROP FUNCTION public.trail_fare_operator_row(uuid);
 DROP FUNCTION public.trail_fare_refunds(uuid);
 DROP FUNCTION public.trail_fare_left(uuid);
 DROP FUNCTION public.trail_fare_sent_for(uuid,text);
+DROP FUNCTION public.trail_fare_unclaimed(uuid);
 DROP FUNCTION public.trail_fare_money(uuid);
 DROP FUNCTION public.trail_fare_sends(uuid,bigint,timestamptz,text[]);
 DROP FUNCTION public.trail_fare_operator_cancel(uuid,uuid,text);

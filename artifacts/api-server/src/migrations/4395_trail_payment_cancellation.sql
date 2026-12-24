@@ -74,6 +74,10 @@
 --   * A credit of the carrier that comes after an operator closed the case, or recorded money as returned, may be for money
 --     that went back already. So may one after the processor returned money that nobody asked for here, also without any case. It is neither offered nor sent until an operator said about that credit what it is: new money, money that was
 --     sent by hand, or the same money as another refund (held_credits, 'credit_held'). Until then it still has to go back.
+--   * Every other credit the payer can take at once. The owner decided on 23 December 2026 that it goes back also when they never ask for it, so it is owed from the moment it is on record, and stops
+--     the deletion of the account until it went back (trail_fare_unclaimed). Nothing here sends it by itself yet: that is a change of its own. One that nobody has read yet is on no record.
+--   * No operator settles a payment of their own ('own_payment', the owner's decision of the same day): not by closing its case, by recording or correcting money that was sent by hand, or by saying that
+--     two refunds are the same money. Somebody else has to. They can ask to cancel it, as every payer can.
 --   * While the payer's bank has not decided a dispute, no case is closed and nobody is asked to send money: the bank may take it. Nor is a refund granted or sent
 --     again then, or after the bank took money. trail_fare_credit looks itself, because a dispute can come after the server looked.
 --   * A refund that ended because an operator closed the case keeps that mark (closed_ref), whatever the processor says later:
@@ -259,39 +263,62 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
   AND NOT EXISTS (SELECT FROM public.trail_fare_observations o WHERE o.instruction = g.id AND o.captured > 0));
 $$;
 
+-- What follows is worked out for one payment at a time, and each step asks others for theirs. They are written in PL/pgSQL also where one query is all there is: PostgreSQL keeps the plan of such a
+-- query for the session, and plans it anew for every single call when the function is written in SQL and has settings of its own. The operators' list asks for 50 payments at once.
+
 -- The processor's latest report about a payment. Nulls: there is none.
 CREATE FUNCTION public.trail_fare_report(instruction_id uuid) RETURNS public.trail_fare_observations
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  SELECT o FROM public.trail_fare_observations o WHERE o.instruction = $1
-  ORDER BY o.provider_time DESC,o.refunded DESC,o.captured DESC,o.state_rank DESC,o.capturable DESC,o.state DESC LIMIT 1;
+  ORDER BY o.provider_time DESC,o.refunded DESC,o.captured DESC,o.state_rank DESC,o.capturable DESC,o.state DESC LIMIT 1);
+END;
 $$;
 
 -- What operators recorded as sent back by hand, without the entries that were corrected.
 CREATE FUNCTION public.trail_fare_returned_outside(instruction_id uuid) RETURNS bigint
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
- SELECT coalesce(sum(r.amount_minor),0)::bigint FROM public.trail_fare_outside_returns r WHERE r.instruction = $1 AND r.corrected_at IS NULL;
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
+ SELECT coalesce(sum(r.amount_minor),0)::bigint FROM public.trail_fare_outside_returns r WHERE r.instruction = $1 AND r.corrected_at IS NULL);
+END;
 $$;
 
 -- What the payer's bank took back: the lost disputes. Of each dispute, the state that stands. `undecided`: whether one still has none.
 CREATE FUNCTION public.trail_fare_bank(instruction_id uuid) RETURNS TABLE (returned bigint, undecided boolean)
-ROWS 1 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+ROWS 1 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN QUERY
  SELECT coalesce(sum(d.amount_minor) FILTER (WHERE d.state = 'lost'),0)::bigint,coalesce(bool_or(d.state NOT IN ('won','lost')),false) FROM (
   SELECT DISTINCT ON (k.processor,k.dispute) k.state,k.amount_minor FROM public.trail_fare_disputes k WHERE k.instruction = $1
    ORDER BY k.processor,k.dispute,k.state_rank DESC,(k.state='lost') DESC,k.provider_time DESC) d;
+END;
 $$;
 
 -- What went back in every way together: refunded as the latest report says, so a refund that failed later is not in it,
 -- sent by hand, or taken by the payer's bank.
 CREATE FUNCTION public.trail_fare_gone(instruction_id uuid) RETURNS bigint
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
- SELECT (coalesce((SELECT o.refunded FROM public.trail_fare_report($1) o),0) + public.trail_fare_returned_outside($1) + (SELECT b.returned FROM public.trail_fare_bank($1) b))::bigint;
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
+ SELECT (coalesce((SELECT o.refunded FROM public.trail_fare_report($1) o),0) + public.trail_fare_returned_outside($1) + (SELECT b.returned FROM public.trail_fare_bank($1) b))::bigint);
+END;
 $$;
 
 -- Whether the processor ever reported less as refunded than before.
 CREATE FUNCTION public.trail_fare_fell(instruction_id uuid) RETURNS boolean
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  SELECT EXISTS (SELECT FROM (SELECT o.refunded,lag(o.refunded) OVER (ORDER BY o.provider_time,o.refunded,o.captured,o.state_rank,o.capturable,o.state) AS before
-  FROM public.trail_fare_observations o WHERE o.instruction = $1) x WHERE x.refunded < x.before);
+  FROM public.trail_fare_observations o WHERE o.instruction = $1) x WHERE x.refunded < x.before));
+END;
 $$;
 
 -- The refunds that the processor made and took back since. A refund goes through as a whole and is taken back as a whole, so this is worked out for each by itself: sums hide one behind another.
@@ -324,8 +351,18 @@ BEGIN
    WHERE m.instruction=$1 AND m.kind='refund') b;
  IF cardinality(missing)=0 AND booked<=reported AND NOT true=ANY(failed) THEN RETURN; END IF;
  -- What a report showed and never came into the books. A refund is booked only once a report shows it, so if more is booked, one was taken back that no report shows by itself.
+ -- Its time is the first report that already showed too little for what the processor had made by then, and that no later one made good. So it stays the same, whatever comes later.
  loose:=reported+(SELECT coalesce(sum(x),0) FROM unnest(missing) x)-booked;
- IF loose<0 THEN missing:=missing||(-loose); since:=since||latest; after:=after||reported; loose:=0; END IF;
+ IF loose<0 THEN
+  SELECT missing||array_agg(z.more ORDER BY z.n),since||array_agg(z.provider_time ORDER BY z.n),after||array_agg(z.refunded ORDER BY z.n) INTO missing,since,after
+   FROM (SELECT y.n,y.provider_time,y.refunded,y.short-lag(y.short,1,0::bigint) OVER (ORDER BY y.n) AS more
+    FROM (SELECT w.n,w.provider_time,w.refunded,greatest(min(w.short) OVER (ORDER BY w.n DESC),0) AS short
+     FROM (SELECT x.n,x.provider_time,x.refunded,CASE WHEN x.n=x.last THEN booked ELSE (SELECT coalesce(sum(b.minor),0)::bigint FROM unnest(minors,made) b(minor,made) WHERE b.made<=x.provider_time) END
+        -x.refunded-(sum(greatest(x.before-x.refunded,0)) OVER (ORDER BY x.n))::bigint AS short
+      FROM (SELECT o.provider_time,o.refunded,lag(o.refunded,1,0::bigint) OVER w AS before,row_number() OVER w AS n,count(*) OVER () AS last FROM public.trail_fare_observations o WHERE o.instruction=$1
+       WINDOW w AS (ORDER BY o.provider_time,o.refunded,o.captured,o.state_rank,o.capturable,o.state)) x) w) y) z WHERE z.more>0;
+  loose:=0;
+ END IF;
  gone:=array_fill(false,ARRAY[many]);
  FOR i IN 1..many LOOP
   IF NOT failed[i] THEN CONTINUE; END IF;
@@ -363,9 +400,13 @@ END; $$;
 
 -- For every entry that counts: how much of the money that the processor had returned by itself when it was recorded still stands. Money that it returned after that is new, also when it is as much.
 CREATE FUNCTION public.trail_fare_known(instruction_id uuid) RETURNS TABLE (entry uuid, direct bigint)
-ROWS 8 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+ROWS 8 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN QUERY
  WITH f AS MATERIALIZED (SELECT x.minor,x.at FROM public.trail_fare_fallen($1) x WHERE x.credit IS NULL)
  SELECT e.id,greatest(e.direct_minor-(SELECT coalesce(sum(f.minor),0) FROM f WHERE f.at > coalesce(e.report_at,'-infinity')),0)::bigint FROM public.trail_fare_outside_returns e WHERE e.instruction = $1 AND e.corrected_at IS NULL;
+END;
 $$;
 
 -- What the processor's report shows beyond the refunds of ours that are in the books and stand. `direct`: what it refunded although nobody asked for it here, for example somebody on its own website. Also one that
@@ -374,7 +415,10 @@ $$;
 -- That is at least what is in the books, belongs to no refund of ours and stands, and what an operator has spoken about, as far as that stands. One in the books that is
 -- as much as a refund without an answer can be that refund.
 CREATE FUNCTION public.trail_fare_shown(instruction_id uuid) RETURNS TABLE (direct bigint, pending bigint)
-ROWS 1 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+ROWS 1 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN QUERY
  WITH RECURSIVE f AS MATERIALIZED (SELECT x.credit,x.operation,x.minor,x.at FROM public.trail_fare_fallen($1) x),
  m AS MATERIALIZED (SELECT x.operation,x.minor-(SELECT coalesce(sum(f.minor),0) FROM f WHERE f.operation = x.operation) AS minor,x.minor AS whole FROM public.trail_posted_fare_movements x WHERE x.instruction = $1 AND x.kind = 'refund'),
  c AS MATERIALIZED (SELECT q.credit,q.amount_minor AS minor,q.operation,q.no_effect_event,q.no_effect_event IS NULL OR q.no_effect_event LIKE 'closed:%' AS stands,
@@ -389,17 +433,26 @@ ROWS 1 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
  fits(n,minor) AS (SELECT 0::bigint,0::numeric UNION SELECT p.n,fits.minor+x.part FROM fits JOIN p ON p.n = fits.n+1 CROSS JOIN LATERAL (VALUES (0::numeric),(p.minor::numeric)) x(part) CROSS JOIN s CROSS JOIN k
    WHERE fits.minor+x.part <= s.shown-k.minor)
  SELECT (s.shown-x.pending)::bigint,x.pending::bigint FROM s CROSS JOIN (SELECT max(fits.minor) AS pending FROM fits) x;
+END;
 $$;
 CREATE FUNCTION public.trail_fare_direct(instruction_id uuid) RETURNS bigint
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
- SELECT x.direct FROM public.trail_fare_shown($1) x;
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
+ SELECT x.direct FROM public.trail_fare_shown($1) x);
+END;
 $$;
 
 -- The most that can still go back. A refund that is booked counts from then on, also when the report does not show it, unless the processor took one back since.
 CREATE FUNCTION public.trail_fare_left(instruction_id uuid) RETURNS bigint
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  SELECT coalesce((SELECT greatest(o.captured-public.trail_fare_gone($1)-CASE WHEN public.trail_fare_fell($1) THEN 0
-   ELSE greatest((SELECT coalesce(sum(m.minor),0) FROM public.trail_posted_fare_movements m WHERE m.instruction = $1 AND m.kind = 'refund')-o.refunded,0) END,0) FROM public.trail_fare_report($1) o),0)::bigint;
+   ELSE greatest((SELECT coalesce(sum(m.minor),0) FROM public.trail_posted_fare_movements m WHERE m.instruction = $1 AND m.kind = 'refund')-o.refunded,0) END,0) FROM public.trail_fare_report($1) o),0)::bigint);
+END;
 $$;
 
 -- Every refund that was granted and every credit of the carrier that is held: how it stands, and what still has to go back for it.
@@ -420,7 +473,8 @@ $$;
 --   by_hand               it was sent by hand. `covered`: it went back, or is on its way, as another refund that is the same money
 -- `asks`: an operator has to say something first, and until then nobody sends it and nobody can take it. A link counts only while the carrier states the same amounts, and that
 -- nothing was sent for a credit only while its amount stands and until the case is closed again.
---             One that the payer could take at once (`open` in held_credits) is not among these: nothing went wrong with it, and what becomes of it when nobody ever asks for it is the owner's to say
+--             One that the payer could take at once (`open` in held_credits) is not among these: nothing went wrong with it, and nobody has to do anything. That it is owed says trail_fare_unclaimed.
+--             It is among these once the payer's bank took money: then its payer can never take it, and the bank's money can be a part of it
 --   changed   the carrier changed an amount since an operator said that two are the same money, whatever was sent for either of them since. It is asked about both, until somebody says it again for the
 --             amounts that there are now, says that one of them is money of its own, or corrects the old entry
 --   back      money went back without a name since somebody last spoke about this one: the payer's bank took it, or the processor refunded it by itself. It may be this money. What somebody
@@ -430,7 +484,10 @@ $$;
 -- `guess`: the processor took a refund back and did not say which, and it may have been another one (trail_fare_fallen). `since`: when the carrier stated it, or when it was asked for, if that is not known.
 CREATE FUNCTION public.trail_fare_refunds(instruction_id uuid) RETURNS TABLE (credit text, minor bigint, state text, late boolean, since timestamptz, sent bigint,
  same_as text, stands_for text, owes bigint, over bigint, asks text, doubt boolean, guess boolean)
-ROWS 8 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog SET jit = off AS $$
+ROWS 8 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog SET jit = off AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN QUERY
  WITH RECURSIVE g AS MATERIALIZED (SELECT i.held_credits,i.case_closed_at FROM public.trail_fare_instructions i WHERE i.id = $1),
  e AS MATERIALIZED (SELECT x.*,n.direct FROM public.trail_fare_outside_returns x JOIN public.trail_fare_known($1) n ON n.entry = x.id),
  f AS MATERIALIZED (SELECT x.credit,sum(x.minor) AS minor,bool_or(x.guess) AS guess FROM public.trail_fare_fallen($1) x WHERE x.credit IS NOT NULL GROUP BY x.credit),
@@ -441,7 +498,7 @@ ROWS 8 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog SET j
    FROM public.trail_fare_credit_requests q CROSS JOIN g WHERE q.instruction = $1
   UNION ALL
   SELECT x.key,(x.value->>'amount_minor')::bigint,(x.value->>'at')::timestamptz,(x.value->>'at')::timestamptz,false,NULL,coalesce((x.value->>'past')::boolean,false) FROM g CROSS JOIN LATERAL jsonb_each(g.held_credits) x
-   WHERE NOT x.value ? 'open' AND NOT EXISTS (SELECT FROM public.trail_fare_credit_requests q WHERE q.instruction = $1 AND q.credit = x.key)),
+   WHERE (NOT x.value ? 'open' OR (SELECT b.returned > 0 FROM public.trail_fare_bank($1) b)) AND NOT EXISTS (SELECT FROM public.trail_fare_credit_requests q WHERE q.instruction = $1 AND q.credit = x.key)),
  -- What somebody last said that it is the same as.
  l AS MATERIALIZED (SELECT DISTINCT ON (e.credit) e.credit,e.same_as,coalesce(e.recorded_at >= greatest(c.stated,d.stated),true) AS counts
   FROM e JOIN c ON c.credit = e.credit JOIN c d ON d.credit = e.same_as ORDER BY e.credit,e.recorded_at DESC,e.id),
@@ -483,10 +540,11 @@ ROWS 8 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog SET j
    AND NOT EXISTS (SELECT FROM e JOIN w x ON x.credit = e.credit WHERE x.root = w.root AND e.answer = 'nothing' AND e.recorded_at >= later.since)),
   w.undone > 0 AND w.guess
  FROM w JOIN q ON q.root = w.root;
+END;
 $$;
 
 -- What still has to go back, and how. Closing a case changes nothing about it.
---   owed      all of it together, with what is still a question: never more than what is left of the charge. 4411 asks this before an account is deleted
+--   owed      all of it together, with what is still a question: never more than what is left of the charge. Without what the payer never asked for (trail_fare_unclaimed)
 --   by_hand   what an operator has to send. With what the one who closed the case said that they send, as far as that is not among it
 --   offered   what the payer can take now
 --   held      what is a question
@@ -494,23 +552,26 @@ $$;
 --   promised  what the operator who closed the case said that they send (case_sends), and that is not on record as sent. A part is for the refunds and credits that there were then, and
 --             never more than what these still have to get by hand. The rest is for something that nobody credited (`other`), or not yet: a credit that comes later can be that money. So this rest goes down
 --             by what that case sends for a credit that the carrier stated after they said it too, unless somebody said since that the credit is money of its own. While somebody has to say
---             what such a credit is, the rest is not asked for as well. Nor is as much of it as another case sent for such a credit, until the case that promised it says again what it sends
+--             what such a credit is, the rest is not asked for as well. Nor is as much of it as such a credit is, once another case sent some for it, until the case that promised it says again what it sends
 --   void      what of it is not needed any more, or not certain, because the money went back in another way, the payer can take it, or a credit came that can be the same
 --   loose     how much of `void` is for something that nobody credited, or not yet
 CREATE FUNCTION public.trail_fare_money(instruction_id uuid) RETURNS TABLE (owed bigint, by_hand bigint, offered bigint, held bigint, way bigint, promised bigint, void bigint, other bigint, loose bigint)
-ROWS 1 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog SET jit = off AS $$
+ROWS 1 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog SET jit = off AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN QUERY
  WITH r AS MATERIALIZED (SELECT * FROM public.trail_fare_refunds($1)),
  g AS MATERIALIZED (SELECT i.case_sends AS sends,i.case_closed_at,i.case_closed_ref FROM public.trail_fare_instructions i WHERE i.id = $1),
  a AS MATERIALIZED (SELECT x.stands_for,coalesce(bool_or(g.sends->'for' ? x.credit),false) AS meant,sum(x.owes) AS owes,coalesce(bool_or(x.state = 'offered'),false) AS offered,max(x.asks) AS asks FROM r x CROSS JOIN g GROUP BY x.stands_for),
  -- Money of its own: somebody said so after the promise.
  o AS MATERIALIZED (SELECT DISTINCT r.stands_for FROM public.trail_fare_outside_returns x JOIN r ON r.credit = x.credit CROSS JOIN g WHERE x.instruction = $1 AND x.corrected_at IS NULL AND x.answer = 'nothing' AND x.recorded_at > (g.sends->>'at')::timestamptz),
- e AS MATERIALIZED (SELECT x.amount_minor,x.credit,x.case_ref = g.case_closed_ref AS theirs,coalesce(a.meant,false) AS meant,
+ e AS MATERIALIZED (SELECT x.amount_minor,x.credit,r.stands_for AS root,x.case_ref = g.case_closed_ref AS theirs,coalesce(a.meant,false) AS meant,
    coalesce(r.since > coalesce((g.sends->>'at')::timestamptz,g.case_closed_at) AND NOT a.meant AND r.stands_for NOT IN (SELECT o.stands_for FROM o),false) AS later
   FROM public.trail_fare_outside_returns x CROSS JOIN g LEFT JOIN r ON r.credit = x.credit LEFT JOIN a ON a.stands_for = r.stands_for
   WHERE x.instruction = $1 AND x.corrected_at IS NULL AND x.recorded_at >= g.case_closed_at),
  p AS MATERIALIZED (SELECT greatest(coalesce((g.sends->>'minor')::bigint,0)-(SELECT coalesce(sum(e.amount_minor),0) FROM e WHERE e.meant),0) AS named,
    greatest(coalesce((g.sends->>'other')::bigint,0)-(SELECT coalesce(sum(e.amount_minor),0) FROM e WHERE e.credit IS NULL OR (e.theirs AND e.later)),0) AS other,
-   (SELECT coalesce(sum(e.amount_minor),0) FROM e WHERE e.later AND NOT e.theirs) AS unsure,(SELECT coalesce(sum(a.owes),0) FROM a WHERE a.asks IS NOT NULL AND NOT a.meant) AS later,
+   (SELECT coalesce(sum(e.amount_minor),0) FROM e WHERE e.later AND NOT e.theirs)+(SELECT coalesce(sum(a.owes),0) FROM a WHERE a.stands_for IN (SELECT e.root FROM e WHERE e.later AND NOT e.theirs)) AS unsure,(SELECT coalesce(sum(a.owes),0) FROM a WHERE a.asks IS NOT NULL AND NOT a.meant) AS later,
    (SELECT b.returned FROM public.trail_fare_bank($1) b)+public.trail_fare_direct($1) <= greatest(coalesce((g.sends->>'loose')::bigint,0)
      -(SELECT coalesce(sum(f.minor),0) FROM public.trail_fare_fallen($1) f WHERE f.credit IS NULL AND f.at > (g.sends->>'report')::timestamptz),0) AS certain FROM g),
  -- One on its way can show in the processor's report before its own message comes.
@@ -524,6 +585,7 @@ ROWS 1 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog SET j
  z AS MATERIALIZED (SELECT s.*,p.other,p.later,least(p.named,s.most) AS sure,CASE WHEN p.certain AND p.later = 0 THEN greatest(p.other-p.unsure,0) ELSE 0 END AS free,p.named FROM s CROSS JOIN p)
  SELECT (least(z.owes+greatest(z.other-z.later,0),z.room)+z.way)::bigint,greatest(least(z.rest+greatest(z.sure-z.meant,0)+z.free,z.room-least(z.offered,z.room)),0)::bigint,least(z.offered,z.room)::bigint,least(z.held,z.room)::bigint,
   z.way::bigint,(z.sure+z.free)::bigint,(z.named-z.sure+z.other-z.free)::bigint,z.other::bigint,(z.other-z.free)::bigint FROM z;
+END;
 $$;
 
 -- What the operator who closes a case says that they send (case_sends): `for` these refunds and credits, `minor` of it, and `other` for something that nobody credited. `loose`: how much had gone back
@@ -540,23 +602,49 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
   'at',clock_timestamp(),'loose',(SELECT b.returned FROM public.trail_fare_bank($1) b)+public.trail_fare_direct($1),'report',(SELECT o.provider_time FROM public.trail_fare_report($1) o)) FROM n;
 $$;
 
--- What still has to go back to the payer, in whatever way. Nothing, where nobody ever asked for a refund, credited anything late or said that they send something.
+-- What the payer can take and never asked for (`open` in held_credits). The owner decided on 23 December 2026 that it goes back all the same, so it is owed until then, and stops the deletion of the
+-- account. Nobody has to do anything about it: it is no question, and nothing for an operator to send. So trail_fare_money does not have it, and it puts no payment on the operators' list.
+-- Once the payer's bank took money it is a question, and there. Never more than what is left beside everything else that has to go back or is on its way.
+CREATE FUNCTION public.trail_fare_unclaimed(instruction_id uuid) RETURNS bigint
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+DECLARE unasked bigint;
+BEGIN
+ SELECT coalesce(sum((x.value->>'amount_minor')::bigint),0) INTO unasked FROM public.trail_fare_instructions g CROSS JOIN LATERAL jsonb_each(g.held_credits) x
+  WHERE g.id = $1 AND x.value ? 'open' AND NOT EXISTS (SELECT FROM public.trail_fare_credit_requests q WHERE q.instruction = $1 AND q.credit = x.key);
+ IF unasked = 0 OR (SELECT b.returned > 0 FROM public.trail_fare_bank($1) b) THEN RETURN 0; END IF;
+ RETURN (
+ SELECT greatest(least(unasked,public.trail_fare_left($1)-greatest(w.way-x.pending,0)-(m.owed-m.way)),0)::bigint FROM public.trail_fare_money($1) m CROSS JOIN public.trail_fare_shown($1) x
+  CROSS JOIN (SELECT coalesce(sum(r.minor),0) AS way FROM public.trail_fare_refunds($1) r WHERE r.state IN ('asked','accepted','accepted_after_close')) w);
+END;
+$$;
+
+-- What still has to go back to the payer, in whatever way, also what they never asked for. 4411 asks this before an account is deleted. Nothing, where nobody ever asked for a refund, credited anything
+-- late or said that they send something.
 CREATE FUNCTION public.trail_fare_return_owed(instruction_id uuid) RETURNS bigint
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  SELECT CASE WHEN EXISTS (SELECT FROM public.trail_fare_credit_requests c WHERE c.instruction = $1) OR EXISTS (SELECT FROM public.trail_fare_instructions g WHERE g.id = $1 AND (g.held_credits <> '{}' OR g.case_sends IS NOT NULL))
-  THEN coalesce((SELECT m.owed FROM public.trail_fare_money($1) m),0) ELSE 0 END::bigint;
+  THEN coalesce((SELECT m.owed FROM public.trail_fare_money($1) m),0)+public.trail_fare_unclaimed($1) ELSE 0 END::bigint);
+END;
 $$;
 
 -- A payment that was captured and whose money all went back.
 -- `asked`: what may still be on its way counts as well: a refund without an outcome, and what is owed for one whose case an operator closed or that was taken back. Closing says nothing about
 -- how the money goes back, so the operator may have sent it. So does what that operator said they send, also when it is not needed any more.
 CREATE FUNCTION public.trail_fare_returned(instruction_id uuid, asked boolean DEFAULT false) RETURNS boolean
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  SELECT coalesce((SELECT o.captured > 0 AND CASE WHEN o.captured <= public.trail_fare_gone($1) THEN true WHEN NOT $2 THEN false ELSE o.captured <= public.trail_fare_gone($1)
     + (SELECT greatest(coalesce(sum(r.minor) FILTER (WHERE r.state IN ('asked','accepted','accepted_after_close')),0)-(SELECT x.pending FROM public.trail_fare_shown($1) x),0)
       + greatest(coalesce(sum(r.owes) FILTER (WHERE EXISTS (SELECT FROM public.trail_fare_refunds($1) x LEFT JOIN public.trail_fare_credit_requests c ON c.instruction = $1 AND c.credit = x.credit
          WHERE x.stands_for = r.credit AND (c.closed_ref IS NOT NULL OR x.state = 'undone'))),0),(SELECT m.promised+m.void FROM public.trail_fare_money($1) m)) FROM public.trail_fare_refunds($1) r) END
-  FROM public.trail_fare_report($1) o),false);
+  FROM public.trail_fare_report($1) o),false));
+END;
 $$;
 
 -- Whether money went back for this refund or credit, or for one that was ever said to be the same, also before the carrier changed an amount.
@@ -569,18 +657,26 @@ $$;
 
 -- A refund that was asked for within the hour, or sent again within ten minutes, and that has no outcome: it may be on its way.
 CREATE FUNCTION public.trail_fare_refund_underway(instruction_id uuid) RETURNS boolean
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  SELECT EXISTS (SELECT FROM public.trail_fare_credit_requests c WHERE c.instruction = $1 AND c.no_effect_event IS NULL
   AND (c.asked_at > statement_timestamp()-interval '1 hour' OR (c.operation IS NULL AND c.tried_at > statement_timestamp()-interval '10 minutes'))
-  AND NOT EXISTS (SELECT FROM public.trail_posted_fare_movements m WHERE m.instruction = $1 AND m.kind = 'refund' AND m.operation = c.operation AND m.minor = c.amount_minor));
+  AND NOT EXISTS (SELECT FROM public.trail_posted_fare_movements m WHERE m.instruction = $1 AND m.kind = 'refund' AND m.operation = c.operation AND m.minor = c.amount_minor)));
+END;
 $$;
 
 -- Somebody else's payment for the same fare has ended for good, or all of its money went back, so nobody
 -- can complete its booking any more. Found by the booking, which has an index: a fare of a quote has one.
 CREATE FUNCTION public.trail_fare_share_ended(payer_id uuid, quote uuid, line integer) RETURNS boolean
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  SELECT EXISTS (SELECT FROM public.trail_fare_bookings b JOIN public.trail_fare_instructions g ON g.issuer = b.issuer AND g.booking = b.booking
-  WHERE b.quote_id = $2 AND b.line_index = $3 AND g.payer <> $1 AND (public.trail_fare_payment_ended(g.id) OR public.trail_fare_returned(g.id)));
+  WHERE b.quote_id = $2 AND b.line_index = $3 AND g.payer <> $1 AND (public.trail_fare_payment_ended(g.id) OR public.trail_fare_returned(g.id))));
+END;
 $$;
 
 -- Somebody else's payment for the same fare was sent, its permission has ended, and nobody knows yet whether
@@ -597,9 +693,13 @@ $$;
 
 -- By its last answer, the carrier does not stand by the terms this permission is for.
 CREATE FUNCTION public.trail_fare_terms_changed(instruction_id uuid) RETURNS boolean
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  SELECT EXISTS (SELECT FROM public.trail_fare_instructions g WHERE g.id = $1 AND (g.carrier_until <> g.valid_until
-  OR g.carrier_terms <> jsonb_build_array(g.issuer,g.booking,g.native_receipt,g.material->'settlement')));
+  OR g.carrier_terms <> jsonb_build_array(g.issuer,g.booking,g.native_receipt,g.material->'settlement'))));
+END;
 $$;
 
 -- A name as it is compared: without a difference between capitals, repeated spaces, or the forms of one character.
@@ -653,14 +753,18 @@ $$;
 -- shares of one fare are never in its way. Two rides of one review were agreed to together, so they are not
 -- each other's either. Two stops of one review with one occurrence are: another occurrence has a name of its own.
 CREATE FUNCTION public.trail_fare_earlier(payer_id uuid, quote uuid, activity jsonb) RETURNS text
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  SELECT CASE WHEN bool_or(NOT x.settled) THEN 'pending' WHEN bool_or(x.settled) THEN 'taken' END
  FROM (SELECT public.trail_fare_settled(g.id) AS settled FROM public.trail_fare_instructions g
   WHERE (g.payer = $1 OR g.trip_id = ($3->>'trip')::uuid) AND g.claimed_at IS NOT NULL
    AND (g.quote_id <> $2 OR ($3->'departs' = 'null' AND g.line_index <> ($3->>'line')::integer))
    AND public.trail_fare_same_activity(g.activity,$3,g.payer = $1)
    AND (g.capture_claimed_at IS NOT NULL OR public.trail_fare_settled(g.id))
-   AND NOT public.trail_fare_payment_ended(g.id) AND NOT public.trail_fare_returned(g.id)) x;
+   AND NOT public.trail_fare_payment_ended(g.id) AND NOT public.trail_fare_returned(g.id)) x);
+END;
 $$;
 
 -- The trip, the review or its terms have ended for this payer, the carrier cancelled the booking or confirms
@@ -669,7 +773,10 @@ $$;
 -- as well: the review's generation only goes up, and a booking is bound to the one it was made for
 -- (binding->>4).
 CREATE FUNCTION public.trail_fare_over(instruction_id uuid) RETURNS boolean
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  SELECT NOT EXISTS (SELECT FROM public.trail_fare_instructions g
   JOIN public.trips t ON t.id = g.trip_id AND t.status::text IN ('draft','planning','upcoming','active')
   JOIN public.trail_itinerary_requests r ON r.id = g.request_id AND r.active
@@ -679,35 +786,47 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
    AND b.binding->>4 = v.generation::text
   WHERE g.id = $1 AND g.valid_until > extract(epoch FROM statement_timestamp())
    AND NOT public.trail_fare_share_ended(g.payer,g.quote_id,g.line_index) AND NOT public.trail_fare_terms_changed(g.id) AND EXISTS (SELECT FROM public.trip_members m
-   WHERE m.trip_id = g.trip_id AND m.user_id = g.payer AND m.role::text IN ('owner','member')));
+   WHERE m.trip_id = g.trip_id AND m.user_id = g.payer AND m.role::text IN ('owner','member'))));
+END;
 $$;
 
 -- How one payment stands for the others of its fare. 'taken': its money was taken and did not all go back.
 -- 'held': by its last report all of it is on hold, it may still be taken, and nothing stands in its way.
 CREATE FUNCTION public.trail_fare_share(instruction_id uuid) RETURNS text
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  SELECT CASE WHEN EXISTS (SELECT FROM public.trail_fare_observations o WHERE o.instruction = g.id AND o.captured > 0)
    THEN CASE WHEN NOT public.trail_fare_returned(g.id) THEN 'taken' END
   WHEN g.withdrawn_at IS NULL AND (SELECT o.state = 'requires_capture' AND o.capturable = (g.material->>'amount_minor')::bigint FROM public.trail_fare_observations o
     WHERE o.instruction = g.id ORDER BY o.provider_time DESC,o.refunded DESC,o.captured DESC,o.state_rank DESC,o.capturable DESC,o.state DESC LIMIT 1)
    AND NOT public.trail_fare_over(g.id) AND public.trail_fare_earlier(g.payer,g.quote_id,g.activity) IS NULL THEN 'held' END
- FROM public.trail_fare_instructions g WHERE g.id = $1;
+ FROM public.trail_fare_instructions g WHERE g.id = $1);
+END;
 $$;
 
 -- Somebody's share of the fare is neither on hold nor paid, so nobody is charged for it. `payer_id` leaves out
 -- that payer's own share; null asks about every one. Who has a share is what the carrier billed.
 CREATE FUNCTION public.trail_fare_share_waiting(payer_id uuid, quote uuid, line integer) RETURNS boolean
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  SELECT EXISTS (SELECT FROM public.trail_fare_bookings b CROSS JOIN LATERAL jsonb_each_text(b.invoice->'shares') s
   WHERE b.quote_id = $2 AND b.line_index = $3 AND s.value::numeric > 0 AND s.key::uuid IS DISTINCT FROM $1
    AND NOT EXISTS (SELECT FROM public.trail_fare_instructions g WHERE g.issuer = b.issuer AND g.booking = b.booking AND g.payer = s.key::uuid
-    AND public.trail_fare_share(g.id) IS NOT NULL));
+    AND public.trail_fare_share(g.id) IS NOT NULL)));
+END;
 $$;
 
 -- This payment was taken, and somebody else's share of the fare cannot follow any more. Not while that one may
 -- still be taken. It stops when the other share is paid after all, or when this money went back in full.
 CREATE FUNCTION public.trail_fare_others_unpaid(instruction_id uuid) RETURNS boolean
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  SELECT EXISTS (SELECT FROM public.trail_fare_instructions g JOIN public.trail_fare_bookings b ON b.issuer = g.issuer AND b.booking = g.booking
    CROSS JOIN LATERAL jsonb_each_text(b.invoice->'shares') s
    LEFT JOIN public.trail_fare_instructions h ON h.issuer = b.issuer AND h.booking = b.booking AND h.payer = s.key::uuid
@@ -715,7 +834,8 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
    AND CASE WHEN h.id IS NULL THEN public.trail_fare_over(g.id)
     WHEN public.trail_fare_share(h.id) = 'taken' OR (h.capture_claimed_at IS NOT NULL AND NOT public.trail_fare_settled(h.id)) THEN false
     ELSE public.trail_fare_payment_ended(h.id) OR public.trail_fare_returned(h.id) OR public.trail_fare_over(h.id)
-     OR coalesce(public.trail_fare_earlier(h.payer,h.quote_id,h.activity) = 'taken',false) END);
+     OR coalesce(public.trail_fare_earlier(h.payer,h.quote_id,h.activity) = 'taken',false) END));
+END;
 $$;
 
 -- Somebody else's share of the same fare is being taken, or was taken and did not go back in full. Letting go of this
@@ -728,9 +848,13 @@ $$;
 
 -- This payment was taken, and somebody who shares the fare asked to withdraw, which is paused because of it.
 CREATE FUNCTION public.trail_fare_others_withdrawing(instruction_id uuid) RETURNS boolean
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  SELECT EXISTS (SELECT FROM public.trail_fare_instructions g JOIN public.trail_fare_instructions h ON h.issuer = g.issuer AND h.booking = g.booking AND h.payer <> g.payer
-  WHERE g.id = $1 AND public.trail_fare_share(g.id) = 'taken' AND public.trail_fare_paused(h.id));
+  WHERE g.id = $1 AND public.trail_fare_share(g.id) = 'taken' AND public.trail_fare_paused(h.id)));
+END;
 $$;
 
 -- A permission for the same activity, from other fares, waits for this payment: this payer's own, or anybody's on
@@ -738,7 +862,10 @@ $$;
 -- same. Not when its payer gave it up, nor when its review was replaced before this payment was started. An operator
 -- who closed the case hears of it again when there is a permission from after that.
 CREATE FUNCTION public.trail_fare_blocks_new(instruction_id uuid) RETURNS boolean
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  SELECT EXISTS (SELECT FROM public.trail_fare_instructions g JOIN public.trail_fare_instructions h ON (h.payer = g.payer OR h.trip_id = g.trip_id)
    AND (h.quote_id <> g.quote_id OR (g.activity->'departs' = 'null' AND h.line_index <> g.line_index))
    AND public.trail_fare_same_activity(g.activity,h.activity,h.payer = g.payer)
@@ -747,7 +874,8 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
    AND NOT EXISTS (SELECT FROM public.trail_fare_observations o WHERE o.instruction = h.id AND o.captured > 0)
    AND (g.case_closed_at IS NULL OR h.created_at > g.case_closed_at)
    AND (h.created_at > g.capture_claimed_at OR EXISTS (SELECT FROM public.trail_itinerary_requests r JOIN public.trail_itinerary_quotes q ON q.request = r.id AND q.current
-     JOIN public.trail_itinerary_versions v ON v.quote = q.id AND v.current WHERE r.id = h.request_id AND r.active AND v.id = h.version_id)));
+     JOIN public.trail_itinerary_versions v ON v.quote = q.id AND v.current WHERE r.id = h.request_id AND r.active AND v.id = h.version_id))));
+END;
 $$;
 
 -- What an operator has to settle about a payment that was taken, by itself. 'others_unpaid': as above.
@@ -766,7 +894,10 @@ $$;
 --                        the same way, after that. Not what somebody had said was the money for a refund: that is owed again. `minor` and `at`: all of it, and the last time, so that one more is another case
 -- returns_corrected not while that money is owed anyway. Both end once nothing is left that can go back. Empty: nothing.
 CREATE FUNCTION public.trail_fare_to_settle(instruction_id uuid) RETURNS jsonb
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog SET jit = off AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog SET jit = off AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  WITH r AS MATERIALIZED (SELECT * FROM public.trail_fare_refunds($1)), m AS MATERIALIZED (SELECT * FROM public.trail_fare_money($1)),
  e AS MATERIALIZED (SELECT x.*,n.direct AS known FROM public.trail_fare_outside_returns x LEFT JOIN public.trail_fare_known($1) n ON n.entry = x.id WHERE x.instruction = $1),
  s AS MATERIALIZED (SELECT o.captured,o.refunded,public.trail_fare_gone($1) AS gone,(SELECT b.returned FROM public.trail_fare_bank($1) b) AS bank,public.trail_fare_direct($1) AS direct,
@@ -799,25 +930,34 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog SET jit = of
   'refund_after_return',(SELECT max(s.direct) FROM e,s WHERE e.answer = 'sent' AND e.corrected_at IS NULL AND s.direct > e.known),
   'returns_corrected',(SELECT jsonb_agg(e.id ORDER BY e.id) FROM e,s,m WHERE e.answer = 'sent' AND e.corrected_at IS NOT NULL
     AND (SELECT max(x.back_minor) FROM e x WHERE x.answer = 'sent') - s.gone > m.owed),
-  'refund_undone',(SELECT jsonb_build_object('at',extract(epoch FROM max(f.at)),'minor',sum(f.minor)) FROM f HAVING (SELECT lost.minor FROM lost) > 0 AND public.trail_fare_left($1) > 0)));
+  'refund_undone',(SELECT jsonb_build_object('at',extract(epoch FROM max(f.at)),'minor',sum(f.minor)) FROM f HAVING (SELECT lost.minor FROM lost) > 0 AND public.trail_fare_left($1) > 0))));
+END;
 $$;
 
 -- This payment was taken and cannot stay as it is, and no operator has closed the case for that. What is paused cannot be closed.
 -- What has to be settled costs the most to work out, and the operators' list asks for every payment that was ever taken. Where none of these is there, it is nothing.
 CREATE FUNCTION public.trail_fare_open_case(instruction_id uuid) RETURNS boolean
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  SELECT EXISTS (SELECT FROM public.trail_fare_instructions g WHERE g.id = $1 AND public.trail_fare_settled(g.id)
   AND (public.trail_fare_others_withdrawing(g.id) OR ((g.held_credits <> '{}' OR g.case_sends IS NOT NULL OR EXISTS (SELECT FROM public.trail_fare_credit_requests c WHERE c.instruction = g.id)
     OR EXISTS (SELECT FROM public.trail_fare_outside_returns e WHERE e.instruction = g.id) OR EXISTS (SELECT FROM public.trail_fare_observations o WHERE o.instruction = g.id AND o.refunded > 0)
-    OR public.trail_fare_others_unpaid(g.id)) AND NOT coalesce(g.case_closed_for,'{}') @> public.trail_fare_to_settle(g.id)) OR public.trail_fare_blocks_new(g.id)));
+    OR public.trail_fare_others_unpaid(g.id)) AND NOT coalesce(g.case_closed_for,'{}') @> public.trail_fare_to_settle(g.id)) OR public.trail_fare_blocks_new(g.id))));
+END;
 $$;
 
 -- What an operator saw when they looked at the case, with what went back and what has to. Closing it is refused when this is not the same any more.
 CREATE FUNCTION public.trail_fare_case_seen(instruction_id uuid) RETURNS text
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  SELECT encode(sha256(convert_to(jsonb_build_array(public.trail_fare_to_settle($1),public.trail_fare_blocks_new($1),public.trail_fare_gone($1),public.trail_fare_left($1),
   (SELECT to_jsonb(m) FROM public.trail_fare_money($1) m),(SELECT b.undecided FROM public.trail_fare_bank($1) b),
-  (SELECT jsonb_agg(jsonb_build_array(r.credit,r.minor,r.state,r.same_as,r.asks,r.owes) ORDER BY r.credit) FROM public.trail_fare_refunds($1) r))::text,'UTF8')),'hex');
+  (SELECT jsonb_agg(jsonb_build_array(r.credit,r.minor,r.state,r.same_as,r.asks,r.owes) ORDER BY r.credit) FROM public.trail_fare_refunds($1) r))::text,'UTF8')),'hex'));
+END;
 $$;
 
 -- What the payer has to hear about this payment although they did nothing themselves.
@@ -1148,31 +1288,32 @@ $$;
 
 -- The processor refused a refund for good when it was asked, so no event will ever say so. Only while it has no
 -- answer yet, also when an operator closed the case in the meantime: that is a case again. True when it is on record as refused, by this or before.
--- `not_made`: the processor has no refund for this request, and it returned money that nobody asked for here. Somebody may have sent the refund there by themselves. If that is still a question then
--- (trail_fare_refunds), or nothing is owed for it any more, the request ends here and is not sent again. Otherwise false: that money is spoken for, and this refund can be sent.
-CREATE FUNCTION public.trail_fare_credit_refused(instruction_id uuid, command text, reason text) RETURNS boolean
+-- `not_made`: the processor has no refund for this request, and `seen` are all those that it has for this payment and that stand, as [{"refund","request","minor"}]. If it returned money that nobody asked for here,
+-- somebody may have sent the refund there by themselves. If that is still a question (trail_fare_refunds), or nothing is owed for it any more, the request ends here and is not sent again.
+-- What explains that money is only what the processor has: another request that it does not have either is no explanation, or two of them would each be sent because of the other one.
+-- Otherwise false: that money is spoken for, and this refund can be sent. An error, and nothing is sent or changed: another worker was faster, the bank disputes the charge, `seen` is missing (a server from before
+-- this also sends after false), or the processor has more that nobody asked for here than its report lets us see (trail_fare_direct), because that could just as well be a refund of ours that is on its way. Then its message has to come first.
+CREATE FUNCTION public.trail_fare_credit_refused(instruction_id uuid, command text, reason text, seen jsonb DEFAULT NULL) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $$
-DECLARE asked public.trail_fare_credit_requests;
+DECLARE asked public.trail_fare_credit_requests; aside text[]; send boolean;
 BEGIN
  PERFORM 1 FROM public.trail_fare_instructions g WHERE g.id=instruction_id FOR UPDATE;
  SELECT * INTO asked FROM public.trail_fare_credit_requests c WHERE c.instruction=instruction_id AND c.command_key=command FOR UPDATE;
- -- Only an unanswered request that is still owed may return false for
- -- not_made. Older workers also interpret false as permission to resend.
- -- A stale search must stop the attempt, without changing a newer answer.
- IF reason='not_made' AND (NOT FOUND OR asked.operation IS NOT NULL) THEN
-  RAISE EXCEPTION 'trail_fare_refund_search_stale';
+ IF reason='not_made' THEN
+  IF NOT FOUND OR asked.operation IS NOT NULL OR jsonb_typeof(seen) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'trail_fare_refund_search_stale'; END IF;
+  IF asked.no_effect_event IS NOT NULL THEN RETURN true; END IF;
+  aside:=ARRAY(SELECT c.credit FROM public.trail_fare_credit_requests c WHERE c.instruction=instruction_id AND c.operation IS NULL AND c.no_effect_event IS NULL
+   AND NOT EXISTS(SELECT FROM jsonb_array_elements(seen) x WHERE x->>'request'=c.command_key));
+  IF asked.credit<>ALL(aside) THEN RAISE EXCEPTION 'trail_fare_refund_search_stale'; END IF;
+  UPDATE public.trail_fare_credit_requests c SET no_effect_event='closed:not_made' WHERE c.instruction=instruction_id AND c.credit=ANY(aside);
+  IF (SELECT coalesce(sum(coalesce((x->>'minor')::numeric,'infinity')),0) FROM jsonb_array_elements(seen) x WHERE NOT EXISTS(SELECT FROM public.trail_fare_credit_requests c WHERE c.instruction=instruction_id
+    AND (c.command_key=x->>'request' OR c.operation=x->>'refund')))>public.trail_fare_direct(instruction_id) THEN RAISE EXCEPTION 'trail_fare_refund_message_awaited'; END IF;
+  send:=EXISTS(SELECT FROM public.trail_fare_refunds(instruction_id) r JOIN public.trail_fare_refunds(instruction_id) x ON x.credit=r.stands_for WHERE r.credit=asked.credit AND x.owes>0 AND x.asks IS NULL);
+  UPDATE public.trail_fare_credit_requests c SET no_effect_event=NULL WHERE c.instruction=instruction_id AND c.credit=ANY(aside) AND (send OR c.credit<>asked.credit);
+  IF send AND (SELECT b.undecided OR b.returned>0 FROM public.trail_fare_bank(instruction_id) b) THEN RAISE EXCEPTION 'trail_fare_refund_search_stale'; END IF;
+  RETURN NOT send;
  END IF;
  IF NOT FOUND THEN RETURN false; END IF;
- IF reason='not_made' THEN
-  IF asked.operation IS NULL AND asked.no_effect_event IS NULL THEN
-   UPDATE public.trail_fare_credit_requests c SET no_effect_event='closed:not_made' WHERE c.instruction=asked.instruction AND c.credit=asked.credit;
-   IF EXISTS(SELECT FROM public.trail_fare_refunds(instruction_id) r JOIN public.trail_fare_refunds(instruction_id) x ON x.credit=r.stands_for WHERE r.credit=asked.credit AND x.owes>0 AND x.asks IS NULL) THEN
-    UPDATE public.trail_fare_credit_requests c SET no_effect_event=NULL WHERE c.instruction=asked.instruction AND c.credit=asked.credit;
-    RETURN false;
-   END IF;
-  END IF;
-  RETURN asked.operation IS NULL;
- END IF;
  IF asked.operation IS NULL AND (asked.no_effect_event IS NULL OR asked.no_effect_event LIKE 'closed:%') AND coalesce(reason ~ '^[a-z_]{1,64}$',false) THEN
   UPDATE public.trail_fare_credit_requests c SET no_effect_event='answer:'||reason WHERE c.instruction=asked.instruction AND c.credit=asked.credit;
   RETURN true;
@@ -1202,13 +1343,16 @@ $$;
 -- `return_owed` is what still has to go back. Of it, `by_hand` has to be sent by an operator, `payer_can_take` is offered to the payer, and `with_processor` was
 -- accepted without an end. `case_by_hand`: what the operator who closed the case said that they send, and did not record yet, and `promise_void` what is not needed any more of it. `promise_other`: how much of
 -- `promise_void` is for something that nobody had credited, so that a credit that came later can be that money. `left`: the most that can still go back.
--- `bank_returned` and `refunded_directly` went back without a name. `refunds` are all of them, as trail_fare_refunds says. `maybe_replaced` names those that have to go back by hand although another one came
+-- `unclaimed` is owed besides `return_owed`, and nobody has to do anything about it: the payer can take it and never asked for it. `bank_returned` and `refunded_directly` went back without a name. `refunds` are all of them, as trail_fare_refunds says. `maybe_replaced` names those that have to go back by hand although another one came
 -- after them, and nobody has said yet whether that is the same money: before anything is sent, somebody has to know that.
 -- `share_waiting` and `earlier_payment` are what the payer reads about the same payment.
 -- `linked` false means that the processor's reference has not come back yet. `over` goes by the carrier's last
 -- answer about the terms, and nobody asks it again for this: `carrier_answered_at` says how old that one is.
 CREATE FUNCTION public.trail_fare_operator_row(instruction_id uuid) RETURNS jsonb
-LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog SET jit = off AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog SET jit = off AS $$
+#variable_conflict use_column
+BEGIN
+ RETURN (
  WITH r AS MATERIALIZED (SELECT * FROM public.trail_fare_refunds($1))
  SELECT jsonb_build_object('instruction',g.id,'trip',g.trip_id,'request',g.request_id,'payer',g.payer,'provider',g.issuer,
   'amount',g.material->'amount_minor','currency',g.material->'currency','linked',l.instruction IS NOT NULL,'over',public.trail_fare_over(g.id),
@@ -1225,18 +1369,20 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog SET jit = of
   'refund_ended',EXISTS(SELECT FROM r JOIN r x ON x.credit=r.stands_for JOIN public.trail_fare_credit_requests c ON c.instruction=g.id AND c.credit=r.credit WHERE c.operation IS NULL AND c.no_effect_event LIKE 'closed:%' AND x.owes>0),'credit_short',due.now ? 'credits_short','returned_twice',due.now ?| ARRAY['returned_twice','returned_over'],'bank_after_return',due.now ? 'bank_after_return',
   'refund_after_return',due.now ? 'refund_after_return','return_corrected',due.now ? 'returns_corrected','refund_undone',due.now ? 'refund_undone','refund_waiting',public.trail_fare_refund_underway(g.id),'dispute_open',b.undecided,
   'case_open',public.trail_fare_open_case(g.id),'seen',public.trail_fare_case_seen(g.id),'case_closed_at',g.case_closed_at,'case_closed_ref',g.case_closed_ref)
- || jsonb_build_object('return_owed',m.owed,'by_hand',m.by_hand,'payer_can_take',m.offered,'with_processor',m.way,'case_by_hand',m.promised,'promise_void',m.void,'promise_other',m.loose,'left',public.trail_fare_left(g.id),
+ || jsonb_build_object('return_owed',m.owed,'by_hand',m.by_hand,'payer_can_take',m.offered,'with_processor',m.way,'case_by_hand',m.promised,'promise_void',m.void,'promise_other',m.loose,'unclaimed',public.trail_fare_unclaimed(g.id),'left',public.trail_fare_left(g.id),
   'returned_outside',public.trail_fare_returned_outside(g.id),'bank_returned',b.returned,'refunded_directly',public.trail_fare_direct(g.id),
   'refunds',(SELECT coalesce(jsonb_agg(jsonb_build_object('credit',r.credit,'amount',r.minor,'state',r.state,'sent',r.sent,'owes',r.owes,'same_as',r.same_as,'asks',r.asks,'guess',r.guess) ORDER BY r.since,r.credit),'[]') FROM r),
   'maybe_replaced',(SELECT coalesce(jsonb_agg(r.credit ORDER BY r.since,r.credit) FILTER (WHERE r.doubt),'[]') FROM r))
  FROM public.trail_fare_instructions g LEFT JOIN public.trail_fare_intent_links l ON l.instruction=g.id
   CROSS JOIN LATERAL (SELECT public.trail_fare_to_settle(g.id) AS now) due CROSS JOIN LATERAL public.trail_fare_money(g.id) m CROSS JOIN LATERAL public.trail_fare_bank(g.id) b
- WHERE g.id=$1;
+ WHERE g.id=$1);
+END;
 $$;
 
 -- For operators: payments with no outcome whose capture was started, whose permission ended, or that
 -- cannot be taken any more, and payments that were taken and wait for somebody to settle them, or for money to go back. While money still has to
--- go back a payment stays on the list although its case was closed: whatever keeps an account from being deleted (4411) can be found here. None of them leaves the list because time passed.
+-- go back a payment stays on the list although its case was closed: whatever keeps an account from being deleted (4411) can be found here, but for what the payer can still take by themselves and never asked for
+-- (trail_fare_unclaimed): nobody has to do anything about that, and trail_fare_operator_find shows it. None of them leaves the list because time passed.
 -- Inspect at most fifty instructions, even across long stretches of closed
 -- cases. The extra key says whether another window exists. It is not evaluated.
 CREATE FUNCTION public.trail_fare_payment_window(after_id uuid) RETURNS jsonb
@@ -1253,31 +1399,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog SET jit = off 
      SELECT id,claimed_at,capture_claimed_at,withdrawn_at
      FROM public.trail_fare_instructions WHERE id=k.id LIMIT 1
    ) g WHERE (public.trail_fare_paused(g.id) OR (g.claimed_at IS NOT NULL AND CASE WHEN public.trail_fare_settled(g.id)
-    THEN public.trail_fare_open_case(g.id) OR public.trail_fare_return_owed(g.id) > 0
+    THEN public.trail_fare_open_case(g.id) OR public.trail_fare_return_owed(g.id) > public.trail_fare_unclaimed(g.id)
     ELSE g.capture_claimed_at IS NOT NULL OR g.withdrawn_at IS NOT NULL OR public.trail_fare_over(g.id) END))
  )
  SELECT jsonb_build_object(
    'payments',coalesce((SELECT jsonb_agg(public.trail_fare_operator_row(id) ORDER BY id) FROM pending),'[]'::jsonb),
    'next',CASE WHEN (SELECT count(*) FROM keys)>50 THEN (SELECT id FROM batch ORDER BY id DESC LIMIT 1) END);
-$$;
-
--- Earlier callers only understand pages of matching rows. Preserve that
--- contract and use the same eligibility decision as the bounded reader.
-CREATE FUNCTION public.trail_fare_open_payments(after_id uuid) RETURNS SETOF jsonb
-ROWS 50 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
-DECLARE position_id uuid := after_id; page jsonb; item jsonb; emitted integer := 0;
-BEGIN
- LOOP
-   page := public.trail_fare_payment_window(position_id);
-   FOR item IN SELECT value FROM jsonb_array_elements(page->'payments') LOOP
-     RETURN NEXT item;
-     emitted := emitted + 1;
-     IF emitted=50 THEN RETURN; END IF;
-   END LOOP;
-   position_id := (page->>'next')::uuid;
-   EXIT WHEN position_id IS NULL;
- END LOOP;
-END;
 $$;
 
 -- For operators: any payment, also one that has left the list, by its identifier or by a case reference that was written down with it. Exactly as written.
@@ -1350,7 +1477,7 @@ END; $$;
 -- only that one can take it back ('other_case', which names it). While money has to go back by hand and no case says that it sends it, any case can take that over, also after another one was closed.
 -- `seen`: what the operator had before them. If something else has to be settled
 -- by now, nothing is closed ('changed'). Closed before under another case: that one is named ('already_closed'), because two
--- operators who both think that it is theirs may both send the money.
+-- operators who both think that it is theirs may both send the money. Not by the payer themselves ('own_payment').
 CREATE FUNCTION public.trail_fare_operator_close(operator uuid, instruction_id uuid, case_ref text, seen text, by_hand bigint DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 DECLARE trip uuid; before public.trail_fare_instructions; still boolean; money record; sends bigint; answered bigint; waits boolean; takes text[];
@@ -1358,6 +1485,7 @@ BEGIN
  IF operator IS NULL OR by_hand<0 OR NOT coalesce(case_ref ~ '^[A-Za-z0-9][A-Za-z0-9_.:/-]{3,127}$',false) THEN RETURN '{"error":"invalid"}'; END IF;
  SELECT i.trip_id INTO trip FROM public.trail_fare_instructions i WHERE i.id=instruction_id;
  IF NOT FOUND THEN RETURN '{"error":"not_found"}'; END IF;
+ IF EXISTS(SELECT FROM public.trail_fare_instructions i WHERE i.id=instruction_id AND i.payer=operator) THEN RETURN '{"error":"own_payment"}'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended(trip::text,4104));
  SELECT * INTO before FROM public.trail_fare_instructions i WHERE i.id=instruction_id FOR UPDATE;
  -- The sweep locks only these. One that it is taking now is seen below as sent again just now.
@@ -1411,7 +1539,7 @@ END; $$;
 -- Nought: nothing was sent by hand for this one, so it is still owed, or it is other money than what came back or came later. That is taken only as an answer: about one that asks for
 -- it, or that a later one may stand for ('conflict' otherwise, 'which_credit' if it could be several). A credit can be taken by the payer then. Not while the processor has a refund that ended with a case, because
 -- that one may be the same money, while the bank decides, when another case said that it sends it, nor when money went back for this credit as it was before the carrier changed it, or for one that was said to be
--- the same ('sent_for_it'). It ends no case and moves no money.
+-- the same ('sent_for_it'). It ends no case and moves no money. `owed` in the answer is what is left for an operator, without what the payer can take and never asked for. Not by the payer themselves ('own_payment').
 CREATE FUNCTION public.trail_fare_operator_return(operator uuid, instruction_id uuid, entry uuid, case_ref text, amount bigint, already_sent boolean DEFAULT false, about text DEFAULT NULL, whole boolean DEFAULT false) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 DECLARE trip uuid; closed public.trail_fare_instructions; had public.trail_fare_outside_returns; money record; named text[]; meant record; main record; another text;
@@ -1419,6 +1547,7 @@ BEGIN
  IF operator IS NULL OR entry IS NULL OR already_sent IS NULL OR whole IS NULL OR (amount=0 AND about='') OR NOT coalesce(amount>=0 AND case_ref ~ '^[A-Za-z0-9][A-Za-z0-9_.:/-]{3,127}$',false) THEN RETURN '{"error":"invalid"}'; END IF;
  SELECT i.trip_id INTO trip FROM public.trail_fare_instructions i WHERE i.id=instruction_id;
  IF NOT FOUND THEN RETURN '{"error":"not_found"}'; END IF;
+ IF EXISTS(SELECT FROM public.trail_fare_instructions i WHERE i.id=instruction_id AND i.payer=operator) THEN RETURN '{"error":"own_payment"}'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended(trip::text,4104));
  SELECT * INTO closed FROM public.trail_fare_instructions i WHERE i.id=instruction_id FOR UPDATE;
  PERFORM 1 FROM public.trail_fare_credit_requests c WHERE c.instruction=instruction_id FOR UPDATE;
@@ -1427,8 +1556,12 @@ BEGIN
    AND (about IS NULL OR coalesce(r.credit,'')=about) ORDER BY r.recorded_at LIMIT 1; END IF;
  IF FOUND THEN
   IF had.corrected_at IS NOT NULL OR had.answer='same' OR (had.instruction,had.case_ref,had.amount_minor) IS DISTINCT FROM (instruction_id,case_ref,amount) OR about<>coalesce(had.credit,'') THEN RETURN '{"error":"other_entry"}'; END IF;
-  RETURN jsonb_build_object('entry',had.id,'owed',public.trail_fare_return_owed(instruction_id));
+  RETURN jsonb_build_object('entry',had.id,'owed',public.trail_fare_return_owed(instruction_id)-public.trail_fare_unclaimed(instruction_id));
  END IF;
+ -- What the payer could take, and cannot since their bank took money, is there for an operator from now on. No case knew of it before.
+ UPDATE public.trail_fare_instructions i SET held_credits=n.held FROM (SELECT jsonb_object_agg(x.key,CASE WHEN x.value?'open' AND NOT EXISTS(SELECT FROM public.trail_fare_credit_requests c WHERE c.instruction=instruction_id AND c.credit=x.key)
+    THEN (x.value-'open')||jsonb_build_object('at',clock_timestamp()) ELSE x.value END) AS held FROM jsonb_each(closed.held_credits) x) n
+  WHERE i.id=instruction_id AND i.held_credits<>n.held AND (SELECT b.returned>0 FROM public.trail_fare_bank(instruction_id) b);
  SELECT * INTO money FROM public.trail_fare_money(instruction_id);
  IF amount=0 THEN
   SELECT array_agg(r.credit) INTO named FROM public.trail_fare_refunds(instruction_id) r WHERE CASE WHEN about IS NULL THEN r.asks IS NOT NULL ELSE r.credit=about AND (r.asks IS NOT NULL OR r.doubt) END;
@@ -1488,7 +1621,7 @@ BEGIN
  SELECT entry,instruction_id,amount,CASE WHEN amount>0 THEN 'sent' ELSE 'nothing' END,named[1],case_ref,
   ARRAY(SELECT c.credit FROM public.trail_fare_credit_requests c WHERE c.instruction=instruction_id AND c.operation IS NULL AND c.no_effect_event LIKE 'closed:%' ORDER BY c.credit),
   public.trail_fare_gone(instruction_id)+amount,b.returned,public.trail_fare_direct(instruction_id),(SELECT o.provider_time FROM public.trail_fare_report(instruction_id) o),operator,clock_timestamp() FROM public.trail_fare_bank(instruction_id) b;
- RETURN jsonb_build_object('entry',entry,'owed',public.trail_fare_return_owed(instruction_id));
+ RETURN jsonb_build_object('entry',entry,'owed',public.trail_fare_return_owed(instruction_id)-public.trail_fare_unclaimed(instruction_id));
 END; $$;
 
 -- An operator says that a refund or credit is no further money. `instead` names the one that stands for it, and gives the right amount: the carrier stated the same money anew. What went back for
@@ -1497,7 +1630,9 @@ END; $$;
 -- the one before it, also when that one is no further money itself. It never leads back to itself.
 -- Without `instead`: it is money that went back without a name, by hand for nothing in particular, through the payer's bank or as a refund that nobody asked for here. As far as there is any that
 -- was not taken for another one: the rest is still owed. That is only an answer to a question (`asks`). Not while the first is on its way ('refund_waiting').
--- It counts as an entry of nought: it is no returned money, and it can be corrected.
+-- Nor while `instead`, or one that is the same money as that one, is still being asked for: what was sent for the first would then count for it, and it would be sent all the same. It has an outcome first, or
+-- an operator closes the case, which ends it. One that the processor accepted has gone, and then the record can say that the same money went back twice.
+-- It counts as an entry of nought: it is no returned money, and it can be corrected. Not by the payer themselves ('own_payment').
 CREATE FUNCTION public.trail_fare_operator_replaced(operator uuid, instruction_id uuid, entry uuid, case_ref text, refused text, instead text, smaller boolean DEFAULT false) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 DECLARE trip uuid; closed public.trail_fare_instructions; had public.trail_fare_outside_returns; money record; old record; anew record; free bigint;
@@ -1505,6 +1640,7 @@ BEGIN
  IF operator IS NULL OR entry IS NULL OR refused IS NULL OR smaller IS NULL OR NOT coalesce(case_ref ~ '^[A-Za-z0-9][A-Za-z0-9_.:/-]{3,127}$',false) THEN RETURN '{"error":"invalid"}'; END IF;
  SELECT i.trip_id INTO trip FROM public.trail_fare_instructions i WHERE i.id=instruction_id;
  IF NOT FOUND THEN RETURN '{"error":"not_found"}'; END IF;
+ IF EXISTS(SELECT FROM public.trail_fare_instructions i WHERE i.id=instruction_id AND i.payer=operator) THEN RETURN '{"error":"own_payment"}'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended(trip::text,4104));
  SELECT * INTO closed FROM public.trail_fare_instructions i WHERE i.id=instruction_id FOR UPDATE;
  SELECT * INTO had FROM public.trail_fare_outside_returns r WHERE r.id=entry;
@@ -1512,8 +1648,12 @@ BEGIN
    WHERE r.credit=refused AND r.same_as=instead ORDER BY a.recorded_at DESC LIMIT 1; END IF;
  IF FOUND THEN
   IF had.corrected_at IS NOT NULL OR had.answer<>'same' OR (had.instruction,had.credit,had.same_as) IS DISTINCT FROM (instruction_id,refused,instead) THEN RETURN '{"error":"other_entry"}'; END IF;
-  RETURN jsonb_build_object('entry',had.id,'owed',public.trail_fare_return_owed(instruction_id));
+  RETURN jsonb_build_object('entry',had.id,'owed',public.trail_fare_return_owed(instruction_id)-public.trail_fare_unclaimed(instruction_id));
  END IF;
+ -- What the payer could take, and cannot since their bank took money, is there for an operator from now on. No case knew of it before.
+ UPDATE public.trail_fare_instructions i SET held_credits=n.held FROM (SELECT jsonb_object_agg(x.key,CASE WHEN x.value?'open' AND NOT EXISTS(SELECT FROM public.trail_fare_credit_requests c WHERE c.instruction=instruction_id AND c.credit=x.key)
+    THEN (x.value-'open')||jsonb_build_object('at',clock_timestamp()) ELSE x.value END) AS held FROM jsonb_each(closed.held_credits) x) n
+  WHERE i.id=instruction_id AND i.held_credits<>n.held AND (SELECT b.returned>0 FROM public.trail_fare_bank(instruction_id) b);
  SELECT * INTO old FROM public.trail_fare_refunds(instruction_id) r WHERE r.credit=refused;
  IF NOT FOUND OR old.same_as IS NOT NULL THEN RETURN '{"error":"conflict"}'; END IF;
  IF old.state IN ('asked','accepted','accepted_after_close') THEN RETURN '{"error":"refund_waiting"}'; END IF;
@@ -1528,18 +1668,19 @@ BEGIN
  ELSE
   SELECT * INTO anew FROM public.trail_fare_refunds(instruction_id) r WHERE r.credit=instead AND r.credit<>refused;
   IF NOT FOUND OR anew.stands_for=refused THEN RETURN '{"error":"conflict"}'; END IF;
+  IF EXISTS(SELECT FROM public.trail_fare_refunds(instruction_id) r WHERE r.stands_for=anew.stands_for AND r.state='asked') THEN RETURN '{"error":"refund_waiting"}'; END IF;
   IF NOT smaller AND anew.minor<old.minor+(SELECT coalesce(sum(r.minor),0) FROM public.trail_fare_refunds(instruction_id) r WHERE r.same_as=instead) THEN RETURN '{"error":"smaller"}'; END IF;
  END IF;
  INSERT INTO public.trail_fare_outside_returns(id,instruction,amount_minor,answer,credit,same_as,covers_minor,case_ref,credits,back_minor,bank_minor,direct_minor,report_at,recorded_by,recorded_at)
  SELECT entry,instruction_id,0,'same',refused,instead,CASE WHEN instead IS NULL THEN least(old.owes,free) ELSE 0 END,case_ref,
   ARRAY(SELECT c.credit FROM public.trail_fare_credit_requests c WHERE c.instruction=instruction_id AND c.operation IS NULL AND c.no_effect_event LIKE 'closed:%' ORDER BY c.credit),
   public.trail_fare_gone(instruction_id),b.returned,public.trail_fare_direct(instruction_id),(SELECT o.provider_time FROM public.trail_fare_report(instruction_id) o),operator,clock_timestamp() FROM public.trail_fare_bank(instruction_id) b;
- RETURN jsonb_build_object('entry',entry,'owed',public.trail_fare_return_owed(instruction_id));
+ RETURN jsonb_build_object('entry',entry,'owed',public.trail_fare_return_owed(instruction_id)-public.trail_fare_unclaimed(instruction_id));
 END; $$;
 
 -- An operator says that an entry was wrong. It stays on record and counts no longer: what waited for the money waits again,
 -- as far as nothing has happened since, and if something has, it is a case (trail_fare_to_settle). The right amount is a new entry.
--- `leaving`: the payer's account is being deleted already, or is gone. Then nobody can be reached there any more.
+-- `leaving`: the payer's account is being deleted already, or is gone. Then nobody can be reached there any more. Not by the payer themselves ('own_payment'), whoever made the entry.
 CREATE FUNCTION public.trail_fare_operator_correct(operator uuid, entry uuid, case_ref text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 DECLARE paid uuid; trip uuid; whose uuid;
@@ -1547,10 +1688,11 @@ BEGIN
  IF operator IS NULL OR NOT coalesce(case_ref ~ '^[A-Za-z0-9][A-Za-z0-9_.:/-]{3,127}$',false) THEN RETURN '{"error":"invalid"}'; END IF;
  SELECT i.id,i.trip_id,i.payer INTO paid,trip,whose FROM public.trail_fare_outside_returns r JOIN public.trail_fare_instructions i ON i.id=r.instruction WHERE r.id=entry;
  IF NOT FOUND THEN RETURN '{"error":"not_found"}'; END IF;
+ IF whose=operator THEN RETURN '{"error":"own_payment"}'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended(trip::text,4104));
  PERFORM 1 FROM public.trail_fare_instructions i WHERE i.id=paid FOR UPDATE;
  UPDATE public.trail_fare_outside_returns r SET corrected_by=operator,corrected_ref=trail_fare_operator_correct.case_ref,corrected_at=statement_timestamp() WHERE r.id=entry AND r.corrected_at IS NULL;
- RETURN jsonb_build_object('corrected',true,'owed',public.trail_fare_return_owed(paid))||CASE WHEN NOT EXISTS(SELECT FROM public.profiles p WHERE p.id=whose)
+ RETURN jsonb_build_object('corrected',true,'owed',public.trail_fare_return_owed(paid)-public.trail_fare_unclaimed(paid))||CASE WHEN NOT EXISTS(SELECT FROM public.profiles p WHERE p.id=whose)
   OR EXISTS(SELECT FROM public.user_deletion_requests d WHERE d.execution_subject_id=whose) THEN '{"leaving":true}' ELSE '{}' END::jsonb;
 END; $$;
 
@@ -1572,6 +1714,7 @@ $$;
 -- only the one that the carrier states now, also when that is one that was asked for before. One that was asked for already never changes. If the carrier states another amount for it, that is on record as `now`,
 -- and an operator hears of it. And a refund that is sent again, by its payer or by the sweep, is on record as well, so that no case is closed while it may be on its way.
 -- `unsure`: it had no answer, and the processor returned money that no request here explains. It may be this refund, or somebody sent the money there by themselves, so the server looks for it before it sends it.
+-- One that does not say that it does (`looks`) gets no answer then: a server from before this file would send it at once.
 -- Nothing is granted or sent again while the payer's bank has not decided a dispute, or once it took money: the same money could go back twice.
 DO $limit$
 DECLARE body text:=pg_get_functiondef('public.trail_fare_credit(uuid,uuid,uuid,jsonb)'::regprocedure); change record;
@@ -1583,10 +1726,11 @@ BEGIN
     WHEN (i.held_credits->prior.credit)-'now'='{}' THEN i.held_credits-prior.credit ELSE i.held_credits||jsonb_build_object(prior.credit,(i.held_credits->prior.credit)-'now') END
    WHERE i.id=g.id AND (i.held_credits->prior.credit->>'now')::bigint IS DISTINCT FROM CASE WHEN due<>prior.amount_minor THEN due END;
   UPDATE public.trail_fare_instructions i SET held_credits=n.held FROM (SELECT jsonb_object_agg(x.key,CASE WHEN EXISTS(SELECT FROM public.trail_fare_credit_requests r WHERE r.instruction=g.id AND r.credit=x.key) THEN x.value
-     ELSE (x.value-'open')||'{"past":true}' END) AS held FROM public.trail_fare_instructions h CROSS JOIN LATERAL jsonb_each(h.held_credits) x WHERE h.id=g.id) n WHERE i.id=g.id AND i.held_credits<>n.held;$new$),
+     ELSE (x.value-'open')||CASE WHEN x.value?'open' THEN jsonb_build_object('at',clock_timestamp()) ELSE '{}' END||'{"past":true}' END) AS held FROM public.trail_fare_instructions h CROSS JOIN LATERAL jsonb_each(h.held_credits) x WHERE h.id=g.id) n WHERE i.id=g.id AND i.held_credits<>n.held;$new$),
   ($old$  RETURN jsonb_build_object('reserved',true,'rejected',prior.no_effect_event IS NOT NULL,$old$,
    $new$  IF NOT p?'operation' AND prior.no_effect_event IS NULL THEN
    IF (SELECT b.undecided OR b.returned>0 FROM public.trail_fare_bank(g.id) b) THEN RETURN NULL; END IF;
+   IF prior.operation IS NULL AND NOT p?'looks' AND (SELECT x.direct+x.pending>0 FROM public.trail_fare_shown(g.id) x) THEN RETURN NULL; END IF;
    UPDATE public.trail_fare_credit_requests SET tried_at=statement_timestamp() WHERE instruction=g.id AND credit=prior.credit;
   END IF;
   RETURN jsonb_build_object('unsure',NOT p?'operation' AND prior.operation IS NULL AND prior.no_effect_event IS NULL AND (SELECT x.direct+x.pending>0 FROM public.trail_fare_shown(g.id) x),
@@ -1597,8 +1741,10 @@ BEGIN
   OR EXISTS(SELECT FROM public.trail_fare_outside_returns r WHERE r.instruction=g.id) OR EXISTS(SELECT FROM public.trail_fare_fallen(g.id))
   OR public.trail_fare_direct(g.id)>0 OR (SELECT b.undecided OR b.returned>0 FROM public.trail_fare_bank(g.id) b)
   OR greatest(obs.refunded,posted)+used-least(used,(SELECT x.pending FROM public.trail_fare_shown(g.id) x))+due+public.trail_fare_returned_outside(g.id)>obs.captured THEN
-  UPDATE public.trail_fare_instructions i SET held_credits=n.held FROM (SELECT coalesce((SELECT jsonb_object_agg(x.key,CASE WHEN x.value?'amount_minor' THEN (x.value-'open')||'{"past":true}' ELSE x.value END) FROM jsonb_each(g.held_credits) x WHERE x.key<>p->>'credit'),'{}')
-    ||jsonb_build_object(p->>'credit',CASE WHEN (g.held_credits->(p->>'credit')->>'amount_minor')::bigint=due THEN (g.held_credits->(p->>'credit'))-'past'-'open'
+  UPDATE public.trail_fare_instructions i SET held_credits=n.held FROM (SELECT coalesce((SELECT jsonb_object_agg(x.key,CASE WHEN x.value?'amount_minor' THEN (x.value-'open')||'{"past":true}'
+      ||CASE WHEN x.value?'open' AND NOT EXISTS(SELECT FROM public.trail_fare_credit_requests r WHERE r.instruction=g.id AND r.credit=x.key) THEN jsonb_build_object('at',clock_timestamp()) ELSE '{}' END ELSE x.value END)
+     FROM jsonb_each(g.held_credits) x WHERE x.key<>p->>'credit'),'{}')
+    ||jsonb_build_object(p->>'credit',CASE WHEN (g.held_credits->(p->>'credit')->>'amount_minor')::bigint=due THEN (g.held_credits->(p->>'credit'))-'past'-'open'||CASE WHEN g.held_credits->(p->>'credit')?'open' THEN jsonb_build_object('at',clock_timestamp()) ELSE '{}' END
      ELSE jsonb_build_object('amount_minor',due,'at',clock_timestamp()) END) AS held) n WHERE i.id=g.id AND i.held_credits IS DISTINCT FROM n.held;
   IF NOT EXISTS(SELECT FROM public.trail_fare_refunds(g.id) h WHERE h.credit=p->>'credit' AND h.state='offered' AND h.minor=due) THEN
    RETURN '{"state":"held"}';
@@ -1646,10 +1792,10 @@ REVOKE ALL ON FUNCTION public.trail_fare_settled(uuid), public.trail_fare_end_pe
  public.trail_fare_paused(uuid), public.trail_fare_plain(text), public.trail_fare_same_activity(jsonb,jsonb,boolean), public.trail_fare_others_charged(uuid),
  public.trail_fare_others_withdrawing(uuid), public.trail_fare_open_case(uuid), public.trail_fare_withdrawal_paused(uuid,uuid,uuid),
  public.trail_fare_pause_withdrawal(uuid,uuid,uuid,uuid), public.trail_fare_operator_close(uuid,uuid,text,text,bigint), public.trail_fare_occurrence_ambiguous(text,uuid,jsonb),
- public.trail_fare_due_credits(integer), public.trail_fare_credit_refused(uuid,text,text), public.trail_fare_late_credit(uuid,text,jsonb,jsonb), public.trail_fare_carrier_said(uuid,jsonb), public.trail_fare_to_settle(uuid),
- public.trail_fare_due_releases(integer,uuid), public.trail_fare_open_payments(uuid), public.trail_fare_payment_window(uuid),
+ public.trail_fare_due_credits(integer), public.trail_fare_credit_refused(uuid,text,text,jsonb), public.trail_fare_late_credit(uuid,text,jsonb,jsonb), public.trail_fare_carrier_said(uuid,jsonb), public.trail_fare_to_settle(uuid),
+ public.trail_fare_due_releases(integer,uuid), public.trail_fare_payment_window(uuid),
  public.trail_fare_returned_outside(uuid), public.trail_fare_report(uuid), public.trail_fare_bank(uuid), public.trail_fare_gone(uuid), public.trail_fare_direct(uuid), public.trail_fare_shown(uuid), public.trail_fare_fell(uuid), public.trail_fare_fallen(uuid), public.trail_fare_known(uuid),
- public.trail_fare_sends(uuid,bigint,timestamptz,text[]), public.trail_fare_money(uuid), public.trail_fare_refunds(uuid), public.trail_fare_left(uuid), public.trail_fare_sent_for(uuid,text), public.trail_fare_operator_row(uuid),
+ public.trail_fare_sends(uuid,bigint,timestamptz,text[]), public.trail_fare_money(uuid), public.trail_fare_unclaimed(uuid), public.trail_fare_refunds(uuid), public.trail_fare_left(uuid), public.trail_fare_sent_for(uuid,text), public.trail_fare_operator_row(uuid),
  public.trail_fare_refund_underway(uuid), public.trail_fare_case_seen(uuid),
  public.trail_fare_return_owed(uuid), public.trail_fare_operator_return(uuid,uuid,uuid,text,bigint,boolean,text,boolean), public.trail_fare_operator_replaced(uuid,uuid,uuid,text,text,text,boolean), public.trail_fare_operator_find(text),
  public.trail_fare_operator_correct(uuid,uuid,text), public.trail_fare_operator_returns(uuid),
@@ -1658,10 +1804,10 @@ REVOKE ALL ON FUNCTION public.trail_fare_settled(uuid), public.trail_fare_end_pe
 GRANT EXECUTE ON FUNCTION public.trail_fare_settled(uuid), public.trail_fare_end_permission(uuid,uuid,uuid), public.trail_fare_due_releases(integer,uuid),
  public.trail_fare_sent(uuid,uuid,uuid), public.trail_fare_ended(uuid,uuid), public.trail_fare_unreleased(),
  public.trail_fare_due_reads(integer), public.trail_fare_untold_news(), public.trail_fare_news_told(uuid,text),
- public.trail_fare_due_credits(integer), public.trail_fare_credit_refused(uuid,text,text), public.trail_fare_late_credit(uuid,text,jsonb,jsonb),
+ public.trail_fare_due_credits(integer), public.trail_fare_credit_refused(uuid,text,text,jsonb), public.trail_fare_late_credit(uuid,text,jsonb,jsonb),
  public.trail_fare_withdrawal_paused(uuid,uuid,uuid), public.trail_fare_pause_withdrawal(uuid,uuid,uuid,uuid), public.trail_fare_operator_close(uuid,uuid,text,text,bigint), public.trail_fare_occurrence_ambiguous(text,uuid,jsonb),
  public.trail_fare_return_owed(uuid), public.trail_fare_operator_return(uuid,uuid,uuid,text,bigint,boolean,text,boolean), public.trail_fare_operator_replaced(uuid,uuid,uuid,text,text,text,boolean), public.trail_fare_operator_find(text), public.trail_fare_operator_correct(uuid,uuid,text), public.trail_fare_operator_returns(uuid),
- public.trail_fare_open_payments(uuid), public.trail_fare_payment_window(uuid), public.trail_fare_operator_cancel(uuid,uuid,text), public.trail_fare_pending_payers(uuid), public.trail_fare_payer_told(uuid,uuid) TO service_role;
+ public.trail_fare_payment_window(uuid), public.trail_fare_operator_cancel(uuid,uuid,text), public.trail_fare_pending_payers(uuid), public.trail_fare_payer_told(uuid,uuid) TO service_role;
 
 -- What was withdrawn before this file, and what each payment is for. Nobody else can use the table until this commits.
 -- An earlier installation may have left the second one behind. It is worked out again wherever the review still exists.
@@ -1669,6 +1815,13 @@ SELECT public.trail_fare_end_withdrawn();
 UPDATE public.trail_fare_instructions g SET activity=n.now
  FROM (SELECT i.id,public.trail_fare_activity(i.version_id,i.line_index,i.payer) AS now FROM public.trail_fare_instructions i) n
  WHERE n.id=g.id AND n.now IS NOT NULL AND g.activity IS DISTINCT FROM n.now;
+-- While this file was off, a payer may have taken another credit. Then nobody offers them the one from before any more (trail_fare_credit), so it waits for an operator.
+UPDATE public.trail_fare_instructions g SET held_credits=n.held
+ FROM (SELECT i.id,jsonb_object_agg(x.key,CASE WHEN x.value?'open' AND NOT EXISTS (SELECT FROM public.trail_fare_credit_requests c WHERE c.instruction=i.id AND c.credit=x.key)
+    AND EXISTS (SELECT FROM public.trail_fare_credit_requests c WHERE c.instruction=i.id AND c.asked_at>(x.value->>'at')::timestamptz)
+   THEN (x.value-'open')||jsonb_build_object('at',clock_timestamp(),'past',true) ELSE x.value END) AS held
+  FROM public.trail_fare_instructions i CROSS JOIN LATERAL jsonb_each(i.held_credits) x GROUP BY i.id) n
+ WHERE n.id=g.id AND g.held_credits<>n.held;
 
 DO $post$
 DECLARE item record; role_name text;
@@ -1701,7 +1854,6 @@ BEGIN
     ('public.trail_fare_news_told(uuid,text)', true, true, NULL),
     ('public.trail_fare_end_permission(uuid,uuid,uuid)', true, true, NULL),
     ('public.trail_fare_due_releases(integer,uuid)', true, true, NULL),
-    ('public.trail_fare_open_payments(uuid)', true, true, NULL),
     ('public.trail_fare_payment_window(uuid)', true, true, NULL),
     ('public.trail_fare_operator_cancel(uuid,uuid,text)', true, true, NULL),
     ('public.trail_fare_pending_payers(uuid)', true, true, NULL),
@@ -1715,7 +1867,7 @@ BEGIN
     ('public.trail_fare_withdrawal_paused(uuid,uuid,uuid)', true, true, NULL),
     ('public.trail_fare_pause_withdrawal(uuid,uuid,uuid,uuid)', true, true, NULL),
     ('public.trail_fare_operator_close(uuid,uuid,text,text,bigint)', true, true, NULL),
-    ('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', true, true, '6387469d97ac35aa9d47d7ebda08a80d91e02d7e07d45e052c55f4c952fd0a3a'),
+    ('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', true, true, 'b8cfd9f4d4b2730ab0ad9c82b5673b70ff443db49636d861664d269322c39eab'),
     ('public.trail_fare_returned_outside(uuid)', true, false, NULL),
     ('public.trail_fare_report(uuid)', true, false, NULL),
     ('public.trail_fare_bank(uuid)', true, false, NULL),
@@ -1727,6 +1879,7 @@ BEGIN
     ('public.trail_fare_known(uuid)', true, false, NULL),
     ('public.trail_fare_sends(uuid,bigint,timestamptz,text[])', true, false, NULL),
     ('public.trail_fare_money(uuid)', true, false, NULL),
+    ('public.trail_fare_unclaimed(uuid)', true, false, NULL),
     ('public.trail_fare_refunds(uuid)', true, false, NULL),
     ('public.trail_fare_left(uuid)', true, false, NULL),
     ('public.trail_fare_sent_for(uuid,text)', true, false, NULL),
@@ -1740,7 +1893,7 @@ BEGIN
     ('public.trail_fare_operator_correct(uuid,uuid,text)', true, true, NULL),
     ('public.trail_fare_operator_returns(uuid)', true, true, NULL),
     ('public.trail_fare_due_credits(integer)', true, true, NULL),
-    ('public.trail_fare_credit_refused(uuid,text,text)', true, true, NULL),
+    ('public.trail_fare_credit_refused(uuid,text,text,jsonb)', true, true, NULL),
     ('public.trail_fare_late_credit(uuid,text,jsonb,jsonb)', true, true, NULL),
     ('public.trail_fare_carrier_said(uuid,jsonb)', true, false, NULL),
     ('public.trail_fare_to_settle(uuid)', true, false, NULL),

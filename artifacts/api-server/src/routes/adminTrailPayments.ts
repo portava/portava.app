@@ -26,6 +26,7 @@
  * What an operator sent back outside the processor is recorded, counts as returned, and is not refunded again. A credit of the carrier that comes after
  * that, or after a case was closed, waits until an operator said what it is: new money that the payer can take, money sent by hand for it, or the
  * same money as another refund. So does a refund that still has to go back, when the payer's bank took money or the processor returned some that nobody asked for here. The caller chooses `entry`, so that the same request sent twice counts once.
+ * Nobody closes, records, answers or corrects anything about a payment of their own (`own_payment`): another administrator has to. Cancelling one is allowed.
  * A share whose payer asked to withdraw while somebody else was charged is listed too (`withdrawal_paused`).
  * Cancelling it lets the withdrawal go through. Until then the other payment's case cannot be closed. The carrier is not asked for this list:
  * whether its terms still stand goes by its last answer, and `carrier_answered_at` says when that was. Guarded by the shared `requireAdmin`. Every list read and every request, refused
@@ -43,6 +44,7 @@ import { closeFareCase, correctReturn, findFarePayments, openFarePayments, opera
 
 const router = Router();
 const id = z.string().uuid();
+const ownPayment = (res: Response) => sendError(res, "conflict", "You are the payer of this payment, so you cannot settle it yourself. Nothing was changed. Ask another administrator.");
 /** A refusal that is a question: if the money has left already, the same entry can be sent again with `already_sent`. */
 const askFirst = (res: Response, message: string) => sendError(res, "conflict", message, { reason: "already_sent" });
 
@@ -88,6 +90,7 @@ router.post("/admin/trail-payments/:instruction/close", asyncHandler(async (req,
   res.set("Cache-Control", "private, no-store");
   if ("closed" in result) return res.json(result);
   if (result.error === "not_found") return sendError(res, "not_found");
+  if (result.error === "own_payment") return ownPayment(res);
   if (result.error === "refund_waiting") return sendError(res, "conflict", "A refund for this payment was asked for less than an hour ago, or sent again a few minutes ago, and has no outcome yet. Do not send the money back yourself. Try again later, at the latest in an hour.");
   if (result.error === "dispute_open") return sendError(res, "conflict", "The payer's bank has not decided a dispute about this payment, so it may take the money back itself. Nothing was closed. Do not send any money before it has decided.");
   if (result.error === "too_much") return sendError(res, "conflict", "This is more than can still go back by hand. What the processor has accepted can still go back by itself: have the processor send its result again first. Nothing was closed.");
@@ -118,6 +121,7 @@ router.post("/admin/trail-payments/:instruction/returns", asyncHandler(async (re
   res.set("Cache-Control", "private, no-store");
   if ("entry" in result) return res.json(result);
   if (result.error === "not_found") return sendError(res, "not_found");
+  if (result.error === "own_payment") return ownPayment(res);
   if (result.error === "sent_for_it") return sendError(res, "conflict", "Money went back already for this credit, or for one that somebody called the same money before the carrier changed the amount. Nothing was recorded. Say which one it is the same money as. Then only what is missing still has to go back.");
   if (result.error === "dispute_open" && !input.data.amount_minor) return sendError(res, "conflict", "The payer's bank has not decided a dispute about this payment, so it may take the money back itself. Nothing was recorded, and the payer cannot take this credit yet.");
   if (result.error === "refund_waiting" && !input.data.amount_minor) return sendError(res, "conflict", "The processor has a refund whose case was closed, and this credit may be the same money. Nothing was recorded. Have the processor send its result again first.");
@@ -150,7 +154,8 @@ router.post("/admin/trail-payments/:instruction/replaced", asyncHandler(async (r
   res.set("Cache-Control", "private, no-store");
   if ("entry" in result) return res.json(result);
   if (result.error === "not_found") return sendError(res, "not_found");
-  if (result.error === "refund_waiting") return sendError(res, "conflict", "This refund has no outcome yet, so nobody can say that another one stands for it. Nothing was recorded. Wait for it first.");
+  if (result.error === "own_payment") return ownPayment(res);
+  if (result.error === "refund_waiting") return sendError(res, "conflict", "One of the refunds that this is about has no outcome yet. It can still go through, and then the same money would go back twice. Nothing was recorded. Wait for its outcome first. If the processor never answers it, close the case, which is possible in an hour at the latest, and say it after that.");
   if (result.error === "other_entry") return sendError(res, "conflict", "This was recorded before and then corrected. Nothing was recorded. If it is right after all, say it once more.", { reason: "other_entry" });
   // The app asks which amount is the right one.
   if (result.error === "other_case") return sendError(res, "conflict", `Case ${result.case} said that it sends money for one of these refunds. Nothing was recorded. Find out what was done, and say this under that case.`);
@@ -167,6 +172,7 @@ router.post("/admin/trail-payments/returns/:entry/correct", asyncHandler(async (
   const result = await correctReturn(admin.userId, entry.data, input.data.case);
   res.set("Cache-Control", "private, no-store");
   if ("corrected" in result) return res.json(result);
+  if (result.error === "own_payment") return ownPayment(res);
   sendError(res, result.error === "not_found" ? "not_found" : "invalid_payload");
 }));
 

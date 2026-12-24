@@ -20,7 +20,8 @@ const payment = z.object({
   case_open: z.boolean(), seen: z.string().regex(/^[0-9a-f]{64}$/), returned_twice: z.boolean(),
   // Of what is owed, an operator sends `by_hand`, the payer can take `payer_can_take`, and the processor accepted `with_processor`. `case_by_hand`: what the closed case promised to send, and `promise_void`: what of that is not needed any more, or not certain. `promise_other`: how much of `promise_void` is for something that nobody had credited.
   // `bank_returned` and `refunded_directly` went back without a name: through the payer's bank, or as a refund that nobody asked for here.
-  return_owed: minor, by_hand: minor, payer_can_take: minor, with_processor: minor, case_by_hand: minor, promise_void: minor, promise_other: minor, left: minor, returned_outside: minor, bank_returned: minor, refunded_directly: minor, refunds: z.array(refund), maybe_replaced: z.array(z.string()),
+  // `unclaimed`: what the payer can take besides that and never asked for. It is owed all the same, and nobody has to do anything about it.
+  return_owed: minor, by_hand: minor, payer_can_take: minor, with_processor: minor, case_by_hand: minor, promise_void: minor, promise_other: minor, unclaimed: minor, left: minor, returned_outside: minor, bank_returned: minor, refunded_directly: minor, refunds: z.array(refund), maybe_replaced: z.array(z.string()),
   last_verified: z.object({ at: z.string(), state: z.string() }).nullable(), release_tries: z.number().int().nonnegative(),
 });
 export type OpenTrailPayment = z.infer<typeof payment>;
@@ -83,6 +84,8 @@ const ASKS: Record<NonNullable<TrailRefund['asks']>, string> = {
 export const askedAbout = (one: TrailRefund) => one.asks && ASKS[one.asks];
 /** Whether it can be the money that the closed case said that it sends. Nobody credited it then, or not yet. What was promised for another refund, which went through since, is not for this one. */
 export const isPromised = (row: OpenTrailPayment, one: TrailRefund) => row.promise_other > 0 && one.asks === 'new';
+/** How much of what the case said that it sends was for another refund and is not settled. Saying what a credit is would drop that without a word. */
+export const promisedElse = (row: OpenTrailPayment) => row.promise_void - row.promise_other;
 /** Whether some money went back that is on record for none of them. The server knows how much of it is spoken for. */
 export const wentUnnamed = (row: OpenTrailPayment) => row.bank_returned + row.refunded_directly + row.returned_outside - row.refunds.reduce((sum, one) => sum + one.sent, 0) > 0;
 const moving = (one: TrailRefund) => ['asked', 'accepted', 'accepted_after_close'].includes(one.state);

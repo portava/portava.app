@@ -25,7 +25,7 @@ const uid = (n: number) => 'af000000-0000-4000-8000-' + String(n).padStart(12, '
 const SEEN = 'c'.repeat(64);
 const started = { instruction: uid(1), trip: uid(2), request: uid(3), payer: uid(4), provider: 'Test transit', amount: 1200, currency: 'USD', linked: true, over: false, taken: false, capture_started_at: '2026-12-22T10:00:00Z', permission_ended_at: null,
   withdrawal_paused: false, cancel_requested_at: null, operator_case: null, case_closed_ref: null, others_unpaid: false, others_withdrawing: false, blocks_new_fare: false, refund_refused: false, refund_unanswered: false, refund_accepted: false, refund_after_close: false, credit_held: false, credit_short: false, credit_changed: false, refund_ended: false, refund_waiting: false, case_open: false, seen: SEEN, returned_twice: false, return_owed: 0, returned_outside: 0,
-  dispute_open: false, bank_after_return: false, refund_after_return: false, return_corrected: false, refund_undone: false, by_hand: 0, payer_can_take: 0, with_processor: 0, case_by_hand: 0, promise_void: 0, promise_other: 0, left: 1200, bank_returned: 0, refunded_directly: 0, refunds: [], maybe_replaced: [], last_verified: { at: '2026-12-22T10:00:00Z', state: 'requires_capture' }, release_tries: 0 };
+  dispute_open: false, bank_after_return: false, refund_after_return: false, return_corrected: false, refund_undone: false, by_hand: 0, payer_can_take: 0, with_processor: 0, case_by_hand: 0, promise_void: 0, promise_other: 0, unclaimed: 0, left: 1200, bank_returned: 0, refunded_directly: 0, refunds: [], maybe_replaced: [], last_verified: { at: '2026-12-22T10:00:00Z', state: 'requires_capture' }, release_tries: 0 };
 const paid = { ...started, instruction: uid(5), taken: true, case_open: true, others_unpaid: true, last_verified: { at: '2026-12-22T10:00:00Z', state: 'succeeded' } };
 /** One refund as the server lists it. */
 const refund = (credit: string, amount: number, state: string, more: object = {}) => ({ credit, amount, state, sent: 0, owes: ['refused', 'undone', 'ended', 'held', 'offered', 'short'].includes(state) ? amount : 0, same_as: null, asks: state === 'held' ? 'new' : null, guess: false, ...more });
@@ -255,22 +255,24 @@ it('says so when what a case promised is not needed any more, and lets anybody t
 });
 
 it('a credit can be the money that a case promised before: that is said with one tap, under that case, for all that it promised', async () => {
-  const row = { ...paid, others_unpaid: false, credit_held: true, return_owed: 300, case_closed_ref: 'CASE-1', case_by_hand: 100, promise_void: 500, promise_other: 300, refunds: [refund('one', 300, 'held'), refund('two', 200, 'short')] }, press = 'trail-refund-promised-1-' + uid(5);
+  const row = { ...paid, others_unpaid: false, credit_held: true, return_owed: 300, case_closed_ref: 'CASE-1', case_by_hand: 100, promise_void: 300, promise_other: 300, refunds: [refund('one', 300, 'held'), refund('two', 200, 'short')] }, press = 'trail-refund-promised-1-' + uid(5);
   // What was promised for another refund, which went through since, is not for a credit that comes later.
-  list([row, { ...row, instruction: uid(7), case_by_hand: 0, promise_void: 300, promise_other: 0, refunds: [refund('one', 200, 'held'), refund('two', 300, 'done')] }]); await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5));
-  expect(screen.getAllByText(/^Case CASE-1 said that it sends money\. If this is that money, only say so\./)).toHaveLength(1);
-  expect([screen.queryByTestId('trail-refund-promised-2-' + uid(5)), screen.queryByTestId('trail-refund-promised-1-' + uid(7))]).toEqual([null, null]); await twice(press); expect(posts()).toEqual([]);
+  // If a part of it was for that one and nobody said yet what became of it, this comes first: one tap would drop it.
+  list([row, { ...row, instruction: uid(7), case_by_hand: 0, promise_void: 300, promise_other: 0, refunds: [refund('one', 200, 'held'), refund('two', 300, 'done')] }, { ...row, instruction: uid(8), case_by_hand: 0, promise_void: 500, promise_other: 200, refunds: [refund('one', 200, 'held'), refund('two', 300, 'done')] }]);
+  await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5));
+  expect(screen.getAllByText(/^Case CASE-1 said that it sends money\. If this is that money, only say so\./)).toHaveLength(2); expect(screen.getAllByText(/^It also said that it sends USD 3\.00 for another refund, and that has to be settled first\./)).toHaveLength(1);
+  expect([screen.queryByTestId('trail-refund-promised-2-' + uid(5)), screen.queryByTestId('trail-refund-promised-1-' + uid(7)), screen.queryByTestId('trail-refund-promised-1-' + uid(8))]).toEqual([null, null, null]); await twice(press); expect(posts()).toEqual([]);
   await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(5)), 'CASE-1'); request.mockResolvedValueOnce(reply(200, { closed: true })); list([]);
   await fireEvent.press(screen.getByText('Refund 1 is what case CASE-1 said that it sends')); await screen.findByTestId('trail-payments-empty'); expect(posts()).toEqual([[`${ROOT}/${uid(5)}/close`, { case: 'CASE-1', seen: SEEN, by_hand_minor: 400 }]]);
   // That case may have sent it long ago. The answer must not have it sent once more.
-  expect(screen.getByText('Recorded: refund 1 is what case CASE-1 sends. No money moved. This case sends USD 4.00 in all. If that money has been sent already, do not send it again, and record it here. If it has not, send it, and record it here afterwards. Until then it stays on the list.')).toBeTruthy();
+  expect(screen.getByText('Recorded: refund 1 is what case CASE-1 sends. No money moved. This case sends USD 4.00 from now on, besides what is on record already. If that money has been sent already, do not send it again, and record it here. If it has not, send it, and record it here afterwards. Until then it stays on the list.')).toBeTruthy();
   expect(screen.queryByText(/Send USD 4\.00 now/)).toBeNull();
 });
 
 it('a case that says once more what it sends may have sent it already, and a refund without an answer is looked for first', async () => {
   const row = { ...paid, others_unpaid: false, case_open: false, case_closed_ref: 'CASE-1', return_owed: 600, by_hand: 600 }, press = (n: number) => 'trail-payment-promise-' + uid(n);
   for (const [more, says] of [[{ case_by_hand: 600 }, /do not send it again, and record it here\. If it has not, send it, and record it here afterwards/], [{ case_by_hand: 100, promise_void: 200, refund_ended: true }, /do not send it again, and record it here\. If it has not, wait a few minutes and look at the card processor\. Send it only if no refund went through there/],
-    [{ case_open: true, promise_void: 600 }, /This case sends USD 5\.00 in all/], [{ case_open: true, case_closed_ref: 'CASE-1' }, /^The case is closed as CASE-1\. No money moved\. Send USD 5\.00 now/]] as const) {
+    [{ case_open: true, promise_void: 600 }, /This case sends USD 5\.00 from now on, besides what is on record already\./], [{ case_by_hand: 300, return_owed: 300, by_hand: 300, returned_outside: 200 }, /This case sends USD 5\.00 from now on, besides what is on record already\./], [{ case_open: true, case_closed_ref: 'CASE-1' }, /^The case is closed as CASE-1\. No money moved\. Send USD 5\.00 now/]] as const) {
     list([{ ...row, ...more }]); await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5));
     await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(5)), 'CASE-1'); await fireEvent.changeText(screen.getByTestId('trail-payment-amount-' + uid(5)), '5');
     request.mockResolvedValueOnce(reply(200, { closed: true })); list([]); await twice(press(5)); expect(await screen.findByText(says)).toBeTruthy(); await cleanup();
@@ -348,6 +350,12 @@ it('says what to wait for while the bank decides, and why a closed case is still
     "The payer's bank took money back after some had been sent back by hand", "The payer's bank took USD 3.00 back.", /^An entry about money that was sent back by hand was wrong/, 'The card processor had reported a refund and took that back']) expect(screen.getByText(text)).toBeTruthy();
   expect(screen.getAllByText('The card processor refused a refund, or took one back that had gone through')).toHaveLength(2);
   expect([5, 7, 8, 9].map((n) => !!screen.queryByTestId('trail-payment-act-' + uid(n)))).toEqual([false, false, true, true]);
+});
+
+it('says what the payer can take and never asked for, and nothing else about it', async () => {
+  const text = 'The payer can take a refund of USD 2.00 and has not asked for it yet. Do not send that by hand. Their account cannot be deleted before it went back.';
+  list([{ ...paid, others_unpaid: false, refund_refused: true, return_owed: 1000, by_hand: 1000, unclaimed: 200 }, { ...paid, instruction: uid(7) }]);
+  await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5)); expect(screen.getAllByText(text)).toHaveLength(1); expect(screen.getByText('USD 10.00 of it has to be sent back by hand.')).toBeTruthy();
 });
 
 it('warns while a refund may be on its way, and does not offer to close the case then', async () => {

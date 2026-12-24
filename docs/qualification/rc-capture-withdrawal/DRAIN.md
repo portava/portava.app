@@ -130,7 +130,7 @@ That is what step 3 finds.
    ```
 
    It prints `387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b` for 4385 and
-   `f7ca979eb64723f4a4ccaecbd07406f038c87221d61f6bea213df9a8a13697ad` for this proposed 4395. The preflight
+   `dfa4f749da37ab70317ed44824b1930185dfe0280f94943422e6b17d59ee2de0` for this proposed 4395. The preflight
    does not read these rows. Without 4395's, go back to step 5. For 4385's, otherwise start nothing yet:
    - **Nothing is printed, and the preflight says `4385 is installed`.** It was installed without
      the applier, which now refuses it (`the withdrawal fence is already installed`). With
@@ -155,7 +155,9 @@ Two things it still gets wrong, so do not leave one running and do not start one
 
 A process from between 4385 and 4395 may keep running while 4395 is installed. The database refuses its charges until
 every share is on hold and no earlier payment is in the way, and its screen can offer one all the same. It leaves the hold in
-place after a withdrawal, and a newer process releases that within a minute or so. The same goes for a
+place after a withdrawal, and a newer process releases that within a minute or so. It does not look for a refund at the
+processor before it sends it again. So the database gives it no answer for one while the processor returned money that nobody here asked for, and a newer process deals with it.
+Without such money it gets the answer as before, and sends it again under the same key. The same goes for a
 review withdrawal that was confirmed before 4395, or while it was being installed: it left the payment's
 permission standing. The migration ends that permission for everything on record, and every run of the
 sweep does it for what came after.
@@ -175,21 +177,44 @@ sweep does it for what came after.
    Closing a case alone does not settle the balance. If a bank decision or refund is pending, verify
    the provider outcome before making any further payment. Keep the worker and operator tools available
    while draining. If the preflight refuses, leave 4395 in place.
+   - Send what is listed as "by hand", and record it. Answer what waits for an answer. Let the payer take what they can take. Only one that the list shows as `offered` can be sent by hand and recorded for that credit instead.
+     One that its payer saw and never asked for cannot, see below.
+   - A refund without an answer: the sweep sends it again, first after 30 seconds. If the processor never answers, close the case. That is possible an hour after the refund was asked for and
+     ten minutes after it was last sent, and from then on it is not sent again. Only after that look at the processor whether it went through. If it did not, send the money back by hand and record it.
+   - A refund that the processor accepted and that has no end on record here: look at it there first. If it is still pending there, wait: it has no end yet, and sending events again changes nothing. If it has ended there, have the processor send that event again. Nobody can end this one here. Do not send that money by hand.
 4. When the preflight reports ready, stop every API process and worker. Repeat the preflight and
    run `db/rollback/2026-12-18-4395-trail-payment-cancellation-rollback.sql` only if it still passes.
    The rollback checks the database again under lock. Investigate any refusal before retrying.
-5. Keep new charges and account deletion disabled. The previous implementation lacks the shared
+   With everything stopped nobody can settle anything. If a payment is still named then, this rollback is not possible, and the way back is the restore.
+5. Keep new charges and account deletion disabled, and **start no process that offers, sends or sweeps refunds** while 4395 is off. The previous implementation lacks the shared
    fare and replacement safeguards. Do not resume an older worker just because it can charge.
    The current API requires a verified 4395 receipt for the operator list and late-credit RPC.
    Check the provider for delayed outcomes during the outage and reconcile those events after reinstall.
 
 Keep the ledger and payment data together on recovery. The rollback restores the prior function
-definitions and grants but retains 26 columns, the `trail_fare_outside_returns` records, and,
-where required, `trail_fare_late_credit` and the `refuse_refund_after_operator` trigger with its function.
+definitions and grants but retains 26 columns, the `trail_fare_outside_returns` records, always the
+`refuse_refund_after_operator` trigger with its function, and, where required, `trail_fare_late_credit`.
+While 4395 is off, a payment that an operator settled by hand cannot be refunded again (that trigger refuses it), a refund that never reached the processor is not sent again,
+and the trip's budget counts money that was sent back by hand as spent again. Installing 4395 again ends all three.
+**Money that the processor returned by itself is covered by that trigger too**, as far as it is on record: a booked refund that belongs to no request, or a last report that shows more than the booked refunds and the open requests explain.
+The payer's request ends with an error then, until 4395 is back, and is a question for an operator after that. What the processor returned and has not reported yet cannot be seen by anything, and the same money could go back twice.
+**So no process that offers, sends or sweeps refunds may run while 4395 is off.**
+
+**A credit that its payer saw and never asked for stops the rollback too.** It is not on the operators' list, so the preflight and the rollback name it (`has not asked for the credit`). Nobody sends it by hand: its payer has to take it, before
+everything is stopped. If one is on record all the same when 4395 is installed again, and its payer took a newer one meanwhile, the older one waits for an operator.
 Preserve instructions, credit requests, observations, disputes, movements, postings and their references.
 Use a consistent database restore. A partial copy of cancellation flags cannot reconstruct this history.
 Hold migration runs until ready to reinstall 4395. A previous draft of the returns table is incompatible.
 Use a fresh disposable rehearsal for that case and keep any database with real records intact for review.
+
+## After restoring a backup
+
+What operators recorded and closed after the backup was made is missing from it, and so is what the processor accepted since. The same money could go back a second time. Install 4395 on the restored
+database first, because the table and the columns come with it. Then, before any process starts that offers, sends or sweeps refunds, follow the rule "Money returned by hand".
+**That rule is not in this repository yet.** It belongs in the rollback section of the README, and has to go in together with this part. Until it is there, start no such process on a restored database.
+It has the order. A list of columns is not enough: a payment that was allowed before the backup and taken after it is there, but as one that was never started and without its link to the processor, and then its
+events cannot be joined to it. So for every Trail payment that is in both databases compare the whole row of `trail_fare_instructions` and of `trail_fare_credit_requests`, take over what the damaged database has,
+`held_credits`, `case_sends`, `case_closed_for` and `closed_ref` included, and add the rows that are missing in the other tables. Where the fault may have changed a row, the owner of Payments decides.
 
 ## Rolling back 4385
 
@@ -254,7 +279,6 @@ is from reading the code. This holds for the migrations up to 4387.
 Deploy the matching 4395 before the server requests trail_fare_payment_window.
 Each call examines up to 50 instructions plus a lookahead key. The cursor is the last
 instruction examined, even on an empty page. Continue until the cursor is null.
-The legacy list function still collects up to 50 matches across windows.
 
 In the hosted T72-T74 case, check that all 50 open payments follow 1,000 settled
 fares, that each statement finishes within five seconds and compare reported JIT

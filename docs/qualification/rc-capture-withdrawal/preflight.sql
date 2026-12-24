@@ -35,7 +35,7 @@ BEGIN
       CASE WHEN later THEN '906b94b411889bbf4e834bb08e25a0f9063c6539f8b8a5fbf0b2a780c94390fa' ELSE 'e68b7bd8586e8a9a59d5227da56bd184f76c3e0829e2b120ce308ae71dd7b910' END),
     ('public.trail_fare_capture_pending(uuid,uuid,uuid,uuid)', true, true, '3d39bff6fe0bad9a5d49085a5193b01a2f9939692e521a23be1010ace83c879b'),
     ('public.trail_fare_credit(uuid,uuid,uuid,jsonb)', true, true,
-      CASE WHEN later THEN '6387469d97ac35aa9d47d7ebda08a80d91e02d7e07d45e052c55f4c952fd0a3a' ELSE '7b5eb9e3cbbc25e70a3bea75d668e16fb61a1daea45490cb757583a6b5060844' END),
+      CASE WHEN later THEN 'b8cfd9f4d4b2730ab0ad9c82b5673b70ff443db49636d861664d269322c39eab' ELSE '7b5eb9e3cbbc25e70a3bea75d668e16fb61a1daea45490cb757583a6b5060844' END),
     ('public.trail_review_action_4097(uuid,uuid,uuid,uuid,text,jsonb)', false, true,
       CASE WHEN later THEN 'a314e4d7b804fbbe5e934effce3b7807601aa307f46b34b8a77046f666387b30' ELSE '33bc17d2cf2b0c86ec745fd5387e58d7b1337ba6afdcb173d69ac5035a822695' END)
   ) AS v(owner, definer, service, body) LOOP
@@ -116,6 +116,11 @@ BEGIN
   SELECT count(*) INTO unfinished FROM public.trail_fare_credit_requests c WHERE c.operation IS NOT NULL AND (c.no_effect_event IS NULL OR c.no_effect_event LIKE 'closed:%')
    AND NOT EXISTS (SELECT FROM public.trail_posted_fare_movements m WHERE m.instruction = c.instruction AND m.kind = 'refund' AND m.operation = c.operation AND m.minor = c.amount_minor);
   IF unfinished > 0 THEN RAISE EXCEPTION 'Not ready: the processor accepted % refund(s) and has not said how they ended', unfinished; END IF;
+  -- What a payer can take and never asked for has to go back as well. The operators' list does not have it, so it is named here: its payer has to take it first.
+  FOR item IN SELECT g.id, x.key, x.value->>'amount_minor' AS minor FROM public.trail_fare_instructions g CROSS JOIN LATERAL jsonb_each(g.held_credits) x
+    WHERE x.value ? 'open' AND NOT EXISTS (SELECT FROM public.trail_fare_credit_requests c WHERE c.instruction = g.id AND c.credit = x.key) AND public.trail_fare_unclaimed(g.id) > 0 ORDER BY g.id, x.key LOOP
+   RAISE NOTICE 'the payer of payment % has not asked for the credit % of % yet', item.id, item.key, item.minor;
+  END LOOP;
   -- Also when their case was closed. The operators' list has them, and without 4395 there is no such list.
   SELECT count(*) INTO owing FROM public.trail_fare_instructions g WHERE public.trail_fare_settled(g.id) AND public.trail_fare_return_owed(g.id) > 0;
   FOR item IN SELECT g.id, public.trail_fare_return_owed(g.id) AS minor FROM public.trail_fare_instructions g WHERE public.trail_fare_settled(g.id) AND public.trail_fare_return_owed(g.id) > 0 ORDER BY g.id LOOP

@@ -4,7 +4,7 @@ import { ActivityIndicator, RefreshControl, ScrollView, Text, TextInput, View } 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
-import { askedAbout, canClose, cancelTrailPayment, closeTrailPayment, correctReturnedByHand, findTrailPayments, isCaseReference, isPromised, listReturnedByHand, listTrailPayments, ownMoney, reasonsOf, recordReturnedByHand, recordSameMoney, sameAs, standsAs, wentUnnamed, type OpenTrailPayment, type ReturnedByHand, type TrailRefund } from '../../src/services/adminTrailPayments.ts';
+import { askedAbout, canClose, cancelTrailPayment, closeTrailPayment, correctReturnedByHand, findTrailPayments, isCaseReference, isPromised, listReturnedByHand, listTrailPayments, ownMoney, reasonsOf, promisedElse, recordReturnedByHand, recordSameMoney, sameAs, standsAs, wentUnnamed, type OpenTrailPayment, type ReturnedByHand, type TrailRefund } from '../../src/services/adminTrailPayments.ts';
 import { useSession } from '../../src/context/SessionContext';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { displayAmount, minorAmount } from '../../src/features/eventMenu/api.ts';
@@ -27,7 +27,7 @@ const amountOf = (text: string, row: OpenTrailPayment) => {
 /** What to do about the money that a case sends. If the same case had said before that it sends money, that may have left already. */
 const toSend = (row: OpenTrailPayment, minor: number, reference: string) => {
   const amount = money(minor, row.currency), asks = row.refund_unanswered || row.refund_ended;
-  if (row.case_closed_ref === reference && row.case_by_hand + row.promise_void > 0) return `This case sends ${amount} in all. If that money has been sent already, do not send it again, and record it here. If it has not, ${asks ? `wait a few minutes and look at the card processor. Send it only if no refund went through there` : 'send it'}, and record it here afterwards. Until then it stays on the list.`;
+  if (row.case_closed_ref === reference && row.case_by_hand + row.promise_void > 0) return `This case sends ${amount} from now on, besides what is on record already. If that money has been sent already, do not send it again, and record it here. If it has not, ${asks ? `wait a few minutes and look at the card processor. Send it only if no refund went through there` : 'send it'}, and record it here afterwards. Until then it stays on the list.`;
   return `${asks ? `Wait a few minutes and look at the card processor. Send ${amount} only if no refund went through there` : `Send ${amount} now`}, and record it here afterwards. Until then it stays on the list.`;
 };
 const stillOwed = (minor: number, currency: string) => minor ? `${money(minor, currency)} still has to go back to the payer.` : 'Nothing more has to go back for a refund.';
@@ -222,6 +222,7 @@ function PaymentCard({ row, busy, does, reference, onReference, amount, onAmount
       {row.case_by_hand > 0 && <Text style={a.formError}>Case {row.case_closed_ref} said that it sends {money(row.case_by_hand, row.currency)}, and that is not on record yet. If that was not you, ask before you send anything.</Text>}
       {row.promise_void > 0 && <Text style={a.formError}>Case {row.case_closed_ref} said that it sends {money(row.promise_void, row.currency)} that is not needed any more, or not certain. Do not send that. Ask whether it was sent already, and record it if it was. Otherwise close the case once more under {row.case_closed_ref}.</Text>}
       {row.payer_can_take > 0 && <Text style={a.meta}>The payer can take {money(row.payer_can_take, row.currency)} as a refund. Do not send that by hand.</Text>}
+      {row.unclaimed > 0 && <Text style={a.meta}>The payer can take a refund of {money(row.unclaimed, row.currency)} and has not asked for it yet. Do not send that by hand. Their account cannot be deleted before it went back.</Text>}
       {row.with_processor > 0 && <Text style={a.meta}>The card processor accepted {money(row.with_processor, row.currency)} and has not said how it ended. Do not send that by hand.</Text>}
       {row.returned_outside > 0 && <Text style={a.meta}>{money(row.returned_outside, row.currency)} is on record as sent back by hand.</Text>}
       {row.bank_returned > 0 && <Text style={a.meta}>The payer's bank took {money(row.bank_returned, row.currency)} back.</Text>}
@@ -251,7 +252,8 @@ function PaymentCard({ row, busy, does, reference, onReference, amount, onAmount
           {one.guess && <Text style={a.meta}>The card processor did not say which refund it took back, so it may have been another one. Ask the processor before anybody sends anything for it.</Text>}
           {one.asks !== null && <Text style={a.formError}>{askedAbout(one)}.</Text>}
           {isPromised(row, one) && <Text style={a.formError}>Case {row.case_closed_ref} said that it sends money. If this is that money, only say so. If it is money of its own, both go back.</Text>}
-          {isPromised(row, one) && <AdminButton label={`Refund ${n + 1} is what case ${row.case_closed_ref} said that it sends`} disabled={off} testID={`trail-refund-promised-${n + 1}-${at}`} onPress={() => does.close(row, row.case_by_hand + row.promise_other, `refund ${n + 1}`)} />}
+          {isPromised(row, one) && promisedElse(row) > 0 && <Text style={a.formError}>It also said that it sends {money(promisedElse(row), row.currency)} for another refund, and that has to be settled first. If it was sent, record it for that refund. If it was not, close the case once more with the amount that it really sends.</Text>}
+          {isPromised(row, one) && promisedElse(row) === 0 && <AdminButton label={`Refund ${n + 1} is what case ${row.case_closed_ref} said that it sends`} disabled={off} testID={`trail-refund-promised-${n + 1}-${at}`} onPress={() => does.close(row, row.case_by_hand + row.promise_other, `refund ${n + 1}`)} />}
           {row.maybe_replaced.includes(one.credit) && <Text style={a.formError}>A later refund may be the same money as refund {n + 1}. Find out at the carrier before you send anything, and say here what it is.</Text>}
           {(one.asks !== null || row.maybe_replaced.includes(one.credit)) && <AdminButton label={`Refund ${n + 1} is money of its own, and none of what went back was for it`} disabled={off} testID={`trail-refund-new-${n + 1}-${at}`} onPress={() => does.record(row, 0, one.credit)} />}
           {one.asks !== null && wentUnnamed(row) && <AdminButton label={`Refund ${n + 1} is the money that went back in another way`} disabled={off} testID={`trail-refund-sent-${n + 1}-${at}`} onPress={() => does.same(row, one.credit, null)} />}
