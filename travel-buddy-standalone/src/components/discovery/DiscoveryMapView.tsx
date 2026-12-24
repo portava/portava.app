@@ -34,7 +34,7 @@ import { EntityMapLayers } from '../map/EntityMarkers.tsx';
 import { ActivityZoneLayer } from '../map/ActivityZone.tsx';
 import { CrowdFlowLayer } from '../map/CrowdFlowLine.tsx';
 import { TravelerFlowLayer } from '../map/TravelerFlowLine.tsx';
-import { UserPositionMarker, hasViewerPosition } from '../map/UserPositionMarker.tsx';
+import { UserPositionMarker, hasViewerPosition } from '../map/UserPositionMarker.tsx'; import { MapCredit } from '../map/MapCredit.tsx';
 import type { MapObject } from '../../types/mapObjects.ts';
 import type { MapEntity, ToggleableEntityType } from '../../types/mapTypes.ts';
 import { color, space, radius, type as t, avatar, icon, dot } from '../../theme/tokens.ts';
@@ -590,7 +590,7 @@ export function DiscoveryMapView({
           else if (mapStyle !== FALLBACK_MAP_STYLE_URL) setMapStyle(FALLBACK_MAP_STYLE_URL);
         }}
         logo={false}
-        attributionPosition={{ bottom: bottomInset + 22, right: 66 }} compassPosition={{ top: 14 + topInset, left: 14 }} // the maker of the map must be named; the compass lay under the buttons at the right
+        attribution={false} compass={!externalCameraRef} compassPosition={{ top: 14 + topInset, left: 14 }} // MapCredit names the maker; who steers the map has a button for north
         onRegionWillChange={onCameraUnsettled}
         onRegionDidChange={handleRegionChange}
         onLongPress={onLongPressMap ? handleLongPress : undefined}
@@ -794,6 +794,7 @@ export function DiscoveryMapView({
             <Text style={s.badgeText}>No travelers sharing here yet</Text>
           </View>
         )}
+        <MapCredit />
       </View>
 
       {hasUser && (
@@ -981,7 +982,7 @@ const s = StyleSheet.create({
   badgeRow: {
     position: 'absolute',
     left: 14,
-    right: 96,
+    right: 70,
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
