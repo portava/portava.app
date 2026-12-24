@@ -17,15 +17,19 @@
  * would withhold EVERY pattern, so the cases also hold the twin that must still
  * be returned.
  *
+ * The last block holds the other thing both readers leave out, over the same
+ * rows: a pattern whose own window has passed.
+ *
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/intelTypicalPatternsKAnonymity.test.ts
  */
-import { describe, it, before, after, mock } from "node:test";
+import { describe, it, before, beforeEach, after, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 
 import intelReadModelsRouter from "../routes/intelReadModels.js";
 import { _setTestClient } from "../lib/http.js";
 import { PRIVACY_THRESHOLD_V1 } from "../lib/intelContracts.js";
+import { PATTERN_MINIMUMS, type PatternKind } from "../lib/intelPatternLearning.js";
 import { runPatternLearningPass } from "../lib/intelPatternScheduler.js";
 import { sourceCountBucket } from "../lib/liveClaimRead.js";
 import { mountRouterApp, type ProjectionApp } from "./helpers/fakeMapDb.js";
@@ -238,5 +242,117 @@ describe("§12 GET /v1/experiences/:id/typical-patterns — the k-anonymity floo
     // The newest returned row stays the same: only the number of patterns tells.
     rows.push(pattern({ ...evening, distinct_contributors: K - 1, computed_at: daysAgo(1) }));
     assert.deepEqual(levels(await get(PLACE, "typical-patterns", renewed.etag!)), [200, ["quiet"]]);
+  });
+});
+
+// ── A pattern is returned only while its window lasts ─────────────────────────
+//
+// lib/intelPatternLearning.patternWindowPassed, asked of both routes. That a passed
+// row is left out at all, and that no older row steps in, is the last case of
+// intelPatternPeople.test.ts. Here is what goes with it: where each window ends, what
+// a row without a window means, and what a client is told that still holds the pattern.
+describe("§12 both routes — a pattern is returned only while its window lasts", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const ago = (ms: number): string => new Date(NOW.getTime() - ms).toISOString();
+  /** Move the clock. By whole weeks, because /live-state answers for the current weekday and hour only. */
+  const goToWeek = (n: number): void => mock.timers.setTime(NOW.getTime() + n * 7 * DAY);
+  /** The last whole week before the window of this kind ends. */
+  const lastWeekOf = (kind: PatternKind): number => Math.ceil(PATTERN_MINIMUMS[kind].windowDays / 7) - 1;
+
+  /** The twin that must still be returned: another zone is another scope. */
+  const terrace = (over: Row = {}): Row => pattern({ zone_id: "terrace", value_json: { level: "moderate" }, ...over });
+
+  /** What both routes return for PLACE at the current time. */
+  async function answers() {
+    const [typical, live] = [await get(PLACE, "typical-patterns"), await get(PLACE, "live-state")];
+    assert.deepEqual([typical.status, live.status], [200, 200], JSON.stringify([typical.body, live.body]));
+    return { typical: values(typical.body.patterns), live: values(live.body.claims), state: live.body.state };
+  }
+  /** The answer when these are the patterns that hold. */
+  const both = (...held: unknown[]) => ({ typical: held, live: held, state: held.length > 0 ? "typical" : "unknown" });
+
+  before(() => { app = null; }); // the block above has closed its own
+  beforeEach(() => { mock.timers.enable({ apis: ["Date"], now: NOW }); });
+  afterEach(() => { mock.timers.reset(); });
+  after(async () => { await app?.close(); _setTestClient(null, false); });
+
+  it("gives each kind its own window: returned to its last millisecond, left out from its end on", async () => {
+    for (const [pattern_kind, { windowDays }] of Object.entries(PATTERN_MINIMUMS)) {
+      const aged = (ms: number) => pattern({ pattern_kind, window_days: windowDays, computed_at: ago(ms) });
+      await serve({ patterns: [aged(windowDays * DAY - 1)] });
+      assert.deepEqual(await answers(), both({ level: "busy" }), `${pattern_kind}: a millisecond short of ${windowDays} days`);
+      await serve({ patterns: [aged(windowDays * DAY)] });
+      assert.deepEqual(await answers(), both(), `${pattern_kind}: ${windowDays} days old`);
+    }
+  });
+
+  it("reads window_days = 0, the column's default, as no window at all: such a row is never returned", async () => {
+    // Not even in the instant it was computed, when 0 days have only just begun.
+    for (const window_days of [0, null, undefined]) {
+      for (const computed_at of [ago(0), ago(DAY)]) {
+        await serve({ patterns: [pattern({ window_days, computed_at }), terrace()] });
+        assert.deepEqual(await answers(), both({ level: "moderate" }), `window_days ${window_days}, computed at ${computed_at}`);
+      }
+    }
+  });
+
+  it("leaves out a row without a readable date, and only that row", async () => {
+    await serve({ patterns: [pattern({ computed_at: "infinity" }), terrace()] }); // a timestamptz can be that
+    assert.deepEqual(await answers(), both({ level: "moderate" }));
+  });
+
+  it("takes only its own scope with it, and holds back no newer row", async () => {
+    // By its own numbers the older row still holds, so a reader that dropped passed
+    // rows first and took the latest of the rest would return it.
+    const older = pattern({ value_json: { level: "quiet" }, window_days: 365, computed_at: daysAgo(200) });
+    await serve({ patterns: [older, pattern({ computed_at: daysAgo(121) }), terrace()] });
+    assert.deepEqual(await answers(), both({ level: "moderate" }));
+
+    await serve({ patterns: [pattern({ value_json: { level: "quiet" }, computed_at: daysAgo(121) }), pattern()] });
+    assert.deepEqual(await answers(), both({ level: "busy" }));
+  });
+
+  it("does not answer 304 to a client that holds a pattern whose window has passed, though no row was written", async () => {
+    // Two patterns of one night. The queue's window is the shorter one.
+    await serve({
+      patterns: [
+        pattern({ computed_at: ago(0) }),
+        pattern({
+          claim_family: "queue.wait", pattern_kind: "recurring_queue", value_json: { state: "long" },
+          window_days: PATTERN_MINIMUMS.recurring_queue.windowDays, computed_at: ago(0),
+        }),
+      ],
+    });
+    for (const model of ["typical-patterns", "live-state"] as const) {
+      const shown = (answer: Awaited<ReturnType<typeof get>>) =>
+        [answer.status, values((model === "live-state" ? answer.body?.claims : answer.body?.patterns) ?? [])];
+      goToWeek(0);
+      const first = await get(PLACE, model);
+      assert.equal((shown(first)[1] as unknown[]).length, 2);
+
+      goToWeek(lastWeekOf("recurring_queue"));
+      assert.equal((await get(PLACE, model, first.etag!)).status, 304, `${model}: both windows still last, nothing has changed`);
+
+      goToWeek(lastWeekOf("recurring_queue") + 1);
+      const second = await get(PLACE, model, first.etag!);
+      assert.deepEqual(shown(second), [200, [{ level: "busy" }]], `${model}: the queue's window has passed`);
+
+      goToWeek(lastWeekOf("typical_crowd_by_weekday_hour") + 1);
+      assert.deepEqual(shown(await get(PLACE, model, second.etag!)), [200, []], `${model}: both windows have passed`);
+    }
+  });
+
+  it("keeps a passed row out of the version too: the answer is the one for a place that never had it", async () => {
+    const lasting = pattern({ computed_at: daysAgo(100) });
+    // Newer than the row that is returned, so a version that counted it would show its date.
+    const passed = terrace({ window_days: 90, computed_at: daysAgo(91) });
+
+    for (const [stored, never] of [[[lasting, passed], [lasting]], [[passed], []]] as Row[][][]) {
+      await serve({ patterns: stored! });
+      const answer = await get(PLACE, "typical-patterns");
+      assert.deepEqual(values(answer.body.patterns), never!.map((r) => r.value_json));
+      await serve({ patterns: never! });
+      assert.deepEqual(answer, await get(PLACE, "typical-patterns")); // status, ETag and the whole body
+    }
   });
 });
