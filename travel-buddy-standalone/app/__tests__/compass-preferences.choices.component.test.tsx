@@ -50,7 +50,7 @@ jest.mock('expo-router', () => ({
 }));
 
 type Row = Record<string, any>;
-let stored: Row, sent: Row[], refuse: boolean;
+let stored: Row, sent: Row[], refuse: boolean, echo: boolean; // echo: the answer holds only what was sent, as after a failed read-back
 const originalFetch = global.fetch, origin = process.env.EXPO_PUBLIC_API_BASE_URL;
 
 beforeEach(() => {
@@ -61,7 +61,7 @@ beforeEach(() => {
     verified_users_only: true, public_meetups_only: false, boost_visibility_enabled: false,
     notification_preferences: { event_match: false }, visibility_sub_controls: { recommend_crew: false },
   };
-  sent = []; refuse = false; mockFocus = [];
+  sent = []; refuse = false; echo = false; mockFocus = [];
   setDiscoveryViewerFromSession('mira');
   seedObservedOwnerSession('mira', 'first');
   _resetHiddenChoices();
@@ -79,7 +79,7 @@ beforeEach(() => {
       }
     }
     const ok = mine && !(refuse && init.method === 'PATCH');
-    return { ok, status: ok ? 200 : 503, url, redirected: false, headers: new Headers(), json: async () => ({ preferences: structuredClone(stored) }) } as unknown as Response;
+    return { ok, status: ok ? 200 : 503, url, redirected: false, headers: new Headers(), json: async () => ({ preferences: echo && init.method === 'PATCH' ? { ...sent.at(-1), list_changes: undefined } : structuredClone(stored) }) } as unknown as Response;
   }) as unknown as typeof fetch;
 });
 afterEach(() => {
@@ -116,6 +116,17 @@ it.each([
   await again(view);
   const shown = screen.queryAllByRole('button', { name });
   expect(shown[shown.length - 1]?.props.accessibilityState?.selected).toBe(after);
+});
+
+it('the other switches and entries stay on the screen when the answer holds only the change', async () => {
+  echo = true;
+  await open();
+  await turn('New personalized recommendations', false);
+  await waitFor(() => expect(sent).toHaveLength(1));
+  await tap('couple');
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect([isOn('New personalized recommendations'), isOn('Events that match your interests')]).toEqual([false, false]);
+  expect([isPicked('couple'), isPicked('solo'), isPicked('surfer')]).toEqual([true, true, true]);
 });
 
 it('offers no budget style "any", which left out nothing', async () => {
