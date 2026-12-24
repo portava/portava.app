@@ -23,6 +23,7 @@ import { isFlagEnabled } from "../lib/featureFlags.js";
 import { localHourFor } from "../lib/localTime.js";
 import { logger as rootLogger } from "../lib/logger.js";
 import { freshnessBucket, listMapTravelers } from "../lib/mapTravelers.js";
+import { keepRecommendations, placeSubmitters, recommendedEvent, type Recommended } from "../lib/recommendationChoices.js";
 import { derivedUuid } from "../services/memory/memoryIdentity.js";
 import { noticeAudienceAllowed } from "../services/notifications/noticeAudience.js";
 import { NotificationPreferenceService } from "../services/notifications/NotificationPreferenceService.js";
@@ -55,24 +56,14 @@ const BUDDY_DAYS = 7;
 /** Every notice of this producer; the limits are counted on it. */
 export const NOTICE_SOURCE = "compass_notice";
 
-const NIGHT = ["nightlife", "club", "nightclub", "party"];
-const DRINKS = ["alcohol", "bar", "pub", "wine", "beer", "brewery", "cocktail"];
 const ADULT = new Set(["escort", "adult", "dating", "romantic", "sexual"]);
 
 /** "event" and "events" are one word here. */
 const word = (value: unknown) => choiceSlug(value).replace(/s$/, "");
 
-/**
- * Does something described by these words fit what the person chose to hide,
- * mute or avoid? The one place where the notices ask it.
- */
-export function suggestionFits(about: readonly unknown[], choices: CompassChoices): boolean {
-  const unwanted = new Set([
-    ...choices.hiddenCategories, ...choices.mutedTopics, ...choices.excludedBudgets,
-    ...(choices.avoid.length ? NIGHT : []), ...(choices.avoid.includes("alcohol") ? DRINKS : []),
-  ].map(word));
-  return !about.some((one) => unwanted.has(word(one)));
-}
+/** What is left of these for this person: the same rules as for every list that recommends. */
+const fitting = <T>(s: Pick<Seeker, "db" | "userId" | "choices">, found: T[], about: (one: T) => Recommended) =>
+  keepRecommendations(s.db, s.userId, found, about, { choices: s.choices });
 
 interface Found { key: string; params: Record<string, string>; actorId?: string }
 interface Told { id: string; event_type: string; source_id: string; created_at: string }
@@ -121,12 +112,12 @@ const FIND: Record<NoticeKind, (s: Seeker) => Promise<Found | null>> = {
     if (!s.position || !s.settings.show_people_recommendations) return null;
     const key = `nearby:${choiceSlug(s.city)}`;
     if (s.told(key, NEARBY_AGAIN_MS)) return null;
-    const mine = (await s.interests()).filter((interest) => !ADULT.has(interest) && suggestionFits([interest], s.choices));
+    const mine = await fitting(s, (await s.interests()).filter((interest) => !ADULT.has(interest)), (interest) => ({ kind: "interest", labels: [interest] }));
     if (mine.length === 0) return null;
     const hidden = new Set([...s.profile.blockedUserIds, ...s.profile.blockerUserIds, ...s.profile.mutedUserIds]);
     const seen = await listMapTravelers(s.db, { viewerId: s.userId, ...s.position, radiusKm: NEARBY_KM, blockedSet: hidden });
     if (!seen) throw new Unreadable("travelers nearby");
-    const around = seen.filter((one) => one.verified || !s.choices.verifiedUsersOnly).map((one) => one.id);
+    const around = (await fitting(s, seen, (one) => ({ kind: "user", authorId: one.id }))).map((one) => one.id);
     const willing = await whoAllows(s.db, around, (c) => c.visibility.show_in_nearby && c.storedLocationMode !== "private");
     if (willing.size < FEWEST_TRAVELERS) return null;
     const theirs = await rows<{ interests: unknown }>(s.db.from("profiles").select("id, interests").in("id", [...willing]).eq("is_private", false), "interests nearby");
@@ -145,11 +136,10 @@ const FIND: Record<NoticeKind, (s: Seeker) => Promise<Found | null>> = {
     const fresh = trending.body.items.map((item) => item.placeId).filter((id) => !s.told(`trending:${id}`));
     const places = await eligibleListPlaces(s.db, s.userId, fresh);
     if (!places) throw new Unreadable("trending spots");
-    const spot = fresh.find((id) => {
-      const place = places.get(id.replace(/^db\//, "").toLowerCase());
-      return place && suggestionFits([place.category, place.place_type], s.choices);
-    });
-    return spot ? { key: `trending:${spot}`, params: { city: s.city } } : null;
+    const placeOf = (id: string) => places.get(id.replace(/^db\//, "").toLowerCase());
+    const [spot] = await keepRecommendations(s.db, s.userId, fresh.filter(placeOf).map((id) => ({ id })),
+      ({ id }) => ({ kind: "place", labels: [placeOf(id)?.category, placeOf(id)?.place_type] }), { choices: s.choices, authorsOf: (some) => placeSubmitters(s.db, some) });
+    return spot ? { key: `trending:${spot.id}`, params: { city: s.city } } : null;
   },
 
   /** An approved buddy of the city with a free day this week, who wants to be found. */
@@ -160,19 +150,20 @@ const FIND: Record<NoticeKind, (s: Seeker) => Promise<Found | null>> = {
     const listed = await rows<Record<string, any>>(s.db.from("rent_buddy_profiles")
       .select("id, user_id, categories, vibe_tags, verified, risk_hold, public_meetup_only, new_buddy_public_only, available_now, available_now_until")
       .in("user_id", people).eq("status", "active").eq("admin_status", "active"), "buddies");
-    const fitting = listed.filter((b) => {
+    const publicOnly = s.choices.publicMeetupsOnly || s.choices.safety === "very_safe";
+    const suited = (await fitting(s, listed, (b) => ({ kind: "buddy", authorId: b.user_id, labels: [b.categories, b.vibe_tags] }))).filter((b) => {
       const about = [...(b.categories ?? []), ...(b.vibe_tags ?? [])];
       return b.verified === true && !b.risk_hold && !s.told(`buddy:${b.id}`) && !about.some((one) => ADULT.has(choiceSlug(one))) &&
-        suggestionFits(about, s.choices) && (!s.choices.publicMeetupsOnly || b.public_meetup_only === true || b.new_buddy_public_only === true);
+        (!publicOnly || b.public_meetup_only === true || b.new_buddy_public_only === true);
     });
-    if (fitting.length === 0) return null;
+    if (suited.length === 0) return null;
     const day = (ahead: number) => new Date(s.now.getTime() + ahead * DAY).toISOString().slice(0, 10);
     const free = new Set((await rows<{ buddy_id: string }>(s.db.from("rent_buddy_availability").select("buddy_id")
-      .in("buddy_id", fitting.map((b) => b.id)).eq("is_available", true).gte("date", day(0)).lt("date", day(BUDDY_DAYS)), "free days of buddies"))
+      .in("buddy_id", suited.map((b) => b.id)).eq("is_available", true).gte("date", day(0)).lt("date", day(BUDDY_DAYS)), "free days of buddies"))
       .map((r) => r.buddy_id));
     const freeNow = (b: Record<string, any>) => b.available_now === true && Date.parse(b.available_now_until ?? "") > s.now.getTime();
-    const wantToBeFound = await whoAllows(s.db, fitting.map((b) => b.user_id), (c) => c.buddyDiscoverable);
-    const inOrder = fitting.filter((b) => (free.has(b.id) || freeNow(b)) && wantToBeFound.has(b.user_id))
+    const wantToBeFound = await whoAllows(s.db, suited.map((b) => b.user_id), (c) => c.buddyDiscoverable);
+    const inOrder = suited.filter((b) => (free.has(b.id) || freeNow(b)) && wantToBeFound.has(b.user_id))
       .sort((a, b) => people.indexOf(a.user_id) - people.indexOf(b.user_id));
     for (const buddy of inOrder) {
       const account = await resolveGateAccountRestriction(s.db, buddy.user_id, s.now, "current");
@@ -191,12 +182,12 @@ const FIND: Record<NoticeKind, (s: Seeker) => Promise<Found | null>> = {
     const order = (await s.ranked()).filter((item) => item.type === "event" && !s.told(`event:${item.id}`)).map((item) => item.id);
     if (mine.length === 0 || order.length === 0) return null;
     const stored = await rows<any>(s.db.from("events")
-      .select("id, host_id, state, visibility, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max, category, tags, city, starts_at").in("id", order), "events");
-    const matching = stored.flatMap((event) => {
+      .select("id, host_id, state, visibility, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max, category, tags, title, city, starts_at").in("id", order), "events");
+    const matching = (await fitting(s, stored, recommendedEvent)).flatMap((event) => {
       const about = [event.category, ...(event.tags ?? [])];
       const interest = mine.find((one) => about.some((a) => word(a) === word(one))) ?? mine.find((one) => word(one) === "event");
       const fits = interest && event.visibility === "public" && event.state === "open" && event.host_id !== s.userId &&
-        choiceSlug(event.city) === choiceSlug(s.city) && Date.parse(event.starts_at) > s.now.getTime() + EVENT_LEAD_MS && suggestionFits([...about, "event"], s.choices);
+        choiceSlug(event.city) === choiceSlug(s.city) && Date.parse(event.starts_at) > s.now.getTime() + EVENT_LEAD_MS;
       return fits ? [{ event, interest }] : [];
     });
     if (matching.length === 0) return null;
@@ -286,7 +277,7 @@ export async function tellOnePerson(db: SupabaseClient, userId: string, now: Dat
     position: located ? { lat: at!.lat, lng: at!.lng } : null,
     told: (key, withinMs = Infinity) => before.some((one) => one.source_id === key && age(one) < withinMs),
     interests: () => interests ??= readInterests(db, userId),
-    ranked: () => ranked ??= rankForPerson(db, profile, choices, hour),
+    ranked: () => ranked ??= rankForPerson(db, profile, hour),
   };
 
   for (const kind of due) {
@@ -321,10 +312,9 @@ async function readInterests(db: SupabaseClient, userId: string): Promise<string
 }
 
 /** The feed's own candidates, gates and order. Nobody is shown this list, so no score is logged. */
-async function rankForPerson(db: SupabaseClient, profile: CompassProfile, choices: CompassChoices, hour: number): Promise<CompassItem[]> {
+async function rankForPerson(db: SupabaseClient, profile: CompassProfile, hour: number): Promise<CompassItem[]> {
   const ignored = new Set(profile.ignoredItemIds);
-  const items = (await hydrateCompassItems(db, profile)).filter((item) => item.type !== "post" && !ignored.has(item.id) &&
-    suggestionFits([item.type, item.category, ...(item.interestTags ?? [])], choices));
+  const items = (await hydrateCompassItems(db, profile)).filter((item) => item.type !== "post" && !ignored.has(item.id)); // the pipeline leaves out what the choices refuse
   const context = buildCompassContext(profile, defaultSignals(profile, hour));
   const { results } = await runPipeline(items, profile, context, db, { scoreItem: (item, who, about) => scoreItem(item, who, about, null) });
   return results.map((result) => result.item);

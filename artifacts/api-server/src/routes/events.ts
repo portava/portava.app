@@ -1296,7 +1296,7 @@ router.get("/events", async (req, res) => {
     }
   }
 
-  // Batch-fetch saved state for this user across these events
+  await leaveOutUnchosen(sc, user.id, filtered, rsvpMap); // Batch-fetch saved state for this user across these events
   let savedEventIds = new Set<string>(); let savedUnread = false; // wave 5 (event reads): a bookmark is side data (class c) — an unread saved state is `isSaved: null`, never false, and the feed is kept
   if (eventIds.length > 0) {
     try {
@@ -1501,7 +1501,7 @@ router.get("/events/city/:city", async (req, res) => {
     }
   }
 
-  // BUG AY fix: same cached-vs-live going_count drift as the main list
+  await leaveOutUnchosen(sc, user.id, filtered, cityRsvpMap); // BUG AY fix: same cached-vs-live going_count drift as the main list
   // endpoint — recompute from event_rsvps so this alias never disagrees
   // with the detail screen either.
   if (cityEventIds.length > 0) {
@@ -1604,7 +1604,7 @@ router.get("/events/nearby", async (req, res) => {
     }
   }
 
-  res.json({
+  await leaveOutUnchosen(sc, user.id, filtered, nearbyRsvpMap); res.json({
     events: filtered.map((e: any) => ({
       ...formatEvent(e, user.id),
       myRsvp:             nearbyRsvpMap[e.id] ?? null,
@@ -2459,7 +2459,7 @@ router.get("/events/near-trip/:tripId", async (req, res) => {
     filtered.push(ev);
   }
 
-  const delivered = await legacyPage(req,res,user.id,'trip_planning',tripId,city,filtered);
+  await leaveOutUnchosen(sc, user.id, filtered); const delivered = await legacyPage(req,res,user.id,'trip_planning',tripId,city,filtered);
   if (!delivered) return;
   sendEventMenu(res, { ...delivered, events: delivered.events.map((e) => formatEvent(e, user.id)), tripId, city },
     req.app.locals.masterRankingShadow, () => ({
@@ -7455,7 +7455,7 @@ function refuseTicketUrlOnUpdate(
 function isHttpsUrl(url: string): boolean {
   try { return new URL(url).protocol === "https:"; } catch { return false; }
 }
-import { readVerifiedBadges, identityBadgeField } from "../services/identityVerification/verifiedBadges.js"; // census-trust TV-2c
+import { readVerifiedBadges, identityBadgeField } from "../services/identityVerification/verifiedBadges.js"; import { keepRecommendations, recommendedEvent } from "../lib/recommendationChoices.js"; // census-trust TV-2c
 
 /**
  * census-trust (wave 5, 2026-10-17) — GET /api/events/:id/reviews reads its
@@ -8203,3 +8203,9 @@ function isOver(e: any, at: number): boolean {
 /** For the host or a helper. It is the same for a block, an age or a missing check, so that it tells nothing about the person. */
 const approvalRefusal = (refused: EligibilityFail) => refused.unavailable
   ? "We could not check whether this person can join. Please try again." : "This request cannot be approved, because this person cannot join the event.";
+
+/** Takes the events out of a browse list that the person's Compass choices leave out. An event they answered stays. */
+async function leaveOutUnchosen(sc: NonNullable<ReturnType<typeof getServiceClient>>, userId: string, events: any[], answers: Record<string, string> = {}): Promise<void> {
+  const kept = await keepRecommendations(sc, userId, events, (event) => ({ ...recommendedEvent(event), theirs: Boolean(answers[event.id]) }));
+  if (kept !== events) events.splice(0, events.length, ...kept);
+}

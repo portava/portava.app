@@ -12,9 +12,9 @@ export const TRAVEL_STYLES = ['solo', 'couple', 'group', 'family', 'digital_noma
 
 export const VERY_SAFE = 'very_safe';
 export const SAFETY_PREFERENCES = [
-  { key: 'standard', label: 'Standard', sub: 'Suggestions with the safety checks that everybody gets.' },
-  { key: 'cautious', label: 'Cautious', sub: 'Leaves out people and meetups that Rumazi knows too little about.' },
-  { key: VERY_SAFE,  label: 'Very safe only', sub: 'Only verified people, and only public places and meetups.' },
+  { key: 'standard', label: 'Standard', sub: 'Suggestions as usual. Blocked people and reported or unsafe content are always left out.' },
+  { key: 'cautious', label: 'Cautious', sub: 'Also leaves out people with a low trust score and what they post or host, and adult venues such as casinos.' },
+  { key: VERY_SAFE,  label: 'Very safe only', sub: 'Also suggests only verified people and public meetups, and no bars or clubs.' },
 ];
 
 export const LOCATION_MODES = [

@@ -269,7 +269,7 @@ export function buildGroupRankingProfile(
   blockUnion: string[],
 ): CompassProfile {
   const profile: CompassProfile = {
-    ...viewer,
+    ...viewer, profileTravelStyles: undefined, // the styles below are the group's: the viewer's own do not replace them
     travelStyles: [...new Set([...agg.sharedInterests, ...agg.travelStyleUnion, ...agg.interestUnion])],
     budgetStyle: agg.budgetStyle ?? viewer.budgetStyle ?? null,
     blockedUserIds: [...new Set([...(viewer.blockedUserIds ?? []), ...blockUnion])],

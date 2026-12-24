@@ -1550,7 +1550,7 @@ router.get("/posts", async (req, res) => {
     }
   }
   const privateAuthorIds = [...privateAuthorIdSet];
-
+  const choices = await choicesForRecommendations(svc, user.id);
   let q = svc
     .from("posts")
     .select(POST_COLUMNS)
@@ -1559,7 +1559,7 @@ router.get("/posts", async (req, res) => {
     .eq("status", "active")
     .eq("post_status", "published")
     .order("created_at", { ascending: false })
-    .limit(limit);
+    .limit(removesNothing(choices) ? limit : limit * 3); // more are read, so that a page is not short because of a choice
   if (before) q = q.lt("created_at", before);
   if (globalHiddenIds.length > 0) q = q.not("id", "in", `(${globalHiddenIds.join(",")})`);
   if (privateAuthorIds.length > 0) q = q.not("author_id", "in", `(${privateAuthorIds.join(",")})`);
@@ -1571,7 +1571,7 @@ router.get("/posts", async (req, res) => {
     return;
   }
 
-  const globalPosts: any[] = data ?? [];
+  const globalPosts: any[] = (await keepRecommendations(svc, user.id, (data ?? []) as any[], recommendedPost, { choices })).slice(0, limit);
   const globalPostIds = globalPosts.map((p) => p.id);
   const globalAuthorIds = [...new Set(globalPosts.map((p) => p.author_id))];
 
@@ -1687,7 +1687,7 @@ router.get("/posts", async (req, res) => {
         ...mergedGlobal.filter((p) => !boostedPostIds.has(p.id)),
       ];
 
-  res.status(200).json({ posts: finalPosts, feed: "global", ...globalFailed.body() });
+  const languages = new Map(globalPosts.map((p) => [p.id, p.original_language])); res.status(200).json({ posts: liftLanguages(finalPosts, (p) => languages.get(p.id), choices), feed: "global", ...globalFailed.body() });
 });
 
 /* ===========================================================================
@@ -4004,3 +4004,6 @@ async function finishPostTagging(
     log?.warn?.({ err, postId: row.id }, 'post tagging could not be finished on this retry (non-fatal)');
   }
 }
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { choicesForRecommendations, keepRecommendations, liftLanguages, recommendedPost, removesNothing } from "../lib/recommendationChoices.js";

@@ -389,7 +389,7 @@ async function loadTier1(
     try {
       const { data: raw } = await db
         .from("posts")
-        .select("id, content, created_at, author_id, post_status, status, visibility, has_video")
+        .select("id, content, created_at, author_id, post_status, status, visibility, has_video, category")
         .eq("location_city", profile.currentCity)
         .eq("status", "active")
         // City pulse is a SHARED surface. This query had no visibility
@@ -403,7 +403,7 @@ async function loadTier1(
         .eq("visibility", "public")
         .order("created_at", { ascending: false })
         .limit(20);
-      pulsePreview = ((raw as any[]) ?? [])
+      pulsePreview = (await keepRecommendations(db, userId, (raw as any[]) ?? [], recommendedPost))
         .filter((p: any) =>
           // Authorization: exclude posts from blocked users
           !excluded.has(p.author_id) && !hidden.has(p.id) &&
@@ -419,7 +419,7 @@ async function loadTier1(
           !(isCellular && p.has_video === true),
         )
         .slice(0, 5)
-        .map(({ post_status: _ps, status: _s, visibility: _v, has_video: _hv, ...rest }: any) => rest);
+        .map(({ post_status: _ps, status: _s, visibility: _v, has_video: _hv, category: _c, ...rest }: any) => rest);
     } catch { /* non-fatal */ }
   }
   items.push({ type: 'city_pulse_preview', tier: 1, cachedAt: now, data: pulsePreview });
@@ -469,14 +469,14 @@ async function loadTier2(
     try {
       const { data: raw } = await db
         .from("events")
-        .select("id, title, description, starts_at, city, created_at, host_id, state, visibility")
+        .select("id, title, description, starts_at, city, created_at, host_id, state, visibility, category, tags")
         .eq("visibility", "public")
         .eq("city", profile.currentCity)
         .in("state", ["open", "full", "waitlist"])
         .gt("starts_at", now)
         .order("starts_at", { ascending: true })
         .limit(10);
-      topEvents = (await onlySuggestable(db, userId, ((raw as any[]) ?? [])
+      topEvents = (await onlySuggestable(db, userId, (await keepRecommendations(db, userId, (raw as any[]) ?? [], recommendedEvent))
         .filter((e: any) =>
           e.visibility === "public" && !excluded.has(e.host_id) && !hidden.has(e.id) &&
           ["open", "full", "waitlist"].includes(e.state as string),
@@ -494,12 +494,12 @@ async function loadTier2(
     try {
       const { data: raw } = await db
         .from("buddy_profiles")
-        .select("user_id, display_name, tagline, city, average_rating")
+        .select("user_id, display_name, tagline, city, average_rating, categories")
         .eq("status", "active")
         .eq("verified", true)
         .order("average_rating", { ascending: false })
         .limit(10);
-      topBuddies = (await onlySuggestable(db, userId, ((raw as any[]) ?? [])
+      topBuddies = (await onlySuggestable(db, userId, (await keepRecommendations(db, userId, (raw as any[]) ?? [], (b) => ({ kind: "buddy", authorId: b.user_id, labels: [b.categories] })))
         .filter((b: any) => !excluded.has(b.user_id) && !hidden.has(b.user_id)), (b: any) => ({ type: "buddy", personId: b.user_id })))
         .slice(0, 3).map(topBuddyItem);
     } catch { /* non-fatal */ }
@@ -794,3 +794,6 @@ function topBuddyItem(row: Record<string, unknown>): Record<"user_id" | "display
     average_rating: row["average_rating"],
   };
 }
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { keepRecommendations, recommendedEvent, recommendedPost } from "../lib/recommendationChoices.js";
