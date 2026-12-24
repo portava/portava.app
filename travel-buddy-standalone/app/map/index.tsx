@@ -3545,8 +3545,8 @@ const s2 = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
-  ttlChooser: {
-    position: 'absolute',
+  ttlChooser: { // a panel that asks for an answer, in front of the card of nearby places (10) and the zoom buttons (20)
+    position: 'absolute', zIndex: 25,
     alignSelf: 'center',
     alignItems: 'center',
     gap: 8,

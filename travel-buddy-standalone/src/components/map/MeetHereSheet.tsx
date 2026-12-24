@@ -189,7 +189,7 @@ export function MeetHereSheet({
       onRefused?.({ reason: decision.reason, surface });
     }
     return (
-      <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
+      <View style={[styles.sheet, styles.front, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
         <View style={styles.header}>
           <Text style={styles.title}>Can’t meet here</Text>
           <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
@@ -291,7 +291,7 @@ export function MeetHereSheet({
   };
 
   return ( // The page draws this below the map, so it hangs at the bottom.
-    <KeyboardSafeScrollView hangsAtBottom><View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
+    <KeyboardSafeScrollView hangsAtBottom style={styles.front}><View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
       <View style={styles.header}>
         <View style={styles.headerText}>
           <Text style={styles.title}>Meet here</Text>
@@ -362,7 +362,7 @@ export function MeetHereSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = StyleSheet.create({ front: { zIndex: 40 }, // like the other sheets of the map: the card of nearby places (10), the buttons and the header (30) lie behind it
   sheet: {
     backgroundColor: mapChrome.surface,
     borderTopLeftRadius: radius.lg,
