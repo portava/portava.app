@@ -8,7 +8,7 @@
  * tapping the size row fills Capacity — and the title is never touched.
  */
 import React from 'react';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native'; import { phoneDate } from '../../../src/lib/__tests__/phoneClock.ts';
 
 // NOTE: intentionally exhaustive — a fresh create (no draft).
 jest.mock('expo-router', () => ({
@@ -174,5 +174,22 @@ describe('Create Event — an undated overnight chip uses the existing form date
     await act(async () => { fireEvent.press(ui.getByText('Next')); });
     expect(ui.queryByText('End time must be after the start time')).toBeNull();
     expect(ui.getByText('Venue or location *')).toBeTruthy();
+  });
+});
+
+describe('Create Event — the hours are shown as they were chosen', () => {
+  // Both zones had another clock in 2000 than today. On a phone an hour of that year is an hour off there; with Node's own clock it is right.
+  it.each(['Europe/Istanbul', 'Asia/Colombo'])('on a phone in %s', async (zone) => {
+    const RealDate = Date;
+    globalThis.Date = phoneDate(zone);
+    try {
+      await openAndType('Dinner on the roof Fri 8-11pm');
+      await waitFor(() => expect(ui.getByTestId('structured-value-event_time')).toBeTruthy());
+      await act(async () => { fireEvent.press(ui.getByTestId('structured-value-event_time')); });
+      await act(async () => { fireEvent.press(ui.getByText('Next')); });
+      await waitFor(() => expect(ui.getByLabelText('Start date: Fri, Jun 7')).toBeTruthy());
+      expect(ui.getByLabelText('Start time: 08:00 PM')).toBeTruthy();
+      expect(ui.getByLabelText('End time: 11:00 PM')).toBeTruthy();
+    } finally { globalThis.Date = RealDate; }
   });
 });

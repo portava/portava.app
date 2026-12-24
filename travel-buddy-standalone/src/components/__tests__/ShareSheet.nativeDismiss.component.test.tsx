@@ -49,6 +49,8 @@ it('waits for iOS native dismissal and presents exactly once', async () => {
   await view.rerender(<ShareSheet visible={false} postId="post" onClose={onClose} onShareSuccess={onShareSuccess} />);
   await dismiss(); await dismiss();
   expect(Share.share).toHaveBeenCalledTimes(1);
+  // The link once: an iPhone sends it beside the message.
+  expect(Share.share).toHaveBeenCalledWith({ message: 'Check out this post on Portava!', url: expect.stringMatching(/^https:.+\/posts\/post$/) });
   expect(onShareSuccess).toHaveBeenCalledWith('external');
 });
 

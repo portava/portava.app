@@ -11,6 +11,7 @@
  *   W2  CONTROL: the same with a .jpg ⇒ no Video
  *   W3  the full post's video flag decides when it is there, and a loadable (signed) URL mounts the Video
  *   W4  a full post whose video URL is still a bare ref mounts no Video either
+ *   W5  under a page that was opened from the viewer the video waits, and goes on from there afterwards
  *
  * Run with: pnpm test:component
  */
@@ -87,11 +88,17 @@ jest.mock('../../../src/components/PlaceQuickActions.tsx', () => ({
   PlaceQuickActions: () => null,
 }));
 
-// NOTE: intentional exhaustive stub — the Video is a View carrying its props, so the test can read what it was handed.
+// NOTE: intentional exhaustive stub — the Video is a View carrying its props, so the test can read what it was handed and told.
+const mockTold: string[] = [];
 jest.mock('expo-av', () => {
   const React = require('react');
   const { View } = require('react-native');
-  const Video = React.forwardRef((props: any, _ref: unknown) => <View testID="mv-video" accessibilityHint={props?.source?.uri} />);
+  const Video = React.forwardRef((props: any, ref: React.Ref<unknown>) => {
+    React.useImperativeHandle(ref, () => ({
+      playAsync: async () => { mockTold.push('play'); }, pauseAsync: async () => { mockTold.push('pause'); }, setPositionAsync: async (at: number) => { mockTold.push(`go to ${at}`); },
+    }), []);
+    return <View testID="mv-video" accessibilityHint={props?.source?.uri} accessibilityValue={{ text: props.shouldPlay ? 'plays' : 'waits' }} />;
+  });
   return { Video, ResizeMode: { COVER: 'cover' } };
 });
 
@@ -105,6 +112,7 @@ jest.mock('expo-linear-gradient', () => {
 
 import MediaViewer from '../[id].tsx';
 import { setViewerContext, clearViewerContext } from '../../../src/lib/viewerContext.ts';
+import { coverablePage } from '../../../src/__fixtures__/coverablePage.tsx';
 
 const MOV = 'post-media/d47c09d6-0000-4000-8000-00000000a001/1792727980484.mov';
 const SIGNED = 'https://ajrurzioarfkagpuxfnb.supabase.co/storage/v1/object/sign/post-media/d47c09d6-0000-4000-8000-00000000a001/1792727980484.mov?token=a';
@@ -148,5 +156,21 @@ describe('MediaViewer — a video file plays', () => {
     await renderViewer({ videoUrl: MOV }, 'post-media/u/photo.jpg');
     expect(screen.queryByTestId('mv-video')).toBeNull();
     expect(screen.getByTestId('mv-video-unloadable')).toBeTruthy();
+  });
+
+  it('W5 under a page that was opened from here it waits where it is, and goes on afterwards', async () => {
+    mockPost = { ...BASE, videoUrl: SIGNED };
+    setViewerContext([{ id: 'm-1', posterUrl: null, thumbnailUrl: null, mediaType: 'video' as const }], 'm-1');
+    const { Page, front } = coverablePage();
+    await render(<Page><MediaViewer /></Page>);
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const state = () => screen.getByTestId('mv-video').props.accessibilityValue.text;
+    expect(state()).toBe('plays');
+    mockTold.length = 0;
+    await act(async () => { front(false); });
+    expect(state()).toBe('waits');
+    await act(async () => { front(true); });
+    expect(state()).toBe('plays');
+    expect(mockTold).toEqual(['pause', 'play']); // never back to the start
   });
 });

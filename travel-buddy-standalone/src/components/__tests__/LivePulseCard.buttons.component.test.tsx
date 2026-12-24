@@ -56,6 +56,7 @@ describe('Invite on an event you are going to', () => {
     const sent = share.mock.calls[0][0];
     expect(sent.url).toMatch(/\/event\/ev-1\?share=tok%201$/);
     expect(sent.message).toContain('Night market');
+    expect(sent.message).not.toContain('/event/'); // an iPhone sends the link beside the message, so it stands there once
     expect(router.push).not.toHaveBeenCalled();
   });
 

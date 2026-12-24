@@ -12,7 +12,7 @@
  * staged context reads null and the screen renders a clean empty state (§33/§39).
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { StatusBar } from 'expo-status-bar';
+import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import { MediaPerspectiveViewerScreen } from '../../src/features/media/screens/MediaPerspectiveViewerScreen.tsx';
@@ -49,7 +49,7 @@ function PerspectiveForAccess() {
 
   return (
     <>
-      <StatusBar style="light" />
+      <FrontStatusBar style="light" />
       <MediaPerspectiveViewerScreen
         input={handoff?.input ?? null}
         initialMediaId={initialMediaId}

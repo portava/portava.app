@@ -120,7 +120,7 @@ describe('when another page is opened over its own', () => {
   const page = (visible: boolean) => <NavigationContext.Provider value={navigation as never}><MissedCheckinPrompt visible={visible} session={session('missed')} onDismiss={() => {}} /></NavigationContext.Provider>;
 
   it.each([
-    // There its layer would lie above the whole app, and its page is not redrawn: the buttons would do nothing.
+    // There its layer would lie above the whole app, above the sheets of the page in front too.
     ['ios', 'the question leaves, and is asked again when that page is in front again', [true, false, true]],
     ['android', 'the question stays, as a sheet does there', [true, true, true]],
     ['web', 'the question stays, as a sheet does there', [true, true, true]],

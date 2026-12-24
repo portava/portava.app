@@ -58,6 +58,7 @@ let mockDetail: { item: TripPlanItem | null; tripZones?: object | null; onSetupS
 jest.mock('../../../../components/itinerary/PlanItemSheet.tsx', () => ({ PlanItemSheet: (p: typeof mockDetail) => { mockDetail = p; return null; } }));
 
 import { TripPlanSection } from '../TripPlanSection.tsx';
+import { phoneDate } from '../../../../lib/__tests__/phoneClock.ts';
 
 const safeReturn = { session: null, asking: false, failed: false, reading: false, answers: 0, layoverFailed: false, update: jest.fn(), dismiss: jest.fn(), refresh: jest.fn(), recheck: jest.fn() };
 /** The setup is asked for only once the sheet of the stop has closed. */
@@ -278,4 +279,17 @@ it('sends nothing but the place in the order when an item is moved, so a withhel
   await reorderPlanItem!('t1', 'slot', 2000);
   expect(JSON.parse(String(fetched.mock.calls[0][1]!.body))).toEqual({ sortOrder: 2000 });
   fetched.mockRestore();
+});
+
+it('names the days of an old trip as they are stored, also where the clocks were moved since', async () => {
+  const RealDate = Date;
+  globalThis.Date = phoneDate('America/Asuncion'); // Paraguay did in October 2024
+  try {
+    const on = (day: string) => ({ dayDate: day, effectiveDay: day, startsAt: `${day}T19:00:00+00:00`, endsAt: null, endInstant: null });
+    await show([item('Dinner', on('2024-06-10')), item('Museum', on('2024-06-11'))]);
+    await act(async () => { fireEvent.press(screen.getByText('Jun 11')); });
+    expect(screen.getByText('Jun 10')).toBeTruthy();
+    expect(screen.getByText('Museum')).toBeTruthy();
+    expect(screen.queryByText('Dinner')).toBeNull();
+  } finally { globalThis.Date = RealDate; }
 });

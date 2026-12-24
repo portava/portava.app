@@ -33,6 +33,8 @@ const POSTS_REFRESH_MS = 5 * 60_000;  // how often to refresh pending-posts list
  * Prevents duplicate calls from the foreground fallback path on re-renders.
  */
 const notifiedPosts = new Set<string>();
+/** Answers that stay the same however often it is asked. After any other failure the post still waits, so it is asked again. */
+const REFUSED_FOR_GOOD: readonly (string | undefined)[] = ['forbidden', 'not_found', 'invalid_payload'];
 
 /** Haversine great-circle distance in metres. */
 function haversineMeters(
@@ -124,7 +126,7 @@ async function checkGeofencesForeground(posts: PendingPostRow[]): Promise<void> 
       notifiedPosts.add(post.id);
       exitGeofence({ postId: post.id, lat: userLat, lng: userLng })
         .then((res) => {
-          if (!res.ok && res.errorKind === 'network_unreachable') {
+          if (!res.ok && !REFUSED_FOR_GOOD.includes(res.errorKind)) {
             notifiedPosts.delete(post.id); // retry on next tick
           }
         })

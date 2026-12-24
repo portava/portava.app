@@ -4,7 +4,7 @@ import {
   TextInput, Modal, RefreshControl, ScrollView, AppState,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { ArrowLeft, Star, X, Check, Edit2, AlertCircle } from 'lucide-react-native';
 import { GlobalPlacePicker } from '../../../src/components/selectors/GlobalPlacePicker';
 import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
@@ -558,7 +558,7 @@ export default function BuddyRequests() {
 
   return (
     <View style={s.wrap}>
-      <View style={[s.header, { paddingTop: insets.top + space.md }]}>
+      <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
         <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>

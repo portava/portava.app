@@ -74,7 +74,7 @@ import { useStampToast } from '../../src/components/stamps/StampEarnedToast';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
 import { useTripClock } from '../../src/features/trips/shared/useTripClock.ts'; import { settleThen } from '../../src/lib/settleThen.ts';
-import { canonicalUrl } from '../../src/constants/canonicalUrl'; import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx';
+import { canonicalUrl } from '../../src/constants/canonicalUrl'; import { withLink } from '../../src/lib/shareLink.ts'; import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx';
 import { TripRoamPanel } from '../../src/features/trips/TripRoamPanel'; import { InterruptedRoamActions } from '../../src/features/roam/InterruptedRoamActions.tsx'; // withdrawing stays possible while the panel is switched off
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch';
 import { useEventMenuRevision } from '../../src/services/eventMenuRevision.ts';
@@ -333,8 +333,8 @@ function TripDetailScreen() {
       await Share.share({
         // Names are built above: the compiler skips a component with `??` or `?:` inside a try.
         title: `Join my trip${titleSuffix}!`,
-        message: `I'm planning ${tripName} and I'd love for you to join!\n${inviteUrl}`,
-        url: inviteUrl,
+        // The link is in it once, on every platform.
+        ...withLink(`I'm planning ${tripName} and I'd love for you to join!`, inviteUrl),
       });
     } catch {
       showAlert('Could not share', 'Sharing is not available right now. Try again.');

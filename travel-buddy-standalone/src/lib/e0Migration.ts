@@ -58,8 +58,8 @@ export async function runE0Migration(): Promise<void> {
     try {
       const existing = await AsyncStorage.getItem(sessionKey);
       if (existing) {
-        // Write to SecureStore via the adapter (same interface Supabase SDK uses)
-        await SecureStoreAdapter.setItem(sessionKey, existing);
+        // Write to SecureStore via the adapter (same interface Supabase SDK uses). A login already kept there is newer.
+        if (!(await getSecure(sessionKey))) await SecureStoreAdapter.setItem(sessionKey, existing);
         // Remove the plaintext copy from AsyncStorage
         await AsyncStorage.removeItem(sessionKey);
       }

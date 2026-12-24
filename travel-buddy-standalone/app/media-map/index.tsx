@@ -11,7 +11,7 @@
  * (`openClusterPerspectives`).
  */
 import React from 'react';
-import { StatusBar } from 'expo-status-bar';
+import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 import { View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -30,7 +30,7 @@ export default function MediaMapRoute() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <StatusBar style="light" />
+      <FrontStatusBar style="light" />
       <View style={styles.body}>
         <MediaMapScreen
           city={city}

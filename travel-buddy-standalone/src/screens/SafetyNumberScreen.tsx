@@ -12,7 +12,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
+  ActivityIndicator, Platform,
   ScrollView,
   Share,
   StyleSheet,
@@ -233,7 +233,7 @@ const styles = StyleSheet.create({
   },
   numberRow: {
     fontSize: 22,
-    fontFamily: 'monospace',
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
     letterSpacing: 3,
     color: '#1A1A1A',
     textAlign: 'center',

@@ -1,5 +1,5 @@
-import { SECURE_KEYS, getSecure, setSecure } from '../../lib/secureStore.ts';
-import { deviceSecretFromBytes } from '../../lib/sensing/commitment.ts';
+import { uuid } from 'expo-modules-core'; import { SECURE_KEYS, getSecure, setSecure } from '../../lib/secureStore.ts';
+import { deviceSecretFromBytes, sha256Bytes } from '../../lib/sensing/commitment.ts';
 let memorySecret: string | null = null;
 let operations: Promise<unknown> = Promise.resolve();
 function serial<T>(operation: () => Promise<T>): Promise<T> {
@@ -13,10 +13,10 @@ async function readExisting(): Promise<string | null> {
   if (!valid(stored)) return null;
   memorySecret = stored; return stored;
 }
+// Expo's own uuid is native and strong on both phones: iOS takes it from arc4random, Android from SecureRandom, 122 random bits each, so three hashed fill the 256 of a secret. Never crypto.randomUUID: on a phone that is LiveKit's stand-in, made from Math.random.
 function newSecret(): string | null {
-  if (typeof globalThis.crypto?.getRandomValues !== 'function') return null;
-  const bytes = new Uint8Array(32); globalThis.crypto.getRandomValues(bytes);
-  return deviceSecretFromBytes(bytes);
+  try { return deviceSecretFromBytes(sha256Bytes(new TextEncoder().encode(uuid.v4() + uuid.v4() + uuid.v4()))); }
+  catch { return null; } // no native source in this build: no secret, so nothing is sent
 }
 async function persist(secret: string): Promise<boolean> {
   await setSecure(SECURE_KEYS.SENSING_DEVICE_SECRET, secret);

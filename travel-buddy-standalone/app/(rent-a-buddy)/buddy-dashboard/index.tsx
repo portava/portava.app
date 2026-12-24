@@ -3,7 +3,7 @@ import {
   View, Text, ScrollView, Pressable, StyleSheet, Switch, RefreshControl, Alert, AppState,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { DarkTop } from '../../../src/components/ui/DarkPage.tsx';
 import {
   Calendar, Star, TrendingUp, Shield, Bell, Clock,
   ChevronRight, CheckCircle, Circle, ArrowLeft,
@@ -240,7 +240,7 @@ export default function BuddyDashboard() {
     );
   }
 
-  return (
+  return (<View style={{ flex: 1 }}>
     <ScrollView
       style={s.scroll}
       contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}
@@ -433,7 +433,7 @@ export default function BuddyDashboard() {
           ))
         )}
       </TravelCard>
-    </ScrollView>
+    </ScrollView><DarkTop /></View>
   );
 }
 

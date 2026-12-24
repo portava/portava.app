@@ -3,7 +3,7 @@ import { View, Text, Pressable, StyleSheet, Platform, useColorScheme, useWindowD
 import Animated, { useAnimatedStyle, interpolate, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { BlurView } from 'expo-blur';
-import { Tabs, router, usePathname } from 'expo-router';
+import { Tabs, router, useNavigation, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Activity, Compass, Plus, Plane, Film, Users } from 'lucide-react-native';
 import { Avatar } from '../../src/components/ui/Avatar';
@@ -20,9 +20,9 @@ import { navBarProgress } from '../../src/hooks/useNavBarCollapse';
 import { CreateHubSheet } from '../../src/components/create/CreateHubSheet';
 import { useLocationContext } from '../../src/context/LocationContext';
 import { getDiscoveryCategoryCountsBatch, getDiscoveryPlaces } from '../../src/services/discovery';
-import { LocationPermissionPrompt } from '../../src/components/LocationPermissionPrompt';
+import { LocationPermissionPrompt } from '../../src/components/LocationPermissionPrompt'; import { ManualCityPicker } from '../../src/components/ManualCityPicker';
 import { floatingTabBarMetrics, FLOATING_TAB_BAR_MAX_FONT_SCALE } from '../../src/components/navigation/floatingTabBarGeometry.ts';
-import { isTabPathActive } from '../../src/navigation/tabPath.ts';
+import { isTabPathActive } from '../../src/navigation/tabPath.ts'; import { onlyFrontPage } from '../../src/navigation/onlyFrontPage.ts';
 
 const NAV_ITEMS = [
   { href: '/(tabs)/', label: 'Pulse', icon: Activity, match: ['/(tabs)/', '/(tabs)/trips', '/(tabs)/events'] },
@@ -357,11 +357,11 @@ export default function TabLayout() {
     return () => clearTimeout(timer);
   }, [pathname, prefetchCity]);
 
-  useEffect(() => {
+  const navigation = useNavigation(); useEffect(() => {
     if (configured && !loading && !isAuthed) {
-      router.replace('/(auth)/sign-in' as any);
+      navigation.dispatch(onlyFrontPage); router.replace('/(auth)/sign-in' as any); // these tabs too: they would stay below the next person's
     }
-  }, [configured, loading, isAuthed]);
+  }, [configured, loading, isAuthed, navigation]);
 
   // Profile-completeness gate for cold-start / session-restore paths.
   // Fires once per authenticated session. When the profile lacks displayName
@@ -404,8 +404,8 @@ export default function TabLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        // Keep visited tabs mounted without spending render work on hidden screens.
-        freezeOnBlur: Platform.OS !== 'web',
+        // Visited tabs stay mounted and go on drawing. Frozen ones made the whole app hang: see hiddenPages.test.ts.
+        freezeOnBlur: false,
         tabBarShowLabel: false,
         tabBarStyle: isDesktop
           ? { display: 'none' }
@@ -472,7 +472,7 @@ export default function TabLayout() {
           unreadNotifications={unreadNotifications}
           profile={visibleMenuProfile}
         />
-        <LocationPermissionPrompt />
+        <LocationPermissionPrompt />{!isTabPathActive(pathname, ['/', '/discovery']) && <ManualCityPicker />}{/* it offers a city, and only these two pages draw their own choice */}
       </View>
     </GestureDetector>
   );
