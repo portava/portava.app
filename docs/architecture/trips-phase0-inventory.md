@@ -214,8 +214,8 @@ below, reviewed as such, one at a time.
 | `src/routes/tripOffline.ts` | `trip_saved_places` | delete |
 | `src/routes/tripReadiness.ts` | `trip_readiness_snapshots` | upsert |
 | `src/routes/tripReadiness.ts` | `trip_readiness_snapshots` | delete |
-| `src/routes/tripReservations.ts` | `trip_reservations` | insert |
 | `src/routes/tripReservations.ts` | `trip_reservations` | update |
+| `src/routes/tripReservations.ts` | `trip_reservations` | insert |
 | `src/routes/tripReservations.ts` | `trip_plan_items` | insert |
 | `src/routes/tripReservations.ts` | `trip_reservations` | delete |
 | `src/routes/trips-expansion.ts` | `trip_activity_log` | insert |
@@ -259,7 +259,7 @@ below, reviewed as such, one at a time.
 | `src/services/appeals/resolveAppeal.ts` | `trips` | update |
 | `src/services/hiddenGems/HiddenGemService.ts` | `trip_plan_items` | insert |
 
-### Routes under /trips — 177 (79 reads; writes: 8 kernel, 37 direct, 22 both, 31 neither)
+### Routes under /trips — 177 (79 reads; writes: 8 kernel, 38 direct, 22 both, 30 neither)
 
 | method | path | file | writes through |
 | --- | --- | --- | --- |
@@ -414,7 +414,7 @@ below, reviewed as such, one at a time.
 | POST | `/trips/:tripId/reservations/:id/confirm` | `src/routes/tripReservations.ts` | both |
 | POST | `/trips/:tripId/reservations/:id/dismiss` | `src/routes/tripReservations.ts` | direct |
 | GET | `/trips/:tripId/reservations/:id/history` | `src/routes/tripReservations.ts` | read |
-| POST | `/trips/:tripId/reservations/import` | `src/routes/tripReservations.ts` | none |
+| POST | `/trips/:tripId/reservations/import` | `src/routes/tripReservations.ts` | direct |
 | GET | `/trips/:tripId/route-chain` | `src/server/trips/readRoutes/tripProjections.ts` | read |
 | GET | `/trips/:tripId/safety` | `src/server/trips/readRoutes/tripProjections.ts` | read |
 | GET | `/trips/:tripId/saved-places` | `src/routes/trips-expansion.ts` | read |
