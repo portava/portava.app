@@ -14,6 +14,10 @@
  *
  * What is drawn in a sheet that is not on the screen is hidden from the queries. To use it:
  *   jest.mock('react-native/Libraries/Modal/Modal', () => ({ __esModule: true, default: require('<this file>').IphoneModal }));
+ *
+ * IphoneLayer stands in for FullWindowOverlay in the same way. It lies above every sheet and page at once, but in
+ * the window that was in front when something was last added to it: that of an alert, or none while the app is away.
+ *   jest.mock('react-native-screens', () => ({ ...jest.requireActual('react-native-screens'), FullWindowOverlay: require('<this file>').IphoneLayer }));
  */
 import React, { createContext, useContext, useLayoutEffect, useReducer, useRef } from 'react';
 import { View, type ModalProps } from 'react-native';
@@ -43,13 +47,30 @@ interface Sheet {
   redraw: () => void;
 }
 
+interface Window { there: boolean }
+const appWindow: Window = { there: true };
+const layers = new Set<{ in: Window | null; redraw: () => void }>();
+
 const newPlace = (): Place => ({ sheet: null, up: null, next: null });
 export const phone = {
   page: newPlace(),
   frozen: false,
   /** Another app's sheet, or a system one, is in the way of the next one. */
   refuseNext: false,
-  reset() { phone.page = newPlace(); phone.frozen = false; phone.refuseNext = false; asked = []; ended = []; },
+  /** The window in front. */
+  front: appWindow as Window | null,
+  goAway() { phone.front = null; },
+  comeBack() { phone.front = appWindow; },
+  /** Opens an alert, in a window of its own that goes with it. */
+  alert() {
+    const own: Window = { there: true };
+    phone.front = own;
+    return {
+      close() { own.there = false; phone.front = appWindow; layers.forEach(layer => layer.redraw()); },
+      covered: () => [...layers].some(layer => layer.in === own),
+    };
+  },
+  reset() { phone.page = newPlace(); phone.frozen = false; phone.refuseNext = false; phone.front = appWindow; asked = []; ended = []; },
 };
 
 const become = (sheet: Sheet, state: Sheet['state']) => { sheet.state = state; sheet.redraw(); };
@@ -150,4 +171,13 @@ export function IphoneModal({ visible = true, children, onShow, onDismiss }: Mod
   const onScreen = state === 'comes' || state === 'open' || state === 'leaves';
   if (!visible && !onScreen) return null;
   return <Over.Provider value={inside}><View style={{ display: onScreen ? 'flex' : 'none' }}>{children}</View></Over.Provider>;
+}
+
+export function IphoneLayer({ children }: { children?: React.ReactNode }) {
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const layer = useRef({ in: null as Window | null, redraw }).current;
+  const added = React.Children.toArray(children).map(child => (child as React.ReactElement).key).join();
+  useLayoutEffect(() => { layer.in = phone.front; redraw(); }, [added, layer]);
+  useLayoutEffect(() => { layers.add(layer); return () => { layers.delete(layer); }; }, [layer]);
+  return <View style={{ display: layer.in?.there ? 'flex' : 'none' }}>{children}</View>;
 }

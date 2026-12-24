@@ -5,8 +5,9 @@
  */
 import React from 'react';
 import {
-  View, Text, StyleSheet, Modal, ActivityIndicator, FlatList,
+  View, Text, StyleSheet, ActivityIndicator, FlatList,
 } from 'react-native';
+import { AboveSheets } from '../AboveSheets.tsx';
 import { CallAvatar } from './CallAvatar.tsx';
 import type { CallPhase } from '../../context/CallContext.tsx';
 import type { CallParticipantDto } from '../../services/calls.ts';
@@ -48,7 +49,7 @@ export function GroupCallScreen({
   const speaking = new Set(activeSpeakerIds);
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onMinimize}>
+    <AboveSheets visible={visible} animationType="slide" onRequestClose={onMinimize}>
       <View style={s.root}>
         <View style={s.top}>
           <Text style={s.title}>Crew Call</Text>
@@ -94,7 +95,7 @@ export function GroupCallScreen({
           onMinimize={onMinimize}
         />
       </View>
-    </Modal>
+    </AboveSheets>
   );
 }
 

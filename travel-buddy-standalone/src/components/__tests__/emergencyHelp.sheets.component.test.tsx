@@ -1,13 +1,14 @@
 /**
- * Emergency Help on the two Safe Return sheets that offer it: the question after a missed check-in, and the
- * running timer opened up from its small form. On an iPhone its numbers have to come up over the open sheet,
- * and no touch may be lost afterwards.
+ * Emergency Help in the two places that offer it: the question after a missed check-in, and the running timer
+ * opened up from its small form. On an iPhone its numbers have to come up over what is open, and no touch may be
+ * lost afterwards. The question itself has to come up whatever sheet is open.
  *
  * Both sheets and the help are the real ones. Played are the network and the phone itself (iphoneSheets.tsx).
  */
 import React from 'react';
-import { Linking } from 'react-native';
+import { Linking, Modal, Text } from 'react-native';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
+import { NavigationContext } from '@react-navigation/native';
 import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../services/__tests__/observedOwnerSessionFixture.ts';
 import { MOVE_MS, phone, wait } from './iphoneSheets.tsx';
@@ -16,6 +17,7 @@ import { MissedCheckinPrompt } from '../safeReturn/MissedCheckinPrompt.tsx';
 
 // NOTE: intentional stub — sheets as an iPhone shows them.
 jest.mock('react-native/Libraries/Modal/Modal', () => ({ __esModule: true, default: require('./iphoneSheets.tsx').IphoneModal }));
+jest.mock('react-native-screens', () => ({ ...jest.requireActual('react-native-screens'), FullWindowOverlay: require('./iphoneSheets.tsx').IphoneLayer }));
 jest.mock('../../lib/supabase.ts', () => require('../../services/__tests__/observedAuthStub.ts'));
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -94,6 +96,33 @@ describe('after a missed check-in', () => {
     await wait(2 * MOVE_MS);
     expect([sees(POLICE), asks(), phone.frozen]).toEqual([false, true, false]);
   });
+});
+
+it('the question after a missed check-in comes up at once over an open sheet, and leaves it open', async () => {
+  const page = (visible: boolean) => <><Modal visible><Text>Comments</Text></Modal><MissedCheckinPrompt visible={visible} session={session('missed')} onDismiss={() => {}} /></>;
+  await render(page(false));
+  await wait(MOVE_MS + 50);
+  await screen.rerender(page(true));
+  expect([asks(), sees('Comments')]).toEqual([true, true]);
+  await screen.rerender(page(false));
+  await wait(2 * MOVE_MS);
+  expect([asks(), phone.page.up?.state, phone.frozen]).toEqual([false, 'open', false]);
+});
+
+it('the question leaves when another page is opened over its own, and is asked again when that page is in front again', async () => {
+  let inFront = true;
+  const listeners = new Set<() => void>();
+  const navigation = { isFocused: () => inFront, addListener: (_event: string, tell: () => void) => { listeners.add(tell); return () => listeners.delete(tell); } };
+  const cover = (covered: boolean) => act(async () => { inFront = !covered; listeners.forEach(tell => tell()); });
+  await render(<NavigationContext.Provider value={navigation as never}><MissedCheckinPrompt visible session={session('missed')} onDismiss={() => {}} /></NavigationContext.Provider>);
+  const seen = [asks()];
+  await cover(true);
+  seen.push(asks());
+  await cover(false);
+  seen.push(asks());
+  expect(seen).toEqual([true, false, true]);
+  await cleanup();
+  expect(listeners.size).toBe(0);
 });
 
 it('over the running timer it comes up and leaves again, and the timer stays open under it', async () => {

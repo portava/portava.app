@@ -10,7 +10,7 @@
  * Level 3: Open Emergency Help sheet.
  */
 import React, { useState } from 'react';
-import { View, Text, Modal, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { Shield, Clock, AlertCircle } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { confirmSafe, extendTimer, type SafeReturnSession } from '../../services/safeReturn.ts';
@@ -23,7 +23,9 @@ import { ARRIVED, layoverRule, SAFE, useLayoverArrival, withinArrivalLimit, with
 import { readTimerNow, refusalWords } from './timerRefusal.ts';
 import { showAlert } from '../../lib/showAlert.ts';
 import { useOneAtATime } from '../../hooks/useOneAtATime.ts';
+import { useOnScreen } from '../../hooks/useIsOnScreen.ts';
 import { EmergencyHelp } from './EmergencyHelpSheet.tsx';
+import { AboveSheets } from '../AboveSheets.tsx';
 
 interface Props {
   visible: boolean;
@@ -37,7 +39,10 @@ interface Props {
 }
 
 export function MissedCheckinPrompt(props: Props) {
-  return props.visible ? <MissedTimer key={props.session.id} {...props} /> : null;
+  // Asked on its own page, and once more when the person is back there. A page further down is not redrawn: its
+  // question would lie above the whole app with buttons that do nothing.
+  const onScreen = useOnScreen();
+  return props.visible && onScreen ? <MissedTimer key={props.session.id} {...props} /> : null;
 }
 
 /**
@@ -49,7 +54,7 @@ export function MissedCheckinPrompt(props: Props) {
  */
 function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareLocation, onAlertContacts }: Props) {
   const [loading, setLoading] = useState<string | null>(null);
-  // Shown in place of the question: iOS shows no second sheet beside an open one.
+  // Shown in place of the question: a sheet of its own would come up below this layer on iOS.
   const [showEmergency, setShowEmergency] = useState(false);
   const closeEmergency = () => setShowEmergency(false);
 
@@ -121,7 +126,7 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
   });
 
   return (
-      <Modal visible={visible} transparent animationType="fade" onRequestClose={showEmergency ? closeEmergency : onDismiss}>
+      <AboveSheets visible={visible} transparent animationType="fade" onRequestClose={showEmergency ? closeEmergency : onDismiss}>
         {showEmergency ? <EmergencyHelp onClose={closeEmergency} tripId={session.tripId} onShareLocation={onShareLocation} /> : <View style={styles.overlay}>
           <View style={styles.sheet}>
             {/* Icon */}
@@ -195,7 +200,7 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
             </Pressable>
           </View>
         </View>}
-      </Modal>
+      </AboveSheets>
   );
 }
 

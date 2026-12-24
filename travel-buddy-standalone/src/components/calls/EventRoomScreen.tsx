@@ -9,9 +9,10 @@
  */
 import React from 'react';
 import {
-  View, Text, StyleSheet, Modal, ActivityIndicator, SectionList,
+  View, Text, StyleSheet, ActivityIndicator, SectionList,
   Pressable, Alert,
 } from 'react-native';
+import { AboveSheets } from '../AboveSheets.tsx';
 import { CallAvatar } from './CallAvatar.tsx';
 import { Hand, MicOff } from 'lucide-react-native';
 import type { CallPhase } from '../../context/CallContext.tsx';
@@ -96,7 +97,7 @@ export function EventRoomScreen({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onMinimize}>
+    <AboveSheets visible={visible} animationType="slide" onRequestClose={onMinimize}>
       <View style={s.root}>
         <View style={s.top}>
           <Text style={s.title}>Live Voice Room</Text>
@@ -199,7 +200,7 @@ export function EventRoomScreen({
           onMinimize={onMinimize}
         />
       </View>
-    </Modal>
+    </AboveSheets>
   );
 }
 

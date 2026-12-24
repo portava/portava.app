@@ -5,7 +5,8 @@
  * ring timeout and connect failures are handled by CallContext.
  */
 import React from 'react';
-import { View, Text, StyleSheet, Modal, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
+import { AboveSheets } from '../AboveSheets.tsx';
 import { CallAvatar } from './CallAvatar.tsx';
 import type { CallPhase } from '../../context/CallContext.tsx';
 import { CallControls } from './CallControls.tsx';
@@ -45,7 +46,7 @@ export function OutgoingCallScreen({
     : '';
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onMinimize}>
+    <AboveSheets visible={visible} animationType="slide" onRequestClose={onMinimize}>
       <View style={s.root}>
         {/* Video surface placeholder — the LiveKit bridge renders remote/local
             tracks into this layer during Phase 2 integration. */}
@@ -75,7 +76,7 @@ export function OutgoingCallScreen({
           onMinimize={onMinimize}
         />
       </View>
-    </Modal>
+    </AboveSheets>
   );
 }
 

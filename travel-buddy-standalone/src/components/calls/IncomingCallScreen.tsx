@@ -4,7 +4,8 @@
  * Accept Video — the camera never turns on without explicit action.
  */
 import React from 'react';
-import { View, Text, Pressable, StyleSheet, Modal } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { AboveSheets } from '../AboveSheets.tsx';
 import { CallAvatar } from './CallAvatar.tsx';
 import { Phone, PhoneOff, Video } from 'lucide-react-native';
 import type { IncomingCallInfo } from '../../context/CallContext.tsx';
@@ -26,7 +27,7 @@ export function IncomingCallScreen({
     ?? (info.caller.handle ? `@${info.caller.handle}` : 'Traveler');
 
   return (
-    <Modal visible={visible} animationType="fade" onRequestClose={onDecline}>
+    <AboveSheets visible={visible} animationType="fade" onRequestClose={onDecline}>
       <View style={s.root}>
         <View style={s.top}>
           <CallAvatar uri={info.caller.avatarUrl} name={displayName} size={118} initialsSize={36} />
@@ -56,7 +57,7 @@ export function IncomingCallScreen({
           ) : null}
         </View>
       </View>
-    </Modal>
+    </AboveSheets>
   );
 }
 
