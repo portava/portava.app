@@ -16,7 +16,7 @@
  * error all read as "no valid consent". writeObservation() refuses capture unless
  * this returns true.
  */
-import { KEYSET_PAGE } from "./keysetRead.js";
+
 /**
  * The disclosure version a grant is recorded under. Bump this string when the
  * disclosure copy changes materially; the recorded version is the evidence of
@@ -610,85 +610,50 @@ export async function readContributorPayees(
     };
   }
 
-  // ── Pre-3002: the stored id IS the account, so the map is the identity and
-  // the consent read can be narrowed to exactly the ids in hand.
+  // Before tokenization the consent lookup is restricted to the requested
+  // accounts. A tokenized store needs the bounded consenting population.
+  const batches: Array<string[] | null> = [];
   if (shape === "account") {
-    try {
-      const { data, error } = await sc
-        .from("intel_contribution_consent")
-        .select("user_id")
-        .in("user_id", ids)
-        .eq("enabled", true)
-        .is("withdrawn_at", null);
-      if (error) {
-        return {
-          ok: false,
-          reason: "consent_read_failed",
-          detail: String((error as any).message ?? "consent read failed"),
-        };
-      }
-      const accountFor = new Map<string, string>();
-      for (const row of ((data as any[]) ?? [])) {
-        const u = row?.user_id;
-        if (typeof u === "string" && u !== "") accountFor.set(u, u);
-      }
-      return { ok: true, accountFor, via: "account_id", consentingAccounts: accountFor.size };
-    } catch (e) {
-      return {
-        ok: false,
-        reason: "consent_read_failed",
-        detail: e instanceof Error ? e.message : "consent read threw",
-      };
-    }
+    for (let i = 0; i < ids.length; i += 100) batches.push(ids.slice(i, i + 100));
+  } else {
+    batches.push(null);
   }
-
-  // ── Post-3002: enumerate consenting ACCOUNTS, then derive their tokens.
-  // Paged by keyset on the primary key: one request is cut at db-max-rows (1000
-  // on hosted) without an error, whatever its limit, so a single read would hand
-  // back a subset that the bound below could never notice. Only an EMPTY page
-  // ends the list (lib/keysetRead, which needs an `id` this table does not have).
   const accounts: string[] = [];
   try {
-    for (let last: string | null = null; accounts.length <= MAX_PAYEE_ACCOUNTS; ) {
-      let q = sc
-        .from("intel_contribution_consent")
-        .select("user_id")
-        .eq("enabled", true)
-        .is("withdrawn_at", null);
-      if (last !== null) q = q.gt("user_id", last);
-      const { data, error } = await q.order("user_id", { ascending: true }).limit(KEYSET_PAGE);
-      if (error || !Array.isArray(data)) {
-        return {
-          ok: false,
-          reason: "consent_read_failed",
-          detail: String((error as any)?.message ?? "consent read failed"),
-        };
+    for (const batch of batches) {
+      let after: string | null = null;
+      let expected: number | null = null;
+      for (;;) {
+        let q = sc.from("intel_contribution_consent").select("user_id", { count: "exact" })
+          .eq("enabled", true).is("withdrawn_at", null);
+        if (batch) q = q.in("user_id", batch);
+        if (after !== null) q = q.gt("user_id", after);
+        const { data, count, error } = await q.order("user_id", { ascending: true }).limit(1000);
+        if (error) return { ok: false, reason: "consent_read_failed", detail: String(error.message ?? "consent read failed") };
+        if (!Array.isArray(data) || !Number.isSafeInteger(count) || count < data.length
+            || (count > 0 && !data.length) || (expected !== null && count !== expected)) {
+          return { ok: false, reason: "consent_read_failed", detail: "Incomplete consent directory" };
+        }
+        if (batch === null && accounts.length + count > MAX_PAYEE_ACCOUNTS) {
+          return { ok: false, reason: "too_many_consenting_accounts", detail: `Consent directory exceeds ${MAX_PAYEE_ACCOUNTS} accounts` };
+        }
+        for (const row of data) {
+          const id = row?.user_id;
+          if (typeof id !== "string" || !id || (after !== null && id <= after) || (batch && !batch.includes(id))) {
+            return { ok: false, reason: "consent_read_failed", detail: "Invalid consent directory order" };
+          }
+          after = id;
+          accounts.push(id);
+        }
+        expected = count - data.length;
+        if (expected === 0) break;
       }
-      if (data.length === 0) break;
-      const page = (data as any[]).map((r) => r?.user_id);
-      const tail: unknown = page[page.length - 1];
-      if (typeof tail !== "string" || tail === "" || tail === last) {
-        return { ok: false, reason: "consent_read_failed", detail: "consent read: the cursor did not advance" };
-      }
-      accounts.push(...page.filter((u): u is string => typeof u === "string" && u !== ""));
-      last = tail;
     }
   } catch (e) {
-    return {
-      ok: false,
-      reason: "consent_read_failed",
-      detail: e instanceof Error ? e.message : "consent read threw",
-    };
+    return { ok: false, reason: "consent_read_failed", detail: e instanceof Error ? e.message : "consent read threw" };
   }
-
-  if (accounts.length > MAX_PAYEE_ACCOUNTS) {
-    return {
-      ok: false,
-      reason: "too_many_consenting_accounts",
-      detail:
-        `${accounts.length} consenting accounts exceeds MAX_PAYEE_ACCOUNTS=${MAX_PAYEE_ACCOUNTS}. ` +
-        "Booking a subset would starve the same accounts every pass, so nothing is booked. Batch the derivation.",
-    };
+  if (shape === "account") {
+    return { ok: true, accountFor: new Map(accounts.map(id => [id, id])), via: "account_id", consentingAccounts: accounts.length };
   }
 
   const wanted = new Set(ids);

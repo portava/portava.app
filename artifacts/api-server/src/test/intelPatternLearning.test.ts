@@ -175,7 +175,7 @@ function makeDb(cfg: { flags: Record<string, boolean>; tables: Record<string, an
         else rows = rows.filter((r: any) => r[k] === v);
       }
       if (st.single) return { data: rows[0] ?? null, error: null };
-      return { data: rows, error: null };
+      return { data: rows, error: null, count: rows.length };
     }
     return b;
   }

@@ -69,6 +69,8 @@ function makeDb(seed: Seed, opts: { hideReversalsFromReads?: boolean } = {}) {
     let op: "select" | "insert" | "insert_select" = "select";
     let payload: any = null;
     let single = false;
+    let ordering: string | undefined;
+    let exact = false;
     const eqs: [string, any][] = [];
     const gts: [string, any][] = [];
     const ins: [string, any[]][] = [];
@@ -120,11 +122,16 @@ function makeDb(seed: Seed, opts: { hideReversalsFromReads?: boolean } = {}) {
         rows = rows.filter((r) => r.reverses_entry_id == null);
       }
       if (single) return { data: rows[0] ?? null, error: null };
-      return { data: rows, error: null };
+      if (ordering) {
+        const column = ordering;
+        rows.sort((a, b) => String(a[column]).localeCompare(String(b[column])));
+      }
+      return { data: rows, error: null, count: exact ? rows.length : null };
     }
 
     const b: any = {
-      select() { if (op === "insert") op = "insert_select"; return b; },
+      select(_cols?: string, options?: { count?: string }) { exact = options?.count === "exact"; if (op === "insert") op = "insert_select"; return b; },
+      order(column: string) { ordering = column; return b; },
       insert(row: any) { op = "insert"; payload = row; return b; },
       eq(c: string, v: any) { eqs.push([c, v]); return b; },
       gt(c: string, v: any) { gts.push([c, v]); return b; },
