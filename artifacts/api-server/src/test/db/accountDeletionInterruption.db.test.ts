@@ -409,7 +409,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     assert.equal(ok(await replay(s)), 1); await assertComplete(s, `${DELETION_WORKER_VERSION}+storage-unconfirmed`);
   });
   it('an attempt that cannot read what the earlier one left erases nothing, and loses nothing', async () => {
-    const unread = [1, 2, 3, 4].map((nth): Stop => ({ call: 'GET user_deletion_requests', nth, at: 'before', then: 'fail' }));
+    const unread = [2, 3, 4, 5].map((nth): Stop => ({ call: 'GET user_deletion_requests', nth, at: 'before', then: 'fail' })); // the first comes before the claim: when they asked
     // Readable again before the attempt closes: its mark survives. Never readable: every mark is assumed.
     for (const [reads, mark, asked] of [[2, 'storage-unconfirmed', 1], [4, RECEIPT_CAVEATS.join('.'), 0]] as const) {
       const s = await marked(), worker = await take(), before = await snapshot(s);
@@ -425,7 +425,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   });
   it('a first attempt that cannot read its own receipt leaves nothing unknown behind', async () => {
     const s = await subject(), before = await snapshot(s);
-    const first = await failOnce(s, ...[1, 2, 3, 4].map((nth): Stop => ({ call: 'GET user_deletion_requests', nth, at: 'before', then: 'fail' })));
+    const first = await failOnce(s, ...[2, 3, 4, 5].map((nth): Stop => ({ call: 'GET user_deletion_requests', nth, at: 'before', then: 'fail' })));
     assert.match(erasureHoldRefusal(first)!, /could not be read.*This attempt erased nothing.*can no longer be recovered/);
     const { content, objects, sends: sent } = await snapshot(s), found = await report(s);
     assert.deepEqual([content, objects, sent], [before.content, before.objects, 0]);

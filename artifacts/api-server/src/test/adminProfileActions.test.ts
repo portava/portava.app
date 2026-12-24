@@ -82,6 +82,8 @@ function req(
 
 // ── Fake client builder ───────────────────────────────────────────────────────
 
+/** A deletion does not start in the first minute after it was asked for. */
+const ASKED = new Date(Date.now() - 3_600_000).toISOString();
 function makeFakeClient(opts: {
   role?: string;
   captureInserts?: any[];
@@ -100,13 +102,13 @@ function makeFakeClient(opts: {
     captureUpdates = [],
     profiles = [
       { id: ADMIN_USER_ID, role: "admin" },
-      { id: TARGET_USER_ID, handle: "target", name: "Target User", avatar_url: null, cover_photo_url: null, role: "user", verified: false, verification_status: "unverified", account_status: "active", created_at: new Date().toISOString() },
+      { id: TARGET_USER_ID, handle: "target", name: "Target User", avatar_url: null, cover_photo_url: null, role: "user", verified: false, verification_status: "unverified", account_status: "deactivated" /* they asked for the deletion below */, created_at: new Date().toISOString() },
     ],
     reports = [
       { id: REPORT_ID, reporter_id: "e1e1e1e1-0000-0000-0000-000000000001", target_type: "user", target_id: TARGET_USER_ID, reason_code: "spam", severity: "low", status: "open", created_at: new Date().toISOString(), reviewed_at: null, reviewed_by: null, moderation_notes: null },
     ],
     deletionRequests = [
-      { id: DELETION_REQ_ID, user_id: TARGET_USER_ID, requested_at: new Date().toISOString(), scheduled_at: new Date().toISOString(), status: "pending" },
+      { id: DELETION_REQ_ID, user_id: TARGET_USER_ID, requested_at: ASKED, scheduled_at: new Date().toISOString(), status: "pending" },
     ],
     accountStates = [],
     verifications = [],
@@ -224,7 +226,7 @@ describe("GET /admin/users/:userId/summary", () => {
     setClient([], [], { accountStates: [...recent, { state: "banned", expires_at: null }, { state: "suspended", expires_at: null }] });
     const { status, body } = await req("GET", `/admin/users/${TARGET_USER_ID}/summary`);
     assert.equal(status, 200);
-    assert.equal(body.profile.account_status, "active");
+    assert.equal(body.profile.account_status, "deactivated");
     assert.deepEqual(body.accountStates, recent);
     assert.equal(body.accessSnapshot.restriction.kind, "banned");
     assert.ok(Number.isFinite(Date.parse(body.accessSnapshot.checkedAt)));
@@ -519,7 +521,7 @@ describe("POST /admin/deletion-requests/:id/execute", () => {
     }
   });
   it("tells the app what the finished receipt could not vouch for, after a deletion and after a check", async () => {
-    const stamped = (caveats: string) => ({ id: DELETION_REQ_ID, deletion_request_id: DELETION_REQ_ID, user_id: TARGET_USER_ID, requested_at: new Date().toISOString(), status: "failed", retry_count: 1, worker_version: `${DELETION_WORKER_VERSION}${caveats}` });
+    const stamped = (caveats: string) => ({ id: DELETION_REQ_ID, deletion_request_id: DELETION_REQ_ID, user_id: TARGET_USER_ID, requested_at: ASKED, status: "failed", retry_count: 1, worker_version: `${DELETION_WORKER_VERSION}${caveats}` });
     const review = { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason };
     for (const [caveats, marks] of [["", []], ["+storage-unconfirmed", ["storage-unconfirmed"]], ["+earlier-counts-unknown.storage-unconfirmed", ["earlier-counts-unknown", "storage-unconfirmed"]]] as const) {
       setClient([], [], { deletionRequests: [stamped(caveats)] });
@@ -536,7 +538,7 @@ describe("POST /admin/deletion-requests/:id/execute", () => {
     assert.deepEqual([status, body.error, body.warnings], [500, "db_error", []]); assert.doesNotMatch(body.message, /no longer be recovered/);
   });
   it("is refused with the reason while the off switch is off, and changes nothing", async () => {
-    const updates: any[] = [], requests: Record<string, unknown>[] = [{ id: DELETION_REQ_ID, user_id: TARGET_USER_ID, requested_at: new Date().toISOString(), status: "pending" }];
+    const updates: any[] = [], requests: Record<string, unknown>[] = [{ id: DELETION_REQ_ID, user_id: TARGET_USER_ID, requested_at: ASKED, status: "pending" }];
     setClient([], updates, { deletionRequests: requests });
     const before = structuredClone(requests), review = { generation: PERMANENT_DELETION_TEST_OPTIONS.generation, reason: PERMANENT_DELETION_TEST_OPTIONS.reason };
     try {

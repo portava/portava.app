@@ -10,7 +10,7 @@ after(() => { globalThis.fetch = fetchBefore; });
 const execute = (fixture: ReturnType<typeof accountMediaFixture>) => executeAccountDeletion(fixture.client, accountId, { ...PERMANENT_DELETION_TEST_OPTIONS });
 function pending(fixture: ReturnType<typeof accountMediaFixture>) {
   assert.deepEqual(fixture.state.authDeleted, []);
-  assert.equal(fixture.state.rows.profiles![0]!.account_status, 'active');
+  assert.equal(fixture.state.rows.profiles![0]!.account_status, 'deactivated');
   assert.equal(fixture.state.rows.user_deletion_requests![0]!.status, 'failed');
   assert.equal(fixture.state.rows.user_deletion_requests![0]!.user_id, accountId);
 }

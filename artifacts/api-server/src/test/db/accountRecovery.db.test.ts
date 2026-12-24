@@ -26,7 +26,7 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
   before(async () => {
     db = await openPressedLayoverDb(); const staff = await db.seedUser('recovery-admin'); admin = staff.id; adminToken = staff.token;
     await db.exec(`UPDATE profiles SET role='admin' WHERE id='${admin}'`); _setTestClient(db.client, true);
-    const app = express(); app.use((req, _res, next) => { req.log = logger; next(); }); app.use(express.json()); app.use(adminRouter); app.use(profileRouter); app.use(mediaFileRouter);
+    const app = express(); app.use((req, _res, next) => { req.log = logger; next(); }); app.use(express.json()); app.use(adminRouter); app.use(profileRouter); app.use(mediaFileRouter); app.use('/api', mediaFileRouter); // the second as the server mounts it: what stays open during a deletion is named by its full address
     server = createServer(app); await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   });
   after(async () => { if (server) await new Promise<void>((resolve, reject) => server.close(e => e ? reject(e) : resolve())); _setTestClient(null, false); await Promise.all(sessions.map(s => s.end())); await db?.close(); });
@@ -36,9 +36,14 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
     return { status: r.status, body };
   }
   const rpc = async (name: string, args: Record<string, unknown>) => { const r = await db.client.rpc(name, args); assert.equal(r.error, null, JSON.stringify(r)); return r.data as any; };
+  /** They asked an hour ago: a deletion does not start in the first minute (accountClosing.ts). Recovery puts back a setting that carries the same time. */
+  async function askedAnHourAgo(user: string) {
+    const asked = await rpc('request_recoverable_account_deletion', { p_user: user }); assert.equal(asked.ok, true, JSON.stringify(asked));
+    await db.exec(`UPDATE user_deletion_requests SET requested_at=requested_at-interval '1 hour' WHERE user_id='${user}'; UPDATE profile_privacy_settings SET updated_at=updated_at-interval '1 hour' WHERE user_id='${user}'`);
+    return rpc('request_recoverable_account_deletion', { p_user: user }); // the same request, as it is now
+  }
   async function source() {
-    const user = (await db.seedUser('recoverable-owner')).id;
-    const request = await rpc('request_recoverable_account_deletion', { p_user: user }); assert.equal(request.ok, true, JSON.stringify(request));
+    const user = (await db.seedUser('recoverable-owner')).id, request = await askedAnHourAgo(user);
     return { user, generation: String(request.generation), request };
   }
   const restore = (s: { user: string; generation: string }, actor = s.user) => rpc('recover_deleted_account', { p_actor: actor, p_user: s.user, p_generation: s.generation, p_reason: 'Synthetic recovery proof' });
@@ -100,7 +105,7 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
       assert.deepEqual(await db.query(`SELECT id FROM media_assets WHERE id='${asset.assetId}'`),[]);
       assert.deepEqual(await db.query(`SELECT id FROM media_asset_lifecycle_events WHERE media_asset_id='${asset.assetId}'`),[]);
       const issued=signed.length,afterErasure=await mediaStatus(owner.token,'post-media',path);
-      const batch=await fetch(`${base}/media/sign`,{method:'POST',headers:{authorization:`Bearer ${owner.token}`,'content-type':'application/json'},body:JSON.stringify({urls:[`post-media/${path}`,`profile-media/${avatar}`]})});
+      const batch=await fetch(`${base}/api/media/sign`,{method:'POST',headers:{authorization:`Bearer ${owner.token}`,'content-type':'application/json'},body:JSON.stringify({urls:[`post-media/${path}`,`profile-media/${avatar}`]})});
       const result=await batch.json() as {signed:Record<string,string|null>};
       assert.deepEqual([afterRequest,avatarAfterRequest,afterErasure],[403,403,403]);
       assert.equal(batch.status,200);assert.deepEqual(result.signed,{[`post-media/${path}`]:null,[`profile-media/${avatar}`]:null});assert.equal(signed.length,issued);
@@ -348,7 +353,7 @@ describe('account recovery authority', { skip: PRESSED_SKIP_REASON }, () => {
     const add = (id: string, count: number) => db.exec(`INSERT INTO media_events(event_type,payload)
       SELECT 'impression',jsonb_build_object('viewer_id','${id}'::text) FROM generate_series(1,${count})`);
     await add(user, 501); await add(other, 1);
-    const request = await rpc('request_recoverable_account_deletion', { p_user: user });
+    const request = await askedAnHourAgo(user);
     const opts = { actorId: admin, generation: String(request.generation), reason: 'Synthetic batch interruption' };
     const receipt = async () => (await db.query<{deletion_request_id:string; status:string; deleted_counts:Record<string,number>}>(`SELECT deletion_request_id,status,deleted_counts FROM user_deletion_requests WHERE recovery_generation='${opts.generation}'`))[0]!;
     const remaining = async (id: string) => Number((await db.query(`SELECT count(*) AS n FROM media_events WHERE payload->>'viewer_id'='${id}'`))[0]!.n);
@@ -742,7 +747,7 @@ it('preserves content-only cleanup without claiming a permanent deletion or losi
       SELECT '${owner}','${owner}','post-media','${owner}/count-'||n||'.jpg','image','image/jpeg',100,10,10,'approved','ready' FROM generate_series(1,${total}) n`);
     await seed(user, plan.total); await seed(bystander, 1);
     const objects = new Set((await db.query<{ storage_path: string }>(`SELECT storage_path FROM media_assets WHERE owner_user_id IN ('${user}','${bystander}')`)).map(row => row.storage_path));
-    const request = await rpc('request_recoverable_account_deletion', { p_user: user });
+    const request = await askedAnHourAgo(user);
     const s = { user, generation: String(request.generation) }, underlying = executionClient(user);
     const opts = { actorId: admin, generation: s.generation, reason: 'Synthetic reviewed media retry' };
     const left = async (owner: string) => Number((await db.query(`SELECT count(*) AS n FROM media_assets WHERE owner_user_id='${owner}'`))[0]!.n);

@@ -265,7 +265,7 @@ describe('Account Media deletion native source barrier', { skip: !binary && 'POR
       const outcome = await executeAccountDeletion(connected.client, accountId, { ...PERMANENT_DELETION_TEST_OPTIONS });
       assert.equal(outcome.ok, false);
       assert.deepEqual(connected.fallback.state.authDeleted, []);
-      assert.equal(connected.fallback.rows.profiles![0]!.account_status, 'active');
+      assert.equal(connected.fallback.rows.profiles![0]!.account_status, 'deactivated');
       assert.equal(connected.fallback.rows.user_deletion_requests![0]!.user_id, accountId);
       assert.equal(sql('SELECT count(*) FROM public.media_assets'), '1');
       assert.equal(connected.operations.some(operation => operation.action === 'remove'), false);
