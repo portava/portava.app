@@ -13,7 +13,7 @@
  * vendors document no idempotency, so a second one counts as a second erasure. */
 import { closeSync, existsSync, fsyncSync, openSync, readFileSync, writeSync } from 'node:fs';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo } from 'node:net'; import { listFolder, objectId } from './storageFolders.js';
 
 export type Effect = 'storage.remove' | 'auth.delete' | 'vendor.redact' | 'generation.remove';
 export interface ProviderEntry { kind: Effect | 'storage.put' | 'generation.put'; target: string; applied: boolean; worker: string; refused?: 'refuse' | 'reject' | 'deny' | 'keep' | 'running' }
@@ -27,9 +27,9 @@ export interface ProviderFault { kind: Effect; target: string; mode: 'lost' | 'r
 
 export async function openErasureProviders(file: string, deleteIdentity: (id: string) => Promise<boolean>) {
   const entries: ProviderEntry[] = existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
-  const objects = new Set<string>(), pictures = new Set<string>();
+  const objects = new Set<string>(), pictures = new Set<string>(), ids = new Map<string, string>(), missing = new Set<string>(); let puts = 0;
   const apply = ({ kind, target, applied }: ProviderEntry) => {
-    if (kind === 'storage.put') objects.add(target);
+    if (kind === 'storage.put') { objects.add(target); ids.set(target, objectId(`${target} ${++puts}`)); } // an upload is a new object, also under an old name
     if (kind === 'storage.remove' && applied) objects.delete(target);
     if (kind === 'generation.put') pictures.add(target);
     if (kind === 'generation.remove' && applied) pictures.delete(target);
@@ -64,8 +64,8 @@ export async function openErasureProviders(file: string, deleteIdentity: (id: st
 
   async function handle(method: string, path: string, body: any, worker: string): Promise<Reply | null> {
     const parts = path.split('/').slice(1).map(decodeURIComponent), route = `${method} /${parts.slice(0, 4).join('/')}`;
-    if (route === `GET /storage/v1/bucket/${parts[3]}`) return { status: 200, body: { id: parts[3], name: parts[3], public: false } };
-    if (route === 'POST /storage/v1/object/list') return { status: 200, body: [...objects].filter(target => target.startsWith(`${parts[4]}/${body.prefix}/`)).map(target => target.slice(`${parts[4]}/${body.prefix}/`.length)).filter(name => !name.includes('/')).map(name => ({ name, id: name, metadata: { size: 100 } })) };
+    if (route === `GET /storage/v1/bucket/${parts[3]}`) return missing.has(parts[3]!) ? { status: 400, body: { statusCode: '404', error: 'Bucket not found', message: 'Bucket not found' } } : { status: 200, body: { id: parts[3], name: parts[3], public: false } };
+    if (route === 'POST /storage/v1/object/list') return { status: 200, body: missing.has(parts[4]!) ? [] : listFolder([...objects].filter(target => target.startsWith(`${parts[4]}/`)).map(target => target.slice(parts[4]!.length + 1)), body.prefix, body, name => ids.get(`${parts[4]}/${name}`)!) };
     if (route === 'GET /storage/v1/object/info') {
       const name = parts.slice(5).join('/');
       return objects.has(`${parts[4]}/${name}`)
@@ -116,6 +116,8 @@ export async function openErasureProviders(file: string, deleteIdentity: (id: st
     /** The provider has a picture that it made for this request. */
     picture: (request: string) => record({ kind: 'generation.put', target: request, applied: true, worker: 'fixture' }),
     hasPicture: (request: string) => pictures.has(request),
+    /** Buckets that do not exist, or that the worker may not see. Storage says the same for both. */
+    missing,
     objectsUnder: (owner: string) => [...objects].filter(target => target.includes(`/${owner}/`)).sort(),
     requests: (kind: Effect, part: string) => entries.filter(entry => entry.kind === kind && entry.target.includes(part)),
     close: async () => { server.closeAllConnections(); await new Promise(done => server.close(done)); closeSync(log); },

@@ -1,4 +1,4 @@
-import { mediaObjectPurgeFixture, purgePathsFixture } from './helpers/mediaObjectPurgeFixture.js';
+import { mediaObjectPurgeFixture, purgePathsFixture } from './helpers/mediaObjectPurgeFixture.js'; import { withFolders } from "./helpers/storageFolders.js";
 /**
  * Account deletion cascade + scheduled worker (audit P1 item 7)
  *
@@ -147,7 +147,7 @@ function makeClient(opts: {
       if (!failing) { const receipt = authorization(fn, args); if (receipt) return receipt; }
       return failing ? { data: null, error: { message: opts.rpcError } } : { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null };
     },
-    storage: {
+    storage: withFolders({
       getBucket: async (id: string) => ({ data: { id, public: false }, error: null }),
       from: (bucket: string) => ({
         info: async (given: string) => { const path = storedKey(given); return objects.has(`${bucket}/${path}`) ? {data:{id:USER_ID,version:'synthetic',bucketId:bucket,name:path,size:128},error:null} : {data:null,error:OBJECT_MISSING}; },
@@ -158,7 +158,7 @@ function makeClient(opts: {
           return { data: paths.map((p) => ({ name: p })), error: null };
         },
       }),
-    },
+    }, () => objects),
     auth: {
       admin: {
         deleteUser: async (id: string) => {

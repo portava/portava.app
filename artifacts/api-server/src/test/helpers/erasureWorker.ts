@@ -59,7 +59,7 @@ async function through(call: string, send: () => Promise<Response>): Promise<Res
   return await gate('after') ? unavailable() : response;
 }
 
-/** Calls are named by what they do: `rpc/x`, `DELETE posts`, `storage.remove`. */
+/** Calls are named by what they do: `rpc/x`, `DELETE posts`, `storage.remove`, `storage.list`. */
 const handler = (async (input: any, init: any = {}) => {
   const url = new URL(typeof input === 'string' ? input : input.url ?? input), method = String(init.method ?? 'GET').toUpperCase();
   const forward = (path: string, call: string) => {
@@ -73,7 +73,7 @@ const handler = (async (input: any, init: any = {}) => {
     return new Response(body, { status, headers });
   }
   if (url.host !== 'erasure-worker.invalid') throw new Error(`The synthetic worker refuses ${url.host}`);
-  if (url.pathname.startsWith('/storage/v1/')) return forward(url.pathname, method === 'DELETE' ? 'storage.remove' : 'storage.read');
+  if (url.pathname.startsWith('/storage/v1/')) return forward(url.pathname, method === 'DELETE' ? 'storage.remove' : url.pathname.startsWith('/storage/v1/object/list/') ? 'storage.list' : 'storage.read');
   if (url.pathname.startsWith('/auth/v1/')) return forward(url.pathname, 'auth.delete');
   const target = url.pathname.replace('/rest/v1/', ''), body = typeof init.body === 'string' ? init.body : '';
   // Two calls write several phases; the phase is what an interruption is aimed at.

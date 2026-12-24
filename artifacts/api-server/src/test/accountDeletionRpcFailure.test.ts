@@ -21,7 +21,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
 import { executeAccountDeletion } from "../services/accountDeletion/AccountDeletionService.js";
 
 const USER_ID = "11111111-1111-1111-1111-111111111111";
@@ -107,7 +107,7 @@ function makeStub() {
       }
       return { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null }; // erase_intel / erase_memory succeed
     },
-    storage: { from: () => ({ remove: async () => ({ data: [], error: null }) }) },
+    storage: withFolders({ from: () => ({ remove: async () => ({ data: [], error: null }) }) }),
     auth: { admin: { deleteUser: async (id: string) => { authDeleted.push(id); return { data: {}, error: null }; } } },
   };
 }

@@ -1,7 +1,7 @@
 import { mediaObjectPurgeFixture, purgePathsFixture } from './mediaObjectPurgeFixture.js';
 import { accountDeletionAuthorizationFixture, accountPostFixture } from './accountDeletionAuthorizationFixture.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { decodeTranslationArtifact, translationArtifactPath } from '../../lib/media/captions/translationArtifactStore.js'; import { OBJECT_MISSING, storedKey } from './storageAddress.js';
+import { decodeTranslationArtifact, translationArtifactPath } from '../../lib/media/captions/translationArtifactStore.js'; import { OBJECT_MISSING, storedKey } from './storageAddress.js'; import { withFolders } from './storageFolders.js';
 
 export const accountId = '11111111-1111-4111-8111-111111111111';
 export const otherId = '22222222-2222-4222-8222-222222222222';
@@ -82,7 +82,7 @@ export function accountMediaFixture(initial: Record<string, Row[]> = {}) {
       is(column: string, value: unknown) { operation.filters.push(['is', column, value]); predicates.push(row => row[column] === value); return builder; },
       not(column: string, _operator: string, value: unknown) { predicates.push(row => row[column] !== value); return builder; },
       in(column: string, values: unknown[]) { operation.filters.push(['in', column, values]); predicates.push(row => values.includes(row[column])); return builder; },
-      gt(column: string, value: unknown) { operation.filters.push(['gt', column, value]); predicates.push(row => row[column] > value!); return builder; },
+      gt(column: string, value: unknown) { operation.filters.push(['gt', column, value]); predicates.push(row => row[column] > value!); return builder; }, ilike(column: string, like: string) { operation.filters.push(['ilike', column, like]); predicates.push(row => isLike(textAt(row, column), like)); return builder; },
       lte(column: string, value: unknown) { predicates.push(row => row[column] <= value!); return builder; },
       or(expression: string) {
         operation.filters.push(['or', '', expression]);
@@ -143,7 +143,7 @@ export function accountMediaFixture(initial: Record<string, Row[]> = {}) {
       if (name === 'media_caption_translation_artifact_forget') rows.media_caption_translation_artifacts = rows.media_caption_translation_artifacts!.filter(row => row.id !== values.p_receipt?.id);
       return state.after(operation, { data: structuredClone(data), error: null });
     },
-    storage: {
+    storage: withFolders({
       async getBucket(id: string) { return { data: { id, public: false }, error: null }; },
       from(bucket: string) { return {
         async info(given: string) { const path = storedKey(given); return objects.has(`${bucket}/${path}`) ? { data: { id: receiptId, version: 'synthetic', bucketId: bucket, name: path, size: 128 }, error: null } : { data: null, error: OBJECT_MISSING }; },
@@ -151,12 +151,11 @@ export function accountMediaFixture(initial: Record<string, Row[]> = {}) {
           const operation: Operation = { table: `storage:${bucket}`, action: 'remove', filters: [], paths };
           operations.push(operation);
           const reply=await state.before(operation);if(reply)return reply;
-          for(const path of paths)objects.delete(`${bucket}/${path}`);
-          return { data: paths.map(name => ({ name })), error: null };
+          const gone = paths.filter(path => objects.delete(`${bucket}/${path}`)); // as Storage answers: a name that was not there is missing
+          return { data: gone.map(name => ({ name })), error: null };
         },
-        async list() { return { data: [], error: null }; },
       }; },
-    },
+    }, () => objects),
     auth: { admin: { async deleteUser(id: string) {
       const operation: Operation = { table: 'auth.users', action: 'delete', filters: [] };
       operations.push(operation); state.authDeleted.push(id);
@@ -234,7 +233,7 @@ export function accountMediaSqlFixture(executeSql: (statement: string) => Promis
         return { data, error: null };
       } catch (error) { return { data: null, error }; }
     },
-    storage: {
+    storage: withFolders({
       async getBucket(id: string) { return { data: { id, public: false }, error: null }; },
       from(bucket: string) { return {
         async info(given: string) { const path = storedKey(given); return objects.has(`${bucket}/${path}`) ? { data: { id: '20000000-0000-4000-a000-000000000099', version: 'synthetic', bucketId: bucket, name: path, size: 100 }, error: null } : { data: null, error: OBJECT_MISSING }; },
@@ -245,14 +244,16 @@ export function accountMediaSqlFixture(executeSql: (statement: string) => Promis
           paths.forEach(path => objects.delete(`${bucket}/${path}`));
           return { data: paths.map(name => ({ name })), error: null };
         },
-        async list(prefix: string, options: { limit: number }) {
-          return { data: [...objects].filter(path => path.startsWith(`${bucket}/${prefix}/`)).slice(0, options.limit)
-            .map(path => ({ name: path.slice(`${bucket}/${prefix}/`.length) })), error: null };
-        },
       }; },
-    },
+    }, () => objects),
   };
   return { client: client as unknown as SupabaseClient, state, operations, objects, fallback };
 }
 
+/** The text PostgREST compares: a column, or a key inside a jsonb column (`context->>messages`). */
+function textAt(row: Row, column: string): string | null {
+  const [name, key] = column.split('->>'), value = key === undefined ? row[name!] : row[name!]?.[key];
+  return value === null || value === undefined ? null : typeof value === 'string' ? value : JSON.stringify(value);
+}
+const isLike = (text: string | null, like: string): boolean => text !== null && new RegExp(`^${like.split('%').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^]*')}$`, 'i').test(text);
 function assertBound(value: number) { if (!Number.isSafeInteger(value) || value < 1 || value > 10000) throw new Error('Invalid fixture bound'); }

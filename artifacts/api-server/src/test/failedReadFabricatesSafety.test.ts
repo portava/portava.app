@@ -1,4 +1,4 @@
-import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
 /**
  * A failed read must not fabricate a safety verdict.
  *
@@ -267,7 +267,7 @@ describe("accountDeletion: an unreadable moderation_reports must not hard-delete
         if (fn === "erase_account_post") return accountPostFixture(this, rows, args);
         return authorize(fn, args) ?? { data: null, error: null };
       },
-      storage: { from: () => ({ remove: async () => ({ data: null, error: null }) }) },
+      storage: withFolders({ from: () => ({ remove: async () => ({ data: null, error: null }) }) }),
       auth: { admin: { deleteUser: async () => ({ data: null, error: null }) } },
     };
   }
