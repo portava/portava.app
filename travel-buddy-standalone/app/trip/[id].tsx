@@ -238,8 +238,9 @@ function TripDetailScreen() {
     setGapDestination(dest);
   }, []);
 
-  const handleGapDayChipPress = useCallback(() => {
+  const handleGapDayChipPress = useCallback((day?: string) => {
     pageScrollRef.current?.scrollTo({ y: commandBarY.current, animated: true });
+    if (day && commandBarRef.current?.ask(`What could we do on ${formatGapLabel(day)}?`)) return;
     // Small delay lets the scroll animation start before the keyboard appears
     setTimeout(() => { commandBarRef.current?.focus(); }, 350);
   }, []);
@@ -1083,7 +1084,7 @@ function GapDayNudgeSection({
   gapDays: string[];
   destination: string;
   tripId: string;
-  onChipPress: () => void;
+  onChipPress: (day: string) => void;
 }) {
   return (
     <View style={gn.wrap}>
@@ -1095,8 +1096,9 @@ function GapDayNudgeSection({
           return (
             <Pressable
               key={d}
+              accessibilityRole="button"
               style={gn.chip}
-              onPress={onChipPress}
+              onPress={() => onChipPress(d)}
             >
               <Calendar size={11} color={color.signal} />
               <Text style={gn.chipText}>{label}</Text>

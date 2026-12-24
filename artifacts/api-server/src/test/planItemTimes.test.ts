@@ -15,7 +15,7 @@ import { _setTestServiceClient } from "../lib/supabase.js";
 import { applyProposal } from "../compass/CompassAutopilotEngine.js";
 import { cityTimezone, fixedCityTimezone, registerCityCoordinates } from "../compass/CompassGraphEngine.js";
 import { buildTripCompassTodayProjection } from "../domain/trips/projections/TripCompassTodayProjection.js";
-import { buildDailyBrief } from "../lib/dailyBriefEngine.js";
+import { buildDailyBrief, unplannedDaysAhead } from "../lib/dailyBriefEngine.js";
 import { shouldSuggest } from "../services/safeReturn/SafeReturnTriggerService.js";
 import tripsRouter from "../routes/trips.js";
 import planRouter from "../routes/plan.js";
@@ -1818,7 +1818,14 @@ describe("the plan of the daily brief", () => {
       ["Flight", "2031-05-10T11:00:00+00:00", "moment", BKK, "2031-05-10"], ["Dinner", "2031-05-10T19:00:00+00:00", "written", BKK, "2031-05-10"],
     ]);
     assert.deepEqual(b.openWindows.map((w: any) => [w.startTime, w.endTime]), [["09:00", "18:00"], ["20:00", "22:00"]]);
-    assert.deepEqual(b.gapDays, ["2031-05-09", "2031-05-12"]);
+    assert.deepEqual(b.gapDays, ["2031-05-12"], "the 9th is over");
+  });
+
+  it("names the next five days without a plan, however many have gone by", () => {
+    const days = (today: string) => unplannedDaysAhead(new Set(["2031-05-12"]), "2031-05-01", "2031-05-18", today);
+    assert.deepEqual(days("2031-05-10"), ["2031-05-11", "2031-05-13", "2031-05-14", "2031-05-15", "2031-05-16"]);
+    assert.deepEqual(days("2031-04-20")[0], "2031-05-01", "before the trip its first day counts");
+    assert.deepEqual([days("2031-05-18"), days("2031-06-01")], [[], []]);
   });
 
   it("shows an unsettled row on its day and claims no free time beside it", async () => {
@@ -1840,7 +1847,7 @@ describe("the plan of the daily brief", () => {
     assert.equal(b.quickActions.some((a: any) => /Plan today|Fill free time/.test(a.label)), false);
     plan(flight({ starts_at: "2031-05-12T11:00:00+00:00" }));
     const free = engine(await withPlanTimes(client(), TRIP, db.trip_plan_items));
-    assert.deepEqual([free.openWindows.length, free.gapDays], [1, ["2031-05-09"]], "CONTROL: no clock on earth shows the 10th then");
+    assert.deepEqual([free.openWindows.length, free.gapDays], [1, []], "CONTROL: no clock on earth shows the 10th then");
   });
 
   it("goes by no day that was only guessed for a booking in an unknown zone", async () => {
@@ -1848,7 +1855,7 @@ describe("the plan of the daily brief", () => {
     db.trip_reservations = [{ id: BOOKING, trip_id: TRIP, starts_at: "2031-05-10T20:00:00+00:00", created_from: "manual", extraction: null }];
     plan(item(15, { source_id: BOOKING, day_date: "2031-05-10", starts_at: "2031-05-10T20:00:00+00:00" })); // 03:00 on the 11th in Bangkok
     const b = (await call("GET", `/trips/${TRIP}/daily-brief?date=2031-05-11`)).body.brief;
-    assert.deepEqual([b.planPreview, b.openWindows, b.gapDays], [[], [], ["2031-05-09", "2031-05-12"]]);
+    assert.deepEqual([b.planPreview, b.openWindows, b.gapDays], [[], [], ["2031-05-12"]]);
     assert.match(b.summaryText, /may be today/);
     assert.equal(b.quickActions.some((a: any) => /Plan today|Fill free time/.test(a.label)), false);
     const own = engine(await withPlanTimes(client(), TRIP, db.trip_plan_items));

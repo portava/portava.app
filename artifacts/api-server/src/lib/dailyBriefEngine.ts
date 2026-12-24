@@ -187,7 +187,7 @@ export function buildDailyBrief(opts: {
   if (openWindows.length > 0 && dayItems.length === 0) warnings.push("free_window_unplanned");
 
   // Compute gap days — trip days with no plan items at all
-  const gapDays = computeGapDays(planItems, tripStartDate, tripEndDate, date);
+  const gapDays = unplannedDaysAhead(new Set(planItems.flatMap((item) => possibleDays(item))), tripStartDate, tripEndDate, date);
 
   // Score and sort suggestions against preference profile
   const scoredSuggestions: BriefSuggestion[] = recommendations.map((r) => {
@@ -306,30 +306,20 @@ export function buildDailyBrief(opts: {
  * plan items assigned to them. Excludes today (the date being briefed) since
  * the "today" section covers that. Returns at most 5 gap days.
  */
-function computeGapDays(
-  planItems: PlanRow[],
+/** The next five days of the trip, after today, with nothing planned. Days gone by would fill the five on a longer trip. */
+export function unplannedDaysAhead(
+  daysWithItems: Set<string>,
   tripStartDate: string | null,
   tripEndDate: string | null,
   today: string,
 ): string[] {
   if (!tripStartDate || !tripEndDate) return [];
-
-  const start = new Date(tripStartDate + "T00:00:00Z");
-  const end   = new Date(tripEndDate   + "T00:00:00Z");
-
-  // Build set of days that have at least one plan item
-  const daysWithItems = new Set<string>();
-  for (const item of planItems) {
-    for (const day of possibleDays(item)) daysWithItems.add(day);
-  }
-
+  const cursor = new Date((tripStartDate > today ? tripStartDate : today) + "T00:00:00Z");
+  const end = new Date(tripEndDate + "T00:00:00Z");
   const gaps: string[] = [];
-  const cursor = new Date(start);
   while (cursor <= end && gaps.length < 5) {
     const isoDate = cursor.toISOString().slice(0, 10);
-    if (isoDate !== today && !daysWithItems.has(isoDate)) {
-      gaps.push(isoDate);
-    }
+    if (isoDate !== today && !daysWithItems.has(isoDate)) gaps.push(isoDate);
     cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
   return gaps;

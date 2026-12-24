@@ -307,6 +307,23 @@ it('drops the unplanned-day nudge and the brief together when membership is refu
   }
 });
 
+it('asks Telegraph about the unplanned day that is tapped', async () => {
+  mockRealBrief = true;
+  mockTripStatus = 'active';
+  mockAsk.mockClear();
+  mockFetchBrief.mockResolvedValue({ ok: true, data: { access: 'full', brief: {
+    briefType: 'trip_context', date: '2026-08-02', destination: 'Lisbon', summaryText: 'A calm day', suggestions: [], gapDays: ['2026-08-05', '2026-08-06'],
+  } } });
+  try {
+    const view = await render(<TripDetail />);
+    await fireEvent.press(await view.findByRole('button', { name: 'Thu, Aug 6' }));
+    expect(mockAsk).toHaveBeenCalledWith('What could we do on Thu, Aug 6?');
+  } finally {
+    mockRealBrief = false;
+    mockTripStatus = 'planning';
+  }
+});
+
 describe('a trip chat reply that arrives late (D47-6)', () => {
   const { Alert } = require('react-native');
   const { router } = require('expo-router');
