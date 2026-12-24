@@ -5900,7 +5900,8 @@
         "travel-buddy-standalone/src/features/map/meet/meetHereModel.ts": "bdb58c124ea1150561e8d8c8bd617019fd3e1c25",
         "travel-buddy-standalone/src/components/map/FreshnessBadge.tsx": "10ea18c9a4798a3ed091b92ec929331579ae950a",
         "travel-buddy-standalone/src/components/map/WhyShownSheet.tsx": "a62a7b70de0e165b63e8b06f51fac7f92dd9171b",
-        "artifacts/api-server/src/lib/mapProducers/savedPlaceProducer.ts": "b5fca604b4cf88113daa7e32829f65d283f782f9"
+        "artifacts/api-server/src/lib/mapProducers/savedPlaceProducer.ts": "b5fca604b4cf88113daa7e32829f65d283f782f9",
+        "travel-buddy-standalone/src/components/discovery/DiscoveryMapView.tsx": "bacd817a7e435018cff6d7a5ee1e0c096fd78a9a"
       },
       "review20261113Activation": {
         "status": "historical_grades_retained_no_current_percentage",
@@ -5927,7 +5928,8 @@
       "review20261223Chat15Meetups": "M183 retains the long-press creator. Meet Here offers friends and, with a trip, crew. Named buddy and group invitations lack a picker and are excluded. No new map entry point.",
       "review20261223ReleaseRepairs": "The action row saves a Compass place under the id that other cards use and never removes a crewmate's save. Meet Here sends once and says when the answer is unknown. A crew card says arrived only after the person's own check-in and shows nobody who pauses sharing. The crew section also tells somebody who was taken off the trip that their share ended. The card of an event, the label that says how fresh a place is and the sheet that says why it is shown ask the time whenever they are drawn, in the finished app too, so \"live\" ends with the event. The cache tests pin that a report which only aged or is disputed changes no other saved area. No new layer, entry point, permission or data source.",
       "review20261223EmergencyAndVoice": "A gem saved from its card on the map is stored with the type of a gem, as its own page stores it, so that the server knows it for one. The actions of the card, their order and their conditions are the same, and so is the map. The map's own saved places leave out a \"My circle\" gem that is closed to the viewer by now.",
-      "review20261224MapTripDays": "The two trip cards of the map name the days of a trip as they are stored, also west of Greenwich. What the cards show besides, when they appear, and the days and hours of every other object are unchanged."
+      "review20261224MapTripDays": "The two trip cards of the map name the days of a trip as they are stored, also west of Greenwich. What the cards show besides, when they appear, and the days and hours of every other object are unchanged.",
+      "review20261224MapCameraMoves": "On the Discovery map, the button that centres on the person, a tap on a group of pins and a tap on a group of travelers move the camera with a method that the installed map library has. Before, they called one that it does not have, and failed. Where each tap goes and how close, what is drawn, the own-position marker, and what the camera reports are unchanged. The new test presses all three. No row counted these taps as working, so no verdict moves."
     },
     {
       "census": "census-input-intelligence.md",
@@ -8107,7 +8109,8 @@
         "artifacts/api-server/src/services/airport/layoverReplay.ts": "28c39916b99100b1825ba011228015ee95bb5366",
         "artifacts/api-server/src/services/airport/layoverCertification.ts": "067101ec87bdc131fd7e152ed0790455bc9c803d",
         "travel-buddy-standalone/app/layover/__tests__/layoverDashboard.ownShareReachable.component.test.tsx": "6c23247a5a2e24fffaca8693887c63063b943b6e",
-        "travel-buddy-standalone/src/components/layover/crewShareMemory.ts": "a7dc987bc72f501c34ea59cd96465a60786a9210"
+        "travel-buddy-standalone/src/components/layover/crewShareMemory.ts": "a7dc987bc72f501c34ea59cd96465a60786a9210",
+        "travel-buddy-standalone/src/components/discovery/DiscoveryMapView.tsx": "bacd817a7e435018cff6d7a5ee1e0c096fd78a9a"
       },
       "review20261217Notifications": "The notification route still records per-device iOS capabilities at registration. Removal now checks the caller, token and registration time. Legacy cleanup, paging and receipt retries do not change airport warning timing or priority.",
       "review20261217InboxPaging": "Inbox continuation only changes the user notification list. The device capability registration and the airport warning clock, priority and escalation rules are unchanged.",
@@ -8142,7 +8145,8 @@
       "review20261223EmergencyAndVoice": "One test of the form for a Hidden Gem was added: a browser, which has no map to pick on, is not offered one. Windows, feasibility, gates and the tables of a layover are unchanged. The switch \"Boost my visibility\" is stored once, where the ranking reads it: the preferences tell and set that one, and the settings say when the city could not be read. Several missed returns are alerted side by side, so that one whose reads hang does not hold up the others. Nothing about a layover changed by that.",
       "review20261224OpenSheets": "The trip page shows a sign on the page while Safe Return is being checked, in place of a second sheet, and opens the form once the answer is there. The rules for a layover's own timer, and what the page says about a layover, are unchanged.",
       "review20261224PlanTimes": "Opening one of the trip page's own sheets calls a Safe Return check off that is still waiting, because an iPhone loses a form that comes up beside another sheet. What the page says about a layover, and the rules for its timer, are unchanged.",
-      "review20261224HiddenPages": "The Passport page brings up a suggested memory only while it is in front. An invitation from the trip page carries its link once. The postcard of a layover, the layover banner and the sheet that creates a layover are unchanged."
+      "review20261224HiddenPages": "The Passport page brings up a suggested memory only while it is in front. An invitation from the trip page carries its link once. The postcard of a layover, the layover banner and the sheet that creates a layover are unchanged.",
+      "review20261224MapCameraMoves": "On the Discovery map, the button that centres on the person, a tap on a group of pins and a tap on a group of travelers move the camera with a method that the installed map library has. Before, they called one that it does not have, and failed. The map card of a layover draws its places with this component. What it draws, and that it asks for no location permission, are unchanged."
     }
   ],
   "retired": [
