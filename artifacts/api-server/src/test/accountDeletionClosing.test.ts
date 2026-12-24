@@ -145,7 +145,9 @@ describe('the second look', () => {
 
   it('is the last thing before the identity: after the providers were settled, and before the dispatch is recorded', async () => {
     const outcome = await execute(accountMediaFixture()), steps = outcome.steps.map(({ step }) => step), look = steps.indexOf('erase_late_records');
-    assert.deepEqual(steps.slice(look - 1, look + 3), ['confirm_identity_provider_erasure', 'erase_late_records', 'prepare_auth_deletion', 'auth_delete_user']);
+    const dispatch = steps.indexOf('prepare_auth_deletion');
+    assert.deepEqual([steps[look - 1], steps.slice(dispatch, dispatch + 2)], ['confirm_identity_provider_erasure', ['prepare_auth_deletion', 'auth_delete_user']]);
+    assert.deepEqual(steps.slice(look + 1, dispatch).filter(step => step !== 'erase_unnamed_files'), [], 'only their folders may be read in between');
   });
 
   it('sends the very same removals as the steps do', async () => {
@@ -212,10 +214,10 @@ describe('the second look', () => {
     stuck.state.before = before; assert.equal((await execute(stuck)).ok, true); assert.deepEqual(stuck.rows.messages, []);
   });
 
-  it('a photo that arrives after its check stops the deletion before the dispatch, and the next attempt takes it', async () => {
+  it('a photo that arrives during that last look stops the deletion before the dispatch, and the next attempt takes it', async () => {
     const fixture = accountMediaFixture();
     let looks = 0;
-    const before = fixture.state.before; fixture.state.before = operation => { if (operation.action === 'delete' && operation.table === 'compass_memories' && ++looks === 2) { fixture.rows.media_assets!.push(source()); fixture.state.objects.add(`post-media/${accountId}/original.mp4`); fixture.state.objects.add(`post-media/${accountId}/thumb.jpg`); } return before(operation); };
+    const before = fixture.state.before; fixture.state.before = operation => { if (operation.action === 'delete' && operation.table === 'compass_memories' && ++looks === 3) { fixture.rows.media_assets!.push(source()); fixture.state.objects.add(`post-media/${accountId}/original.mp4`); fixture.state.objects.add(`post-media/${accountId}/thumb.jpg`); } return before(operation); };
     const first = await execute(fixture);
     assert.deepEqual([first.ok, first.steps.at(-1)!.step, fixture.state.authDeleted, names(fixture).includes('rpc prepare_account_auth_deletion')], [false, 'prepare_auth_deletion', [], false]);
     const second = await execute(fixture);
