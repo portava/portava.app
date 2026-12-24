@@ -30,6 +30,7 @@ import { ArrowLeft, Clock, MapPin, XCircle, Zap } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 import {
   getPendingPosts,
+  updatePost,
   publishWithoutLocation,
   cancelDelayedPublish,
   changeLocationPrivacy,
@@ -147,7 +148,9 @@ export default function PendingPostsScreen() {
           text: 'Make private',
           style: 'default',
           onPress: async () => {
-            const result = await changeLocationPrivacy(post.id, 'hidden');
+            // Private first: a post that leaves the waiting list is published to whoever may see it.
+            const kept = await updatePost(post.id, { visibility: 'private' });
+            const result = kept.ok ? await changeLocationPrivacy(post.id, 'hidden') : kept;
             if (result.ok) {
               setPosts((prev) => prev.filter((p) => p.id !== post.id));
             } else {

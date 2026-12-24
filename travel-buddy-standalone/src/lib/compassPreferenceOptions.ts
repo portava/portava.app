@@ -1,0 +1,45 @@
+/**
+ * The choices of the Compass Preferences page, for every screen that offers
+ * some of them. The server's own list is artifacts/api-server/src/lib/compassChoices.ts.
+ */
+export const BUDGET_STYLES = ['budget', 'mid_range', 'luxury'];
+
+/** Saved with `list_changes.avoid_styles`. */
+export const AVOID_STYLES = ['alcohol', 'clubs'];
+export const AVOID_LABELS: Record<string, string> = { alcohol: 'No alcohol', clubs: 'No clubs' };
+
+export const TRAVEL_STYLES = ['solo', 'couple', 'group', 'family', 'digital_nomad', 'backpacker'];
+
+export const VERY_SAFE = 'very_safe';
+export const SAFETY_PREFERENCES = [
+  { key: 'standard', label: 'Standard', sub: 'Suggestions with the safety checks that everybody gets.' },
+  { key: 'cautious', label: 'Cautious', sub: 'Leaves out people and meetups that Rumazi knows too little about.' },
+  { key: VERY_SAFE,  label: 'Very safe only', sub: 'Only verified people, and only public places and meetups.' },
+];
+
+export const LOCATION_MODES = [
+  { key: 'full_sharing', label: 'Full sharing', sub: 'People nearby can see your neighborhood. Never your exact spot, unless you share it live yourself.' },
+  { key: 'city_only',    label: 'City only',    sub: 'Others see at most your city, unless you share your location live yourself.' },
+  { key: 'private',      label: 'Private',      sub: 'Nobody sees where you are. Sharing is paused, for your trip crew too.' },
+];
+
+/** One spelling for categories and topics, as the server keeps them: "#Night Life" and "night_life" are the same. */
+export function choiceSlug(value: unknown): string {
+  return String(value ?? '').normalize('NFKC').trim().toLowerCase().replace(/^#+/, '').trim().replace(/[\s-]+/g, '_');
+}
+
+/** Names of a kind of card or of a list. They stand where a category would, but nobody can hide "place". */
+const NOT_A_CATEGORY = new Set([
+  'for_you', 'all', 'other', 'general', 'post', 'place', 'places', 'event', 'question', 'plan', 'itinerary', 'circle_activity', 'compass_suggestion', 'city_note',
+  'safety', 'place_card', 'rent_a_buddy', 'buddy', 'traveler', 'user', 'trip', 'safety_tool', 'active_trip', 'saved_trip', 'booking', 'telegraph',
+  'verified_event', 'city_guide', 'public_content', 'passport_summary', 'basic_discovery',
+]);
+
+/** The category of a card, when hiding it means something; else null. */
+export function hideableCategory(category: string | null | undefined): string | null {
+  const slug = choiceSlug(category);
+  return slug && !NOT_A_CATEGORY.has(slug) ? slug : null;
+}
+
+/** "night_life" → "night life", for a sentence. */
+export const choiceName = (slug: string) => slug.replace(/_/g, ' ');

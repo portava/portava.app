@@ -13,7 +13,7 @@
  * Feature flags consumed:
  *   nearMeEnabled  — driven by MEDIA_HIDDEN_GEMS_NEARBY_ENABLED (prop)
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   FlatList,
@@ -40,6 +40,7 @@ import { GemsFilterBar } from './GemsFilterBar.tsx';
 import { GemsItemOverlay } from './GemsItemOverlay.tsx';
 import { MediaCommentSheet } from './MediaCommentSheet.tsx';
 import { MediaMoreMenu } from './MediaMoreMenu.tsx';
+import { isHiddenCard, useHiddenChoices } from '../../services/hiddenChoices.ts';
 import { WhyThisSheet } from './WhyThisSheet.tsx';
 import { recordMediaShare, mediaSignalRecorder } from '../../services/mediaInteractions.ts'; import { emitMediaSignal } from '../../features/media/telemetry/mediaTelemetry.ts';
 
@@ -145,7 +146,7 @@ function GemsFeedForViewer({
   const resolvedLng = areaMode === 'near_me' ? userLng : null;
 
   // ── Feed data ─────────────────────────────────────────────────────────────
-  const { items, loading, loadingMore, error, errorKind, hasMore, manual, refresh, loadMore } = useGemsFeed({
+  const { items: served, loading, loadingMore, error, errorKind, hasMore, manual, refresh, loadMore } = useGemsFeed({
     areaMode,
     category,
     tripId: resolvedTripId,
@@ -153,6 +154,8 @@ function GemsFeedForViewer({
     userLat: resolvedLat,
     userLng: resolvedLng,
   });
+  const hidden = useHiddenChoices();
+  const items = useMemo(() => served.filter((item) => !isHiddenCard(hidden, { topics: item.tags })), [served, hidden]);
 
   // ── Seed interaction state when feed items arrive ─────────────────────────
   useEffect(() => {
@@ -358,6 +361,7 @@ function GemsFeedForViewer({
           moreMenuItem.creator?.id === currentUserId
         }
         isGems={true}
+        hideable={{ topics: moreMenuItem?.tags }}
         gemId={moreMenuItem?.gemId}
         onWhyThis={() => {
           setMoreMenuItemId(null);

@@ -31,7 +31,7 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useCompassFeed } from '../../hooks/compass/useCompassFeed.ts';
 import { CompassWhySheet } from './CompassWhySheet.tsx';
 import { MenuFocusScope } from '../interaction/MenuFocusScope.tsx';
-import { CompassFeedbackMenu } from './CompassFeedbackMenu.tsx';
+import { CompassFeedbackMenu } from './CompassFeedbackMenu.tsx'; import { isHiddenCard, useHiddenChoices } from '../../services/hiddenChoices.ts';
 import { postCompassAnalyticsEvent, reportCompassViewed, reportCompassPlaceSaved, COMPASS_ENGINE_VERSION } from '../../services/compass.ts';
 import type { CompassFeedItem } from '../../services/compass.ts';
 import { resolveCompassTitle, formatCompassSubtitle, formatCompassContext, resolveCompassCategory, resolveCompassImageUrl } from '../../utils/compassFormat.ts';
@@ -548,13 +548,13 @@ export function CompassPicksSection({
 
   const page = useCompassCards(compass, enabled);
   const readPlace = useMemo(() => placeReader(page), [page]);
-  const [hidden, setHidden] = useState<Set<CompassFeedItem>>(new Set());
+  const chosen = useHiddenChoices(); const [hidden, setHidden] = useState<Set<CompassFeedItem>>(new Set());
   const [failure, setFailure] = useState<{ item: CompassFeedItem; message: string } | null>(null);
   const clearFailure = (item: CompassFeedItem) => setFailure(last => last?.item === item ? null : last);
   const [explaining, setExplaining] = useState<CompassFeedItem | null>(null);
   const whyOpener = useRef<RefObject<View | null> | null>(null);
   const heading = useRef<Text>(null);
-  const displayItems = page.items.filter(item => !hidden.has(item)).slice(0, 8);
+  const displayItems = page.items.filter(item => !hidden.has(item) && !isHiddenCard(chosen, { category: item.category })).slice(0, 8);
   const why = explaining && displayItems.includes(explaining) ? explaining.recommendationToken : undefined;
 
   function dismiss(item: CompassFeedItem, remove: boolean) {

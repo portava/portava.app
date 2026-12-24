@@ -1,15 +1,17 @@
 /**
  * Reads and saves the signed-in person's Compass preferences.
  *
- * `prefs` stays null until they were read. The lists are saved whole, so empty
- * lists in place of unread ones would replace what is stored with the next tap.
+ * `prefs` stays null until they were read. Only what was changed is sent: one
+ * switch, or one entry in or out of a list.
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   fetchCompassPreferences,
   patchCompassPreferences,
   putCompassBoostVisibility,
+  type CompassListKey,
   type CompassPreferences,
+  type CompassPreferencesPatch,
 } from '../../services/compass.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 
@@ -18,8 +20,23 @@ interface UseCompassPreferencesResult {
   loading: boolean;
   saving:  boolean;
   /** Resolves to false when the change was not confirmed. */
-  update:  (patch: Partial<CompassPreferences>) => Promise<boolean>;
+  update:  (patch: CompassPreferencesPatch) => Promise<boolean>;
   reload:  () => void;
+  /** Reads again without a spinner, for a change that was made on another screen. */
+  refresh: () => void;
+}
+
+const SWITCHES = ['notification_preferences', 'visibility_sub_controls'] as const;
+
+/** What is stored after `patch`, as the server puts it together. */
+export function withPatch(prefs: CompassPreferences, { list_changes, ...patch }: CompassPreferencesPatch): CompassPreferences {
+  const next: CompassPreferences = { ...prefs, ...patch };
+  for (const key of SWITCHES) if (patch[key]) next[key] = { ...prefs[key], ...patch[key] };
+  for (const [key, { add = [], remove = [] } = {}] of Object.entries(list_changes ?? {})) {
+    const list = key as CompassListKey;
+    next[list] = [...(next[list] ?? []).filter((one) => !remove.includes(one) && !add.includes(one)), ...add];
+  }
+  return next;
 }
 
 /** One instance per account: the caller mounts a new one when the account changes. */
@@ -44,12 +61,21 @@ export function useCompassPreferences(): UseCompassPreferencesResult {
 
   useEffect(() => { void reload(); }, [reload]);
 
-  const update = useCallback(async (patch: Partial<CompassPreferences>): Promise<boolean> => {
+  const refresh = useCallback(async () => {
+    const at = newest.current;
+    const r = owner ? await fetchCompassPreferences(owner) : null;
+    // A tap that came meanwhile has its own answer.
+    if (!r?.ok || !r.data || at !== newest.current) return;
+    stored.current = r.data;
+    setPrefs(r.data);
+  }, [owner]);
+
+  const update = useCallback(async (patch: CompassPreferencesPatch): Promise<boolean> => {
     if (!owner) return false;
     const mine = ++newest.current;
     setSaving(true);
-    setPrefs((prev) => ({ ...prev, ...patch }));
-    // One save after the other, because each sends whole lists: the last tap has to arrive last.
+    setPrefs((prev) => withPatch(prev ?? {}, patch));
+    // One save after the other: the last tap has to arrive last.
     const save = queue.current.then(async () => {
       // The visibility switch is stored once, where the ranking reads it, and has its own request.
       const { boost_visibility_enabled: boost, ...rest } = patch;
@@ -57,7 +83,7 @@ export function useCompassPreferences(): UseCompassPreferencesResult {
         const r = Object.keys(rest).length > 0 ? await patchCompassPreferences(rest, owner) : { ok: true, data: undefined };
         if (r.ok) {
           // Without a read-back the server answers with only what was sent.
-          stored.current = { ...stored.current, ...patch, ...r.data };
+          stored.current = withPatch(withPatch(stored.current, patch), r.data ?? {});
           return true;
         }
       }
@@ -74,5 +100,5 @@ export function useCompassPreferences(): UseCompassPreferencesResult {
     return confirmed;
   }, [owner]);
 
-  return { prefs, loading, saving, update, reload };
+  return { prefs, loading, saving, update, reload, refresh };
 }

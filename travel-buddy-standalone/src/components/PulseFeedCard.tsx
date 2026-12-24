@@ -16,7 +16,7 @@ import { TranslatedContent } from './TranslatedContent.tsx';
 import { color, space, radius, type as t, shadow, layout, avatar, icon } from '../theme/tokens.ts';
 import { usePlanPicker } from './PlanPickerController.tsx';
 import { RichText } from './RichText.tsx';
-import { CompassFeedbackMenu } from './compass/CompassFeedbackMenu.tsx';
+import { CompassFeedbackMenu } from './compass/CompassFeedbackMenu.tsx'; import { isHiddenCard, useHiddenChoices, type HideableCard } from '../services/hiddenChoices.ts';
 import { CompassWhySheet } from './compass/CompassWhySheet.tsx';
 import { resolveCompassTitle, formatCompassSubtitle } from '../utils/compassFormat.ts';
 import { PostEngagementBar } from './PostEngagementBar.tsx';
@@ -416,7 +416,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
                     key="more"
                     recommendationId={item.id}
                     itemType={item.type}
-                    category={item.type}
+                    category={item.type} hideable={hideableOf(item)}
                     onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
                     onDismiss={dismiss}
                   />
@@ -568,7 +568,7 @@ function PostCard({ item, onWhyPress, onDeleteSuccess, sessionId, autoplayVideo 
                   key="more"
                   recommendationId={item.id}
                   itemType={item.type}
-                  category={item.type}
+                  category={item.type} hideable={hideableOf(item)}
                   onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
                   onDismiss={dismiss}
                 />
@@ -621,7 +621,7 @@ function QuestionCard({ item, onOpenPost, onWhyPress, onDeleteSuccess }: { item:
             <CompassFeedbackMenu
               recommendationId={item.id}
               itemType={item.type}
-              category={item.type}
+              category={item.type} hideable={hideableOf(item)}
               onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
               onDismiss={dismiss}
             />
@@ -687,7 +687,7 @@ function PlanCard({ item, onWhyPress, onDeleteSuccess }: { item: PulseFeedItem; 
             <CompassFeedbackMenu
               recommendationId={item.id}
               itemType={item.type}
-              category={item.type}
+              category={item.type} hideable={hideableOf(item)}
               onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
               onDismiss={dismiss}
             />
@@ -743,7 +743,7 @@ function GemCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionId }: {
           <CompassFeedbackMenu
             recommendationId={item.id}
             itemType={item.type}
-            category={item.type}
+            category={item.type} hideable={hideableOf(item)}
             onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
             onDismiss={dismiss}
           />
@@ -796,7 +796,7 @@ function ItineraryCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionI
             <CompassFeedbackMenu
               recommendationId={item.id}
               itemType={item.type}
-              category={item.type}
+              category={item.type} hideable={hideableOf(item)}
               onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
               onDismiss={dismiss}
             />
@@ -868,7 +868,7 @@ function CompassCard({ item, onWhyPress }: { item: PulseFeedItem; onWhyPress?: O
         <CompassFeedbackMenu
           recommendationId={item.id}
           itemType={item.type}
-          category={item.type}
+          category={item.type} hideable={hideableOf(item)}
           onWhyPress={item.recommendationId ? (opener) => onWhyPress?.(item.recommendationId!, opener) : undefined}
           onDismiss={() => setDismissed(true)}
         />
@@ -962,6 +962,10 @@ function PlaceRecommendationCard({ item }: { item: PulseFeedItem }) {
   );
 }
 
+/** `category` above is the kind of card; the real one is its first tag, unless that is the stand-in 'Travel'. */
+const hideableOf = (item: PulseFeedItem): HideableCard =>
+  ({ category: item.categoryFallback === false ? item.tags[0] : null, topics: item.spanHashtags?.map((tag) => tag.slug) });
+
 type OnWhyPress = (id: string, opener: RefObject<View | null>) => void;
 
 /* ── Unified renderer: switch on type ── */
@@ -985,6 +989,9 @@ export function PulseFeedCard({ item, onDeleteSuccess, sessionId, autoplayVideo 
       return () => setWhyOpen(false);
     }, []),
   );
+
+  const hidden = useHiddenChoices();
+  if (isHiddenCard(hidden, hideableOf(item))) return null;
 
   let card: React.ReactNode;
   switch (item.type) {

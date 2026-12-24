@@ -10,7 +10,7 @@
 import { MapPrivacySection } from '../../../src/components/map/MapPrivacySection.tsx';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, Pressable, Switch, ActivityIndicator, StyleSheet, Alert } from 'react-native';
-import { router } from 'expo-router';
+import { router, useNavigation } from 'expo-router';
 import {
   MapPin, Navigation, EyeOff, Users, ChevronRight, PauseCircle, PlayCircle, Eye,
 } from 'lucide-react-native';
@@ -123,6 +123,17 @@ function useLocationPrefs() {
     });
     return () => { alive = false; };
   }, []);
+
+  // Compass Preferences changes the same setting. Back here, what is stored now is shown.
+  const navigation = useNavigation();
+  useEffect(() => {
+    let first = true;
+    return navigation.addListener('focus', () => {
+      if (first) { first = false; return; }
+      if (saveLock.current) return;
+      void getMyLocationPrivacy().then((p) => { if (p && !saveLock.current) { setPrefs(p); setLoadError(false); setUnsure('no'); } });
+    });
+  }, [navigation]);
 
   const save = useCallback(async (patch: Partial<LocationPrivacy>) => {
     if (!prefs) return;

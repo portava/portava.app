@@ -7,7 +7,7 @@
  * Empty, error, offline, and end-of-feed states all render intentional UI.
  */
 
-import React, { useEffect, useCallback, useState } from 'react';
+import React, { useEffect, useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -28,6 +28,7 @@ import { SaveToCollectionSheet } from '../SaveToCollectionSheet.tsx';
 import { WatchFeedList } from './WatchFeedList.tsx';
 import { MediaCommentSheet } from './MediaCommentSheet.tsx';
 import { MediaMoreMenu } from './MediaMoreMenu.tsx';
+import { isHiddenCard, useHiddenChoices } from '../../services/hiddenChoices.ts';
 import { WhyThisSheet } from './WhyThisSheet.tsx';
 import type { WatchFeedType } from '../../types/media.ts';
 import { color, type as t, space } from '../../theme/tokens.ts'; import { getOverlayHeaderTotalHeight } from '../ui/AppHeader.tsx';
@@ -227,6 +228,9 @@ function WatchFeedForViewer() {
     </View>
   ) : null;
 
+  const hidden = useHiddenChoices();
+  const shown = useMemo(() => (hidden.topic.size === 0 ? feed.items : feed.items.filter((item) => !isHiddenCard(hidden, { topics: item.hashtags }))), [feed.items, hidden]);
+
   // ── More-menu active item ────────────────────────────────────────────────
   const moreMenuItem = feed.items.find((i) => i.id === moreMenuItemId) ?? null;
   const whyThisItem = feed.items.find((i) => i.id === whyThisItemId) ?? null;
@@ -285,7 +289,7 @@ function WatchFeedForViewer() {
 
   // ── Empty feed ───────────────────────────────────────────────────────────
 
-  if (!feed.loading && feed.items.length === 0) {
+  if (!feed.loading && shown.length === 0) {
     return (
       <View style={{ flex: 1, backgroundColor: color.ink }}>
         {toggleBar}
@@ -314,10 +318,10 @@ function WatchFeedForViewer() {
       <WatchFeedList
         sessionId={feed.sessionId}
         autoplayOnView
-        items={feed.items}
-        activeIndex={feed.activeIndex}
+        items={shown}
+        activeIndex={shown === feed.items ? feed.activeIndex : Math.max(0, shown.indexOf(feed.items[feed.activeIndex]))}
         currentUserId={currentUserId}
-        onActiveIndexChange={feed.setActiveIndex}
+        onActiveIndexChange={(index: number) => feed.setActiveIndex(shown === feed.items ? index : feed.items.indexOf(shown[index]))}
         onEndReached={feed.loadMore}
         onComment={handleComment}
         onSave={handleSave}
@@ -365,6 +369,7 @@ function WatchFeedForViewer() {
           moreMenuItem.creator?.id === currentUserId
         }
         isGems={false}
+        hideable={{ topics: moreMenuItem?.hashtags }}
         onWhyThis={() => {
           setMoreMenuItemId(null);
           setWhyThisItemId(moreMenuItemId);
