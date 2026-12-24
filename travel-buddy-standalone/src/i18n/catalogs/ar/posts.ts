@@ -897,4 +897,7 @@ export const posts: Translation<typeof en> = {
   opensThisRecommendation: 'يفتح هذه التوصية',
   opensThisBuddyProfile: 'يفتح الملف الشخصي لهذا الرفيق',
   opensThisItem: 'يفتح هذا العنصر',
+  chooseTheHour: 'اختيار الساعة',
+  thisPostCouldNotLoaded: 'تعذّر تحميل هذا المنشور.',
+  weWillTellWhenPlaceFree: 'سنُعلمك عند توفّر مكان.',
 };

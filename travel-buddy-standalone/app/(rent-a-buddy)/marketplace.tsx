@@ -159,7 +159,7 @@ export default function Marketplace() {
       {/* Header */}
       <View style={s.header}>
         <View style={s.titleRow}>
-          <Pressable onPress={() => router.back()} hitSlop={8} style={{ padding: 4, marginEnd: 4 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} hitSlop={8} style={{ padding: 4, marginEnd: 4 }}>
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
           <Text style={s.title}>{tr('buddy.findABuddy')}</Text>
@@ -176,7 +176,7 @@ export default function Marketplace() {
               {city || tr('buddy.cityEGCebu')}
             </Text>
           </Pressable>
-          <Pressable style={s.searchBtn} onPress={onSearch}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.search')} style={s.searchBtn} onPress={onSearch}>
             <Search size={15} color={color.onInk} />
           </Pressable>
         </View>
@@ -196,7 +196,7 @@ export default function Marketplace() {
         />
 
         {/* Category filter chips */}
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           horizontal showsHorizontalScrollIndicator={false}
           style={s.chipsScroll} contentContainerStyle={s.chipsContent}
         >
@@ -212,7 +212,7 @@ export default function Marketplace() {
         </ScrollView>
 
         {/* Sort + filter row */}
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           horizontal showsHorizontalScrollIndicator={false}
           style={s.sortScroll} contentContainerStyle={s.sortContent}
         >
@@ -347,7 +347,7 @@ export default function Marketplace() {
           <Text style={s.emptyText}>{tr('buddy.noBuddiesFoundTryDifferentCategoryCity')}</Text>
         </View>
       ) : (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           contentContainerStyle={[s.list, { paddingBottom: plainInset }]}

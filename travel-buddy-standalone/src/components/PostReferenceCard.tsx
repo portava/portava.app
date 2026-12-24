@@ -4,7 +4,7 @@ import { Image as ImageIcon, Play } from 'lucide-react-native';
 import { useSession } from '../context/SessionContext.tsx';
 import { useMediaSurfaceActivity } from '../hooks/useMediaSurfaceActivity.ts';
 import { usePrivateSurfaceKey } from '../hooks/usePrivateSurfaceKey.ts';
-import { legacySharedPostId, POST_UUID, POST_REFERENCE_MEDIA_TYPE } from '../constants/postReference.ts';
+import { legacySharedPostId, POST_UUID, POST_REFERENCE_MEDIA_TYPE } from '../constants/postReference.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 import { capturePostDestinationOwner, postReferenceId, readPostReference, readPostSharePreview,
   type PostReferenceView, type ReferenceMedia } from '../services/postDestinations.ts';
 import { FeedAutoplayVideo } from './media/FeedAutoplayVideo.tsx';
@@ -53,7 +53,7 @@ function CheckedPreview({ target, userId, active = true, cover = false, autoplay
     try {
       const result = await (isReference ? readPostReference : readPostSharePreview)(id, owner, abort.signal);
       if (abort.signal.aborted || !owner.isCurrent() || !activity.isCurrent()) return null;
-      setState(result.ok ? { data: result.data } : { error: result.message });
+      setState(result.ok ? { data: result.data } : { error: errorCopy(result.message, tr('posts.thisPostCouldNotLoaded')) });
       return result.ok && result.data.available ? result.data : null;
     } finally {
       owner.invalidate();

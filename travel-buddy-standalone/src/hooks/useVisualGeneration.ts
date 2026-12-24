@@ -15,7 +15,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
-import { freshToken } from '../services/apiToken.ts'; import { tr } from '../i18n/index.ts'; import { inOurWords } from '../lib/errorCopy.ts';
+import { freshToken } from '../services/apiToken.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { tr } from '../i18n/index.ts';
 
 // ── Client-side type mirrors (no server import) ───────────────────────────────
 
@@ -120,10 +120,10 @@ async function apiReq<T>(
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     const json = await r.json().catch(() => ({}));
-    if (!r.ok) return { ok: false, message: json.message ?? tr('ui.couldNotCompleteRequest') };
+    if (!r.ok) return { ok: false, message: json.message ?? json.error ?? `HTTP ${r.status}` };
     return { ok: true, data: json as T };
   } catch (e: any) {
-    return { ok: false, message: inOurWords(e?.message ?? tr('common.networkError')) };
+    return { ok: false, message: e?.message ?? tr('common.networkError') };
   }
 }
 
@@ -239,7 +239,7 @@ export function useVisualGeneration(
     setIsLoading(false);
 
     if (!res.ok || !res.data) {
-      setError(res.message ?? tr('ui.generationFailed'));
+      setError(errorCopy(res.message, tr('ui.generationFailed')));
       setStatus('failed');
       return;
     }
@@ -275,7 +275,7 @@ export function useVisualGeneration(
     );
     if (!mountedRef.current) return;
     setIsLoading(false);
-    if (!res.ok || !res.data) { setError(res.message ?? tr('ui.regenerationFailed')); setStatus('failed'); return; }
+    if (!res.ok || !res.data) { setError(errorCopy(res.message, tr('ui.regenerationFailed'))); setStatus('failed'); return; }
 
     const nextStatus = res.data.status as GenerationStatus;
     const visual: GeneratedVisual = {
@@ -293,14 +293,14 @@ export function useVisualGeneration(
     if (!generatedVisual || status !== 'ready') return;
     const res = await apiReq('POST', `/api/visuals/${generatedVisual.id}/accept`);
     if (!mountedRef.current) return;
-    if (!res.ok) setError(res.message ?? tr('ui.acceptFailed'));
+    if (!res.ok) setError(errorCopy(res.message, tr('ui.acceptFailed')));
   }, [generatedVisual, status]);
 
   const remove = useCallback(async () => {
     if (!generatedVisual) return;
     const res = await apiReq('DELETE', `/api/visuals/${generatedVisual.id}`);
     if (!mountedRef.current) return;
-    if (!res.ok) { setError(res.message ?? tr('ui.removeFailed')); return; }
+    if (!res.ok) { setError(errorCopy(res.message, tr('ui.removeFailed'))); return; }
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
     setStatus('not_requested');
     setGeneratedVisual(null);

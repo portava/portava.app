@@ -10,7 +10,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, Pressable, Modal, FlatList, ActivityIndicator, Alert, StyleSheet,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { router } from 'expo-router';
 import { useSession } from '../../../src/context/SessionContext';
 import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey.ts';
@@ -34,7 +34,7 @@ import {
   type TagPermission, tagPermissionOptions, fetchPendingTags, withoutPendingTag, type PendingTag,
 } from '../../../src/services/tagging'; import { PendingTagInbox } from '../../../src/components/PendingTagInbox';
 import { useLanguagePreference } from '../../../src/context/LanguagePreferenceContext';
-import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag'; import { tr } from '../../../src/i18n/index.ts';
+import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag'; import { errorCopy } from '../../../src/lib/errorCopy.ts'; import { tr } from '../../../src/i18n/index.ts';
 
 // Language options + label — copied verbatim from the legacy monolith.
 const LANGUAGE_OPTIONS: { code: string; label: string }[] = [
@@ -151,7 +151,7 @@ function ViewerConnected({userId}: {userId:string | null}) {
     setTagBusy(false);
     if (!res.ok) {
       setTagPermission(prev);
-      Alert.alert(tr('common.error'), res.error ?? tr('profile.couldNotUpdateTagPermissionTryAgain'));
+      Alert.alert(tr('common.error'), errorCopy(res.error, tr('profile.couldNotUpdateTagPermissionTryAgain')));
     }
   }, [tagPermission]);
 
@@ -162,7 +162,7 @@ function ViewerConnected({userId}: {userId:string | null}) {
     const res = await updateLanguage(code);
     setLangBusy(false);
     if (!res.ok) {
-      Alert.alert(tr('common.error'), res.message ?? tr('profile.couldNotUpdateTranslationLanguageTry'));
+      Alert.alert(tr('common.error'), errorCopy(res.message, tr('profile.couldNotUpdateTranslationLanguageTry')));
     }
   }, [preferredLanguage, updateLanguage]);
 
@@ -392,7 +392,7 @@ function ViewerConnected({userId}: {userId:string | null}) {
         animationType="slide"
         presentationStyle="pageSheet"
         onRequestClose={() => setLangPickerVisible(false)}
-      >
+      ><ClockRoom sheet />
         <View style={styles.modalRoot}>
           <View style={styles.modalHeader}>
             <Text style={styles.modalTitle}>{tr('profile.translationLanguage2')}</Text>

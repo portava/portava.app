@@ -4,7 +4,7 @@ import {z} from 'zod';
 import {captureMessagingOwnerRequest} from '../../services/messagingOwnerRequest.ts';
 import {fetchOwnedApi} from '../../services/ownedApiRequest.ts';
 import type {TripReservation} from '../../services/tripIntel.ts';
-import {usePrivateSurfaceKey} from '../../hooks/usePrivateSurfaceKey.ts'; import {inOrder, tr} from '../../i18n/index.ts';
+import {usePrivateSurfaceKey} from '../../hooks/usePrivateSurfaceKey.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import {inOrder, tr} from '../../i18n/index.ts';
 
 const place=z.object({id:z.string().uuid(),name:z.string(),city:z.string().nullable()});
 const details=z.object({version:z.number().int().nonnegative(),mode:z.enum(['lodging','timed']).nullable(),places:z.array(place)});
@@ -33,7 +33,7 @@ function Review({trip,reservation}:Props) {
       if(!response.ok){const no=response.status===400?await response.json().catch(()=>null):null;throw new Error(no&&no.message!==no.error?no.message:'');}
       const data=details.parse(await response.json());
       if(owner.isCurrent()){setValue(data);tell(body?tr('itinerary.calendarReviewSaved'):'');}
-    } catch(e) {if(owner.isCurrent()){setValue(null);setFrom(null);setTo(null);tell((e as Error)?.message && body?(e as Error).message:tr('itinerary.readCurrentReservationBeforeReviewing'));}}
+    } catch(e) {if(owner.isCurrent()){setValue(null);setFrom(null);setTo(null);tell(errorCopy(body && e, tr('itinerary.readCurrentReservationBeforeReviewing')));}}
     finally {if(owner.isCurrent())setBusy(false);}
   }
   return <View>

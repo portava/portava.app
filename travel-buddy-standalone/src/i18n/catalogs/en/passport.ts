@@ -567,4 +567,6 @@ export const passport = {
   stateAtEvent: 'at event',
   stateWithCrew: 'with crew',
   stateUnavailable: 'unavailable',
+  yourAvailabilityNotSavedPleaseTry: 'Your availability was not saved. Please try again.',
+  notEverythingSavedPleaseTryAgain: 'Not everything was saved. Please try again.',
 } as const;

@@ -8,7 +8,7 @@ import {
   fetchTripPlanPermission, updateTripPlanPermission,
   type PlanEditPermission, type TripPlanPermissionResult,
 } from './tripPlan.ts';
-import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts'; import { getTripMembers, type FriendUser } from '../../../services/friends.ts'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
+import { color, space, radius, type as t, avatar } from '../../../theme/tokens.ts'; import { getTripMembers, type FriendUser } from '../../../services/friends.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts';
 
 type MemberRow = FriendUser;
 const hasName = (m: MemberRow) => Boolean(identityRealName(m) || identityHandle(m));
@@ -117,7 +117,7 @@ export function TripPlanSettingsSheet({
       onSaved?.();
       onClose();
     } catch (e: any) {
-      showAlert(tr('common.error'), failedRequestText(e));
+      showAlert(tr('common.error'), errorCopy(e, tr('tripPayments.couldNotSaveSettings')));
     } finally {
       setSaving(false);
     }
@@ -125,7 +125,7 @@ export function TripPlanSettingsSheet({
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={s.overlay} onPress={onClose} />
+      <Pressable accessible={false} style={s.overlay} onPress={onClose} />
       <View style={s.sheet}>
         <View style={s.handle} />
 

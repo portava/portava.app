@@ -58,13 +58,13 @@ export interface SavedPlacesMapViewProps {
 // ── Pin component ─────────────────────────────────────────────────────────────
 
 interface PinProps {
-  selected: boolean;
+  selected: boolean; name: string;
   onPress: () => void;
 }
 
-function Pin({ selected, onPress }: PinProps) {
+function Pin({ selected, name, onPress }: PinProps) {
   return (
-    <Pressable onPress={onPress} hitSlop={8}>
+    <Pressable accessibilityRole="button" accessibilityLabel={name} accessibilityState={{ selected }} onPress={onPress} hitSlop={8}>
       <View style={[pin.wrap, selected && pin.wrapSelected]}>
         <MapPin size={14} color="#fff" />
       </View>
@@ -117,7 +117,7 @@ function CalloutCard({ place, onPlanRoute, onDismiss }: CalloutCardProps) {
             <Text style={card.address} numberOfLines={1}>{place.address}</Text>
           ) : null}
         </View>
-        <Pressable onPress={onDismiss} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.close')} onPress={onDismiss} hitSlop={8}>
           <X size={16} color={color.mute} />
         </Pressable>
       </View>
@@ -396,7 +396,7 @@ export function SavedPlacesMapView({ places, onPlanRoute, listId = 'global' }: S
             lngLat={[place.lng!, place.lat!]}
           >
             <Pin
-              selected={place.id === selectedId}
+              selected={place.id === selectedId} name={place.name}
               onPress={() => setSelectedId(place.id === selectedId ? null : place.id)}
             />
           </Marker>

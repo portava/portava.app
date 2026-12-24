@@ -26,7 +26,7 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'rea
 import { router } from 'expo-router';
 import { Users } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
-import { getMemoryTags, respondToMemoryTag, type MemoryParticipant } from '../../../services/memorySocial.ts'; import { codeText, tr } from '../../../i18n/index.ts';
+import { getMemoryTags, respondToMemoryTag, type MemoryParticipant } from '../../../services/memorySocial.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts'; import { codeText, tr } from '../../../i18n/index.ts';
 
 function displayName(p: MemoryParticipant): string {
   return p.name || (p.handle ? `@${p.handle}` : tr('common.someone'));
@@ -51,7 +51,7 @@ function useTagDecision(memoryId: string, onDone: () => void, access: MemoryDeta
     if (!mounted.current || !access.isCurrent()) return;
     pending.current = false;
     setBusy(null);
-    if (!res.ok) { Alert.alert(action === 'approve' ? tr('memories.couldNotApproveTag') : tr('memories.couldNotRemoveTag'), res.message); return; }
+    if (!res.ok) { Alert.alert(action === 'approve' ? tr('memories.couldNotApproveTag') : tr('memories.couldNotRemoveTag'), errorCopy(res.message, tr('common.pleaseTryAgain'), UNCONFIRMED_CHANGE)); return; }
     onDone();
   }, [access, memoryId, onDone]);
   return { busy, decide };

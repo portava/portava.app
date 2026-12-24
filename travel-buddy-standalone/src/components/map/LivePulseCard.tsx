@@ -95,7 +95,7 @@ export function LivePulseCard({
         style={[s.card, isSafety && s.cardSafety]}
         onPress={handlePress}
         accessibilityRole="button"
-        accessibilityLabel={tr('map.showOnMap', { statustext: item.status_text ?? item.status_label, title: item.title })}
+        accessibilityLabel={tr('map.showOnMap', { statustext: item.status_text ?? item.status_label, title: item.title })} accessibilityActions={dismissible ? [{ name: 'dismiss', label: tr('map.dismissThisUpdate') }] : undefined} onAccessibilityAction={handleDismiss}
       >
         <View style={s.row}>
           <View style={[s.iconWrap, isSafety && s.iconWrapSafety]}>

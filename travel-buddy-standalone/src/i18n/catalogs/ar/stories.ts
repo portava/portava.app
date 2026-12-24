@@ -407,4 +407,8 @@ export const stories: Translation<typeof en> = {
   lifetimePermanent: 'لحظة بارزة دائمة، تختارها أنت أو ترتبط بمحطة مهمة.',
   unreadableHighlights: 'تعذّرت قراءة رد الخادم بشأن اللحظات البارزة',
   unreadableHighlightsFeed: 'تعذّرت قراءة موجز اللحظات البارزة',
+  yourOwnStoriesCouldNotLoaded: 'تعذّر تحميل قصصك أنت.',
+  yourStoriesCouldNotLoadedPlease: 'تعذّر تحميل قصصك. يُرجى إعادة المحاولة.',
+  theTimeRestoreStoryOver: 'انتهت مهلة استعادة هذه القصة.',
+  thisStoryCouldNotSavedPleaseTry: 'تعذّر حفظ هذه القصة. يُرجى إعادة المحاولة.',
 };

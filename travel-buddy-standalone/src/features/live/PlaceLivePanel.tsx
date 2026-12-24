@@ -20,7 +20,7 @@ import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-nati
 import { Compass, Activity, Clock, MapPin, Footprints } from 'lucide-react-native';
 
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import { failureLine } from './liveApi.ts';
+import { failureLine } from './liveApi.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   fetchCompassDecision, fetchLiveState, fetchTypicalPatterns, fetchNeighborhoodPulse, fetchPlaceOpportunity,
   fetchOpenSession, startSessionFromOpportunity, closeSession, decisionCaveat, typicalLines, claimValueWord,
@@ -89,7 +89,7 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
     setBusy(true);
     const r = await startSessionFromOpportunity(placeId);
     setBusy(false);
-    if (!r.ok) { setNote(SESSION_REFUSAL_WORDS[r.refusal] ?? (r.detail ? tr('intel.noSessionWasOpenedWhy', { refusal: r.refusal, detail: r.detail }) : tr('intel.noSessionWasOpened', { refusal: r.refusal }))); return; }
+    if (!r.ok) { const why = errorCopy(r.detail, ''); setNote(SESSION_REFUSAL_WORDS[r.refusal] ?? (why ? tr('intel.noSessionWasOpenedWhy', { detail: why }) : tr('intel.noSessionWasOpened'))); return; }
     setNote(tr('intel.enjoyTellCompassHowWhenLeave'));
     setSession({ state: 'ok', value: r.value });
   }, [busy, placeId]);
@@ -99,7 +99,7 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
     setBusy(true);
     const r = await closeSession(sessionId, outcome);
     setBusy(false);
-    if (!r.ok) { setNote(SESSION_REFUSAL_WORDS[r.refusal] ?? (r.detail ? tr('intel.thatWasntRecordedWhy', { refusal: r.refusal, detail: r.detail }) : tr('intel.thatWasntRecorded', { refusal: r.refusal }))); return; }
+    if (!r.ok) { const why = errorCopy(r.detail, ''); setNote(SESSION_REFUSAL_WORDS[r.refusal] ?? (why ? tr('intel.thatWasntRecordedWhy', { detail: why }) : tr('intel.thatWasntRecorded'))); return; }
     setNote(tr('intel.thanksRecorded'));
     setSession({ state: 'ok', value: null });
     void loadOpp();
@@ -121,7 +121,7 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
                 <Text style={s.decision} testID="place-decision-word">{DECISION_WORDS[decision.value.decision] ?? decision.value.decision}</Text>
                 {decisionCaveat(decision.value) ? <Text style={s.error} testID="place-decision-caveat">{decisionCaveat(decision.value)}</Text> : null}
                 <Text style={s.sub} testID="place-decision-summary">{decision.value.summary}</Text>
-                {decision.value.reasons.map((r) => <Text key={r} style={s.meta}>• {DECISION_REASON_WORDS[r] ?? r}</Text>)}
+                {decision.value.reasons.filter((r) => DECISION_REASON_WORDS[r]).map((r) => <Text key={r} style={s.meta}>• {DECISION_REASON_WORDS[r]}</Text>)}
                 {decision.value.grounding ? (
                   <Text style={s.meta} testID="place-decision-grounding">
                     {tr('intel.basedOnCoverage', { truthClass: truthWord(decision.value.grounding.truthClass), freshness: freshnessWord(decision.value.grounding.freshness), coverage: coverageWord(decision.value.grounding.coverage) })}
@@ -221,7 +221,7 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
                 </Pressable>
               </View>
             ) : opp.state === 'ok' && !opp.value.found ? (
-              <Text style={s.sub} testID="place-opportunity-none">{OPPORTUNITY_REFUSAL_WORDS[opp.value.reason] ?? tr('intel.noOpportunityHere', { reason: opp.value.reason })}</Text>
+              <Text style={s.sub} testID="place-opportunity-none">{OPPORTUNITY_REFUSAL_WORDS[opp.value.reason] ?? tr('intel.noOpportunityHere')}</Text>
             ) : null}
           {note ? <Text style={s.meta} testID="place-session-note">{note}</Text> : null}
         </View>

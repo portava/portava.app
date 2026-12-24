@@ -23,7 +23,7 @@ import { useBlockedIds } from '../src/context/BlockedIdsContext';
 import { getMySavedProfiles, unsaveProfile, type SavedProfile } from '../src/services/saves';
 import { primaryIdentityText } from '../src/lib/displayIdentity';
 import { color, space, radius, type as t } from '../src/theme/tokens';
-import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { tr } from '../src/i18n/index.ts';
+import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy, UNCONFIRMED_CHANGE } from '../src/lib/errorCopy'; import { tr } from '../src/i18n/index.ts';
 
 type Load = { state: 'loading' } | { state: 'error' } | { state: 'ok'; people: SavedProfile[] };
 
@@ -49,7 +49,7 @@ export default function SavedPeopleScreen() {
     if (res.ok) {
       setLoad((prev) => (prev.state === 'ok' ? { state: 'ok', people: prev.people.filter((x) => x.id !== p.id) } : prev));
     } else {
-      Alert.alert(tr('circle.couldNotRemove'), res.error ?? tr('circle.theyStillSavedPeoplePleaseTryAgain'));
+      Alert.alert(tr('circle.couldNotRemove'), errorCopy(res.error, tr('circle.theyStillSavedPeoplePleaseTryAgain'), UNCONFIRMED_CHANGE));
     }
   }
 

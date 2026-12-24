@@ -24,7 +24,7 @@
  * read, "N waiting to sync" while saves are pending. Signed out or not
  * configured, the device list is used exactly as before.
  */
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react'; import { errorCopy } from '../lib/errorCopy.ts';
 import { useFocusEffect } from 'expo-router';
 import {
   listSaved,
@@ -114,7 +114,7 @@ export function useTripSavedPlaces(tripId: string): UseTripSavedPlacesResult {
       })
       .catch((e: any) => {
         setPlaces([]);
-        setError(e?.message ?? tr('trips.couldntLoadSavedPlaces'));
+        setError(errorCopy(e, tr('trips.couldntLoadSavedPlaces')));
         setLoading(false);
       });
   }, [tripId]);

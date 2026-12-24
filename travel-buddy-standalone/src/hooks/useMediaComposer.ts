@@ -21,8 +21,8 @@ import { Alert, Linking, Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import type { ContentPolicyKey, ContentMediaPolicy } from '../lib/contentMediaPolicy.ts';
 import { getPolicy, policyAllowsVideo } from '../lib/contentMediaPolicy.ts';
-import { validateMedia, uploadMedia } from '../services/media.ts';
-import type { MediaUploadResult } from '../services/media.ts'; import { tr } from '../i18n/index.ts'; import { shownError } from '../lib/shownError.ts';
+import { validateMedia, uploadMedia } from '../services/media.ts'; import { errorCopy } from '../lib/errorCopy.ts';
+import type { MediaUploadResult } from '../services/media.ts'; import { tr } from '../i18n/index.ts';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -315,7 +315,7 @@ export function useMediaComposer(policyKey: ContentPolicyKey): UseMediaComposerR
       // batch can finish and retryUpload can resume only this file.
       result = {
         ok: false, url: null, mediaType: null, errorKind: 'upload_failed',
-        message: shownError(error, '') || tr('media.uploadFailedPleaseTryAgain'),
+        message: errorCopy(error, tr('media.uploadFailedPleaseTryAgain')),
       };
     } finally {
       clearInterval(tick);
@@ -324,7 +324,7 @@ export function useMediaComposer(policyKey: ContentPolicyKey): UseMediaComposerR
     if (cancelRef.cancelled) return null;
 
     if (!result.ok || !result.url) {
-      const msg = result.message ?? tr('media.uploadFailedPleaseTryAgain');
+      const msg = errorCopy(result.message, tr('media.uploadFailedPleaseTryAgain'));
       setItems((prev) =>
         prev.map((it) =>
           it.id === id

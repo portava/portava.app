@@ -9,7 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
+import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView'; import { AppHeader } from '../../../src/components/ui/AppHeader.tsx';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
@@ -32,7 +32,7 @@ import { NavBarFiller } from '../../../src/hooks/useNavBarCollapse';
 import { useMediaComposer } from '../../../src/hooks/useMediaComposer';
 import { MediaPickerButton } from '../../../src/components/ui/MediaPickerButton';
 import { MediaAttachmentTray } from '../../../src/components/ui/MediaAttachmentTray';
-import { icon } from '../../../src/theme/tokens'; import { tr } from '../../../src/i18n/index.ts';
+import { icon } from '../../../src/theme/tokens'; import { errorCopy } from '../../../src/lib/errorCopy'; import { tr } from '../../../src/i18n/index.ts';
 
 // ── Star rating ───────────────────────────────────────────────────────────────
 
@@ -62,7 +62,7 @@ function StarRating({
           accessibilityLabel={STAR_NAMES[star - 1]}
           accessibilityState={{ checked: star === value, disabled }}
         >
-          <Text style={[s.star, star <= value && s.starFilled]}>★</Text>
+          <Text style={[s.star, star <= value && s.starFilled]}>{star <= value ? '★' : '☆'}</Text>
         </TouchableOpacity>
       ))}
     </View>
@@ -318,7 +318,7 @@ export default function ReviewComposerScreen() {
         } else if (code === 'review_not_eligible') {
           Alert.alert(tr('posts.notEligible'), entityType === 'trip' ? tr('posts.youCanReviewTripOnceOverIf') : tr('posts.youNeedConfirmedAttendanceLeaveReview'));
         } else {
-          Alert.alert(tr('common.error'), 'code' in e ? e.message : tr('posts.couldNotSubmitReviewPleaseTryAgain')); // the reviews service names a code; anything else is a machine's own words
+          Alert.alert(tr('common.error'), errorCopy(e, tr('posts.couldNotSubmitReviewPleaseTryAgain')));
         }
       }
     } finally {
@@ -336,22 +336,26 @@ export default function ReviewComposerScreen() {
       ? tr('posts.reviewedPlace', { name: displayName })
       : tr('posts.reviewedBooking', { name: displayName });
 
+  // The bar stands clear of the clock and leads back, also while the review is read.
+  const header = <AppHeader variant="detail" title={isEditing ? tr('posts.editYourReview2') : tr('posts.leaveAReview')} onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as never))} />;
+
   if (loading) {
     return (
-      <View style={s.loadingContainer}>
-        <ActivityIndicator size="large" color="#11110F" />
+      <View style={s.container}>
+        {header}
+        <View style={s.loadingContainer}>
+          <ActivityIndicator size="large" color="#11110F" />
+        </View>
       </View>
     );
   }
 
   return (
+    <View style={s.container}>
+    {header}
     <KeyboardSafeView scrollViewProps={{ style: s.container, onScroll: navBarScrollHandler, scrollEventThrottle: 16 }} contentContainerStyle={s.content}>
 
-      {/* Header */}
       <View style={s.header}>
-        <Text style={s.title}>
-          {isEditing ? tr('posts.editYourReview2') : tr('posts.leaveAReview')}
-        </Text>
         <Text style={s.subtitle} numberOfLines={2}>
           {subtitle}
         </Text>
@@ -469,6 +473,7 @@ export default function ReviewComposerScreen() {
       <NavBarFiller />
 
     </KeyboardSafeView>
+    </View>
   );
 }
 
@@ -484,7 +489,6 @@ const s = StyleSheet.create({
   content:      { padding: 20, paddingBottom: 48 },
 
   header:   { marginBottom: 16 },
-  title:    { fontSize: 22, fontWeight: '700', color: '#11110F', marginBottom: 4 },
   subtitle: { fontSize: 14, color: '#6B7280' },
   editNote: {
     fontSize: 13,
@@ -514,7 +518,7 @@ const s = StyleSheet.create({
 
   stars:      { flexDirection: 'row', gap: 6 },
   starBtn:    { padding: 4 },
-  star:       { fontSize: 36, color: '#E8E5DE' },
+  star:       { fontSize: 36, color: '#6B6862' },
   starFilled: { color: '#F59E0B' },
   ratingHint: { fontSize: 13, color: '#6B7280', marginTop: 6 },
 

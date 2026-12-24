@@ -17,7 +17,7 @@ import {
 } from '../src/services/stories';
 import { searchUsers } from '../src/services/follows';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { tr } from '../src/i18n/index.ts';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy.ts'; import { tr } from '../src/i18n/index.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -61,7 +61,7 @@ export default function CloseFriendsScreen() {
       setAddInput('');
       await load();
     } else {
-      Alert.alert(tr('circle.couldNotAdd'), res.message ?? tr('circle.userNotFoundMustFollowThemFirst'));
+      Alert.alert(tr('circle.couldNotAdd'), errorCopy(res.message, tr('circle.userNotFoundMustFollowThemFirst')));
     }
   }
 
@@ -149,7 +149,7 @@ export default function CloseFriendsScreen() {
           <Text style={s.emptySub}>{tr('circle.addTravelerTheirUsernameAboveBuildTrusted')}</Text>
         </View>
       ) : (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={friends}
           keyExtractor={(item) => item.userId}
           renderItem={({ item }) => (

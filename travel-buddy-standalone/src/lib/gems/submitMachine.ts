@@ -6,7 +6,7 @@
  * component. Lives outside app/ so Expo Router does not treat it as a route.
  */
 
-import type { GemCategory, GemSensitivity } from '../../services/hiddenGems.ts'; import { lowerLimit, numberNeeded, parseTypedNumber, tr } from '../../i18n/index.ts'; import { storedCountry } from './storedCountry.ts';
+import type { GemCategory, GemSensitivity } from '../../services/hiddenGems.ts'; import { lowerLimit, numberNeeded, parseTypedNumber, tr } from '../../i18n/index.ts'; import { storedCountry } from '../typedNames.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 

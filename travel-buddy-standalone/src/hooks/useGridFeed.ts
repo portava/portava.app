@@ -15,7 +15,7 @@ import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.
 import { fetchOwnedApi } from '../services/ownedApiRequest.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, ANONYMOUS_VIEWER } from '../services/discoveryViewerScope.ts';
 import { clearViewerContext } from '../lib/viewerContext.ts';
-import { fetchGridFeed, trackMediaWindow } from '../services/mediaFeed.ts';
+import { fetchGridFeed, trackMediaWindow } from '../services/mediaFeed.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 import type { MediaGridItem, GridFilter } from '../types/media.ts'; import { tr } from '../i18n/index.ts';
 
 /** Viewer coordinates used when filter=nearby is active. */
@@ -34,7 +34,7 @@ interface GridSlot {
   manual: boolean;
   sessionId: string;
   loading: boolean;
-  error: string | null;
+  error: string | null; offline?: boolean;
 }
 
 function newSlot(sessionId: string): GridSlot {
@@ -67,7 +67,7 @@ export interface GridFeedState {
 
   items: MediaGridItem[];
   loading: boolean;
-  error: string | null;
+  error: string | null; /** The error is that no answer came. */ offline: boolean;
 
   /** Load the first page (or refresh the current filter). */
   loadFeed: () => Promise<void>;
@@ -149,7 +149,7 @@ export function useGridFeed(): GridFeedState {
           ...retained,
           nextCursor: result.errorKind === 'cursor' ? null : retained.nextCursor,
           loading: false,
-          error: result.message ?? tr('posts.failedLoadGridFeed'),
+          error: errorCopy(result.message, tr('posts.failedLoadGridFeed')), offline: result.errorKind === 'network',
         };
       }
 
@@ -197,7 +197,7 @@ export function useGridFeed(): GridFeedState {
     setFilter,
     items: visible,
     loading: slot.loading,
-    error: slot.error,
+    error: slot.error, offline: slot.offline === true,
     loadFeed,
     loadMore,
     continuePage: slot.nextCursor ? continuePage : undefined,

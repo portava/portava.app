@@ -134,7 +134,7 @@ describe('TravelIdentityScreen — Travel-DNA persistence (F6)', () => {
     // Target the rhythm DIMENSION's control specifically (its own labelled
     // control container), not a trait or another axis.
     const rhythmControl = await waitFor(() =>
-      screen.getByLabelText('Visibility control for rhythm'),
+      screen.getByLabelText('Visibility control for Rhythm'),
     );
     fireEvent.press(within(rhythmControl).getByText('Not me'));
 
@@ -159,14 +159,14 @@ describe('TravelIdentityScreen — Travel-DNA persistence (F6)', () => {
       <TravelIdentityScreen identityOverride={makeIdentity()} persistTravelDna={persist} />,
     );
 
-    await waitFor(() => screen.getByLabelText('Visibility control for rhythm'));
+    await waitFor(() => screen.getByLabelText('Visibility control for Rhythm'));
 
     // Two rapid presses on the SAME dimension: Hide (older), then Not me (newer).
     fireEvent.press(
-      within(screen.getByLabelText('Visibility control for rhythm')).getByText('Hide'),
+      within(screen.getByLabelText('Visibility control for Rhythm')).getByText('Hide'),
     );
     fireEvent.press(
-      within(screen.getByLabelText('Visibility control for rhythm')).getByText('Not me'),
+      within(screen.getByLabelText('Visibility control for Rhythm')).getByText('Not me'),
     );
 
     await waitFor(() => expect(persist).toHaveBeenCalledTimes(2));

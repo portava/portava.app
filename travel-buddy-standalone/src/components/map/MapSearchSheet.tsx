@@ -37,7 +37,7 @@ import { createInputRequestScheduler, type InputRequest } from '../../platform/i
 import { useInputAccountEpoch } from '../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { currentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { SEARCH_PARTIAL_NOTICE } from '../../services/discoveryCoverageNotice.ts';
-import { toMapSearchResults } from '../../features/map/search/searchAdapter.ts';
+import { toMapSearchResults } from '../../features/map/search/searchAdapter.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   frameFor,
   groupResults,
@@ -302,7 +302,7 @@ export function MapSearchSheet({
       </View>
 
       <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
-        {scopeCurrent && error ? <Text style={styles.note}>{error}</Text> : null}
+        {scopeCurrent && error ? <Text style={styles.note}>{errorCopy(error, tr('discovery.theSearchDidNotWork'))}</Text> : null}
 
         {scopeCurrent && !error && notice ? (
           <Text style={styles.note} accessibilityLabel={notice.text}>

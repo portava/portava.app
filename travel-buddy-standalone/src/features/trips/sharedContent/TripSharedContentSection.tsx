@@ -15,7 +15,7 @@ import { StickyNote, FileText, Bell, Activity, CloudOff, Plus, Square, SquareChe
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import { mayBeStored, writeFailureText, type ApiRead, type ApiWrite } from '../shared/tripApi.ts';
-import * as api from './tripSharedContent.ts'; import { codeText, formatDate, formatDateTime, latinDigits, tr } from '../../../i18n/index.ts';
+import * as api from './tripSharedContent.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { codeText, formatDate, formatDateTime, latinDigits, tr } from '../../../i18n/index.ts';
 
 type Tab = 'notes' | 'documents' | 'checklists' | 'reminders' | 'activity';
 const TAB_LABEL: Record<Tab, string> = { notes: tr('itinerary.notes2'), documents: tr('itinerary.tabDocuments'), checklists: tr('itinerary.tabChecklists'), reminders: tr('itinerary.tabReminders'), activity: tr('itinerary.tabActivity') };
@@ -107,7 +107,7 @@ function NotesTab({ tripId, client }: { tripId: string; client: typeof api }) {
       </View>
       {read === undefined ? <Loading id="shared-notes-loading" />
         : read.state === 'off' ? null
-        : read.state === 'unavailable' ? <Failed id="shared-notes-unavailable" text={tr('itinerary.notesNotLoaded', { detail: read.detail })} onRetry={() => void run()} />
+        : read.state === 'unavailable' ? <Failed id="shared-notes-unavailable" text={tr('itinerary.notesNotLoaded', { detail: errorCopy(read.detail, '') })} onRetry={() => void run()} />
         : read.data.length === 0 ? <Empty id="shared-notes-empty" text={tr('itinerary.noNotesYet')} />
         : read.data.map((n) => (
           <View key={n.id} style={s.item} testID={`shared-note-${n.id}`}>
@@ -172,7 +172,7 @@ function DocumentsTab({ tripId, client }: { tripId: string; client: typeof api }
       </View>
       {read === undefined ? <Loading id="shared-docs-loading" />
         : read.state === 'off' ? null
-        : read.state === 'unavailable' ? <Failed id="shared-docs-unavailable" text={tr('itinerary.documentsNotLoaded', { detail: read.detail })} onRetry={() => void run()} />
+        : read.state === 'unavailable' ? <Failed id="shared-docs-unavailable" text={tr('itinerary.documentsNotLoaded', { detail: errorCopy(read.detail, '') })} onRetry={() => void run()} />
         : read.data.length === 0 ? <Empty id="shared-docs-empty" text={tr('itinerary.noDocumentsYet')} />
         : read.data.map((d) => {
           const o = open[d.id];
@@ -182,7 +182,7 @@ function DocumentsTab({ tripId, client }: { tripId: string; client: typeof api }
               <Text style={s.detail}>{api.DOCUMENT_TYPE_LABEL[d.document_type as api.DocumentType] ?? codeText(d.document_type)}{d.is_private ? ` · ${tr('common.private')}` : ''}</Text>
               {o === 'loading' ? <ActivityIndicator size="small" color={color.signal} />
                 : o?.state === 'ok' ? <Text style={s.body} testID={`shared-doc-body-${d.id}`}>{o.data.content || tr('itinerary.noTextDocument')}</Text>
-                : o?.state === 'unavailable' ? <Text style={[s.detail, { color: color.signalStrong }]}>{tr('itinerary.couldntOpenIt', { detail: o.detail })}</Text>
+                : o?.state === 'unavailable' ? <Text style={[s.detail, { color: color.signalStrong }]}>{errorCopy(o.detail, tr('itinerary.couldntOpenIt'))}</Text>
                 : null}
             </Pressable>
           );
@@ -231,7 +231,7 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
       <WriteError w={err} />
       {read === undefined ? <Loading id="shared-checklists-loading" />
         : read.state === 'off' ? null
-        : read.state === 'unavailable' ? <Failed id="shared-checklists-unavailable" text={tr('itinerary.checklistsNotLoaded', { detail: read.detail })} onRetry={() => void run()} />
+        : read.state === 'unavailable' ? <Failed id="shared-checklists-unavailable" text={tr('itinerary.checklistsNotLoaded', { detail: errorCopy(read.detail, '') })} onRetry={() => void run()} />
         : read.data.length === 0 ? <Empty id="shared-checklists-empty" text={tr('itinerary.noChecklistsYet')} />
         : read.data.map((c) => (
           <View key={c.id} style={s.item} testID={`shared-checklist-${c.id}`}>
@@ -306,7 +306,7 @@ function RemindersTab({ tripId, client }: { tripId: string; client: typeof api }
       </View>
       {read === undefined ? <Loading id="shared-reminders-loading" />
         : read.state === 'off' ? null
-        : read.state === 'unavailable' ? <Failed id="shared-reminders-unavailable" text={tr('itinerary.remindersNotLoaded', { detail: read.detail })} onRetry={() => void run()} />
+        : read.state === 'unavailable' ? <Failed id="shared-reminders-unavailable" text={tr('itinerary.remindersNotLoaded', { detail: errorCopy(read.detail, '') })} onRetry={() => void run()} />
         : read.data.length === 0 ? <Empty id="shared-reminders-empty" text={tr('itinerary.noTripRemindersYet')} />
         : read.data.map((r) => (
           <View key={r.id} style={[s.item, s.formRow]} testID={`shared-reminder-${r.id}`}>
@@ -332,7 +332,7 @@ function ActivityTab({ tripId, client }: { tripId: string; client: typeof api })
   if (read.state === 'off') return null;
   if (read.state === 'unavailable') {
     if (read.status === 403) return <Empty id="shared-activity-hosts-only" text={tr('itinerary.onlyOwnerCoHostsCanSeeActivity')} />;
-    return <Failed id="shared-activity-unavailable" text={tr('itinerary.activityNotLoaded', { detail: read.detail })} onRetry={() => void run()} />;
+    return <Failed id="shared-activity-unavailable" text={tr('itinerary.activityNotLoaded', { detail: errorCopy(read.detail, '') })} onRetry={() => void run()} />;
   }
   if (read.data.length === 0) return <Empty id="shared-activity-empty" text={tr('itinerary.nothingHasHappenedTripYet')} />;
   return (

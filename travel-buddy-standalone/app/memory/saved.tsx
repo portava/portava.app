@@ -8,12 +8,12 @@
  */
 import React, { useCallback } from 'react';
 import { MemoryRowsScreen, formatMemoryDate, placeLine, type MemoryRowsLoad } from '../../src/features/memories/social/MemoryRowsScreen.tsx';
-import { getSavedMemories } from '../../src/services/memorySocial.ts'; import { isolate, tr } from '../../src/i18n/index.ts';
+import { getSavedMemories } from '../../src/services/memorySocial.ts'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { isolate, tr } from '../../src/i18n/index.ts';
 
 export default function SavedMemoriesRoute() {
   const load = useCallback<MemoryRowsLoad>(async access => {
     const res = await getSavedMemories(access);
-    if (!res.ok) return { ok: false, message: res.message };
+    if (!res.ok) return { ok: false, message: errorCopy(res.message, tr('memories.yourSavedMemoriesCouldNotLoaded')) };
     return {
       ok: true,
       truncated: res.truncated,

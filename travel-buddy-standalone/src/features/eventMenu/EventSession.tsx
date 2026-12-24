@@ -21,7 +21,7 @@ import {
   type Origin,
   type Scope,
 } from './api.ts';
-import { Button, Field, ui } from './controls.tsx'; import { codeText, isRTL, plainNumber, tr, errorText } from '../../i18n/index.ts'; import { toStore } from '../../lib/tripEventWords.ts';
+import { Button, Field, ui } from './controls.tsx'; import { errorCopy } from '../../lib/errorCopy.ts'; import { codeText, isRTL, plainNumber, tr } from '../../i18n/index.ts'; import { toStore } from '../../lib/tripEventWords.ts';
 
 type Props = { scope: Scope; zone?: string | null; onPublished: () => void };
 const categories =
@@ -169,7 +169,7 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
         hidden_ids: c?.hidden_ids ?? [],
       };
     } catch (e) {
-      setNotice(errorText(e, tr('events.checkTheSessionDetails')));
+      setNotice(errorCopy(e, tr('events.checkTheSessionDetails')));
       return;
     }
     busy.current = true;
@@ -180,7 +180,7 @@ function SessionForm({ scope, zone: tripZone, onPublished }: Props) {
       try {
         await saveSession(scope, editor.nextCommand, terms, identity);
       } catch (e) {
-        failure = errorText(e, tr('events.couldNotConfirmChange'));
+        failure = errorCopy(e, tr('events.couldNotConfirmChange'));
       }
       const confirmed = await readEditor(scope, '', identity);
       if (!mounted.current || !identity.isCurrent()) return;

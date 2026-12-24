@@ -26,7 +26,7 @@ import { useSession } from '../../src/context/SessionContext';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { useLayoverAwareBottomInset } from '../../src/hooks/useBottomInset';
-import { LayoverSessionProvider } from '../../src/context/LayoverSessionContext'; import { formatDate as dateText, tr } from '../../src/i18n/index.ts';
+import { LayoverSessionProvider } from '../../src/context/LayoverSessionContext'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { formatDate as dateText, tr } from '../../src/i18n/index.ts'; import { shownName } from '../../src/lib/location/shownPlace.ts';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -95,7 +95,7 @@ function MeetupRow({ meetup }: { meetup: MeetupListItem }) {
       <View style={styles.rowBody}>
         {/* Title row */}
         <View style={styles.titleRow}>
-          <Text style={styles.rowTitle} numberOfLines={1}>{meetup.title}</Text>
+          <Text style={styles.rowTitle} numberOfLines={1}>{shownName(meetup.title)}</Text>
           <View style={[styles.badge, { backgroundColor: statusBadge.bg }]}>
             <Text style={[styles.badgeText, { color: statusBadge.fg }]}>{statusBadge.label}</Text>
           </View>
@@ -109,7 +109,7 @@ function MeetupRow({ meetup }: { meetup: MeetupListItem }) {
             <>
               <Text style={styles.metaDot}>·</Text>
               <MapPin size={13} color={color.mute} />
-              <Text style={styles.meta} numberOfLines={1}>{meetup.locationName}</Text>
+              <Text style={styles.meta} numberOfLines={1}>{shownName(meetup.locationName)}</Text>
             </>
           ) : null}
         </View>
@@ -190,7 +190,7 @@ function MeetupsScreenInner() {
     const refused = [upRes, pastRes].find((r) => !r.ok);
     if (refused) {
       setNotice(refusalNotice([...(upRes.ok ? [] : ['upcoming' as const]), ...(pastRes.ok ? [] : ['past' as const])], before));
-      setError(refused.message ?? tr('meetups.failedToLoadMeetups'));
+      setError(errorCopy(refused.message, tr('meetups.failedToLoadMeetups')));
     } else {
       lastLoadedAt.current = Date.now();
     }

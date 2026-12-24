@@ -28,7 +28,7 @@ import {
   View, Text, ScrollView, Pressable, ActivityIndicator,
   StyleSheet, Alert, Image, ActionSheetIOS, Platform, Linking,
   Animated, Modal,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { useMenuFocusReturn } from '../../src/hooks/useMenuFocusReturn.ts';
 import { CachedImage } from '../../src/components/CachedImage';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
@@ -80,8 +80,8 @@ import { fallbackUriFor } from '../../src/lib/visuals/fallbackAssets';
 import { PlaceInfoSection } from '../../src/components/place/PlaceInfoSection';
 import { getVenueInfoByCoords, clearVenueInfoCache, getCanonicalPlace, type VenueContactInfo } from '../../src/services/places';
 import type { CanonicalPlace } from '../../src/types/canonicalPlace';
-import { shareEventLink } from '../../src/lib/shareEventLink.ts'; import { agesText, categoryToShow } from '../../src/lib/tripEventWords.ts';
-import { readFeedSession } from '../../src/lib/feedAttribution.ts'; import { openableTicketLink } from '../../src/lib/ticketLink.ts'; import { formatDate, formatDateTime, formatTime, parseTypedInteger } from '../../src/i18n/index.ts';
+import { shareEventLink } from '../../src/lib/shareEventLink.ts';
+import { readFeedSession } from '../../src/lib/feedAttribution.ts'; import { openableTicketLink } from '../../src/lib/ticketLink.ts'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { agesText, categoryToShow } from '../../src/lib/tripEventWords.ts'; import { formatDate, formatDateTime, formatTime, parseTypedInteger } from '../../src/i18n/index.ts';
 
 /**
  * Composes the location subtitle line, avoiding a duplicated city when
@@ -254,7 +254,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       hideAttempt.current = null;
       setHiding(false);
       if (!res?.ok || !d || wrongEvent || !restricted) {
-        setError(res?.message ?? tr('events.failedToLoadEvent')); setGone(res?.status === 404 && res.code !== 'feature_disabled');
+        setError(errorCopy(res?.message, tr('events.failedToLoadEvent'))); setGone(res?.status === 404 && res.code !== 'feature_disabled');
       } else {
         // Full private-event sentinel: minimal preview fields available.
         setPrivateEvent({
@@ -454,7 +454,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
     } else if (res.data && (res.data as any).alreadyAdded) {
       setAddedToTrip(true);
     } else {
-      Alert.alert(tr('events.couldNotAdd'), res.message ?? tr('events.somethingWentWrongAddingEventTrip'));
+      Alert.alert(tr('events.couldNotAdd'), errorCopy(res.message, tr('events.somethingWentWrongAddingEventTrip')));
     }
   }
 
@@ -489,7 +489,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
     const res = await createEventReminder(event.id, remindAt.toISOString());
     setReminderBusy(false);
     if (!res.ok || !res.data) {
-      Alert.alert(tr('events.couldNotSetReminder'), res.message ?? tr('common.somethingWentWrong2'));
+      Alert.alert(tr('events.couldNotSetReminder'), errorCopy(res.message, tr('common.somethingWentWrong2')));
       return;
     }
     setReminder(res.data); const place = formatEventLocationLine(event.locationName, event.city);
@@ -507,7 +507,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
     const res = await deleteEventReminder(event.id, reminder.id);
     setReminderBusy(false);
     if (!res.ok) {
-      Alert.alert(tr('events.couldNotRemoveReminder'), res.message ?? tr('common.somethingWentWrong2'));
+      Alert.alert(tr('events.couldNotRemoveReminder'), errorCopy(res.message, tr('common.somethingWentWrong2')));
       return;
     }
     // The run of the app that set the alert may be long over.
@@ -590,7 +590,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
       if (!res?.ok && revision === loadRevision.current) {
         // A lost acknowledgement might hide a committed write. Roll back the
         // optimistic display, then read the owner before offering another write.
-        setIsSaved(isSaved); if (res) Alert.alert(tr('events.savedEvents'), res.message ?? tr('events.couldNotConfirmChangeCheckWhetherEvent'));
+        setIsSaved(isSaved); if (res) Alert.alert(tr('events.savedEvents'), errorCopy(res.message, tr('events.couldNotConfirmChangeCheckWhetherEvent')));
         await load();
       }
     } finally {
@@ -799,7 +799,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
         </>
       ) : privateEvent ? (
         /* Private / invite-only event — show minimal wall, no address/times/attendees */
-        <ScrollView contentContainerStyle={{ paddingBottom: barInset }} showsVerticalScrollIndicator={false}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: barInset }} showsVerticalScrollIndicator={false}>
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
             <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.goBack')}>
               <ArrowLeft size={22} color={color.ink} />
@@ -831,7 +831,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
           </View>
         </>
       ) : event ? (
-        <ScrollView contentContainerStyle={{ paddingBottom: barInset }} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
+        <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingBottom: barInset }} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
           {/* Header scrolls with event content */}
           <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
             <Pressable style={styles.headerBtn} onPress={() => returnToPreviousScreen('/(tabs)/events')} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.goBack')}>
@@ -1343,7 +1343,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
               />
             )}
           </View>
-        </ScrollView>
+        </FormScrollView>
       ) : null}
 
       {/* RSVP / action bar */}

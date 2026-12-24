@@ -129,7 +129,7 @@ export default function StampStudioIndex() {
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.title}>Stamp Studio</Text>

@@ -29,8 +29,8 @@
  * Tests import these functions directly and exercise the production code path
  * that the component depends on. If either contract changes, the tests catch it.
  */
-import type { PostCategory } from '../types/models.ts'; import { tr } from '../i18n/index.ts';
-
+import type { PostCategory } from '../types/models.ts';
+import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts'; import { tr } from '../i18n/index.ts';
 // ── Submit lock ───────────────────────────────────────────────────────────────
 
 /**
@@ -229,9 +229,9 @@ export async function handleSubmitResult(
   }
 
   const msg =
-    SUBMIT_ERROR_MESSAGES[result.errorKind ?? ''] ??
-    result.message ??
-    tr('posts.couldNotPost');
+    SUBMIT_ERROR_MESSAGES[result.errorKind ?? ''] ?? errorCopy(
+      result.message, tr('posts.couldNotPost'), UNCONFIRMED_CHANGE,
+    );
   handlers.setError(msg);
 }
 
@@ -319,7 +319,7 @@ export async function handleUploadResult(
     return { continue: false };
   }
 
-  handlers.setError(result.message ?? tr('posts.mediaUploadFailed'));
+  handlers.setError(errorCopy(result.message, tr('posts.mediaUploadFailed')));
   return { continue: false };
 }
 
@@ -522,7 +522,7 @@ export function handleFilterApplyResult(
   handlers.setFilterEditorOpen(false);
 
   if (!outcome.ok) {
-    handlers.setError(outcome.message ?? tr('posts.filterCouldNotApplied'));
+    handlers.setError(errorCopy(outcome.message, tr('posts.filterCouldNotApplied')));
     return { continue: false };
   }
 

@@ -52,4 +52,5 @@ export const system = {
   shareSnapshotCreated: 'Created {date} · Trip time zone {timeZone}',
   shareSnapshotNote: 'Places visible at export. Availability and bookings require a new review.',
   shareSourceUpdated: 'Source updated {date}',
+  shareOnlyTripPeople: 'Only people on this trip can open it.',
 } as const;

@@ -71,7 +71,7 @@ describe.each(['en', 'vi', 'ar'] as const)('in %s', (locale) => {
   });
 
   it('books the same visit as in English, and says what became of a request without a reply', async () => {
-    const { Checkout, Alert, api, tr, render, screen, fireEvent, waitFor, englishOnScreen } = app();
+    const { Checkout, Alert, api, tr, render, screen, within, fireEvent, waitFor, englishOnScreen } = app();
     mockParams.of = { buddyId: buddy.id, publicPlace: 'Airport arrivals hall' };
     api.createBooking.mockResolvedValue(lost as never);
     api.findSentBooking.mockResolvedValue('bk-9' as never);
@@ -84,6 +84,7 @@ describe.each(['en', 'vi', 'ar'] as const)('in %s', (locale) => {
     await pressLine(WORDS[locale].screen[3]);
     await fireEvent.press(screen.getByText(tr('buddyBooking.iConfirmBookingCulturalSocialPractical')));
     expect(read()).toEqual(expect.arrayContaining([...WORDS[locale].screen]));
+    expect(within(screen.getByRole('button', { name: tr('common.back') })).getByTestId(locale === 'ar' ? 'icon-ArrowRight' : 'icon-ArrowLeft')).toBeTruthy(); // back is where one came from
     if (locale !== 'en') expect(englishOnScreen('buddyBooking')).toEqual([]);
 
     await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));

@@ -40,7 +40,7 @@ import { EmergencyHelpSheet } from '../../../components/safeReturn/EmergencyHelp
 import { endSafeReturnCheck, SAFE_RETURN_CHECKING, useSafeReturnSetup } from '../../../components/safeReturn/useSafeReturnSetup.ts';
 import { router } from 'expo-router';
 import { EMERGENCY_CONTACTS_ROUTE } from '../safety/SafetyModeBar.tsx';
-import { useHelpRequest } from './useHelpRequest.ts';
+import { useHelpRequest } from './useHelpRequest.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts';
 import {
   proposeSharedRide,
   newRideProposalKey,
@@ -225,7 +225,7 @@ function PlanCoordination({
         setStateBusy(false);
         if (!r.ok) {
           const label = `“${quickStateLabel(state)}”`;
-          setStateError(r.unconfirmed ? tr('telegraph.weCouldNotConfirmSentLookChat', { label }) : r.message ?? tr('telegraph.wasNotSent2', { label }));
+          setStateError(r.unconfirmed ? tr('telegraph.weCouldNotConfirmSentLookChat', { label }) : errorCopy(r.message, tr('telegraph.wasNotSent2', { label })));
           if (r.unconfirmed) onUnconfirmed?.();
           return;
         }
@@ -268,7 +268,7 @@ function PlanCoordination({
     setNoticeBusy(true); setNoticeError(null);
     const r = await sendTypedMessage(threadId, 'ANNOUNCEMENT', { title, requiresAcknowledgement: noticeNeedsAck }).finally(() => { noticeRunning.current = false; setNoticeBusy(false); });
     if (!r.ok) {
-      setNoticeError(r.unconfirmed ? tr('telegraph.weCouldNotConfirmNoticeSentLook') : r.message ?? tr('telegraph.theNoticeWasNotSent')); if (r.unconfirmed) onUnconfirmed?.();
+      setNoticeError(r.unconfirmed ? tr('telegraph.weCouldNotConfirmNoticeSentLook') : errorCopy(r.message, tr('telegraph.theNoticeWasNotSent'))); if (r.unconfirmed) onUnconfirmed?.();
       return;
     }
     if (r.data?.idempotentReplay) { setNoticeError(alreadyThere(r.data.createdAt, tr('telegraph.post'))); onUnconfirmed?.(); return; } setNoticeError(null);
@@ -321,7 +321,7 @@ function PlanCoordination({
       // ride: retrying it would loop. Any other failure keeps the key so the
       // retry is recognised as the same proposal.
       if (r.error === 'conflict') rideKeyRef.current = null;
-      setRideError(r.message ?? tr('telegraph.theRideCouldNotProposed'));
+      setRideError(errorCopy(r.message, tr('telegraph.theRideCouldNotProposed'), UNCONFIRMED_CHANGE));
       return;
     }
     rideKeyRef.current = null;
@@ -336,7 +336,7 @@ function PlanCoordination({
       const r = await respondToAction(threadId, ride.proposalId, response);
       setRideBusy(false);
       if (!r.ok) {
-        setRideError(r.message ?? tr('telegraph.yourAnswerNotSaved'));
+        setRideError(errorCopy(r.message, tr('telegraph.yourAnswerNotSaved'), UNCONFIRMED_CHANGE));
         return;
       }
       setRideError(null);
@@ -361,7 +361,7 @@ function PlanCoordination({
   // Also beside a failed read: the last answer still says which statuses fit, and a call for help must not wait for the next one.
   const affordances = data?.coordination.state ? STATE_AFFORDANCES[data.coordination.state] : [];
   const stateChips = affordances.length > 0 ? (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+    <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
       {affordances.map((s) => {
         const busy = s === 'NEED_HELP' ? askingForHelp : stateBusy;
         return (

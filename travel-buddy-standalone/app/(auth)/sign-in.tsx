@@ -15,12 +15,12 @@ import {
   StyleSheet,
   Animated,
   Platform,
-  ScrollView,
   Alert,
   Dimensions,
 } from 'react-native';
-import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts'; import { ltrInput } from '../../src/i18n/direction';
-import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
+import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
+import { useFormInSight } from '../../src/hooks/useFormInSight.ts';
+import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView'; import { ltrInput } from '../../src/i18n/direction';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, {
   Path,
@@ -81,7 +81,7 @@ type Mode = 'signin' | 'signup' | 'forgot-password' | 'forgot-username';
 // Provider and transport failures can contain request details. Announce only
 // recognized messages or local guidance, never the raw exception. Supabase answers in English; the rest is what our services say.
 function accountError(reason: unknown, fallback: string): string {
-  switch (reason) {
+  if (typeof reason !== 'string') return fallback; switch (reason) {
     case 'Invalid login credentials': return tr('auth.invalidLoginCredentials');
     case 'Email not confirmed': return tr('auth.emailNotConfirmed');
     case 'User already registered': return tr('auth.userAlreadyRegistered');
@@ -91,7 +91,7 @@ function accountError(reason: unknown, fallback: string): string {
     case tr('auth.cannotReachServerCheckInternetConnection'): case tr('ui.cannotReachServerCheckInternetConnection'):
     case tr('auth.couldNotFindAccountEmail'):
     case tr('ui.appleSignNotAvailableDevice'):
-      return reason as string;
+      return reason;
     case 'Signups not allowed for this instance':
       return tr('auth.newSignUpsTemporarilyClosedPleaseCheck');
     case 'Email rate limit exceeded':
@@ -191,7 +191,7 @@ const FEATURES = [
 // ─── Main screen ──────────────────────────────────────────────────────────────
 
 export default function SignIn() {
-  const insets   = useSafeAreaInsets();
+  const insets   = useSafeAreaInsets(), inSight = useFormInSight(insets.top);
   const { isAuthed, userId } = useSession();
   const { mode: modeParam } = useLocalSearchParams<{ mode?: string }>();
 
@@ -206,7 +206,7 @@ export default function SignIn() {
   const [oauthBusy,    setOauthBusy]    = useState<'apple' | 'google' | null>(null);
   const [error,        setError]        = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; announce: boolean } | null>(null);
-  const formRevision = useRef(0);
+  const formRevision = useRef(0), emailField = useRef<TextInput>(null), passwordField = useRef<TextInput>(null);
   // Private lookup results and test build diagnostics remain available on
   // demand. Only public form feedback should interrupt the screen reader.
   const { attempt, beginAttempt } = useAuthAnnouncement(error ?? (notice?.announce ? notice.text : null));
@@ -477,8 +477,8 @@ export default function SignIn() {
 
   const isForgot    = mode === 'forgot-password' || mode === 'forgot-username';
   const isSignin    = mode === 'signin';
-  const submitLabel = mode === 'signup' ? tr('auth.createAccount')
-    : mode === 'forgot-password' ? tr('auth.sendResetEmail') : tr('auth.findMyUsername');
+  const submitLabel = mode === 'signup' ? tr('auth.createAccount') : mode === 'forgot-password' ? tr('auth.sendResetEmail') : tr('auth.findMyUsername');
+  const send = () => { if (!busy && !oauthBusy && !(mode === 'signup' && signupGate)) void (mode === 'forgot-password' ? sendPasswordReset : mode === 'forgot-username' ? lookupUsername : submit)(); }; // the keyboard's own key does what the button does
   // Platform, build and backend must all be able to: src/lib/signInProviders.ts
   const socialProviders = visibleSignInProviders({ platform: Platform.OS, buildCanSignInWithApple: buildCanSignInWithApple(), backend: backendProviders });
   // Test builds only (Personal Team): which backend this binary talks to, so a report from a phone can say.
@@ -515,16 +515,16 @@ export default function SignIn() {
       />
 
       {/* ── Scrollable foreground content ── */}
-      <AppLanguageButton /><KeyboardSafeScrollView style={{ flex: 1 }}>{/* before the form: somebody who cannot read the form needs it first */}
-        <ScrollView
+      {/* before the form: somebody who cannot read the form needs it first */}<AppLanguageButton /><KeyboardSafeView
+          scrollViewRef={inSight.list}
           contentContainerStyle={[
             s.scroll,
             { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 },
           ]}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          bounces={false}
-        >
+          scrollViewProps={{
+            onLayout: inSight.show,
+            bounces: false,
+          }}>
 
           {/* 1 ── Logo block ────────────────────────────────────────── */}
           <View style={s.logoBlock}>
@@ -564,7 +564,7 @@ export default function SignIn() {
           )}
 
           {/* 5 ── Auth card ──────────────────────────────────────────── */}
-          <View style={s.card} accessibilityLabel={tr('auth.signInForm')}>
+          <View style={s.card} accessibilityLabel={tr('auth.signInForm')} onLayout={inSight.onBox}>
 
             {/* Forgot flow header */}
             {isForgot && (
@@ -640,15 +640,15 @@ export default function SignIn() {
                   </Pressable>
                 )}
 
-                {/* OR divider */}
-                <View style={s.orRow}>
+                {/* OR divider, between one of those buttons and the form */}
+                {(socialProviders.apple || socialProviders.google) && <View style={s.orRow}>
                   <View style={s.orLine} />
                   <Text style={s.orText}>{tr('auth.or')}</Text>
                   <View style={s.orLine} />
-                </View>
+                </View>}
               </>
             )}
-
+            <View style={{ gap: 12 }} onLayout={inSight.onForm}>
             {/* Name field (signup only) */}
             {mode === 'signup' && (
               <View style={s.field}>
@@ -660,7 +660,7 @@ export default function SignIn() {
                   value={name}
                   onChangeText={v => { setName(v); handleInputActivity(); }}
                   onFocus={handleInputActivity}
-                  autoCapitalize="words"
+                  autoCapitalize="words" returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => emailField.current?.focus()}
                   accessibilityLabel={tr('common.name')}
                 />
               </View>
@@ -669,15 +669,15 @@ export default function SignIn() {
             {/* Email field */}
             <View style={s.field}>
               <Mail size={16} color="rgba(255,255,255,0.45)" />
-              <TextInput
+              <TextInput ref={emailField}
                 style={[s.input, ltrInput()]}
                 placeholder={isForgot ? tr('auth.yourEmailAddress') : tr('auth.emailOrUsername')}
                 placeholderTextColor="rgba(255,255,255,0.30)"
                 value={email}
                 onChangeText={v => { setEmail(v); handleInputActivity(); }}
                 onFocus={handleInputActivity}
-                autoCapitalize="none"
-                keyboardType="email-address"
+                autoCapitalize="none" returnKeyType={isForgot ? 'send' : 'next'} submitBehavior={isForgot ? 'blurAndSubmit' : 'submit'}
+                keyboardType="email-address" onSubmitEditing={isForgot ? send : () => passwordField.current?.focus()}
                 autoComplete="email"
                 accessibilityLabel={tr('auth.email')}
               />
@@ -687,14 +687,14 @@ export default function SignIn() {
             {!isForgot && (
               <View style={s.field}>
                 <Lock size={16} color="rgba(255,255,255,0.45)" />
-                <TextInput
+                <TextInput ref={passwordField}
                   style={[s.input, ltrInput()]}
                   placeholder={tr('auth.password')}
                   placeholderTextColor="rgba(255,255,255,0.30)"
                   value={password}
                   onChangeText={v => { setPassword(v); handleInputActivity(); }}
                   onFocus={handleInputActivity}
-                  secureTextEntry={!showPassword}
+                  secureTextEntry={!showPassword} returnKeyType="go" onSubmitEditing={send}
                   autoCapitalize="none"
                   accessibilityLabel={tr('auth.password')}
                 />
@@ -799,7 +799,7 @@ export default function SignIn() {
                   : <Text style={s.darkBtnText}>{submitLabel}</Text>}
               </Pressable>
             )}
-
+            </View>
             {/* Privacy note (signin only) */}
             {isSignin && (
               <View style={s.privacyRow}>
@@ -870,8 +870,7 @@ export default function SignIn() {
             {tr('auth.byContinuingAgreeTravelKindlyRespect')}
           </Text>
 
-        </ScrollView>
-      </KeyboardSafeScrollView>
+      </KeyboardSafeView>
     </View>
   );
 }

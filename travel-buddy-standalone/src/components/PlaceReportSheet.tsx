@@ -104,7 +104,7 @@ export function PlaceReportSheet({
       onRequestClose={handleClose}
     >
       <KeyboardSafeScrollView style={rs.overlay}>
-        <Pressable testID="place-report-sheet-backdrop" style={StyleSheet.absoluteFill} onPress={handleClose} />
+        <Pressable accessible={false} testID="place-report-sheet-backdrop" style={StyleSheet.absoluteFill} onPress={handleClose} />
         <View style={rs.sheet}>
           <View style={rs.handle} />
 

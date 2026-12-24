@@ -6,7 +6,7 @@ export const profile: Translation<typeof en> = {
   networkUnavailable: 'Không có kết nối mạng',
   pleaseSignIn: 'Vui lòng đăng nhập',
   reopenPassportEditLayout: 'Hãy mở lại Hộ chiếu của bạn để chỉnh sửa bố cục này.',
-  someFieldsCouldNotSaved: 'Không thể lưu một số mục: {unsavedFields}',
+  someFieldsCouldNotSaved: 'Không thể lưu một số mục: {unsavedFields}.',
   couldNotConfirmSavedLayoutPleaseTry: 'Không thể xác nhận bố cục đã lưu. Vui lòng thử lại.',
   notSignedIn: 'Chưa đăng nhập',
   couldNotCheckUsername: 'Không thể kiểm tra tên người dùng',
@@ -99,7 +99,6 @@ export const profile: Translation<typeof en> = {
   alreadyAppealed: 'Đã kháng nghị',
   youAlreadyHaveActiveAppealCheckBelow: 'Bạn đã có một kháng nghị đang được xử lý cho việc này. Hãy xem trạng thái ở bên dưới.',
   couldNotSubmitAppealPleaseTryAgain: 'Không thể gửi kháng nghị. Vui lòng thử lại.',
-  back: '‹ Quay lại',
   appeals: 'Kháng nghị',
   appealModerationDecisionWeReviewEvery: 'Kháng nghị một quyết định kiểm duyệt — chúng tôi xem xét kỹ mọi kháng nghị.',
   explanation: 'Giải thích *',
@@ -896,4 +895,6 @@ export const profile: Translation<typeof en> = {
   youWillStopAppearingEvent: 'Bạn sẽ không còn xuất hiện trong vòng kết nối {label}. Bạn có thể bật lại từ màn hình chi tiết của sự kiện.',
   noCoTravelersCanSeeTrip: 'Chưa có người đi cùng nào thấy được bạn trong chuyến đi này.',
   noCoTravelersCanSeeEvent: 'Chưa có người đi cùng nào thấy được bạn trong sự kiện này.',
+  whatYouCanDoWithPersonNotLoaded: 'Không thể tải những gì bạn có thể làm với người này.',
+  yourPostAppearsTomorrowPlace: 'Bài viết của bạn sẽ xuất hiện lúc {clock} ngày mai, kèm địa điểm.',
 };

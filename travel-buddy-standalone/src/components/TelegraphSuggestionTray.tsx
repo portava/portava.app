@@ -342,7 +342,7 @@ function CurrentTray({
       )}
       {showFilters && (
         <View style={styles.filterSection}>
-          <ScrollView
+          <ScrollView keyboardShouldPersistTaps="handled"
             horizontal
             showsHorizontalScrollIndicator={false}
             style={styles.filterScroll}

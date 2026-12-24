@@ -897,4 +897,7 @@ export const posts: Translation<typeof en> = {
   opensThisRecommendation: 'Mở đề xuất này',
   opensThisBuddyProfile: 'Mở hồ sơ bạn đồng hành này',
   opensThisItem: 'Mở mục này',
+  chooseTheHour: 'Chọn giờ',
+  thisPostCouldNotLoaded: 'Không thể tải bài viết này.',
+  weWillTellWhenPlaceFree: 'Chúng tôi sẽ báo cho bạn khi có chỗ trống.',
 };

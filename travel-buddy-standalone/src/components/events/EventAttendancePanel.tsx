@@ -23,7 +23,7 @@ import { attendanceMark, attendanceMarkingOpen, type AttendanceMark } from '../.
 import { Avatar } from '../ui.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { VerifiedBadge } from '../trust/VerifiedBadge.tsx'; // census-trust TV-2c
-import { UserIdentityLink } from '../interaction/UserIdentityLink.tsx'; import { formatTime, tr } from '../../i18n/index.ts';
+import { UserIdentityLink } from '../interaction/UserIdentityLink.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts'; import { formatTime, tr } from '../../i18n/index.ts';
 
 interface Props {
   event: Pick<EventDetail, 'id' | 'state'>;
@@ -53,7 +53,7 @@ export function EventAttendancePanel({ event }: Props) {
     setError(null);
     const res = await getEventAttendees(event.id);
     if (res.ok && Array.isArray(res.data?.attendees)) setRows(res.data!.attendees);
-    else { setRows(null); setError(res.message ?? tr('events.weCouldntLoadAttendanceList')); }
+    else { setRows(null); setError(errorCopy(res.message, tr('events.weCouldntLoadAttendanceList'))); }
     setLoading(false);
   }, [event.id]);
 
@@ -70,7 +70,7 @@ export function EventAttendancePanel({ event }: Props) {
       : await markNoShow(event.id, row.userId);
     setBusyId(null);
     if (!res.ok) {
-      setRowError({ userId: row.userId, message: res.message ?? tr('events.thatDidNotSavePleaseTryAgain') });
+      setRowError({ userId: row.userId, message: errorCopy(res.message, tr('events.thatDidNotSavePleaseTryAgain'), UNCONFIRMED_CHANGE) });
       return;
     }
     const at = kind === 'confirm' ? (res.data as { confirmedAt?: string } | null)?.confirmedAt : (res.data as { noShowAt?: string } | null)?.noShowAt;

@@ -16,7 +16,7 @@ import {
   type TripOutingChoice,
   type TripPartyReview,
 } from "../../services/roamOutings.ts";
-import { Button, DeadlineButton } from "../sharedMoments/RoamOutingsPanel.tsx"; import { codeText, formatDateTime, ltrText, tr, errorText } from '../../i18n/index.ts'; import { listed } from './shared/tripWords.ts';
+import { Button, DeadlineButton } from "../sharedMoments/RoamOutingsPanel.tsx"; import { errorCopy } from "../../lib/errorCopy.ts"; import { codeText, formatDateTime, ltrText, tr } from '../../i18n/index.ts'; import { listed } from './shared/tripWords.ts';
 
 // Match 4384. These request outcomes never created a party. Unknown receipts
 // and admitted parties (including a later withdrawal) keep their reservation.
@@ -142,7 +142,7 @@ export function TripRoamPanel({
       setAgain([]);
       setMembers([]);
       setMessage(
-        errorText(err, tr('itinerary.refreshCheckTrip')),
+        errorCopy(err, tr('itinerary.refreshCheckTrip')),
       );
     } finally {
       pending.current = false;
@@ -477,9 +477,9 @@ export function TripRoamPanel({
   );
 }
 
-/** Why the owner of an outing's places said no (refusedReview). Every other outcome is a state the party is in. */
-const REFUSED: Record<string, string> = {
+/** Our words for the outcomes of a request that got no places (refusedReview). Every other outcome is a state the party is in. */
+const OUTCOME_WORDS: Record<string, string> = {
   joining_closed: tr('itinerary.refusedJoiningClosed'), party_unavailable: tr('itinerary.refusedPartyUnavailable'),
   full: tr('itinerary.refusedFull'), waitlist: tr('itinerary.refusedWaitlist'),
 };
-const outcomeWord = (outcome: string): string => REFUSED[outcome] ?? codeText(outcome);
+const outcomeWord = (outcome: string): string => OUTCOME_WORDS[outcome] ?? codeText(outcome);

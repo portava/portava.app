@@ -16,7 +16,7 @@ import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-nati
 import { Vote, CloudOff, CheckCircle2 } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
-import { fetchTripDecisions, myVoteLabel, type DecisionRead } from './tripDecisions.ts';
+import { fetchTripDecisions, myVoteLabel, type DecisionRead } from './tripDecisions.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import {
   castBallot, decideProposal, ballotKey, openBallots, canOfferDecision, proposalTitle, tallyLine, BALLOTS,
   type Ballot, type BallotResult, type BoardProposal,
@@ -154,7 +154,7 @@ export function TripBallotsCard({ tripId, isOwner, load = fetchTripDecisions, ca
                 <Text style={[s.detail, { color: color.signalStrong }]} testID={`ballot-refused-${p.id}`}>{tr('tripPayments.notRecorded', { detail: res.detail })}</Text>
               ) : res?.state === 'unavailable' ? (
                 <View testID={`ballot-unavailable-${p.id}`}>
-                  <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripPayments.couldntReachTripNothingCounted', { detail: res.detail })}</Text>
+                  <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripPayments.couldntReachTripNothingCounted', { detail: errorCopy(res.detail, '') })}</Text>
                   <Pressable onPress={() => void send(p, o!.intent)} style={s.button} testID={`ballot-retry-${p.id}`} accessibilityRole="button">
                     <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
                   </Pressable>

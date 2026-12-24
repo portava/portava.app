@@ -14,9 +14,9 @@ jest.mock('../../context/SessionContext.tsx', () => ({ ...jest.requireActual('..
 jest.mock('../../services/apiToken.ts', () => ({ ...jest.requireActual('../../services/apiToken.ts'), freshToken: async () => 'token' }));
 
 const WORDS = {
-  en: { stars: '5 stars', send: 'Submit Review', kept: 'Saved as draft — tap Submit to retry', error: 'Error', failed: 'Could not submit review. Please try again.' },
-  vi: { stars: '5 sao', send: 'Gửi đánh giá', kept: 'Đã lưu bản nháp — chạm vào nút gửi để thử lại', error: 'Lỗi', failed: 'Không thể gửi đánh giá. Vui lòng thử lại.' },
-  ar: { stars: '5 نجوم', send: 'إرسال التقييم', kept: 'تم الحفظ كمسودة — يُرجى النقر على زر الإرسال لإعادة المحاولة', error: 'خطأ', failed: 'تعذّر إرسال التقييم. يُرجى إعادة المحاولة.' },
+  en: { stars: '5 stars', send: 'Submit Review', kept: 'Saved as draft — tap Submit to retry', error: 'Error', failed: 'Could not submit review. Please try again.', server: 'This place takes no reviews at the moment.' },
+  vi: { stars: '5 sao', send: 'Gửi đánh giá', kept: 'Đã lưu bản nháp — chạm vào nút gửi để thử lại', error: 'Lỗi', failed: 'Không thể gửi đánh giá. Vui lòng thử lại.', server: 'Địa điểm này hiện không nhận đánh giá.' },
+  ar: { stars: '5 نجوم', send: 'إرسال التقييم', kept: 'تم الحفظ كمسودة — يُرجى النقر على زر الإرسال لإعادة المحاولة', error: 'خطأ', failed: 'تعذّر إرسال التقييم. يُرجى إعادة المحاولة.', server: 'لا يستقبل هذا المكان تقييمات حاليًا.' },
 } as const;
 
 const originalFetch = global.fetch;
@@ -58,8 +58,8 @@ describe.each(['en', 'vi', 'ar'] as const)('a review that did not go out, in %s'
     expect(keys).toEqual([]);
   });
 
-  it('what the server says is passed on', async () => {
-    const { said } = await sendWith(async () => ({ ok: false, status: 400, json: async () => ({ error: 'invalid_payload', message: 'words of the server' }) }));
-    expect(said).toEqual([[words.error, 'words of the server']]);
+  it('what the server says in the language is passed on', async () => {
+    const { said } = await sendWith(async () => ({ ok: false, status: 400, json: async () => ({ error: 'invalid_payload', message: words.server }) }));
+    expect(said).toEqual([[words.error, words.server]]);
   });
 });

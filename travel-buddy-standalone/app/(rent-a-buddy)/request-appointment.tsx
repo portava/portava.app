@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View, StyleSheet } from 'react-native';
+import { Pressable, Text, TextInput, View, StyleSheet } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch'; import { ltrInput } from '../../src/i18n/direction';
@@ -9,7 +9,7 @@ import { GlobalTimePicker } from '../../src/components/selectors/GlobalTimePicke
 import type { Place } from '../../src/lib/location/placeTypes';
 import { appointmentCriteria, requestAppointmentInventory } from '../../src/services/rentABuddy';
 import { noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
-import { color, space, radius, type as typography } from '../../src/theme/tokens'; import { codeText, formatStoredClock, formatStoredDay, plainNumber, tr } from '../../src/i18n/index.ts';
+import { color, space, radius, type as typography } from '../../src/theme/tokens'; import { codeText, formatStoredClock, formatStoredDay, plainNumber, tr } from '../../src/i18n/index.ts'; import { storedCity } from '../../src/lib/typedNames.ts';
 
 const categories = ['city', 'language', 'shopping', 'arrival', 'content', 'adventure', 'nightlife', 'other'];
 function Choice({
@@ -121,7 +121,7 @@ function AppointmentForm() {
     setBusy(true);
     const r = await requestAppointmentInventory({
       appointment: {
-        market: market.trim(),
+        market: storedCity(market),
         service,
         place_id: place.canonicalId,
         party: Number(travelers),
@@ -153,12 +153,12 @@ function AppointmentForm() {
     }
     router.replace({
       pathname: '/(rent-a-buddy)/appointments' as any,
-      params: { market, tripId, occurrences: r.data.occurrences?.join(','), requested: '1' },
+      params: { market: storedCity(market), tripId, occurrences: r.data.occurrences?.join(','), requested: '1' },
     });
   }
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
+    <FormScrollView
+      keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
       style={{ backgroundColor: color.paper }}
       contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.md, gap: space.sm }}
     >
@@ -285,7 +285,7 @@ function AppointmentForm() {
         onClose={() => setDialog(null)}
         title={tr('buddyBooking.meetingTime')}
       />
-    </ScrollView>
+    </FormScrollView>
   );
 }
 const s = StyleSheet.create({

@@ -26,8 +26,8 @@
 import React, { useState, useEffect, useRef } from 'react'; import { showAlert } from '../lib/showAlert.ts'; import { currentAccountKey } from '../services/observedOwnerSnapshot.ts';
 import {
   View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator,
-  ScrollView,
 } from 'react-native';
+import { FormScrollView } from './ui/FormScrollView.tsx';
 import { Avatar } from './ui/Avatar.tsx';
 import {
   X, MapPin, CalendarClock, Users, Check, ChevronDown, ChevronUp,
@@ -44,7 +44,7 @@ import {
   getMyFriends, getTripInvitableUsers, getCircleInvitableUsers, type FriendUser,
 } from '../services/friends.ts';
 import { notInvitedNotice } from '../lib/meetupInvites.ts'; import { showClock } from '../lib/meetupTime.ts'; import { toHHmm } from '../lib/dateTime/formatters.ts';
-import { color, space, radius, type as t, icon } from '../theme/tokens.ts'; import { formatTime, ltrText, lowerLimit, numberProblem, parseTypedInteger, tr, formatDate } from '../i18n/index.ts'; import { clauses, commaList } from '../lib/inLine.ts';
+import { color, space, radius, type as t, icon } from '../theme/tokens.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { formatTime, ltrText, lowerLimit, numberProblem, parseTypedInteger, tr, formatDate } from '../i18n/index.ts'; import { clauses, commaList } from '../lib/inLine.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -358,7 +358,7 @@ export function MeetupCreationSheet({
     if (!res.ok || !res.data) {
       if (!open.current && res.reason === NO_ANSWER) showAlert(tr('meetups.meetupNotConfirmed'), tr('meetups.youClosedWhileBeingCreatedWeDont', { trimmed }));
       setSaving(false);
-      setError(res.reason === NO_ANSWER ? tr('meetups.weDontKnowWhetherCreatedLookUnder') : res.message ?? tr('meetups.couldNotCreateMeetup'));
+      setError(res.reason === NO_ANSWER ? tr('meetups.weDontKnowWhetherCreatedLookUnder') : errorCopy(res.message, tr('meetups.couldNotCreateMeetup')));
       return;
     }
 
@@ -423,7 +423,7 @@ export function MeetupCreationSheet({
             <Pressable accessibilityRole="button" accessibilityLabel={tr('meetups.closeMeetupCreator')} onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+          <FormScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
 
             {/* ── Details ── */}
             <Text style={s.label}>{tr('meetups.title')}</Text>
@@ -802,7 +802,7 @@ export function MeetupCreationSheet({
               </Text>
             </Pressable>
 
-          </ScrollView>
+          </FormScrollView>
         </View>
       </View>
     </KeyboardSafeScrollView>
@@ -814,7 +814,7 @@ export function MeetupCreationSheet({
 const sub = StyleSheet.create({
   chips:            { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginBottom: space.sm },
   chip:             { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: space.sm, paddingVertical: 5, borderRadius: radius.pill, borderWidth: 1, borderColor: color.signal, backgroundColor: color.paperRaised, maxWidth: 150 },
-  chipName:         { ...t.small, color: color.signal, fontWeight: '700', fontSize: 11, flex: 1 },
+  chipName:         { ...t.small, color: color.signal, fontWeight: '700', fontSize: 11, flexShrink: 1 },
   chipLocked:       { borderColor: color.haze, backgroundColor: color.paper },
   chipNameLocked:   { color: color.mute },
   blockRow:         { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },

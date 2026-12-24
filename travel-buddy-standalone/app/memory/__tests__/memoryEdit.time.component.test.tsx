@@ -305,7 +305,7 @@ describe('Memory owner editor — explicit time correction through real transpor
   it.each([400, 409, 503, 'throw'] as const)('retains the time draft after %s and retries the same intent with the same operation key', async status => {
     saveReply = async () => { if (status === 'throw') throw new Error('Offline'); return reply({ message: 'Save refused' }, status); };
     await openEditor(); await change('start', 'time', '18:00:00'); await save();
-    await screen.findByText(status === 'throw' ? 'Offline' : 'Save refused');
+    await screen.findByText(status === 'throw' ? 'Your changes could not be confirmed. Check your connection and try again.' : 'Save refused');
     expect(mockBack).not.toHaveBeenCalled(); expect(screen.getByTestId('memory-start-time').props.value).toBe('18:00:00');
     await save(); await waitFor(() => expect(patches()).toHaveLength(2));
     expect(patches()[1].init.headers).toEqual(patches()[0].init.headers);

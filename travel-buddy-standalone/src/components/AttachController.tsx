@@ -69,13 +69,13 @@ export function AttachControllerProvider({ children }: { children: React.ReactNo
       {children}
 
       <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
-        <Pressable style={s.backdrop} onPress={() => setOpen(false)} />
+        <Pressable accessible={false} style={s.backdrop} onPress={() => setOpen(false)} />
         <View style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
           <View style={s.grab} />
           <View style={s.head}>
             <Text style={s.title}>{kind === 'trip' ? tr('ui.addToTrip') : tr('ui.addToPlan')}</Text>
             <View style={{ flex: 1 }} />
-            <Pressable onPress={() => setOpen(false)} hitSlop={layout.hitSlop} style={s.x}><X size={18} color={color.ink} /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('common.close')} onPress={() => setOpen(false)} hitSlop={layout.hitSlop} style={s.x}><X size={18} color={color.ink} /></Pressable>
           </View>
 
           {/* item preview */}

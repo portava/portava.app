@@ -2,8 +2,8 @@ import {uuid} from 'expo-modules-core';
 import {ProductTerms} from '../../../src/components/rentabuddy/ProductTerms';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
-  View, Text, TextInput, Pressable, ScrollView, StyleSheet, Alert,
-} from 'react-native';
+  View, Text, TextInput, Pressable, StyleSheet, Alert,
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
@@ -113,7 +113,6 @@ export default function OfferCreate() {
     }
   }, [request,effort,route,requestId, proposedPriceUsd, depositAmountUsd, meetupLocation, message, includedServices, paymentMode, expiresInHours, look, clear]);
 
-  if (loading) return <TravelLoadingState label={tr('buddyHost.loadingRequest')} />;
   // Without the request there is nothing to price, so the form is not offered.
   if (!request) return (
     <View style={[s.root, { paddingTop: insets.top }]}>
@@ -123,7 +122,8 @@ export default function OfferCreate() {
         </Pressable>
         <Text style={s.title}>{tr('buddyHost.createOffer')}</Text>
       </View>
-      <TravelErrorState title={tr('buddyHost.requestUnavailable')} sub={tr('buddyHost.itMayHaveBeenFilledCancelledExpired')} onRetry={() => { setLoading(true); setAttempt((n) => n + 1); }} />
+      {loading ? <TravelLoadingState label={tr('buddyHost.loadingRequest')} />
+        : <TravelErrorState title={tr('buddyHost.requestUnavailable')} sub={tr('buddyHost.itMayHaveBeenFilledCancelledExpired')} onRetry={() => { setLoading(true); setAttempt((n) => n + 1); }} />}
     </View>
   );
 
@@ -134,13 +134,13 @@ export default function OfferCreate() {
   return (
     <KeyboardSafeScrollView style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} style={s.backBtn}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={s.title}>{tr('buddyHost.createOffer')}</Text>
       </View>
 
-      <ScrollView style={s.body} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <FormScrollView style={s.body} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {request ? (
           <View style={s.requestSummary}>
             <Text style={s.requestTitle}>{factsLine(request.city, codeText(request.category), formatSpan(request.durationMinutes / 60, 'hour'))}</Text>
@@ -254,7 +254,7 @@ export default function OfferCreate() {
           <Send size={16} color="#fff" />
           <Text style={s.submitBtnLabel}>{submitting ? tr('common.sending') : tr('buddyHost.sendOffer')}</Text>
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
     </KeyboardSafeScrollView>
   );
 }

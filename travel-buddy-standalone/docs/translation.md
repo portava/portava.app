@@ -36,6 +36,11 @@ another order elsewhere.
   a list that the code knows, give each value a key, as `OPTION_LABELS` in `app/settings/index.tsx` does. For values
   that the server may add to, use `codeText(value)` or `codeLabel(value)`, and put the words into the `codes` file.
   Countries are stored by their English names and shown with `countryName(value)`.
+- **Something that failed:** `errorCopy(error, tr('trips.couldNotSave'))`, with the `Error` itself and never its
+  `message`. The server's reason is shown when it is written for people, else your sentence, and without a connection
+  your sentence with "check your connection". What the phone or a library says is English and never reaches a reader of
+  another language. Do not look for words in the result to find out what happened: ask for the `reason` or the kind of
+  the error.
 - **A text that leaves the screen** (copied, sent, used as a file name): `withoutMarks(text)`. In Arabic `tr` puts
   invisible marks around each value, so that a Latin name does not mix up the sentence.
 - **A notification for later:** the phone keeps its words, also when the app has started again in another language.
@@ -142,3 +147,15 @@ until somebody has read them.
 - Tests compare English texts. `src/i18n/testing/` helps with the rest: `inLanguage.ts` draws a screen in another
   language and names the English that is left on it, `sourceInEnglish.ts` puts the English words back for tests that
   read source code, and `fakePhone.ts` is a phone with languages, a clock and layout switches.
+
+## Going live, in this order
+
+1. Migration 4399 on the database. Without it the language of a person can be read from the table with the public key.
+2. The server. It answers in another language only to an app that asks for it; the installed versions keep getting English.
+   The new app also understands an older server, but then answers and refusals from there are in English.
+3. A new build of the app for both stores. An update over the air is not enough: `expo-localization`, the permission
+   questions in `locales/` and the words of the Android upload notice are native parts.
+
+Names that the app gives to something without one ("Dropped pin", "Saved place") are saved in English and said in the
+reader's language by `shownName()` (`src/lib/location/shownPlace.ts`); the same for words inside a message with
+`ownWords()` and `sentLine()` (`src/features/telegraph/kinds/ownWords.ts`). Add new ones there.

@@ -33,7 +33,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { color, space, type as typeTokens } from '../theme/tokens.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import { getMyProfile, updateMyProfile } from '../services/profile.ts';
-import { DatePickerField } from './DatePickerField'; import { tr } from '../i18n/index.ts';
+import { DatePickerField } from './DatePickerField'; import { errorCopy } from '../lib/errorCopy.ts'; import { tr } from '../i18n/index.ts';
 
 /** Calculate full years from a YYYY-MM-DD string. Returns null if unparseable. */
 function computeAge(dob: string | null | undefined): number | null {
@@ -220,7 +220,7 @@ function AgeGateErrorScreen({ onRetry }: { onRetry: () => void }) {
         <TouchableOpacity style={st.primaryBtn} onPress={onRetry} activeOpacity={0.8}>
           <Text style={st.primaryBtnLabel}>{tr('common.tryAgain')}</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={st.secondaryBtn} onPress={signOut} activeOpacity={0.7}>
+        <TouchableOpacity style={st.secondaryBtn} onPress={() => signOut()} activeOpacity={0.7}>
           <Text style={st.secondaryBtnLabel}>{tr('auth.signOut')}</Text>
         </TouchableOpacity>
       </View>
@@ -259,7 +259,7 @@ function AgeGateScreen({ onVerified }: { onVerified: () => void }) {
       const msg =
         res.errorKind === 'forbidden'
           ? tr('auth.youMustLeast18YearsOldUse')
-          : (res as any).message ?? tr('auth.couldNotSaveDateBirthPleaseTry');
+          : errorCopy((res as any).message, tr('auth.couldNotSaveDateBirthPleaseTry'));
       setDobError(msg);
       return;
     }
@@ -310,7 +310,7 @@ function AgeGateScreen({ onVerified }: { onVerified: () => void }) {
               tr('auth.youMust18OlderUseAppSigning'),
               [
                 { text: tr('common.cancel'), style: 'cancel' },
-                { text: tr('auth.signOut'), style: 'destructive', onPress: signOut },
+                { text: tr('auth.signOut'), style: 'destructive', onPress: () => signOut() },
               ],
             );
           }}

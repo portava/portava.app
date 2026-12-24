@@ -77,7 +77,7 @@ import {
   ceilingForPurpose,
   type PrecisionGrant,
   type PresencePurpose,
-} from '../presence/presenceLadder.ts'; import { tr } from '../../../i18n/index.ts';
+} from '../presence/presenceLadder.ts'; import { tr } from '../../../i18n/index.ts'; import { OWN_NAMES, nearName, shownName } from '../../../lib/location/shownPlace.ts';
 
 // ── The target (§25) ──────────────────────────────────────────────────────────
 
@@ -462,12 +462,8 @@ export const AGGREGATE_AREA_LABEL = tr('map.aroundThisArea');
 export const COORDINATE_LABEL_DECIMALS = 2;
 
 function coarseCoordinateLabel(lat: number, lng: number): string {
-  if (!isFinitePosition(lat, lng)) return UNKNOWN_TARGET_LABEL;
-  const degrees = (n: number) => `${Math.abs(n).toFixed(COORDINATE_LABEL_DECIMALS)}°`;
-  const values = { lat: degrees(lat), lng: degrees(lng) };
-  // The letters belong to the message: "N" is south in Vietnamese.
-  if (lat < 0) return lng < 0 ? tr('map.nearSouthWest', values) : tr('map.nearSouthEast', values);
-  return lng < 0 ? tr('map.nearNorthWest', values) : tr('map.nearNorthEast', values);
+  if (!isFinitePosition(lat, lng)) return OWN_NAMES.thisSpot;
+  return nearName(lat, lng, COORDINATE_LABEL_DECIMALS);
 }
 
 /**
@@ -480,18 +476,21 @@ function coarseCoordinateLabel(lat: number, lng: number): string {
  * '18 travelers active around this area' rather than a field of identifiable
  * stranger avatars").
  */
-export function describeTarget(target: LongPressTarget | null | undefined): string {
-  if (!target) return UNKNOWN_TARGET_LABEL;
+export const describeTarget = (target: LongPressTarget | null | undefined): string => shownName(savedTargetName(target));
+
+/** The same as it is sent to other people: words of ours in English, for shownName() on their phones. */
+export function savedTargetName(target: LongPressTarget | null | undefined): string {
+  if (!target) return OWN_NAMES.thisSpot;
   if (target.kind === 'coordinate') return coarseCoordinateLabel(target.lat, target.lng);
 
   const obj = target.object;
-  if (!obj) return UNKNOWN_TARGET_LABEL;
-  if (obj.privacyClass === 'none') return UNKNOWN_TARGET_LABEL;
+  if (!obj) return OWN_NAMES.thisSpot;
+  if (obj.privacyClass === 'none') return OWN_NAMES.thisSpot;
   if (standsForPeople(obj.kind) && !mayRenderIdentity(obj.privacyClass)) {
-    return AGGREGATE_AREA_LABEL;
+    return OWN_NAMES.aroundThisArea;
   }
   const title = typeof obj.title === 'string' ? obj.title.trim() : '';
-  return title === '' ? UNKNOWN_TARGET_LABEL : title;
+  return title === '' ? OWN_NAMES.thisSpot : title;
 }
 
 // ── Resolution ────────────────────────────────────────────────────────────────

@@ -9,7 +9,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, Modal, ScrollView, Pressable, Switch,
   TextInput, StyleSheet, ActivityIndicator, Platform,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from '../ui/ClockRoom.tsx';
 import { useRouter } from 'expo-router';
 import {
   X, Plane, Clock, MapPin, AlertCircle, CalendarDays, Moon, BadgeCheck,
@@ -18,7 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlobalTimePicker } from '../selectors/GlobalTimePicker.tsx';
 import { GlobalCalendarPicker } from '../selectors/GlobalCalendarPicker.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { BAGGAGE_MODE_COPY, BAGGAGE_MODE_ORDER, conservativeCheckedBags, creationNoteParam } from './layoverConstraintFacts.ts';
+import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { BAGGAGE_MODE_COPY, BAGGAGE_MODE_ORDER, conservativeCheckedBags, creationNoteParam } from './layoverConstraintFacts.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   createLayoverSession,
   searchAirports,
@@ -143,7 +143,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
       setSearching(false);
       if (!found.ok) {
         setResults([]);
-        setSearchProblem(found.message);
+        setSearchProblem(errorCopy(found.message, tr('layover.airportsNotSearched')));
       } else if (!found.featureEnabled) {
         setResults([]);
         setSearchProblem(tr('layover.layoverModeNotYetEnabledCheckBack'));
@@ -235,7 +235,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
         // `feature_disabled` ("Airport / Layover Mode is not yet enabled") used
         // to be matched against a thrown string that could never contain its
         // code. The server owns the wording, so there is no second copy here.
-        setError(result.message);
+        setError(errorCopy(result.message, tr('layover.couldNotStartLayoverPleaseTryAgain')));
         return;
       }
       onClose();
@@ -256,7 +256,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
     : tr('layover.pickAirportFromListSoTimesUse');
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
       <KeyboardSafeScrollView offset={insets.top} style={styles.container}>
         <View style={styles.header}>
           <Pressable onPress={onClose} style={styles.closeBtn} accessibilityLabel={tr('common.close')} hitSlop={8}>

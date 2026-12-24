@@ -4,7 +4,7 @@
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { storedCountry } from '../storedCountry.ts';
+import { storedCountry } from '../../typedNames.ts';
 import { countryName } from '../../../i18n/index.ts';
 import { setActiveLocale } from '../../../i18n/core.ts';
 import { ar } from '../../../i18n/catalogs/ar/index.ts';

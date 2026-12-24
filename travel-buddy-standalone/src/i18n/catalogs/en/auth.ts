@@ -238,4 +238,5 @@ export const auth = {
   repeatYourNewPassword: 'Repeat your new password',
   hidePasswordConfirmation: 'Hide password confirmation',
   showPasswordConfirmation: 'Show password confirmation',
+  yourPasswordNotChangedPleaseTryAgain: 'Your password was not changed. Please try again.',
 } as const;

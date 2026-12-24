@@ -378,7 +378,7 @@ function TravelerMatches({ city, limit }: Props) {
           <Users size={13} color={color.signal} />
           <Text style={s.headerText}>{tr('circle.travelersMayVibe')}</Text>
         </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip}>
           <TravelerSkeleton />
           <TravelerSkeleton />
           <TravelerSkeleton />
@@ -395,7 +395,7 @@ function TravelerMatches({ city, limit }: Props) {
         <Users size={13} color={color.signal} />
         <Text style={s.headerText}>{tr('circle.travelersMayVibe')}</Text>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.strip}>
         {items.map((item) => (
           <TravelerCard key={item.id} item={item} />
         ))}

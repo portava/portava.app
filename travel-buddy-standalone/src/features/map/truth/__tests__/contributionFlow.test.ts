@@ -303,7 +303,7 @@ describe('the server saying no is rendered as no', () => {
           : {
               ok: false,
               // The server's own words for a bare/foreign artifact.
-              error: 'a photo is evidence, not a claim',
+              error: 'A photo is evidence, not a claim.',
               errorCode: 'invalid_payload',
             },
     });
@@ -326,7 +326,7 @@ describe('the server saying no is rendered as no', () => {
     assert.equal(state.phase, 'attach_failed');
     assert.notEqual(state.phase, 'attached');
     assert.match(state.status, /was not recorded/i);
-    assert.equal(state.detail, 'a photo is evidence, not a claim');
+    assert.equal(state.detail, 'A photo is evidence, not a claim.');
   });
 
   test('a refused observation never yields an id to hang a photo off', async () => {

@@ -1266,7 +1266,7 @@ export const telegraph: Translation<typeof en> = {
   safetyWord: 'السلامة',
   haveArrived: { zero: 'لم يصل أحد', one: 'وصل شخص واحد', two: 'وصل شخصان', few: 'وصل {count} أشخاص', many: 'وصل {count} شخصًا', other: 'وصل {count} شخص' },
   areOnTheWay: { zero: 'لا أحد في الطريق', one: 'شخص واحد في الطريق', two: 'شخصان في الطريق', few: '{count} أشخاص في الطريق', many: '{count} شخصًا في الطريق', other: '{count} شخص في الطريق' },
-  theNoticeWasNotSent: 'لم يتم إرسال الإعلان.',
+  theNoticeWasNotSent: 'لم يتم إرسال الإعلان. يُرجى إعادة المحاولة.',
   originalWas: 'النص الأصلي: {original}',
   meetAt: 'اللقاء في {place}',
   onceConnected: 'عند عودة الاتصال',

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, ScrollView, TextInput, Pressable, StyleSheet,
   Alert, Switch, ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
@@ -16,7 +16,7 @@ import { color, space, radius, type as t, icon, aspect, avatar } from '../../../
 import { useMediaComposer } from '../../../src/hooks/useMediaComposer';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyCategory, TrainingItem, ChecklistItem, ProfileSubmitResult } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, bookingRefusalAction, changeNotice, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { describeGateRefusal } from '../../../src/services/rentABuddyGates'; import { answerWithin, UPLOAD_ANSWER_MS } from '../../../src/lib/answerWithin'; import { TravelErrorState } from '../../../src/components/primitives'; import { codeText, countryName, inWeekOrder, weekdayColumn, formatHours, asTyped, numberProblem, parseTypedNumber, tr } from '../../../src/i18n/index.ts'; import { storedCity, storedCountry, storedLanguage } from '../../../src/lib/typedNames';
+import { bookingErrorCopy, bookingRefusalAction, changeNotice, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { describeGateRefusal } from '../../../src/services/rentABuddyGates'; import { answerWithin, UPLOAD_ANSWER_MS } from '../../../src/lib/answerWithin'; import { TravelErrorState } from '../../../src/components/primitives'; import { codeText, countryName, inWeekOrder, weekdayColumn, weekdayName, formatHours, asTyped, numberProblem, parseTypedNumber, tr } from '../../../src/i18n/index.ts'; import { storedCity, storedCountry, storedLanguage } from '../../../src/lib/typedNames';
 
 // census-trust TV-2a. Both verification refusals below told the applicant to
 // verify — one of them to "contact support to begin the verification process" —
@@ -99,7 +99,7 @@ function Field({
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder ?? ''}
-        placeholderTextColor={color.haze}
+        placeholderTextColor={color.mute}
         multiline={multiline}
         keyboardType={keyboardType}
         autoCapitalize="none"
@@ -472,6 +472,7 @@ export default function ApplyToBeBuddy() {
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: color.paper }}>
         <ActivityIndicator size="large" color={color.signal} />
         <Text style={{ marginTop: space.md, color: color.mute, fontSize: 14 }}>{tr('buddyHost.checkingYourProfile')}</Text>
+        <TravelButton label={tr('common.back')} variant="ghost" onPress={() => router.back()} />
       </View>
     );
   }
@@ -494,7 +495,7 @@ export default function ApplyToBeBuddy() {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[hdr.wrap, { paddingTop: insets.top + space.sm }]}>
-          <Pressable onPress={() => router.back()} style={hdr.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} style={hdr.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <ArrowLeft size={20} color={color.ink} />
           </Pressable>
           <View style={{ flex: 1, alignItems: 'center' }}>
@@ -595,7 +596,7 @@ export default function ApplyToBeBuddy() {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[hdr.wrap, { paddingTop: insets.top + space.sm }]}>
-          <Pressable onPress={() => router.back()} style={hdr.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} style={hdr.back} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <ArrowLeft size={20} color={color.ink} />
           </Pressable>
           <View style={{ flex: 1, alignItems: 'center' }}>
@@ -684,7 +685,7 @@ export default function ApplyToBeBuddy() {
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
       {/* Header */}
       <View style={[hdr.wrap, { paddingTop: insets.top + space.sm }]}>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')}
           onPress={() => step === 1 ? router.back() : setStep((s) => s - 1)}
           style={hdr.back}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -694,7 +695,7 @@ export default function ApplyToBeBuddy() {
         <ProgressBar step={step} />
       </View>
 
-      <ScrollView
+      <FormScrollView
         contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + 120 }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -738,10 +739,10 @@ export default function ApplyToBeBuddy() {
                       setLanguages(next);
                     }}
                     placeholder={tr('buddyHost.language')}
-                    placeholderTextColor={color.haze}
+                    placeholderTextColor={color.mute}
                   />
                   {languages.length > 1 && (
-                    <Pressable
+                    <Pressable accessibilityRole="button" accessibilityLabel={l.lang ? tr('circle.remove', { name: l.lang }) : tr('buddyHost.removeThisLanguage')}
                       onPress={() => setLanguages((prev) => prev.filter((_, j) => j !== i))}
                       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                       style={{ marginStart: space.sm }}
@@ -810,7 +811,7 @@ export default function ApplyToBeBuddy() {
               value={bio}
               onChangeText={setBio}
               placeholder={tr('buddyHost.iveLivedBangkok10YearsLoveShowing')}
-              placeholderTextColor={color.haze}
+              placeholderTextColor={color.mute}
               multiline
               maxLength={600}
             />
@@ -878,7 +879,7 @@ export default function ApplyToBeBuddy() {
                     {inWeekOrder(DAYS, dayNumber).map((d) => {
                       const on = availability[d]?.[block] ?? false;
                       return (
-                        <Pressable
+                        <Pressable accessibilityRole="checkbox" accessibilityLabel={tr('buddyHost.dayAndBlock', { day: weekdayName(dayNumber(d)), block: blockText(block) })} accessibilityState={{ checked: on }}
                           key={d}
                           style={[avail.cell, on && avail.cellOn]}
                           onPress={() => toggleSlot(d, block)}
@@ -910,10 +911,10 @@ export default function ApplyToBeBuddy() {
                     setZones(next);
                   }}
                   placeholder={tr('buddyHost.zone', { i: i + 1 })}
-                  placeholderTextColor={color.haze}
+                  placeholderTextColor={color.mute}
                 />
                 {zones.length > 1 && (
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityLabel={z ? tr('circle.remove', { name: z }) : tr('buddyHost.removeZone', { i: i + 1 })}
                     onPress={() => setZones((prev) => prev.filter((_, j) => j !== i))}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
@@ -983,7 +984,7 @@ export default function ApplyToBeBuddy() {
             </TravelCard>
           </View>
         )}
-      </ScrollView>
+      </FormScrollView>
 
       {/* Bottom nav */}
       <View style={[nav.wrap, { paddingBottom: insets.bottom + space.md }]}>
@@ -1048,7 +1049,7 @@ const sh = StyleSheet.create({
 
 const fl = StyleSheet.create({
   label: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
-  opt: { ...t.small, color: color.haze },
+  opt: { ...t.small, color: color.mute },
 });
 
 const fi = StyleSheet.create({
@@ -1115,11 +1116,11 @@ const photos = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', gap: 6,
     backgroundColor: color.paperRaised,
   },
-  slotText: { ...t.small, color: color.haze },
+  slotText: { ...t.small, color: color.mute },
 });
 
 const hint = StyleSheet.create({
-  text: { ...t.small, color: color.haze, lineHeight: 17 },
+  text: { ...t.small, color: color.mute, lineHeight: 17 },
 });
 
 const toggle = StyleSheet.create({
@@ -1139,7 +1140,7 @@ const nav = StyleSheet.create({
     borderTopWidth: 1, borderTopColor: color.haze,
     backgroundColor: color.paper, gap: space.sm,
   },
-  hint: { ...t.small, color: color.haze, textAlign: 'center' },
+  hint: { ...t.small, color: color.mute, textAlign: 'center' },
 });
 
 const done = StyleSheet.create({

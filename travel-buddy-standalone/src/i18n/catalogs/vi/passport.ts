@@ -570,4 +570,6 @@ export const passport: Translation<typeof en> = {
   stateAtEvent: 'Đang ở sự kiện',
   stateWithCrew: 'Đang đi cùng nhóm',
   stateUnavailable: 'Không rảnh',
+  yourAvailabilityNotSavedPleaseTry: 'Chưa lưu được lịch rảnh của bạn. Vui lòng thử lại.',
+  notEverythingSavedPleaseTryAgain: 'Chưa lưu được tất cả. Vui lòng thử lại.',
 };

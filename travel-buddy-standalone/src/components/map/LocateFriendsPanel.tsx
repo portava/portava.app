@@ -386,7 +386,7 @@ export function LocateFriendsPanel({
       )}
 
       {/* Members. */}
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled"
         style={s.list}
         contentContainerStyle={s.listContent}
         showsVerticalScrollIndicator={false}
@@ -492,7 +492,7 @@ function MemberRow({
 }
 
 const s = StyleSheet.create({
-  card: {
+  card: { zIndex: 25, // in front of the map's card of nearby places (10) and its zoom buttons (20)
     backgroundColor: CHROME,
     borderRadius: radius.lg,
     borderWidth: StyleSheet.hairlineWidth,

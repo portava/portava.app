@@ -12,7 +12,7 @@ import React, { useEffect, useState, useCallback } from 'react'; import { showAl
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator,
   Image, Modal, Alert, ScrollView,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { Avatar as SharedAvatar } from './ui/Avatar.tsx';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { X, Link2, Trash2, Users } from 'lucide-react-native';
@@ -247,7 +247,7 @@ export function TripInviteLinksSheet({ tripId, visible, onDismiss }: Props) {
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onDismiss}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onDismiss}><ClockRoom sheet />
       <View style={s.root}>
         <View style={s.header}>
           <Text style={s.title}>{tr('trips.inviteLinks')}</Text>

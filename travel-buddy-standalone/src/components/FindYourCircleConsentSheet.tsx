@@ -13,7 +13,7 @@
 import React from 'react';
 import {
   View, Text, Pressable, Modal, ScrollView, StyleSheet,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Users, Eye, EyeOff } from 'lucide-react-native'; import { ToggleLeft } from './icons/directional.tsx';
 import { color, space, radius, type as t } from '../theme/tokens.ts'; import { tr } from '../i18n/index.ts';
@@ -52,7 +52,7 @@ export function FindYourCircleConsentSheet({ visible, consentVersion, onAccept, 
       animationType="slide"
       presentationStyle="pageSheet"
       onRequestClose={onDismiss}
-    >
+    ><ClockRoom sheet />
       <View style={[s.root, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={s.handle} />
 

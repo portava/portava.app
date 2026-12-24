@@ -388,4 +388,5 @@ export const buddy: Translation<typeof en> = {
   bookedBuddiesHaveAppHeadingBackNotice2: { other: '{count} bạn đồng hành trong lượt đặt của bạn đã có thông báo trong ứng dụng rằng bạn đang quay lại.' },
   yourBuddyNoticeCouldNotConfirmedTime: 'Không thể xác nhận kịp thông báo gửi cho bạn đồng hành của bạn.',
   yourBookedBuddyCouldNotNotified: 'Không thể thông báo cho bạn đồng hành trong lượt đặt của bạn.',
+  buddyProfile: 'Hồ sơ bạn đồng hành',
 };

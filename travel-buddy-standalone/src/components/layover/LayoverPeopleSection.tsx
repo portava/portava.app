@@ -9,7 +9,7 @@ import { CachedImage } from '../CachedImage.tsx';
 import { Users, Star, BadgeCheck } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { LayoverPresenceIntents } from './LayoverPresenceIntents.tsx';
 import type { LayoverBuddiesAnswer, LayoverBuddy, LayoverBuddySafetyGate, LayoverBuddyTrustRequirement, LayoverPresenceAnswer } from '../../services/layover.ts';
-import { primaryIdentityText } from '../../lib/displayIdentity.ts'; import { formatDecimal, formatUsd, tr } from '../../i18n/index.ts';
+import { primaryIdentityText } from '../../lib/displayIdentity.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { formatDecimal, formatUsd, tr } from '../../i18n/index.ts';
 
 /**
  * census-layover L127 / L128 / L294 — the presence ANSWER, not just its count.
@@ -168,7 +168,7 @@ export function LayoverPeopleSection({
         <>
           <Text style={styles.buddyHead}>{tr('layover.layoverSpecialists')}</Text>
           <Text style={styles.buddySub}>{tr('layover.yourBookingMustFinishBeforeCertified')}</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.buddyRow}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.buddyRow}>
             {buddies.buddies.map((b) => (
               <Pressable key={b.id} style={styles.buddyCard} accessibilityRole="button" accessibilityLabel={tr('layover.bookForThisLayover', { primaryIdentityText: primaryIdentityText(b) })} disabled={!sessionId || !buddies.safetyGate?.passed || !buddies.safetyGate?.bookingStartsAt || !buddies.safetyGate?.bookingEndsBy || !buddies.safetyGate?.timezone} onPress={() => { const gate = buddies.safetyGate; if (sessionId && gate?.passed && gate.bookingStartsAt && gate.bookingEndsBy && gate.timezone) onOpenBuddy(b, { layoverSessionId: sessionId, bookingStartsAt: gate.bookingStartsAt, bookingEndsBy: gate.bookingEndsBy, timezone: gate.timezone }); }}>
                 {b.coverPhotoUrl
@@ -245,7 +245,7 @@ function BuddiesNotice({ answer }: { answer: LayoverBuddiesAnswer | null }) {
   let text: string;
   if (!answer.ok) {
     id = 'layover-buddies-unavailable';
-    text = answer.message;
+    text = errorCopy(answer.message, tr('layover.buddiesHereNotLoaded'));
   } else if (answer.refusal === 'rent_buddy_not_enabled') {
     // Rent-a-Buddy is off for launch. Explore, the AI tab and Compass
     // preferences draw nothing for it while rent_buddy_enabled is off; a

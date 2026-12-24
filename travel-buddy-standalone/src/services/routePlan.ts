@@ -21,7 +21,7 @@ async function authedFetch(url: string, opts: RequestInit = {}): Promise<Respons
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(opts.headers ?? {}),
     },
-  }).catch((e: unknown) => { throw appLocale() === 'en' ? e : new Error(tr('common.networkErrorPleaseTryAgain')); }); // the phone's own words for it are always English
+  }).catch((e: unknown) => { throw appLocale() === 'en' ? e : new Error(tr('ui.networkRequestFailed')); }); // the phone's own words for it are always English
 }
 
 // ── Types ──────────────────────────────────────────────────────────────────────

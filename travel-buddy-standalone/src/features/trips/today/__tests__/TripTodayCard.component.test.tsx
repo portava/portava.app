@@ -124,7 +124,7 @@ describe('TripTodayCard', () => {
       <TripTodayCard tripId={TRIP_ID} load={loader({ state: 'unavailable', detail: 'the projection declares itself stale', reason: 'TRIP_PROJECTION_STALE' })} />,
     );
     await findByTestId('trip-today-unavailable');
-    expect(getByText(/TRIP_PROJECTION_STALE: the projection declares itself stale\. This is not a quiet day/)).toBeTruthy();
+    expect(getByText(/^This is not a quiet day; it could not be read\.$/)).toBeTruthy();
   });
 
   it('answers §11.2\'s five questions in order, with the phase as the headline and the sensing line last', async () => {

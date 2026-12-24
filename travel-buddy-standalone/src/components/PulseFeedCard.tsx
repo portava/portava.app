@@ -48,7 +48,7 @@ import { PostWrongPlaceSheet } from './PostWrongPlaceSheet.tsx';
 import { useStamp } from '../hooks/useStamp.ts';
 import { useDoubleTapToStamp } from '../hooks/useDoubleTapToStamp.ts';
 import { PostCardStampBurst, type PostCardStampBurstHandle } from './stamps/PostCardStampBurst.tsx';
-import { canonicalUrl } from '../constants/canonicalUrl.ts'; import { withLink } from '../lib/shareLink.ts'; import { codeText, tr, withoutMarks } from '../i18n/index.ts';
+import { canonicalUrl } from '../constants/canonicalUrl.ts'; import { withLink } from '../lib/shareLink.ts'; import { codeText, tr, withoutMarks } from '../i18n/index.ts'; import { OWN_NAMES } from '../lib/location/shownPlace.ts';
 import { useMediaSurfaceActivity } from '../hooks/useMediaSurfaceActivity.ts';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -677,7 +677,7 @@ function PlanCard({ item, onWhyPress, onDeleteSuccess }: { item: PulseFeedItem; 
               style={({ pressed }) => [s.outlineBtn, pressed && { opacity: 0.7 }]}
               hitSlop={8}
               testID="plan-card-add-to-plan-btn"
-              onPress={() => planPicker.open({ id: item.id, type: 'plan', title: item.title ?? tr('posts.meetup'), city: item.city, category: 'meeting_point' })}
+              onPress={() => planPicker.open({ id: item.id, type: 'plan', title: item.title ?? OWN_NAMES.meetup, city: item.city, category: 'meeting_point' })}
             >
               <Text style={s.outlineText}>{tr('posts.addToPlan')}</Text>
             </Pressable>
@@ -788,7 +788,7 @@ function ItineraryCard({ item, onOpenPost, onWhyPress, onDeleteSuccess, sessionI
             </View>
           ) : null}
           <View style={s.actions}>
-            <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} testID="itinerary-card-use-this-plan-btn" onPress={() => planPicker.open({ id: item.id, type: 'experience', title: item.title ?? tr('posts.itinerary2'), city: item.city, category: tr('posts.itinerary2') })}>
+            <Pressable accessibilityRole="button" style={s.outlineBtn} hitSlop={8} testID="itinerary-card-use-this-plan-btn" onPress={() => planPicker.open({ id: item.id, type: 'experience', title: item.title ?? OWN_NAMES.itinerary, city: item.city, category: OWN_NAMES.itinerary })}>
               <Text style={s.outlineText}>{tr('posts.useThisPlan')}</Text>
             </Pressable>
             <View style={{ flex: 1 }} />

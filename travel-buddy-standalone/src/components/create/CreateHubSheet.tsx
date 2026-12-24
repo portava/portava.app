@@ -185,7 +185,7 @@ export function CreateHubSheet({ visible, onClose }: CreateHubSheetProps) {
         animationType="fade"
         onRequestClose={onClose}
       >
-        <Pressable style={styles.dialogBackdrop} onPress={onClose} />
+        <Pressable accessible={false} style={styles.dialogBackdrop} onPress={onClose} />
 
         <View style={styles.dialogWrapper} pointerEvents="box-none">
           <View style={styles.dialog}>
@@ -211,7 +211,7 @@ export function CreateHubSheet({ visible, onClose }: CreateHubSheetProps) {
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={styles.backdrop} onPress={onClose} />
 
       <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
         {/* Grab bar */}

@@ -16,7 +16,7 @@ import {
   ActivityIndicator,
   TextInput,
   Platform,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { showAlert } from '../../lib/showAlert.ts';
 import Slider from '@react-native-community/slider';
 import { X, MapPin, Star, AlertTriangle, Check, Map, Maximize2 } from 'lucide-react-native'; import { List } from '../icons/directional.tsx';
@@ -441,7 +441,7 @@ export function LocationCheckSheet({
         </>
       ) : (
         /* ── List + manual entry view ── */
-        <ScrollView showsVerticalScrollIndicator={false}>
+        <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
           {/* ── Saved places picker ── */}
           {placesLoading ? (
             <ActivityIndicator size="small" color={color.signal} style={{ marginBottom: space.md }} />
@@ -538,7 +538,7 @@ export function LocationCheckSheet({
               ? <ActivityIndicator size="small" color={color.onInk} />
               : <Text style={styles.locationCheckBtnText}>{tr('itinerary.checkLocation')}</Text>}
           </Pressable>
-        </ScrollView>
+        </FormScrollView>
       )}
     </View>
   );
@@ -589,8 +589,8 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
-      <View style={[styles.container, { paddingTop: insets.top + space.sm }]}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}><ClockRoom sheet />
+      <View style={[styles.container, { paddingTop: space.sm }]}>
         {/* Header */}
         <View style={styles.header}>
           <Text style={styles.headerTitle}>
@@ -705,7 +705,7 @@ export function NeighborhoodMatchSheet({ visible, tripId, onClose }: Neighborhoo
               animationType="slide"
               presentationStyle="formSheet"
               onRequestClose={() => setLocationCheckOpen(false)}
-            >
+            ><ClockRoom sheet />
               <LocationCheckSheet tripId={tripId} onClose={() => setLocationCheckOpen(false)} />
             </Modal>
           </>

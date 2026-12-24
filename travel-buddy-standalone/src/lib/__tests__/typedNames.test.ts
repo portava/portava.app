@@ -7,7 +7,8 @@ import { setActiveLocale, type Catalog } from '../../i18n/core.ts';
 import { codeText, countryName } from '../../i18n/index.ts';
 import { LANGUAGE_DICTIONARY } from '../../platform/input-assistance/data/languages.ts';
 import { COUNTRY_DICTIONARY } from '../../platform/input-assistance/data/countries.ts';
-import { storedCategory, storedCity, storedCountry, storedLanguage } from '../typedNames.ts';
+import { storedCategory, storedCity, storedCountry, storedLanguage, storedLanguages } from '../typedNames.ts';
+import { meetingPlaceStored, meetingPlaceText, PUBLIC_ZONES } from '../rentBuddyPublicZones.ts';
 
 const speak = (locale: 'en' | 'vi' | 'ar') => setActiveLocale(locale, locale === 'en' ? null : ({ vi, ar }[locale] as Catalog));
 afterEach(() => speak('en'));
@@ -43,4 +44,17 @@ test('what is not known is sent as it was typed, and the English app changes not
   speak('en');
   for (const typed of ['da nang', 'viet', 'HANOI']) assert.equal(storedCity(typed), typed);
   assert.equal(storedCity('Đà Nẵng'), 'Da Nang');
+});
+
+test('several languages in one field are each stored by their name', () => {
+  speak('vi');
+  assert.equal(storedLanguages('tiếng Anh, tiếng Nhật'), 'English, Japanese');
+  assert.equal(storedLanguages(' , '), '');
+  speak('ar');
+  assert.equal(storedLanguages('الإنجليزية، اليابانية'), 'English, Japanese');
+});
+
+test('a suggested meeting place that somebody edits and puts back is the suggestion again', () => {
+  for (const { value, label } of PUBLIC_ZONES) assert.equal(meetingPlaceStored(meetingPlaceText(value)), value, label);
+  assert.equal(meetingPlaceStored('The blue door'), 'The blue door');
 });

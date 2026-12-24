@@ -693,4 +693,5 @@ export const events: Translation<typeof en> = {
   categoryNature: 'Thiên nhiên',
   maxAttendeesField: 'Số người tham dự tối đa',
   minimumTrustScoreField: 'Điểm tin cậy tối thiểu',
+  yourTripsCouldNotLoadedTapTry: 'Không thể tải các chuyến đi của bạn. Chạm để thử lại.',
 };

@@ -40,7 +40,7 @@ import type { InboxItem } from '../src/services/requests';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
 import { NotificationCard } from '../src/components/cards/NotificationCard';
-import { EmptyState } from '../src/components/ui/EmptyState'; import { formatDate, justNow, formatAgo, tr } from '../src/i18n/index.ts';
+import { EmptyState } from '../src/components/ui/EmptyState'; import { errorCopy } from '../src/lib/errorCopy.ts'; import { formatDate, justNow, formatAgo, tr } from '../src/i18n/index.ts';
 
 // ── Tab definitions ───────────────────────────────────────────────────────────
 
@@ -589,7 +589,7 @@ function SocialRequestsPane({
     }
     if (action !== 'accept') {
       Alert.alert(action === 'cancel' ? tr('ui.cancellationNotConfirmed') : tr('ui.declineNotConfirmed'),
-        res.message ?? tr('ui.refreshOrTryAgain'));
+        errorCopy(res.message, tr('ui.refreshOrTryAgain')));
       return;
     }
     // census-trust §31 (TV-5b). The age branch used to test
@@ -612,7 +612,7 @@ function SocialRequestsPane({
       );
       return;
     }
-    Alert.alert(tr('common.error'), res.message ?? tr('ui.couldNotAcceptRequest'));
+    Alert.alert(tr('common.error'), errorCopy(res.message, tr('ui.couldNotAcceptRequest')));
   }
 
   if (loading) {

@@ -41,7 +41,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ActivityIndicator } from 'react-native';
 import { Users, AlertTriangle, RefreshCw } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   getAirportObservations,
   submitAirportObservation,
@@ -207,7 +207,7 @@ function AirportConditionsSession({ sessionId, refreshKey = 0 }: Props) {
     try {
       const outcome = await submitAirportObservation(sessionId, { factType, value, submissionToken: token });
       if (lifetime.current !== owner || activeReport.current !== request) return;
-      if (!outcome.ok) { setNotice(outcome.message); return; }
+      if (!outcome.ok) { setNotice(errorCopy(outcome.message, tr('layover.yourReportCouldNotSentPleaseTry'))); return; }
       tokens.current.delete(key);
       setNotice(outcome.duplicate ? tr('layover.alreadyRecordedThankYou') : tr('layover.thankReport'));
       await load();

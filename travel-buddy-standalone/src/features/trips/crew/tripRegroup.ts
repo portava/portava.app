@@ -17,7 +17,7 @@
  * same action is retried after a failure, so a retry is one command, not two
  * (the kernel's receipt returns `duplicate: true`). See `actionKey`.
  */
-import { liveRequest, type LiveCall } from '../../live/liveApi.ts'; import { tr } from '../../../i18n/index.ts';
+import { liveRequest, type LiveCall } from '../../live/liveApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts';
 
 type Failure = Exclude<LiveCall<unknown>, { kind: 'ok' }>;
 
@@ -96,7 +96,7 @@ export const REGROUP_REFUSAL_WORDS: Record<string, string> = {
 };
 
 export function refusalLine(f: Extract<RegroupWrite<never>, { ok: false }>): string {
-  return REGROUP_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? (f.detail ? tr('tripLive.couldntReachPortavaNothingWrittenDetail', { detail: f.detail }) : tr('tripLive.couldntReachPortavaNothingWritten')) : f.detail ? tr('tripLive.refusedWithDetail', { reason: f.reason, detail: f.detail }) : tr('tripLive.refused', { reason: f.reason }));
+  return REGROUP_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? tr('tripLive.couldntReachPortavaNothingWrittenDetail', { detail: errorCopy(f.detail.replace(/^\w+ — /, ''), tr('stamps.tryAgain')) }) : tr('tripLive.refusedWithDetail', { detail: errorCopy(f.detail, tr('tripLive.refreshAndTryAgain')) }));
 }
 
 export const ARRIVAL_WORDS: Record<string, string> = { en_route: tr('tripLive.arrivalOnTheWay'), arrived: tr('tripLive.arrivalArrived'), late: tr('tripLive.arrivalLate') };

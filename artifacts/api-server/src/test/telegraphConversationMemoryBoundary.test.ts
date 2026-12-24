@@ -1701,7 +1701,7 @@ function storyViewerProblems(viewer: string, service: string, card: string): str
 
 describe("T366 CB94 — PIN for the reviewed StoryViewer unit: a Highlight gets the story id and nothing of a chat", () => {
   const read = (file: string) => readFileSync(join(CLIENT, file), "utf8");
-  const viewer = read("src/components/StoryViewer.tsx");
+  const viewer = sourceInEnglish(read("src/components/StoryViewer.tsx"));
   const service = read("src/services/stories.ts");
   const card = read("src/features/telegraph/sharing/sendSharedCard.ts");
   const change = (source: string, from: string, to: string) => {
@@ -1768,3 +1768,4 @@ describe("T366 — a conversation unit that hands data to a function of its own 
     assert.equal(w5mb.stateWriteRe("waits").test("waits=why"), true);
   });
 });
+import { sourceInEnglish } from "../../../../travel-buddy-standalone/src/i18n/testing/sourceInEnglish.ts";

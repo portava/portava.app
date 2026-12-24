@@ -14,11 +14,11 @@ import { GpsLocationCapture } from '../location/GpsLocationCapture.tsx';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import { resolvePickedPlace } from '../../lib/location/applyPickedPlace.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
-import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
+import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   setGeofence, revealExactLocation,
   type PublicPreviewLevel, type ExactVisibility, type GeofenceData,
-} from '../../services/geofence.ts'; import { formatDistance, parseTypedCoordinate, tr } from '../../i18n/index.ts'; import { failedRequestText } from '../../lib/failedRequestText.ts'; import { trx } from '../../i18n/rich.ts';
+} from '../../services/geofence.ts'; import { formatDistance, parseTypedCoordinate, tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -140,7 +140,7 @@ export function GeofenceSettingsSheet({
       onSaved();
       onClose();
     } catch (e: any) {
-      setErr(failedRequestText(e));
+      setErr(errorCopy(e, tr('tripLive.couldNotSaveGeofenceSettings')));
     } finally {
       setSaving(false);
     }
@@ -161,7 +161,7 @@ export function GeofenceSettingsSheet({
               showAlert(tr('tripLive.locationRevealed'), tr('tripLive.acceptedMembersCanNowSeeExactMeetup'));
               onSaved();
             } catch (e: any) {
-              showAlert(tr('common.error'), failedRequestText(e));
+              showAlert(tr('common.error'), errorCopy(e, tr('tripLive.couldNotRevealLocation')));
             } finally {
               setRevealing(false);
             }
@@ -174,7 +174,7 @@ export function GeofenceSettingsSheet({
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={s.sheet}>
           <View style={s.handle} />
 

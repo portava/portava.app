@@ -12,7 +12,7 @@ import { color, space, radius, type as t } from '../src/theme/tokens';
 import { getMuteList, unmuteUser } from '../src/services/mutes';
 import type { MutedUser } from '../src/services/mutes'; import { forThisAccount } from '../src/services/forThisAccount.ts';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { codeText, ltrText, tr } from '../src/i18n/index.ts'; import { commaList } from '../src/lib/profile/factLine.ts';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy.ts'; import { codeText, ltrText, tr } from '../src/i18n/index.ts'; import { commaList } from '../src/lib/profile/factLine.ts';
 
 function muteTypeLabel(types: string[]): string {
   if (!types || types.length === 0) return '';
@@ -53,7 +53,7 @@ export default function MutedUsersScreen() {
             if (res.ok) {
               setUsers((prev) => prev.filter((u) => u.id !== user.id));
             } else {
-              Alert.alert(tr('common.error'), res.error ?? tr('profile.couldNotUnmuteUser'));
+              Alert.alert(tr('common.error'), errorCopy(res.error, tr('profile.couldNotUnmuteUser')));
             }
           }),
         },

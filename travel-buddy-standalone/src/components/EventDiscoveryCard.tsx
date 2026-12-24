@@ -255,9 +255,9 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
 
         {/* Row 6: footer — attendance + price + CTA */}
         <View style={styles.footRow}>
-          <View style={styles.metaRow}>
+          <View style={styles.footMeta}>
             <Users size={11} color={color.mute} />
-            <Text style={styles.meta}>
+            <Text style={styles.footMetaText}>
               {[event.maxAttendees ? tr('events.goingOfMax', { going: event.goingCount, max: event.maxAttendees }) : tr('events.goingCount', { count: event.goingCount }), event.waitlistCount > 0 ? tr('events.waitingCount', { count: event.waitlistCount }) : ''].filter(Boolean).join(' · ')
 }
             </Text>
@@ -320,7 +320,7 @@ const styles = StyleSheet.create({
   chipOutline:      { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 5, paddingVertical: 2, borderRadius: radius.pill, borderWidth: 1, borderColor: color.faint },
   chipOutlineText:  { fontSize: 9, color: color.mute, fontWeight: '600' },
   metaRow:          { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  meta:             { ...t.small, color: color.mute, flex: 1 },
+  meta:             { ...t.small, color: color.mute, flex: 1 }, footMeta: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }, footMetaText: { ...t.small, color: color.mute, flexShrink: 1 },
   hostRow:          { flexDirection: 'row', alignItems: 'center', gap: 5 },
   hostName:         { ...t.small, color: color.mute, flex: 1 },
   footRow:          { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 2 },

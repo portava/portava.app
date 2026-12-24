@@ -331,7 +331,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
 
   return (
     <View style={styles.container}>
-      <DraggableFlatList
+      <DraggableFlatList keyboardShouldPersistTaps="handled"
         data={visible}
         keyExtractor={(item) => item.key}
         renderItem={renderItem}

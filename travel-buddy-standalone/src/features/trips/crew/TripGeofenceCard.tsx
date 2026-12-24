@@ -24,7 +24,7 @@ import { isConfigured } from '../shared/auth.ts';
 import type { GeofenceResponse } from '../../../services/geofence.ts';
 import { GeofenceSettingsSheet } from '../../../components/itinerary/GeofenceSettingsSheet.tsx';
 import { PlanCheckInView } from '../../../components/itinerary/PlanCheckInView.tsx';
-import { HostAttendanceDashboard } from '../../../components/itinerary/HostAttendanceDashboard.tsx'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts'; import { dotted } from '../../../lib/inLine.ts';
+import { HostAttendanceDashboard } from '../../../components/itinerary/HostAttendanceDashboard.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts'; import { dotted } from '../../../lib/inLine.ts';
 
 type Read = { state: 'ok'; data: GeofenceResponse } | { state: 'unavailable'; detail: string };
 
@@ -70,7 +70,7 @@ export function TripGeofenceCard({ tripId, isOwner, isMember, load = readGeofenc
           <CloudOff size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>{tr('tripLive.meetupCheckInUnavailable')}</Text>
-            <Text style={s.detail}>{tr('tripLive.weCouldntReadTripsCheckPoint', { detail: read.detail })}</Text>
+            <Text style={s.detail}>{tr('tripLive.weCouldntReadTripsCheckPoint', { detail: errorCopy(read.detail, '') })}</Text>
             <Pressable onPress={() => void run()} style={s.button} testID="trip-geofence-retry" accessibilityRole="button"><Text style={s.buttonText}>{tr('common.tryAgain')}</Text></Pressable>
           </View>
         </View>

@@ -15,13 +15,14 @@ it('English shows what was thrown', () => {
 });
 
 for (const [locale, catalog, connection, ours] of [
-  ['vi', vi, 'Hãy kiểm tra kết nối rồi thử lại.', 'Không thể lưu phụ đề.'],
-  ['ar', ar, 'يُرجى التحقق من الاتصال وإعادة المحاولة.', 'تعذّر حفظ التسميات التوضيحية.'],
+  ['vi', vi, 'Không kết nối được mạng', 'Không thể lưu phụ đề.'],
+  ['ar', ar, 'تعذّر الاتصال بالشبكة', 'تعذّر حفظ التسميات التوضيحية.'],
 ] as const) {
   it(`${locale}: a sentence of ours stays, and the English of the phone does not reach the person`, () => {
     setActiveLocale(locale, catalog as Catalog);
     assert.equal(shownError(new Error(ours), 'other'), ours);
     assert.equal(shownError(offline, ours), connection);
     assert.equal(shownError(new Error("Location 'file:///a.jpg' isn't readable."), ours), ours);
+    assert.equal(shownError(new Error('The file “a.jpg” couldn’t be opened because there is no such file.'), ours), ours);
   });
 }

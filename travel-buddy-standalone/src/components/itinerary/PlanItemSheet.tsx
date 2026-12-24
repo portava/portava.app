@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import {
-  View, Text, Pressable, Modal, ScrollView, TextInput,
+  View, Text, Pressable, Modal, TextInput,
   Alert, StyleSheet,
 } from 'react-native';
 import {
@@ -14,8 +14,8 @@ import { DAY_NEEDED, planDateTimeText, planWhen, planWhenNote, planTimeKey, plan
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { DatePickerField } from '../DateTimePickerField';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
-import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
-import { LockTypeSelector, LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx'; import { codeText, tr, type MessageKey } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts';
+import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+import { LockTypeSelector, LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx'; import { errorCopy } from '../../lib/errorCopy.ts'; import { codeText, tr, type MessageKey } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts'; import { shownName } from '../../lib/location/shownPlace.ts';
 
 // ── Category / status maps ────────────────────────────────────────────────────
 
@@ -151,7 +151,7 @@ function EditForm({
       const updated = await updatePlanItem(tripId, item.id, patch);
       if (mounted.current) onSaved(updated);
     } catch (e: any) {
-      setErr(e.message ?? tr('itinerary.couldNotSave'));
+      setErr(errorCopy(e, tr('itinerary.couldNotSave')));
     } finally {
       setSubmitting(false);
     }
@@ -323,7 +323,7 @@ export function PlanItemSheet({
             onDiscard?.();
             onRemoved(item.id);
           } catch (e: any) {
-            Alert.alert(tr('common.error'), e.message ?? tr('itinerary.couldNotRemoveItem'));
+            Alert.alert(tr('common.error'), errorCopy(e, tr('itinerary.couldNotRemoveItem')));
           } finally {
             if (removing.current === item.id) removing.current = null;
           }
@@ -335,7 +335,7 @@ export function PlanItemSheet({
   return (
     <Modal visible animationType="slide" transparent onRequestClose={close}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={close} />
+        <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={close} />
         <View style={sh.sheet}>
           <View style={sh.handle} />
 
@@ -358,7 +358,7 @@ export function PlanItemSheet({
             )}
           </View>
 
-          <ScrollView
+          <FormScrollView
             contentContainerStyle={sh.body}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
@@ -391,7 +391,7 @@ export function PlanItemSheet({
                 )}
 
                 {/* Title */}
-                <Text style={sh.title}>{item.title}</Text>
+                <Text style={sh.title}>{shownName(item.title)}</Text>
 
                 {/* Badges */}
                 <View style={sh.badgeRow}>
@@ -508,7 +508,7 @@ export function PlanItemSheet({
                 )}
               </>
             )}
-          </ScrollView>
+          </FormScrollView>
         </View>
       </KeyboardSafeScrollView>
     </Modal>

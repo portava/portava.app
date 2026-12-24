@@ -13,7 +13,7 @@ import * as rentABuddy from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { fromISODate, formatDisplayDate } from '../../../src/lib/dateTime/formatters';
-import { weekdayKeyFromISODate } from '../../../src/lib/weekdayFromISODate'; import { formatHours, inWeekOrder, weekdayColumn, formatSpan, tr } from '../../../src/i18n/index.ts';
+import { weekdayKeyFromISODate } from '../../../src/lib/weekdayFromISODate'; import { formatHours, inWeekOrder, weekdayColumn, weekdayName, formatSpan, tr } from '../../../src/i18n/index.ts';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']; // locale-format-ok, i18n-ignore: keys of the saved schedule; weekdayColumn() writes the heads
 const WEEKS_AHEAD = 8;
@@ -165,21 +165,20 @@ export default function BuddyAvailabilityScreen() {
     }
   }
 
-  if (loading) return <TravelLoadingState label={tr('buddyHost.loadingAvailability')} />;
-
   const header = (
     <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-      <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
         <ArrowLeft size={20} color={color.onInk} />
       </Pressable>
       <Text style={s.headerTitle}>{tr('buddyHost.availability')}</Text>
     </View>
   );
-  if (error) {
+  if (loading || error) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         {header}
-        <TravelErrorState title={tr('buddyHost.couldntLoadYourAvailability')} sub={error} onRetry={() => { void load(); }} />
+        {loading ? <TravelLoadingState label={tr('buddyHost.loadingAvailability')} />
+          : <TravelErrorState title={tr('buddyHost.couldntLoadYourAvailability')} sub={error ?? undefined} onRetry={() => { void load(); }} />}
       </View>
     );
   }
@@ -239,7 +238,7 @@ export default function BuddyAvailabilityScreen() {
                 {inWeekOrder(DAYS, (d) => DAY_OF_WEEK[d]).map((d) => {
                   const on = grid[d]?.[block.key] ?? false;
                   return (
-                    <Pressable
+                    <Pressable accessibilityRole="checkbox" accessibilityLabel={tr('buddyHost.dayAndBlock', { day: weekdayName(DAY_OF_WEEK[d]), block: block.label })} accessibilityState={{ checked: on }}
                       key={d}
                       style={[grid_.cell, on && grid_.cellOn]}
                       onPress={() => toggleSlot(d, block.key)}
@@ -272,14 +271,14 @@ export default function BuddyAvailabilityScreen() {
         {/* Max bookings */}
         <Text style={[s.sectionTitle, { marginTop: space.xl }]}>{tr('buddyHost.maxBookingsPerDay')}</Text>
         <View style={stepper.wrap}>
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('buddyHost.oneBookingLessPerDay')}
             style={stepper.btn}
             onPress={() => setMaxPerDay((v) => Math.max(1, v - 1))}
           >
             <Minus size={16} color={color.ink} />
           </Pressable>
           <Text style={stepper.val}>{maxPerDay}</Text>
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('buddyHost.oneBookingMorePerDay')}
             style={stepper.btn}
             onPress={() => setMaxPerDay((v) => Math.min(10, v + 1))}
           >
@@ -369,7 +368,7 @@ const grid_ = StyleSheet.create({
   row: { flexDirection: 'row', marginBottom: 2 },
   blockCol: { width: 90, justifyContent: 'center', paddingEnd: space.sm },
   blockLabel: { ...t.small, color: color.ink, fontWeight: '600', fontSize: 11 },
-  blockSub: { fontFamily: 'Courier', fontSize: 8, color: color.haze, letterSpacing: 0.3 },
+  blockSub: { fontFamily: 'Courier', fontSize: 8, color: color.mute, letterSpacing: 0.3 },
   dayHeader: { width: 42, alignItems: 'center', paddingBottom: 4 },
   dayText: { ...t.stamp, color: color.mute },
   dayTextOn: { color: color.signal },
@@ -403,5 +402,5 @@ const fi = StyleSheet.create({
     backgroundColor: color.paperRaised, justifyContent: 'center',
   },
   inputText: { ...t.body, color: color.ink },
-  inputPlaceholder: { ...t.body, color: color.haze },
+  inputPlaceholder: { ...t.body, color: color.mute },
 });

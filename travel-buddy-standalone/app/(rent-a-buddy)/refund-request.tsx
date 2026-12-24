@@ -4,7 +4,7 @@
  * come only with the payment provider's confirmation, through buddyCancelledPaymentText.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from '../../src/components/icons/directional';
@@ -111,7 +111,7 @@ function RefundRequestFor({ bookingId }: { bookingId: string }) {
   return (
     <KeyboardSafeScrollView style={s.page}>
       {header}
-      <ScrollView contentContainerStyle={[s.body, { paddingBottom: bottom + space.xl }]} keyboardShouldPersistTaps="handled">
+      <FormScrollView contentContainerStyle={[s.body, { paddingBottom: bottom + space.xl }]} keyboardShouldPersistTaps="handled">
         <Text accessibilityRole="header" style={s.heading}>{tr('buddyBooking.yourPayment')}</Text>
         <Text accessibilityLiveRegion="polite" style={[s.text, s.card, !buddyPaymentSettled(view.payment) && { borderColor: color.warn }]}>{payment}</Text>
 
@@ -147,7 +147,7 @@ function RefundRequestFor({ bookingId }: { bookingId: string }) {
         <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy !== null }} disabled={busy !== null} style={({ pressed }) => [s.again, pressed && { opacity: layout.pressedOpacity }]} onPress={() => void refresh()}>
           <Text style={s.againText}>{busy === 'load' ? tr('buddyBooking.checking') : tr('buddyBooking.checkAgain')}</Text>
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
     </KeyboardSafeScrollView>
   );
 }

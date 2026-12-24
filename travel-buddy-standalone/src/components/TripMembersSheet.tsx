@@ -170,7 +170,7 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onDismiss}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onDismiss} />
+      <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onDismiss} />
       <View style={s.sheet}>
         <View style={s.handle} />
 

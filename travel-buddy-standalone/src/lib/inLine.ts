@@ -21,3 +21,6 @@ export const commaList = (names: readonly string[]): string => joined(names, app
 
 /** "the deadline has passed; every option was ruled out" */
 export const clauses = (parts: readonly string[]): string => joined(parts, appLocale() === 'ar' ? '؛ ' : '; ');
+
+/** "Maria", for "Hosted by Maria". Only in English: the first word of a Vietnamese name is the family's. */
+export const firstName = (name: string): string => (appLocale() === 'en' ? name.split(' ')[0]! : name);

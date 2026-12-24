@@ -13,8 +13,8 @@ import { Route as RouteIcon } from 'lucide-react-native';
 import { color, space } from '../../../theme/tokens.ts';
 import { ds } from '../shared/discoveryStyles.ts';
 import { listTrails, listMyTrails, type Trail } from './trailsApi.ts';
-import { lifecycleNote, reviewNote, isUnderReview } from './trailModel.ts';
-import type { ApiRead } from '../shared/discoveryApi.ts'; import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx'; import { tr } from '../../../i18n/index.ts'; import { failureDetail } from '../../../lib/failureWords.ts';
+import { lifecycleNote, reviewNote, isUnderReview } from './trailModel.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
+import type { ApiRead } from '../shared/discoveryApi.ts'; import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx'; import { tr } from '../../../i18n/index.ts';
 
 interface Props {
   initialDestination?: string | null;
@@ -74,7 +74,7 @@ export function TrailsBrowser({ initialDestination = null, onOpen, onCreate, onR
       </Pressable> : null}
 
       {mine?.state === 'unavailable' ? (
-        <Text style={ds.notice} testID="trails-mine-unavailable">{tr('gems.yourTrailsWaitingReviewCouldntLoaded', { detail: failureDetail(mine.detail) })}</Text>
+        <Text style={ds.notice} testID="trails-mine-unavailable">{tr('gems.yourTrailsWaitingReviewCouldntLoaded', { detail: errorCopy(mine.detail, '') })}</Text>
       ) : reviewing.length > 0 ? (
         <View style={ds.card} testID="trails-mine-review">
           <Text style={ds.heading}>{tr('gems.yourTrailsUnderReview')}</Text>
@@ -99,7 +99,7 @@ export function TrailsBrowser({ initialDestination = null, onOpen, onCreate, onR
         <Text style={ds.notice} testID="trails-off">{tr('gems.trailsArentAvailableYet')}</Text>
       ) : read.state === 'unavailable' ? (
         <View testID="trails-unavailable">
-          <Text style={ds.notice}>{tr('gems.trailsCouldntBeLoaded', { detail: failureDetail(read.detail) })}</Text>
+          <Text style={ds.notice}>{tr('gems.trailsCouldntBeLoaded', { detail: errorCopy(read.detail, '') })}</Text>
           <Pressable onPress={() => { void run(q, destination); }} accessibilityRole="button" testID="trails-retry">
             <Text style={[ds.link, { textAlign: 'center' }]}>{tr('common.tryAgain')}</Text>
           </Pressable>

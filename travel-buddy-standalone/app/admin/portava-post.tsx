@@ -24,7 +24,7 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { ltrInput } from '../../src/i18n/direction';
 import { createOfficialPost } from '../../src/services/officialPosts';
@@ -34,7 +34,7 @@ import { newPostDestinationOperation } from '../../src/services/postDestinations
 import { useMediaPicker } from '../../src/hooks/useMediaPicker';
 import { uploadMedia } from '../../src/services/media';
 import { VIDEO_MAX_DURATION_SECONDS } from '../../src/constants/mediaLimits';
-import { icon } from '../../src/theme/tokens'; import { formatDateTime, latinDigits } from '../../src/i18n/index.ts';
+import { icon } from '../../src/theme/tokens'; import { staffErrorCopy } from '../../src/lib/errorCopy'; import { formatDateTime, latinDigits } from '../../src/i18n/index.ts';
 
 // ── Category definitions ───────────────────────────────────────────────────────
 
@@ -110,7 +110,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
       for(const picked of picks.slice(0,10-uploadedUrls.length)) {
         const result=await uploadMedia({...picked,duration:typeof picked.duration==='number'?picked.duration/1000:null},{surface:'postcard'},requestOwner.current!);
         if(!current()) return;
-        if(!result.ok || !result.url) {Alert.alert('Upload failed',result.message ?? 'Try again.');break;}
+        if(!result.ok || !result.url) {Alert.alert('Upload failed',staffErrorCopy(result.message, 'Try again.'));break;}
         setUploadedUrls(previous=>[...previous,result.url!]);
       }
     } catch { if(current()) Alert.alert('Upload failed', 'Could not read the selected media. Try again.'); }
@@ -163,7 +163,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
     setSubmitting(false);
 
     if (!res.ok) {
-      Alert.alert('Error', res.error);
+      Alert.alert('Error', staffErrorCopy(res.error, 'The post was not created.'));
       return;
     }
 
@@ -188,7 +188,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
         <Text style={s.title}>New @Portava Post</Text>
       </View>
 
-      <ScrollView ref={scrollRef} style={s.scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+      <FormScrollView ref={scrollRef} style={s.scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
 
         {/* Body */}
         <Text style={s.label}>Post body <Text style={s.required}>*</Text></Text>
@@ -264,7 +264,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
         {/* Scheduling */}
         <View style={s.scheduleRow}>
           <Text style={s.label}>Schedule for later</Text>
-          <Pressable
+          <Pressable accessibilityRole="switch" accessibilityLabel="Schedule for later" accessibilityState={{ checked: scheduleEnabled }}
             style={[s.toggle, scheduleEnabled && s.toggleOn]}
             onPress={() => setSchedule((v) => !v)}
           >
@@ -307,7 +307,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
             </Text>
           )}
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
     </KeyboardAvoidingView>
   );
 }

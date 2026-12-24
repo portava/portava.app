@@ -48,6 +48,7 @@ import React from 'react';
 import { Linking } from 'react-native';
 import { render, act, waitFor, fireEvent, cleanup, screen } from '@testing-library/react-native';
 import { EmergencyHelpSheet } from '../safeReturn/EmergencyHelpSheet.tsx';
+import { toISODate } from '../../lib/dateTime/formatters.ts';
 import { getCountryEssentials, getTripEssentials, type CountryEssentials } from '../../services/countryEssentials.ts';
 
 jest.mock('../../services/countryEssentials', () => ({
@@ -55,6 +56,9 @@ jest.mock('../../services/countryEssentials', () => ({
   getCountryEssentials: jest.fn(),
   getTripEssentials: jest.fn(),
 }));
+
+let mockTrips: { id: string; startDate: string | null; endDate: string | null }[] = [];
+jest.mock('../../services/trips', () => ({ ...jest.requireActual('../../services/trips'), listMyTrips: async () => mockTrips }));
 
 const mockCountry = getCountryEssentials as jest.Mock;
 const mockTrip = getTripEssentials as jest.Mock;
@@ -204,5 +208,26 @@ describe('EmergencyHelpSheet — an option renders only when it does what it say
     await waitFor(() => expect(screen.getByText('Open Maps')).toBeTruthy());
     await press('Open Maps');
     expect(openSpy.mock.calls.map((c) => String(c[0]))).toEqual(['https://maps.google.com']);
+  });
+});
+
+describe('opened where no country and no trip is known, as from a report', () => {
+  const day = (offset: number) => toISODate(new Date(Date.now() + offset * 86_400_000));
+  afterEach(() => { mockTrips = []; });
+
+  it('gives the numbers of the trip the person is on today, and says which country they are for', async () => {
+    mockTrips = [{ id: 'past', startDate: day(-30), endDate: day(-20) }, { id: 'now', startDate: day(-1), endDate: day(2) }, { id: 'later', startDate: day(10), endDate: null }];
+    mockTrip.mockImplementation(async (id: string) => (id === 'now' ? [{ essentials: essentials('VN', { police: '113', ambulance: '115', fire: '114' }) }] : []));
+    await render(<EmergencyHelpSheet visible onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByText(/113/)).toBeTruthy());
+    expect(screen.getAllByText(/VN|Vietnam/).length).toBeGreaterThan(0);
+    expect(mockTrip).toHaveBeenCalledWith('now');
+  });
+
+  it('names no number when no trip is on today', async () => {
+    mockTrips = [{ id: 'later', startDate: day(10), endDate: day(12) }, { id: 'undated', startDate: null, endDate: null }];
+    await render(<EmergencyHelpSheet visible onClose={() => {}} />);
+    await waitFor(() => expect(screen.getByText(/We don't have the emergency number/)).toBeTruthy());
+    expect(mockTrip).not.toHaveBeenCalled();
   });
 });

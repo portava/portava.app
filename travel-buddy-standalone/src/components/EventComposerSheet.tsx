@@ -11,8 +11,8 @@
 import React, { useState } from 'react';
 import {
   View, Text, TextInput, Pressable, StyleSheet,
-  ScrollView, Switch, ActivityIndicator, Image, Alert,
-} from 'react-native';
+  Switch, ActivityIndicator, Image, Alert,
+} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { X, CalendarClock, MapPin, Settings2, Eye, Clock, Camera, ImageIcon, Video as VideoIcon, RefreshCw } from 'lucide-react-native'; import { ChevronRight, ChevronLeft } from './icons/directional.tsx';
 import * as ImagePicker from 'expo-image-picker';
 import { MediaSourceSheet } from './ui/MediaSourceSheet.tsx';
@@ -30,7 +30,7 @@ import { formatEventLocation } from '../lib/location/formatEventLocation.ts';
 import { resolvePickedPlace } from '../lib/location/applyPickedPlace.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { isTicketLinkRefusal, ticketLinkForSave } from '../lib/ticketLink.ts';
-import { changedFields } from '../lib/eventEditDiff.ts'; import { countryName, formatDate, formatTime, tr, withoutMarks } from '../i18n/index.ts'; import { categoryToShow, categoryToStore, countryToStore, placeToShow } from '../lib/tripEventWords.ts'; import { ageAndTrustProblem, capacityProblem, eventLimits } from '../lib/eventLimits.ts'; import { localTodayKey } from '../utils/localDate.ts';
+import { changedFields } from '../lib/eventEditDiff.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts'; import { countryName, formatDate, formatTime, tr, withoutMarks } from '../i18n/index.ts'; import { categoryToShow, categoryToStore, countryToStore, placeToShow } from '../lib/tripEventWords.ts'; import { ageAndTrustProblem, capacityProblem, eventLimits } from '../lib/eventLimits.ts'; import { localTodayKey } from '../utils/localDate.ts';
 interface Props {
   onDismiss: () => void;
   onCreated: (ev: EventSummary) => void;
@@ -210,7 +210,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
       const uploadMsg =
         uploadResult.errorKind === 'rate_limited' ? tr('events.tooManyUploadsPleaseWaitMomentTry') :
         uploadResult.errorKind === 'invalid_payload' ? tr('events.thisFileCouldntReadTryDifferentPhoto') :
-        (uploadResult.message ?? tr('events.uploadFailedTryAgain'));
+        errorCopy(uploadResult.message, tr('events.uploadFailedTryAgain'));
       setUploadError(uploadMsg);
       return;
     }
@@ -368,7 +368,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
       const res = await updateEvent(initialEvent.id, updateInput);
       setSaving(false);
       if (!res.ok || !res.data) {
-        setError(res.message ?? tr('events.failedToSaveEvent'), isTicketLinkRefusal(res)); if (isTicketLinkRefusal(res)) setStep('settings'); // shown at the link field
+        setError(errorCopy(res.message, tr('events.failedToSaveEvent'), UNCONFIRMED_CHANGE), isTicketLinkRefusal(res)); if (isTicketLinkRefusal(res)) setStep('settings'); // shown at the link field
         return;
       }
       if (res.data.id !== initialEvent.id ||
@@ -391,7 +391,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
       const res = await updateEvent(draftEventId, updateInput);
       setSaving(false);
       if (!res.ok || !res.data) {
-        setError(res.message ?? tr('events.failedToCreateEvent'), isTicketLinkRefusal(res)); if (isTicketLinkRefusal(res)) setStep('settings');
+        setError(errorCopy(res.message, tr('events.failedToCreateEvent'), UNCONFIRMED_CHANGE), isTicketLinkRefusal(res)); if (isTicketLinkRefusal(res)) setStep('settings');
         return;
       }
       onCreated(res.data);
@@ -403,7 +403,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
     const res = await createEvent(createInput);
     setSaving(false);
     if (!res.ok || !res.data) {
-      setError(res.message ?? tr('events.failedToCreateEvent'), isTicketLinkRefusal(res)); if (isTicketLinkRefusal(res)) setStep('settings');
+      setError(errorCopy(res.message, tr('events.failedToCreateEvent'), UNCONFIRMED_CHANGE), isTicketLinkRefusal(res)); if (isTicketLinkRefusal(res)) setStep('settings');
       return;
     }
     onCreated(res.data);
@@ -432,7 +432,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
 
           <Text style={s.stepLabel}>{STEP_LABELS[step]}</Text>
 
-          <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+          <FormScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
 
             {/* ── Step: Basics ── */}
             {step === 'basics' && (
@@ -895,7 +895,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
             )}
 
             {error && !failure?.ticketLink ? <Text style={s.errorText}>{error}</Text> : null}
-          </ScrollView>
+          </FormScrollView>
 
           {/* Navigation */}
           <View style={s.nav}>

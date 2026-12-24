@@ -22,7 +22,7 @@ import {
 import { router } from 'expo-router';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { useSession } from '../../src/context/SessionContext';
-import { adminGet, adminPost } from '../../src/services/adminApi'; import { PROVIDER_ANSWER_MS } from '../../src/lib/answerWithin'; import { formatDateTime } from '../../src/i18n/index.ts';
+import { adminGet, adminPost } from '../../src/services/adminApi'; import { PROVIDER_ANSWER_MS } from '../../src/lib/answerWithin'; import { staffErrorCopy } from '../../src/lib/errorCopy'; import { formatDateTime } from '../../src/i18n/index.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -108,9 +108,9 @@ function ReseedBanner({ result, onDismiss }: ReseedBannerProps) {
           {noOp ? 'Nothing to seed' : `Seeded ${result.seeded} post${result.seeded === 1 ? '' : 's'}`}
         </Text>
         <Text style={s.bannerBody}>
-          {result.message
-            ? result.message
-            : `${result.seeded} new featured row${result.seeded === 1 ? '' : 's'} added, ${result.skipped} already live.`}
+          {staffErrorCopy(
+            result.message,
+            `${result.seeded} new featured row${result.seeded === 1 ? '' : 's'} added, ${result.skipped} already live.`)}
         </Text>
         {result.categories && result.categories.length > 0 && (
           <Text style={s.bannerCategories}>
@@ -118,7 +118,7 @@ function ReseedBanner({ result, onDismiss }: ReseedBannerProps) {
           </Text>
         )}
       </View>
-      <Pressable onPress={onDismiss} style={s.bannerClose}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={onDismiss} style={s.bannerClose}>
         <Text style={s.bannerCloseText}>✕</Text>
       </Pressable>
     </View>
@@ -154,7 +154,7 @@ export default function AdminFeaturedScreen() {
     if (statusFilter) qs.set('status', statusFilter);
     const res = await adminGet<ListResponse>(`/api/admin/featured?${qs}`);
     if (!mounted.current) return;
-    if (!res.ok) { setError(res.error); return; }
+    if (!res.ok) { setError(staffErrorCopy(res.error, 'The featured posts could not be loaded.')); return; }
     setItems((prev) => append ? [...prev, ...res.data.items] : res.data.items);
     setTotal(res.data.total);
     setPage(p);
@@ -193,7 +193,7 @@ export default function AdminFeaturedScreen() {
             if (!mounted.current) return;
             setReseeding(false);
             if (!res.ok) {
-              Alert.alert('Reseed failed', res.error);
+              Alert.alert('Reseed failed', staffErrorCopy(res.error, 'Please try again.'));
               return;
             }
             setReseedResult(res.data);

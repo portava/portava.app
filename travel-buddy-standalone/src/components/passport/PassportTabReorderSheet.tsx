@@ -20,7 +20,7 @@ import {
 } from './passportTabs.ts';
 import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
 import { space, radius, type as t } from '../../theme/tokens.ts';
-import { PassportReorderRowIndex } from './PassportReorderRowIndex.tsx'; import { tr } from '../../i18n/index.ts';
+import { PassportReorderRowIndex } from './PassportReorderRowIndex.tsx'; import { errorCopy } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts';
 
 const ROW_HEIGHT = 56;
 
@@ -113,7 +113,7 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
     const res = await updateMyProfile({ passportTabOrder: canonical ? null : order });
     setSaving(false);
     if (!res.ok) {
-      Alert.alert(tr('passport.couldNotSaveTabOrder'), res.message ?? tr('common.pleaseTryAgain'));
+      Alert.alert(tr('passport.couldNotSaveTabOrder'), errorCopy(res.message, tr('common.pleaseTryAgain')));
       return;
     }
     onSaved(order);
@@ -122,7 +122,7 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={rs.overlay} onPress={onClose} />
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('common.close')} style={rs.overlay} onPress={onClose} />
       <View style={rs.sheet}>
         <View style={rs.handle} />
         <Text style={rs.title}>{tr('passport.arrangeYourTabs')}</Text>

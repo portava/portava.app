@@ -25,7 +25,7 @@ it('shows the passport preview and the candidates; "keep" sends the draft and re
   expect(screen.getByTestId('trip-posttrip-open-plan:p2')).toBeTruthy();
   expect(screen.getByTestId('trip-posttrip-unread')).toBeTruthy();
   await fireEvent.press(screen.getByTestId('trip-posttrip-keep-plan:p1'));
-  await waitFor(() => screen.getByText('Not saved — HTTP 500'));
+  await waitFor(() => screen.getByText('Not saved. Try again.'));
   await fireEvent.press(screen.getByTestId('trip-posttrip-keep-plan:p1'));
   await waitFor(() => screen.getByTestId('trip-posttrip-kept-plan:p1'));
   expect(keep).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Hoi An', state: 'draft', operationId: 'trip-memory:t1:plan:p1' }));

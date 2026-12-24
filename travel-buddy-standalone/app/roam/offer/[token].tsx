@@ -20,10 +20,15 @@ export default function NamedOffer() {
   const { userId } = useSession();
   const scope = usePrivateSurfaceKey();
   const { isEnabled } = useFeatureFlags();
-  if (!userId || typeof token !== "string")
-    return <Text>{tr('gems.signReviewOffer')}</Text>;
-  if (!isEnabled("roam_assisted_offers_enabled"))
-    return <Text>{tr('gems.outingOffersAreUnavailable')}</Text>;
+  const unavailable = !userId || typeof token !== "string" ? tr('gems.signReviewOffer')
+    : isEnabled("roam_assisted_offers_enabled") ? null : tr('gems.outingOffersAreUnavailable');
+  if (unavailable)
+    return (
+      <View style={{ padding: 20 }}>
+        <Stack.Screen options={{ title: tr('gems.yourOutingOffer'), headerShown: true }} />
+        <Text>{unavailable}</Text>
+      </View>
+    );
   return <Review key={scope + ":" + userId + ":" + token} token={token} />;
 }
 function Review({ token }: { token: string }) {

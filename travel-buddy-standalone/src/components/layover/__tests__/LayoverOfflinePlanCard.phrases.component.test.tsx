@@ -76,13 +76,12 @@ describe('LayoverOfflinePlanCard — the return phrases, offline (L155)', () => 
   });
 });
 
-describe('LayoverOfflinePlanCard — in the language of the app', () => {
-  it('shows what a phrase means in that language, and the English of a copy saved without it', async () => {
-    const [first, second] = SET.phrases;
-    const value = { ...SET, phrases: [first!, { ...second!, meaning: 'Xin hãy giúp tôi.' }] };
+describe('LayoverOfflinePlanCard — in the language of the app', () => { // the other languages: LayoverPhraseOptions.component.test.tsx
+  it('shows English again to somebody who saved the phrases while the app was in Vietnamese', async () => {
+    const [, second] = SET.phrases;
+    const value = { ...SET, phrases: [{ ...second!, meaning: 'Xin hãy giúp tôi.' }] };
     await render(<LayoverOfflinePlanCard nowMs={NOW} plan={plan({ translationPhrases: { available: true, value, reason: null } })} />);
-    expect(screen.getByText('Xin hãy giúp tôi.')).toBeTruthy();
-    expect(screen.queryByText(second!.english)).toBeNull();
-    expect(screen.getByText(first!.english)).toBeTruthy();
+    expect(screen.getByText(second!.english)).toBeTruthy();
+    expect(screen.queryByText('Xin hãy giúp tôi.')).toBeNull();
   });
 });

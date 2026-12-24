@@ -14,7 +14,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, TextInput, ActivityIndicator } from 'react-native';
 import { UserCheck } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { ltrInput } from '../../i18n/direction.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { ltrInput } from '../../i18n/direction.ts';
 import {
   answerDiscovery, endDiscovery, getDiscovery, requestDiscovery,
   type DiscoveryPerson, type DiscoveryRead,
@@ -53,7 +53,7 @@ export function LayoverMutualDiscoveryCard({ sessionId, refreshKey = 0 }: Props)
     setBusy(key); setNotice(null);
     const out = await op();
     setBusy(null);
-    setNotice(out.message);
+    setNotice(out.message && errorCopy(out.message, tr('layover.thatDidNotWorkPleaseTryAgain')));
     await refresh();
   }, [refresh]);
 
@@ -66,7 +66,7 @@ export function LayoverMutualDiscoveryCard({ sessionId, refreshKey = 0 }: Props)
         <Text style={styles.heading}>{tr('layover.travellersAgreedSee')}</Text>
       </View>
       {!read.ok ? (
-        <Text style={styles.body} testID="layover-mutual-discovery-failed">{read.message}</Text>
+        <Text style={styles.body} testID="layover-mutual-discovery-failed">{errorCopy(read.message, tr('layover.notLoadedRightNow'))}</Text>
       ) : !read.sharing ? (
         <Text style={styles.body} testID="layover-mutual-discovery-not-sharing">{SHARING_REASON_TEXT[read.reason] ?? SHARING_REASON_TEXT.sharing_off}</Text>
       ) : (

@@ -28,7 +28,7 @@ import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { AlertTriangle, CheckCircle2, Clock, Plane, WifiOff } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
-import { type LayoverOverview } from '../../services/layover.ts';
+import { type LayoverOverview } from '../../services/layover.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import type { SafeReturnAbortController } from './useSafeReturnAbort.ts';
 import {
   describeAbortEffects,
@@ -170,13 +170,13 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
       {outcome?.kind === 'partial' ? (
         <View style={[styles.notice, styles.noticeBad]} testID="abort-partial-notice">
           <AlertTriangle size={14} color={color.signal} />
-          <Text style={styles.noticeText}>{outcome.message}</Text>
+          <Text style={styles.noticeText}>{errorCopy(outcome.message, tr('layover.yourPlanCouldNotFullyClearedHead'))}</Text>
         </View>
       ) : null}
       {outcome?.kind === 'already_ended' ? (
         <View style={styles.notice} testID="abort-already-ended">
           <AlertTriangle size={14} color={color.warn} />
-          <Text style={styles.noticeText}>{outcome.message}</Text>
+          <Text style={styles.noticeText}>{errorCopy(outcome.message, tr('layover.thisLayoverHasAlreadyEnded'))}</Text>
         </View>
       ) : null}
       {outcome?.kind === 'offline' ? (
@@ -190,7 +190,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
       {outcome?.kind === 'error' ? (
         <View style={styles.notice} testID="abort-error">
           <AlertTriangle size={14} color={color.warn} />
-          <Text style={styles.noticeText}>{outcome.message}</Text>
+          <Text style={styles.noticeText}>{errorCopy(outcome.message, tr('layover.couldNotStartReturn'))}</Text>
         </View>
       ) : null}
 

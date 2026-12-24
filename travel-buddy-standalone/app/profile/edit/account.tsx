@@ -22,7 +22,7 @@ import {
   getAccountStatus, deactivateAccount, reactivateAccount, requestAccountDeletion,
   type AccountStatus,
 } from '../../../src/services/profile';
-import { downloadMyData, dataExportErrorMessage } from '../../../src/services/dataExport'; import { tr } from '../../../src/i18n/index.ts';
+import { downloadMyData, dataExportErrorMessage } from '../../../src/services/dataExport'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../src/lib/errorCopy.ts'; import { tr } from '../../../src/i18n/index.ts';
 
 export default function AccountScreen() {
   const scope = usePrivateSurfaceKey();
@@ -75,10 +75,10 @@ function ViewerSettings() {
             const res = await deactivateAccount(owner);
             if (!current()) return;
             if (res.ok) {
-              await signOut();
+              await signOut('everywhere'); // the server ends no login itself, and another device would go on as before
               if (currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) router.replace('/(auth)/sign-in');
             } else {
-              Alert.alert(tr('common.error'), res.message ?? tr('profile.couldNotDeactivateTryAgain'));
+              Alert.alert(tr('common.error'), errorCopy(res.message, tr('profile.couldNotDeactivateTryAgain'), UNCONFIRMED_CHANGE));
             }
           },
         },
@@ -104,7 +104,7 @@ function ViewerSettings() {
             } else {
               const msg = res.errorKind === 'forbidden'
                 ? tr('profile.thisAccountCannotSelfReactivatedPlease')
-                : (res.message ?? tr('profile.couldNotReactivateTryAgain'));
+                : errorCopy(res.message, tr('profile.couldNotReactivateTryAgain'));
               Alert.alert(tr('common.error'), msg);
             }
           },
@@ -139,7 +139,7 @@ function ViewerSettings() {
                     if (res.ok) {
                       Alert.alert(tr('profile.requestSubmitted'), tr('profile.yourProfileHiddenCanRecoverSettings'));
                     } else {
-                      Alert.alert(tr('common.error'), res.message ?? tr('profile.couldNotSubmitRequestTryAgain'));
+                      Alert.alert(tr('common.error'), errorCopy(res.message, tr('profile.couldNotSubmitRequestTryAgain'), UNCONFIRMED_CHANGE));
                     }
                   },
                 },

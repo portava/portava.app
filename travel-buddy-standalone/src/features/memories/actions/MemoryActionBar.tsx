@@ -27,7 +27,7 @@ import { View, Text, Pressable, Modal, ScrollView, ActivityIndicator, Alert, Lin
 import { router } from 'expo-router';
 import { Repeat, Navigation, MapPin, History } from 'lucide-react-native'; import { ListPlus } from '../../../components/icons/directional.tsx';
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
-import { TripWishlistPicker } from '../../../components/discovery/TripWishlistPicker.tsx';
+import { TripWishlistPicker } from '../../../components/discovery/TripWishlistPicker.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import {
   getMemoryActions, compileDoAgain, compileAddToTrip, compileTakeMeBack, compileBringForward,
   directionsUrl, CAUTION_TEXT,
@@ -101,7 +101,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
     setMenu({ state: 'loading' });
     const res = await getMemoryActions(memoryId, access);
     if (!current()) return;
-    setMenu(res.ok ? { state: 'ok', menu: res.menu } : { state: 'error', message: res.message });
+    setMenu(res.ok ? { state: 'ok', menu: res.menu } : { state: 'error', message: errorCopy(res.message, trText('memories.whatCanDoHereCouldNotLoaded')) });
   }, [memoryId, access, current]);
 
   useEffect(() => { void load(); }, [load]);
@@ -111,7 +111,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
   // menu's own refusal, not on a plan.
   const autoRan = useRef(false);
 
-  const fail = (message: string) => Alert.alert(trText('memories.couldNotDoThat'), message);
+  const fail = (message: string) => Alert.alert(trText('memories.couldNotDoThat'), errorCopy(message, trText('common.pleaseTryAgain')));
 
   const runDoAgain = useCallback(async (tripId?: string) => {
     setBusy('DO_AGAIN');
@@ -209,7 +209,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
       {caution ? <Text style={s.note} testID="memory-actions-caution">{CAUTION_TEXT[caution]}</Text> : null}
       {saidRefusal ? (
         <View testID="memory-actions-note">
-          <Text style={s.note}>{saidRefusal.message}</Text>
+          <Text style={s.note}>{errorCopy(saidRefusal.message, trText('memories.someActionsNotAvailableHereRightNow'))}</Text>
           {RETRYABLE_REFUSALS.has(String(saidRefusal.reason)) ? (
             <Pressable onPress={load} testID="memory-actions-retry" accessibilityRole="button" accessibilityLabel={trText('common.tryAgain')}>
               <Text style={s.link}>{trText('common.tryAgain')}</Text>
@@ -219,7 +219,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
       ) : null}
 
       <Modal visible={plan !== null} transparent animationType="slide" onRequestClose={() => setPlan(null)}>
-        <Pressable style={s.backdrop} onPress={() => setPlan(null)} />
+        <Pressable accessibilityRole="button" accessibilityLabel={trText('common.close')} style={s.backdrop} onPress={() => setPlan(null)} />
         {plan ? (
           <View style={s.sheet} testID="do-again-sheet">
             <ScrollView>
@@ -254,7 +254,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
       </Modal>
 
       <Modal visible={forward !== null} transparent animationType="slide" onRequestClose={() => setForward(null)}>
-        <Pressable style={s.backdrop} onPress={() => setForward(null)} />
+        <Pressable accessibilityRole="button" accessibilityLabel={trText('common.close')} style={s.backdrop} onPress={() => setForward(null)} />
         {forward ? (
           <View style={s.sheet} testID="bring-forward-sheet">
             <ScrollView>

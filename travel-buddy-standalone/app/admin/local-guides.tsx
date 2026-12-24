@@ -16,7 +16,7 @@ import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 import {
   listGuideApplications,
   setGuideStatus,
@@ -52,7 +52,7 @@ export default function AdminLocalGuidesScreen() {
   const load = useCallback(async () => {
     setData({ state: 'loading' });
     const r = await listGuideApplications();
-    setData(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: r.error });
+    setData(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: staffErrorCopy(r.error, 'The local guides could not be loaded.') });
   }, []);
 
   useEffect(() => {
@@ -72,7 +72,7 @@ export default function AdminLocalGuidesScreen() {
     const r = await setGuideStatus(userId, status);
     setBusyId(null);
     if (!r.ok) {
-      setRowError((e) => ({ ...e, [userId]: r.error }));
+      setRowError((e) => ({ ...e, [userId]: staffErrorCopy(r.error, 'The decision was not saved.') }));
       return;
     }
     setDone(status === 'active' ? 'Approved — their guide profile is now public.' : 'Declined.');

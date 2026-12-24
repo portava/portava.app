@@ -10,7 +10,7 @@
  * have been removed pending proper migrations.
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts'; import { answerWithin, CHANGE_ANSWER_MS } from '../lib/answerWithin.ts'; import { isDefiniteRefusal } from '../lib/refreshFailure.ts'; import { tr } from '../i18n/index.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { withServiceRequest } from './serviceRequest.ts'; import { answerWithin, CHANGE_ANSWER_MS } from '../lib/answerWithin.ts'; import { isDefiniteRefusal } from '../lib/refreshFailure.ts'; import { tr } from '../i18n/index.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -190,23 +190,23 @@ export interface CircleMemberLocation {
  * opted out of circle sharing (schema default = true, so a missing prefs row
  * means consented). Reads are done server-side to bypass the user_location_state
  * RLS policy which restricts each user to their own row.
- * Returns an empty array on any error.
+ * Throws when the read did not answer, also without a login: an empty array says that
+ * nobody in the circle shares, and the map would take away what it still shows. One
+ * deadline covers login, answer and body, so the map never waits for it without end.
  */
 export async function listVisibleCircleLocations(): Promise<CircleMemberLocation[]> {
   if (!isSupabaseConfigured) return [];
-  const token = await authToken();
-  if (!token) return [];
-
-  try {
-    const res = await fetch(`${apiBase()}/api/me/circle-locations`, {
+  return withServiceRequest<CircleMemberLocation[]>(async (request) => {
+    const token = await request.token(authToken);
+    if (!token) throw new Error('Circle locations could not be read (no login).'); // i18n-ignore: the map catches it for this layer, never shown
+    const res = await request.fetch(`${apiBase()}/api/me/circle-locations`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (!res.ok) return [];
-    const json = await res.json();
-    return Array.isArray(json.locations) ? json.locations : [];
-  } catch {
-    return [];
-  }
+    if (!res.ok) throw new Error(`Circle locations could not be read (HTTP ${res.status}).`); // i18n-ignore: never shown
+    const body = await res.json() as { locations?: unknown } | null;
+    if (!Array.isArray(body?.locations)) throw new Error('Circle locations could not be read (no list).'); // i18n-ignore: never shown
+    return body.locations as CircleMemberLocation[];
+  });
 }
 
 /**

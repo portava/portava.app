@@ -31,7 +31,7 @@ import { X, RotateCcw, PlayCircle, Check } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens.ts';
 import { mediaFilters, getMediaFilter, resolveFilterStyle } from '../lib/media/filters.ts';
-import { renderFilteredImage } from '../lib/media/renderFilteredImage.ts'; import { sliderInverted } from '../i18n/direction.ts'; import { tr, errorText } from '../i18n/index.ts';
+import { renderFilteredImage } from '../lib/media/renderFilteredImage.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { sliderInverted } from '../i18n/direction.ts'; import { tr } from '../i18n/index.ts';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 
@@ -121,7 +121,7 @@ export function MediaFilterEditor({
         processed: true,
       });
     } catch (e) {
-      setApplyError(errorText(e, tr('media.filterFailedCanPostOriginal')));
+      setApplyError(errorCopy(e, tr('media.filterFailedCanPostOriginal')));
     } finally {
       setApplying(false);
     }

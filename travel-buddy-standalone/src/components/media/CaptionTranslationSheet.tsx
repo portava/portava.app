@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Modal, ScrollView, Text, TextInput, Pressable, StyleSheet } from 'react-native';
-import type { CaptionSource } from '../../services/media/captions.ts'; import { ltrInput } from '../../i18n/direction.ts'; import { appLocale, codeText, inOrder, isRTL } from '../../i18n/index.ts';
-import { getCaptionTranslationStatus, requestCaptionTranslation, revokeCaptionTranslation, readCaptionTranslationDraft, publishCaptionTranslation, type CaptionTranslationStatus, type CaptionTranslationDraftDto, type CaptionTranslationPublishResponse } from '../../services/media/captionTranslation.ts'; import { tr } from '../../i18n/index.ts'; import { failureWords } from '../../features/telegraph/lib/failureWords.ts';
+import { Modal, Text, TextInput, Pressable, StyleSheet } from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+import type { CaptionSource } from '../../services/media/captions.ts'; import { ltrInput } from '../../i18n/direction.ts'; import { appLocale, codeText, inOrder, isRTL, tr } from '../../i18n/index.ts';
+import { getCaptionTranslationStatus, requestCaptionTranslation, revokeCaptionTranslation, readCaptionTranslationDraft, publishCaptionTranslation, type CaptionTranslationStatus, type CaptionTranslationDraftDto, type CaptionTranslationPublishResponse } from '../../services/media/captionTranslation.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 export function CaptionTranslationSheet({ source, onClose, onPublished, onRevoked }: {
   source: CaptionSource;
@@ -73,14 +73,14 @@ export function CaptionTranslationSheet({ source, onClose, onPublished, onRevoke
     } catch (error) {
       if (current()) {
         setConsent(false); setStatus(null); clearDraft();
-        setMessage(action === 'publish' ? tr('telegraph.publicationCouldNotConfirmedCloseReopen') : failureWords(error) ?? tr('telegraph.translationActionCouldNotConfirmedReopen'));
+        setMessage(action === 'publish' ? tr('telegraph.publicationCouldNotConfirmedCloseReopen') : errorCopy(error, tr('telegraph.translationActionCouldNotConfirmedReopen')));
       }
     } finally { if (current()) { pending.current = false; setBusy(false); } }
   }
 
   if (!source.canEdit) return null;
   return <Modal visible animationType="slide" onRequestClose={onClose}>
-    <ScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">
+    <FormScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <Text accessibilityRole="header" style={styles.title}>{tr('telegraph.translateCaptionDrafts')}</Text>
       <Text style={styles.copy}>{tr('telegraph.portavasSelfHostedWorkerTranslatesExisting')}</Text>
       <Text style={styles.copy}>{tr('telegraph.translationNeedsSeparatePermissionTranscription')}</Text>
@@ -100,7 +100,7 @@ export function CaptionTranslationSheet({ source, onClose, onPublished, onRevoke
       </> : null}
       <Pressable accessibilityRole="button" accessibilityLabel={confirmRevoke ? tr('telegraph.confirmRevokeTranslationEraseDrafts') : tr('telegraph.revokeTranslationEraseDrafts')} disabled={busy} onPress={() => confirmRevoke ? void run('revoke') : setConfirmRevoke(true)} style={styles.button}><Text style={styles.buttonText}>{confirmRevoke ? tr('telegraph.confirmWithdrawalDraftErasure') : tr('telegraph.withdrawTranslationPermissionEraseDrafts')}</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={tr('telegraph.closeSubtitleTranslation')} onPress={onClose} style={styles.button}><Text style={styles.buttonText}>{tr('common.close')}</Text></Pressable>
-    </ScrollView>
+    </FormScrollView>
   </Modal>;
 }
 

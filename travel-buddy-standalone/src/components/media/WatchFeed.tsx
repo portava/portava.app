@@ -257,8 +257,8 @@ function WatchFeedForViewer() {
 
   if (feed.error && feed.items.length === 0) {
     const isOffline =
-      feed.error === tr('common.networkError') || feed.error.toLowerCase().includes('network') || // our own sentence, or what the phone wrote
-      feed.error.toLowerCase().includes('failed to fetch');
+      // Not read out of the text: that one is made for people, in their language.
+      feed.offline;
 
     // The toggle stays on the error screen: a feed that failed is not a dead
     // end while the other feed is a tap away.

@@ -35,9 +35,9 @@ import {
 // Lead ruling PR-D2-9: the Gem location picker and the neighbourhood field are
 // the registered `hidden_gem_location` / `neighborhood_picker` fields (G136, G66).
 import { GEO_FIELD_IDS } from '../../src/platform/input-assistance/geographic/geoFields.ts';
-import { SmartInput } from '../../src/platform/input-assistance/components/SmartInput.tsx';
+import { SmartInput } from '../../src/platform/input-assistance/components/SmartInput.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts';
 import type { ApproximateAreaPick } from '../../src/platform/input-assistance/geographic/geoSuggestions.ts';
-import type { InputSuggestion } from '../../src/platform/input-assistance/types/inputSuggestion.ts'; import { countryName, formatSpan, placeWithCountry, tr } from '../../src/i18n/index.ts'; import { failureWords } from '../../src/lib/failureWords.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts'; import { storedCountry } from '../../src/lib/gems/storedCountry.ts';
+import type { InputSuggestion } from '../../src/platform/input-assistance/types/inputSuggestion.ts'; import { countryName, formatSpan, placeWithCountry, tr } from '../../src/i18n/index.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts'; import { storedCountry } from '../../src/lib/typedNames.ts';
 
 /**
  * G136 — "Use approximate area": the Gem is placed by its city, never a point.
@@ -205,7 +205,7 @@ function LocationStep({ form, update }: { form: FormState; update: (k: keyof For
       <Text style={styles.stepSub}>{tr('gems.tellUsWhereGemLocated')}</Text>
 
       <TouchableOpacity
-        testID="gem-pick-place"
+        accessibilityRole="button" accessibilityLabel={tr('gems.searchForAPlace')} testID="gem-pick-place"
         style={styles.pickPlaceBtn}
         onPress={() => setPlacePickerOpen(true)}
       >
@@ -331,7 +331,7 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
           {CATEGORIES.map((c) => (
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityState={{ selected: Boolean(form.category === c.key) }}
+              accessibilityLabel={c.label} accessibilityState={{ selected: Boolean(form.category === c.key) }}
               key={c.key}
               style={[styles.catBtn, form.category === c.key && styles.catBtnActive]}
               onPress={() => update('category', c.key)}
@@ -470,12 +470,12 @@ function PhotoStep({
 
       if (run !== uploadRun.current) return; // removed or replaced while it was pending
       if (!uploaded.ok || !uploaded.url) {
-        setUploadError(uploaded.message ? failureWords(uploaded.message) : tr('gems.uploadFailedPleaseTryAgain'));
+        setUploadError(errorCopy(uploaded.message, tr('gems.uploadFailedPleaseTryAgain')));
       } else {
         update('imageUrl', uploaded.url);
       }
     } catch (e: any) {
-      if (run === uploadRun.current) setUploadError(e.message ? failureWords(e.message) : tr('gems.uploadFailedPleaseTryAgain'));
+      if (run === uploadRun.current) setUploadError(errorCopy(e, tr('gems.uploadFailedPleaseTryAgain')));
     } finally {
       if (run === uploadRun.current) setUploading(false);
     }
@@ -550,7 +550,7 @@ function PrivacyStep({ form, update }: { form: FormState; update: (k: keyof Form
       {SENSITIVITY_OPTIONS.map((opt) => (
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityState={{ selected: Boolean(form.sensitivityLevel === opt.key) }}
+          accessibilityLabel={`${opt.label}. ${opt.desc}`} accessibilityState={{ selected: Boolean(form.sensitivityLevel === opt.key) }}
           key={opt.key}
           style={[styles.privacyOption, form.sensitivityLevel === opt.key && styles.privacyOptionActive]}
           onPress={() => update('sensitivityLevel', opt.key)}
@@ -675,7 +675,7 @@ export default function SubmitGemScreen() {
           [{ text: tr('gems.backToGems'), onPress: () => router.dismissTo('/gems') }],
         );
       } catch (e: any) {
-        Alert.alert(tr('common.error'), e.message ? failureWords(e.message) : tr('gems.failedSubmitGemPleaseTryAgain'));
+        Alert.alert(tr('common.error'), errorCopy(e, tr('gems.failedSubmitGemPleaseTryAgain'), UNCONFIRMED_CHANGE));
       } finally {
         setSub(false);
       }

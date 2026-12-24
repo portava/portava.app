@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Text, View, TextInput, Pressable, ScrollView, Switch } from 'react-native';
+import { Text, View, TextInput, Pressable, Switch } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { uuid } from 'expo-modules-core';
 import { cashRescueAlerts, type CashRescueAlert, rabProduct } from '../../src/services/rentABuddy'; import { isTemporaryFailure } from '../../src/lib/refreshFailure'; import { bookingErrorCopy, noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { ProductTerms } from '../../src/components/rentabuddy/ProductTerms';
-import { color, space, radius } from '../../src/theme/tokens'; import { codeText, formatDateTime, formatTime, formatWithCode, formatStoredDay, formatSpan, plainNumber, parseTypedCoordinate, numberNeeded, tr, errorText } from '../../src/i18n/index.ts'; import { factsLine } from '../../src/lib/factsLine'; import { storedCategory, storedCity, storedLanguage } from '../../src/lib/typedNames';
+import { color, space, radius } from '../../src/theme/tokens'; import { errorCopy } from '../../src/lib/errorCopy'; import { codeText, formatDateTime, formatTime, formatWithCode, formatStoredDay, formatSpan, plainNumber, parseTypedCoordinate, numberNeeded, tr } from '../../src/i18n/index.ts'; import { factsLine } from '../../src/lib/factsLine'; import { storedCategory, storedCity, storedLanguage, storedLanguages } from '../../src/lib/typedNames';
 type Row = Record<string, any>;
 /** A change that got no answer: it may have been made. */
 class Unanswered extends Error {}
@@ -232,7 +232,7 @@ export default function MarketplaceTools() {
     try {
       await fn();
     } catch (e) {
-      if (!(e instanceof Unanswered)) { setMsg(errorText(e, tr('buddyHost.unableCompleteAction'))); return; }
+      if (!(e instanceof Unanswered)) { setMsg(errorCopy(e, tr('buddyHost.unableCompleteAction'))); return; }
       setMsg(REPEAT_IS_SAFE); // each of these has its own id, or replaces what is stored
       if (['gaps', 'feedback'].includes(mode)) return; // nothing to read back, and a new read would empty the form
       const now = await refresh(true).then((stored) => ({ stored }), () => null);
@@ -301,7 +301,7 @@ export default function MarketplaceTools() {
     let live = true;
     setData(null); setUnread(false);
     refresh().catch((e) => {
-      if (live) { setMsg(String(e.message)); setUnread(true); }
+      if (live) { setMsg(errorCopy(e, tr('buddyHost.thisCouldNotBeLoadedPleaseTryAgain'))); setUnread(true); }
     });
     return () => {
       live = false;
@@ -350,8 +350,8 @@ export default function MarketplaceTools() {
     await refresh();
   };
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
+    <FormScrollView
+      keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
       style={{ backgroundColor: color.paper }}
       contentContainerStyle={{
         padding: space.lg,
@@ -723,7 +723,7 @@ export default function MarketplaceTools() {
                   <Action
                     label={tr('buddyHost.previewIntroduction')}
                     onPress={() =>
-                      setPreview({ id: r.id, name: f.name, goal: f.goal, language: f.language ?? '' })
+                      setPreview({ id: r.id, name: f.name, goal: f.goal, language: storedLanguages(f.language ?? '') })
                     }
                   />
                   {preview && preview.id === r.id && (
@@ -826,7 +826,7 @@ export default function MarketplaceTools() {
           })}
         </>
       )}
-    </ScrollView>
+    </FormScrollView>
   );
 }
 

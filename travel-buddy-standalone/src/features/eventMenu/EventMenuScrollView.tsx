@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useMemo, useRef, type RefObject } from 'react';
-import { FlatList, ScrollView, type FlatListProps, type ScrollViewProps } from 'react-native';
+import { FlatList, type FlatListProps, type ScrollView, type ScrollViewProps } from 'react-native'; import { FormScrollView } from '../../components/ui/FormScrollView.tsx';
 import type { NativeMeasurement } from './viewport.ts';
 
 type ScrollHost = () => NativeMeasurement | null;
@@ -46,7 +46,7 @@ export function EventMenuFlatList<Item>(props: FlatListProps<Item>) {
   const list = useRef<FlatList<Item>>(null);
   return (
     <EventViewport viewportRef={list}>
-      <FlatList {...props} ref={list} />
+      <FlatList keyboardShouldPersistTaps="handled" {...props} ref={list} />
     </EventViewport>
   );
 }
@@ -61,7 +61,7 @@ export function EventMenuScrollView({
   const ref = scrollRef ?? local;
   return (
     <EventViewport viewportRef={ref}>
-      <ScrollView {...props} ref={ref} />
+      <FormScrollView {...props} ref={ref} />
     </EventViewport>
   );
 }

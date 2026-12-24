@@ -13,7 +13,7 @@ import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-nati
 import { router } from 'expo-router';
 import { Sparkles, Stamp, CloudOff, CheckCircle2 } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import type { ApiRead } from '../shared/tripApi.ts';
 import {
   fetchMemoryCandidates, fetchPassportPreview, candidateStatus, unreadLine, draftToMemoryInput, passportLine,
@@ -94,7 +94,7 @@ export function TripPostTripCard({ tripId, loadMemory = fetchMemoryCandidates, l
         <View style={s.row} testID="trip-posttrip-memory-unavailable">
           <CloudOff size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
-            <Text style={s.detail}>{tr('tripLive.couldntReadMemoryCandidatesIsntSame', { detail: mem.detail })}</Text>
+            <Text style={s.detail}>{tr('tripLive.couldntReadMemoryCandidatesIsntSame', { detail: errorCopy(mem.detail, '') })}</Text>
             <Pressable onPress={() => void run()} style={s.button} testID="trip-posttrip-retry" accessibilityRole="button"><Text style={s.buttonText}>{tr('common.tryAgain')}</Text></Pressable>
           </View>
         </View>
@@ -128,7 +128,7 @@ export function TripPostTripCard({ tripId, loadMemory = fetchMemoryCandidates, l
                         <Pressable onPress={() => void onKeep(c)} style={s.button} testID={`trip-posttrip-keep-${c.id}`} accessibilityRole="button">
                           <Text style={s.buttonText}>{k && !k.ok ? tr('common.tryAgain') : tr('tripLive.keepAsMemory')}</Text>
                         </Pressable>
-                        {k && !k.ok ? <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripLive.notSaved', { message: k.message })}</Text> : null}
+                        {k && !k.ok ? <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripLive.notSaved', { message: errorCopy(k.message, tr('stamps.tryAgain')) })}</Text> : null}
                       </View>
                     )
                   ) : null}

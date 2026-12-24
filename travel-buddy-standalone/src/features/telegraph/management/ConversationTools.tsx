@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native'; import { FormScrollView } from '../../../components/ui/FormScrollView.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '../../../context/SessionContext.tsx';
@@ -10,7 +10,7 @@ import { useInputAssistance } from '../../../platform/input-assistance/hooks/use
 import { formConversationGroup, forwardThreadMessage, getMyThreads, getThreadControls, moderateThreadMember, updateMessageContentCapability, updateThreadControls, type CarryForwardSelection, type MessageContentCapability, type MsgResult, type ThreadControlState, type ThreadSummary } from '../../../services/messaging.ts';
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
 
-import { CarryForwardPicker } from './CarryForwardPicker.tsx'; import { formatDateTime, latinDigits, tr } from '../../../i18n/index.ts';
+import { CarryForwardPicker } from './CarryForwardPicker.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { formatDateTime, latinDigits, tr } from '../../../i18n/index.ts';
 
 export type ConversationToolMode = 'add' | 'forward' | 'manage' | 'permission';
 export interface ConversationToolsProps { threadId: string; messageId?: string; mode: ConversationToolMode }
@@ -64,10 +64,10 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
       mode === 'manage' ? getThreadControls(threadId, owner) : Promise.resolve(null),
     ]);
     if (!owner.isCurrent()) return;
-    if (!list.ok || !list.data) setError(list.message ?? tr('telegraph.conversationsCouldNotLoadedTryAgain'));
+    if (!list.ok || !list.data) setError(errorCopy(list.message, tr('telegraph.conversationsCouldNotLoadedTryAgain')));
     else { setThreads(list.data.threads); setSomeMissing(!!list.data.degraded?.length); }
     if (settings) {
-      if (!settings.ok || !settings.data) setError(settings.message ?? tr('telegraph.groupSettingsUnavailableTryAgain'));
+      if (!settings.ok || !settings.data) setError(errorCopy(settings.message, tr('telegraph.groupSettingsUnavailableTryAgain')));
       else { setControls(settings.data); setSlowMode(String(settings.data.controls.slowModeSeconds)); }
     }
     setLoading(false);
@@ -89,7 +89,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
       const result = await action(owner);
       if (!owner.isCurrent()) return;
       if (result.ok && result.data) success(result.data);
-      else setError(result.message ?? tr('telegraph.theActionCouldNotCompletedNothingHas'));
+      else setError(errorCopy(result.message, tr('telegraph.theActionCouldNotCompletedNothingHas')));
     } catch { if (owner.isCurrent()) setError(tr('telegraph.connectionInterruptedTryAgain')); }
     finally { if (ownerRef.current === owner) { busyRef.current = false; if (owner.isCurrent()) setBusy(false); } }
   }
@@ -123,7 +123,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
   }
   return <View style={[s.screen, { backgroundColor: p.surface, paddingTop: insets.top }]}>
     <View style={[s.header, { borderBottomColor: p.hairline }]}><Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} style={s.back}><Text style={text}>{tr('common.back')}</Text></Pressable><Text accessibilityRole="header" style={[s.heading, text]}>{TITLES[mode]}</Text></View>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 24 }]}>
+    <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 24 }]}>
       {loading ? <ActivityIndicator accessibilityLabel={tr('telegraph.loadingConversation')} color={p.operational} /> : null}
       {error ? <View accessibilityRole="alert"><Text style={[s.body, text]}>{error}</Text>{button(tr('telegraph.reload'), () => void load())}</View> : null}
       {!loading && someMissing && (mode === 'forward' || (mode !== 'permission' && !currentThread)) ? <View><Text accessibilityRole="alert" style={[s.body, text]}>{tr('telegraph.someConversationsCouldNotLoaded')}</Text>{!error && button(tr('telegraph.reload'), () => void load())}</View> : null}
@@ -165,7 +165,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
         {currentThread?.threadType !== 'group' && controls.isHost && <Text style={[s.body, secondary]}>{tr('telegraph.manageTripCircleMembershipFromOwnPage')}</Text>}
       </>}
       {busy && <ActivityIndicator accessibilityLabel={tr('telegraph.saving')} color={p.operational} />}
-    </ScrollView>
+    </FormScrollView>
   </View>;
 }
 const s = StyleSheet.create({

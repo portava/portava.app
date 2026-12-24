@@ -137,7 +137,7 @@ export default function BuddyOffer() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-        <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <Text style={s.headerTitle}>{tr('buddyHost.createOffer')}</Text>
@@ -154,7 +154,7 @@ export default function BuddyOffer() {
         {/* Category */}
         <FieldLabel label={tr('buddyHost.category')} />
         {errors.category ? <Text style={s.err}>{errors.category}</Text> : null}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.lg }}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.lg }}>
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             {CATEGORIES.map((c) => (
               <TravelChip
@@ -178,7 +178,7 @@ export default function BuddyOffer() {
           value={price}
           onChangeText={(v) => { setPrice(v); setErrors((e) => ({ ...e, price: '' })); }}
           placeholder={tr('buddyHost.forExample', { value: 75 })}
-          placeholderTextColor={color.haze}
+          placeholderTextColor={color.mute}
           keyboardType="numeric"
         />
 
@@ -213,12 +213,12 @@ export default function BuddyOffer() {
           value={location}
           onChangeText={setLocation}
           placeholder={tr('buddyHost.eGSuvarnabhumiAirportArrivalsGate3')}
-          placeholderTextColor={color.haze}
+          placeholderTextColor={color.mute}
         />
 
         {/* Included services */}
         <FieldLabel label={tr('buddyHost.whatsIncluded')} optional />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.sm }}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.sm }}>
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             {INCLUDED_PRESETS.map((item) => (
               <TravelChip
@@ -236,10 +236,10 @@ export default function BuddyOffer() {
             value={customIncluded}
             onChangeText={setCustomIncluded}
             placeholder={tr('buddyHost.addCustomItem')}
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             onSubmitEditing={addCustom}
           />
-          <Pressable style={custom.addBtn} onPress={addCustom}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.add')} style={custom.addBtn} onPress={addCustom}>
             <Plus size={16} color={color.onInk} />
           </Pressable>
         </View>
@@ -248,7 +248,7 @@ export default function BuddyOffer() {
             {included.map((i) => (
               <View key={i} style={custom.chip}>
                 <Text style={custom.chipText}>{codeText(i)}</Text>
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityLabel={tr('circle.remove', { name: codeText(i) })}
                   onPress={() => setIncluded((prev) => prev.filter((x) => x !== i))}
                   hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                 >
@@ -266,7 +266,7 @@ export default function BuddyOffer() {
           value={message}
           onChangeText={setMessage}
           placeholder={tr('buddyHost.addPersonalNoteAboutOffer')}
-          placeholderTextColor={color.haze}
+          placeholderTextColor={color.mute}
           multiline
         />
 
@@ -325,7 +325,7 @@ const fi = StyleSheet.create({
 
 const fl = StyleSheet.create({
   label: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
-  opt: { ...t.small, color: color.haze },
+  opt: { ...t.small, color: color.mute },
 });
 
 const custom = StyleSheet.create({

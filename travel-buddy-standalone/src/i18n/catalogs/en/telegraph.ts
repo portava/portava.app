@@ -1263,7 +1263,7 @@ export const telegraph = {
   safetyWord: 'Safety',
   haveArrived: { one: '{count} arrived', other: '{count} arrived' },
   areOnTheWay: { one: '{count} on the way', other: '{count} on the way' },
-  theNoticeWasNotSent: 'The notice was not sent.',
+  theNoticeWasNotSent: 'The notice was not sent. Please try again.',
   originalWas: 'Original: {original}',
   meetAt: 'Meet at {place}',
   onceConnected: 'once you are connected',

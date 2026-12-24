@@ -535,4 +535,5 @@ export const trips: Translation<typeof en> = {
   kernelUnavailable: 'dịch vụ chuyến đi không khả dụng',
   invitationNotAccepted: 'Chưa thể chấp nhận lời mời',
   invitationNotDeclined: 'Chưa thể từ chối lời mời',
+  recapNotLoaded: 'Không thể tải bản tổng kết của chuyến đi này.',
 };

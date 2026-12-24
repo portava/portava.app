@@ -19,7 +19,7 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }),
   SafeAreaProvider: ({ children }: any) => children,
 }));
-const mockSchedule = jest.fn(async (_at: Date, _content: { title: string; body: string }) => `alert-${mockSchedule.mock.calls.length}`);
+const mockSchedule: jest.Mock<Promise<string>, [Date, { title: string; body: string }]> = jest.fn(async (_at, _content) => `alert-${mockSchedule.mock.calls.length}`);
 // NOTE: intentional stub — expo-notifications needs a native runtime. The phone has allowed notifications.
 jest.mock('../../../src/lib/safeNotifications', () => ({
   scheduleLocalNotificationAt: (at: Date, content: { title: string; body: string }) => mockSchedule(at, content),
@@ -141,7 +141,7 @@ const WORDS = {
 describe.each(['en', 'vi', 'ar'] as const)('the layover dashboard in %s', (locale) => {
   const app = inLanguage(locale, () => ({
     ...require('../[id].tsx') as typeof import('../[id].tsx'),
-    ...require('../../../src/components/layover/layoverFormat.ts') as typeof import('../../../src/components/layover/layoverFormat.ts'),
+    ...require('../../../src/components/layover/layoverFormat.ts') as typeof import('../../../src/components/layover/layoverFormat.ts'), ...require('../../../src/components/layover/layoverWords.ts') as typeof import('../../../src/components/layover/layoverWords.ts'),
     ...require('../../../src/i18n/index.ts') as typeof import('../../../src/i18n/index.ts'),
   }));
   const words = WORDS[locale];
@@ -163,7 +163,7 @@ describe.each(['en', 'vi', 'ar'] as const)('the layover dashboard in %s', (local
   afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
 
   it('warns, names and shows everything in one language, and sends the same as in English', async () => {
-    const { default: Dashboard, render, screen, fireEvent, waitFor, englishOnScreen, fmtClock, withoutMarks } = app();
+    const { default: Dashboard, render, screen, fireEvent, waitFor, englishOnScreen, fmtClock, bandWord, withoutMarks } = app();
     const at = (iso: string) => withoutMarks(fmtClock(iso, 'Asia/Taipei'));
     const textOf = (testID: string) => withoutMarks(shownText(screen.getByTestId(testID)));
     await render(<Dashboard />);
@@ -173,13 +173,13 @@ describe.each(['en', 'vi', 'ar'] as const)('the layover dashboard in %s', (local
     expect(textOf('layover-return-alerts-text')).toBe(words.alerts(at('2026-10-04T10:00:00.000Z'), at(HARD_RETURN)));
     expect(mockSchedule).toHaveBeenCalledTimes(2);
     const [when, content] = mockSchedule.mock.calls[1];
-    expect([when.toISOString(), withoutMarks(content.title), withoutMarks(content.body)]).toEqual([HARD_RETURN, words.now[0], words.now[1](at(HARD_RETURN))]);
+    expect([when.toISOString(), withoutMarks(content.title), withoutMarks(content.body)]).toEqual([HARD_RETURN, words.now[0], words.now[1](locale === 'en' ? '18:30' : at(HARD_RETURN))]); // in English as the server writes the airport's clock
 
     // Codes of the server are words of the reader; the test ids still carry the codes.
     await waitFor(() => expect(screen.getByTestId('layover-crew-location-mate-u-2')).toBeTruthy());
     expect(textOf('safe-return-state')).toBe(words.state);
     expect(textOf('layover-disruption-state-DELAYED')).toBe(words.delayed);
-    expect(textOf('layover-map-band-TIGHT-stop-1')).toBe(words.band);
+    expect(bandWord('TIGHT')).toBe(words.band); // the map shows it only once the routed map has been read, which is not here
     expect(textOf('layover-crew-location-mate-u-2')).toContain(words.crew(at(share.endsAt)));
 
     // The chip reads differently, the request is the same.

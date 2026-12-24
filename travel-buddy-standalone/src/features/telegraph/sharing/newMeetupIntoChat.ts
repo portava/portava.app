@@ -1,6 +1,6 @@
 import { showAlert } from '../../../lib/showAlert.ts';
 import { sendSharedCard } from './sendSharedCard.ts';
-import { tellNotSent } from './tellNotSent.ts'; import { tr, withoutMarks } from '../../../i18n/index.ts';
+import { tellNotSent } from './tellNotSent.ts'; import { tr } from '../../../i18n/index.ts'; import { NEW_MEETUP } from '../kinds/ownWords.ts';
 
 /**
  * Tells an encrypted chat, or one whose encryption is not known yet, of a meetup
@@ -13,7 +13,7 @@ export async function newMeetupIntoChat(
   chat: { encrypted: boolean | null; chatOpen: () => boolean },
 ): Promise<void> {
   const sent = await sendSharedCard(threadId, card, { msgType: 'system', subtype: 'meetup' },
-    { ...chat, encryptedText: () => [withoutMarks(tr('telegraph.meetupNamed', { title: meetup.title })), meetup.locationName].filter(Boolean).join('\n') });
+    { ...chat, encryptedText: () => [`${NEW_MEETUP}${meetup.title}`, meetup.locationName].filter(Boolean).join('\n') });
   if (sent.state === 'sent' || sent.state === 'ended') return;
   if (sent.state === 'waiting') { tellNotSent(sent, threadId); return; }
   showAlert(tr('telegraph.meetupCreated'), tr('telegraph.theMessageAboutNotSentChatCan'));

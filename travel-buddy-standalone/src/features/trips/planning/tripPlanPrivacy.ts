@@ -49,7 +49,7 @@
  * choice that is still on its way cannot replace a later one. A server that
  * looked at this says so (`ordered`); an older one ignores the field.
  */
-import { readTripJson, sendTripWrite, TripPlanReadError, type ApiRead } from '../shared/tripApi.ts'; import type { TripPlanResult } from './tripPlan.ts'; import { answerWithin } from '../../../lib/answerWithin.ts'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
+import { readTripJson, sendTripWrite, TripPlanReadError, type ApiRead } from '../shared/tripApi.ts'; import type { TripPlanResult } from './tripPlan.ts'; import { answerWithin } from '../../../lib/answerWithin.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 /** §6.3's six, in 2770's order — the server's TRIP_PLAN_PRIVACY_SCOPES, character for character. */
 export const TRIP_PLAN_PRIVACY_SCOPES = ['private', 'selected_participants', 'crew', 'friends_nearby', 'trip', 'public'] as const;
@@ -140,8 +140,8 @@ export async function setPlanItemPrivacyScope(tripId: string, itemId: string, sc
     return { state: 'saved', scope: readPrivacyScope(w.data), ...readUpdatedAt(w.data), ...(field(w.data, 'expectedUpdatedAtChecked') === true ? { ordered: true as const } : {}) };
   }
   // Without a request nothing can have changed, so there is nothing to look for either.
-  if (w.state === 'unavailable' && 'sent' in w) return { state: 'refused', status: 0, reason: 'NOT_SENT', detail: tr('tripPayments.nothingWasSent', { detail: w.detail }) };
-  return w;
+  if (w.state === 'unavailable' && 'sent' in w) return { state: 'refused', status: 0, reason: 'NOT_SENT', detail: w.detail === tr('itinerary.notSignedIn') ? tr('tripPayments.nothingWasSentNotSignedIn') : tr('tripPayments.nothingWasSent') }; // the words sendTripWrite gives
+  return { ...w, detail: errorCopy(w.detail, w.state === 'refused' ? tr('tripLive.tripDidNotAcceptIt') : tr('tripPayments.theServerGaveNoUsableAnswer'), tr('tripPayments.noReplyReceived')) };
 }
 
 /** How long the scope write may take. A request can stay open without an answer, and nothing else ends it. */

@@ -584,7 +584,7 @@ it('a plan read that failed is said, not drawn as no plans; Try again re-reads; 
     .mockResolvedValueOnce({ state: 'ok', data: [] });
   await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} />);
   await waitFor(() => screen.getByTestId('plan-privacy-read-failed'));
-  expect(screen.getByText(/Couldn.t read this trip.s plan — HTTP 500/)).toBeTruthy();
+  expect(screen.getByText(/Couldn.t read this trip.s plan — the server gave no usable answer/)).toBeTruthy();
   expect(screen.queryByTestId('plan-privacy-empty')).toBeNull();
   await fireEvent.press(screen.getByTestId('plan-privacy-reread'));
   await waitFor(() => screen.getByTestId('plan-privacy-empty'));

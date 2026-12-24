@@ -13,6 +13,6 @@ export function thrownMessage(error: unknown): string {
   const { message, name, code } = (error ?? {}) as { message?: unknown; name?: unknown; code?: unknown };
   if (typeof message !== 'string' || !message) return tr('common.networkError');
   if (appLocale() === 'en') return message;
-  if (NO_ANSWER.test(message)) return tr('common.networkErrorPleaseTryAgain');
+  if (NO_ANSWER.test(message)) return tr('ui.networkRequestFailed');
   return name === 'Error' && code === undefined ? message : tr('common.somethingWentWrongPleaseTryAgain');
 }

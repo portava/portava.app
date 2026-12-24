@@ -368,12 +368,12 @@ const s = StyleSheet.create({
   },
   navBtn: { padding: 4 },
   monthLabel: { ...t.bodyStrong, color: color.ink, fontSize: 16 },
-  dayLabels: { flexDirection: 'row', marginBottom: 4 },
+  dayLabels: { flexDirection: 'row', justifyContent: 'center', marginBottom: 4 },
   dayLabel: {
     width: CELL_SIZE, textAlign: 'center', fontSize: 11,
     fontWeight: '600', color: color.mute, fontFamily: 'Courier',
   },
-  row: { flexDirection: 'row' },
+  row: { flexDirection: 'row', justifyContent: 'center' },
   cell: {
     width: CELL_SIZE, height: CELL_SIZE,
     alignItems: 'center', justifyContent: 'center',

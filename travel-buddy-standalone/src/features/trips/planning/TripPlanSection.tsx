@@ -116,7 +116,7 @@ function DayChipBar({
 }) {
   'use no memo'; if (buckets.length <= 1) return null;
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={dc.strip} style={dc.scroll}>
+    <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={dc.strip} style={dc.scroll}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ selected: Boolean(activeDay === 'all') }}
@@ -148,7 +148,7 @@ function CategoryChipBar({
   onPick: (key: TripPlanCategory | 'all') => void;
 }) {
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cc.strip} style={cc.scroll}>
+    <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cc.strip} style={cc.scroll}>
       {CAT_CHIPS.map((c) => {
         const on = activeCat === c.key;
         return (
@@ -923,7 +923,7 @@ export function TripPlanSection({
 
 const ps = StyleSheet.create({
   wrap:           { marginTop: space.lg },
-  head:           { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, marginBottom: space.sm, gap: 8 },
+  head:           { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: space.lg, marginBottom: space.sm, gap: 8 },
   title:          { ...t.title, color: color.ink, fontSize: 20 },
   refreshBtn:     { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
   settingsBtn:    { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
@@ -954,7 +954,7 @@ const vt = StyleSheet.create({
 });
 
 const dc = StyleSheet.create({
-  scroll: { marginHorizontal: -space.lg, marginBottom: 4 },
+  scroll: { marginBottom: 4 },
   strip:  { paddingHorizontal: space.lg, gap: 6, paddingVertical: 4 },
   chip:   { borderRadius: 20, borderWidth: 1, borderColor: color.haze, backgroundColor: '#fff', paddingHorizontal: 12, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 4 },
   chipActive:     { backgroundColor: color.deep, borderColor: color.deep },
@@ -965,7 +965,7 @@ const dc = StyleSheet.create({
 });
 
 const cc = StyleSheet.create({
-  scroll: { marginHorizontal: -space.lg, marginBottom: 8 },
+  scroll: { marginBottom: 8 },
   strip:  { paddingHorizontal: space.lg, gap: 6, paddingVertical: 2 },
   chip:   { borderRadius: 12, borderWidth: 1, borderColor: color.haze, backgroundColor: '#fff', paddingHorizontal: 10, paddingVertical: 3 },
   chipActive:     { backgroundColor: '#EEF4FF', borderColor: color.deep },

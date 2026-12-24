@@ -81,7 +81,7 @@ import {
   type EventDetail, type EventRsvpStatus,
 } from '../services/events.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
-import { fireRankOutcome } from './useRankOutcome.ts'; import { tr } from '../i18n/index.ts';
+import { fireRankOutcome } from './useRankOutcome.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { tr } from '../i18n/index.ts';
 
 interface UseEventRsvpReturn {
   busy: boolean;
@@ -144,14 +144,14 @@ export function useEventRsvp(
     if (!res.ok) {
       if (!alive.current) return;
       if (res.uncertain) { await reconcile(); return; }
-      Alert.alert(tr('events.rsvpFailed'), res.message ?? tr('events.couldNotUpdateRsvp'));
+      Alert.alert(tr('events.rsvpFailed'), errorCopy(res.message, tr('events.couldNotUpdateRsvp')));
       return;
     }
 
     const data = res.data;
     if (data?.status === 'waitlisted') {
       if (!alive.current) return;
-      Alert.alert(tr('events.addedToWaitlist'), data.message ?? tr('events.youNowWaitlist'));
+      Alert.alert(tr('events.addedToWaitlist'), errorCopy(data.message, tr('events.youNowWaitlist')));
       await onRefresh();
       return;
     }
@@ -214,7 +214,7 @@ export function useEventRsvp(
       const res = await joinWaitlist(event.id);
       if (!alive.current) return;
       if (res.uncertain) { await reconcile(); return; }
-      if (!res.ok) { Alert.alert(tr('common.error'), res.message ?? tr('events.couldNotJoinWaitlist')); return; }
+      if (!res.ok) { Alert.alert(tr('common.error'), errorCopy(res.message, tr('events.couldNotJoinWaitlist'))); return; }
       Alert.alert(tr('events.addedToWaitlist'), tr('events.youQueue', { position: res.data?.position ?? '' }));
       await onRefresh();
     } finally {
@@ -252,7 +252,7 @@ export function useEventRsvp(
     // A definite refusal: the offer was withdrawn, filled, lapsed or closed.
     // The server's message is the only evidence of which; show it as sent,
     // then replace the stale offer on screen with a fresh read.
-    Alert.alert(tr('common.error'), res.message ?? tr('events.couldNotAcceptOffer'));
+    Alert.alert(tr('common.error'), errorCopy(res.message, tr('events.couldNotAcceptOffer')));
     await onRefresh();
   }, [event, onRefresh, sessionId, requestSeat, reconcile]);
 
@@ -261,7 +261,7 @@ export function useEventRsvp(
     setBusy(true);
     const res = await requestToJoinEvent(event.id, message);
     setBusy(false);
-    if (!res.ok) { Alert.alert(tr('common.error'), res.message ?? tr('events.couldNotSendRequest')); return false; }
+    if (!res.ok) { Alert.alert(tr('common.error'), errorCopy(res.message, tr('events.couldNotSendRequest'))); return false; }
     Alert.alert(tr('events.requestSent'), tr('events.theHostWillReviewRequest'));
     return true;
   }, [event]);
@@ -271,7 +271,7 @@ export function useEventRsvp(
     setBusy(true);
     const res = await joinEventChat(event.id);
     setBusy(false);
-    if (!res.ok) { Alert.alert(tr('common.error'), res.message ?? tr('events.couldNotJoinChat')); return; }
+    if (!res.ok) { Alert.alert(tr('common.error'), errorCopy(res.message, tr('events.couldNotJoinChat'))); return; }
     if (res.data?.threadId) onThreadId(res.data.threadId);
   }, [event]);
 

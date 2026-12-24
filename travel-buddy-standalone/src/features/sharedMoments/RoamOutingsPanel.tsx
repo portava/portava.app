@@ -3,6 +3,7 @@ import { readRoamDraft, saveRoamDraft } from "../../services/roamRecovery.ts";
 import { router } from "expo-router";
 import { InterruptedRoamActions } from "../roam/InterruptedRoamActions.tsx";
 import { HoldNotice, partyState } from "../roam/HoldNotice.tsx";
+import { receiptMessage } from "../roam/receiptWords.ts";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -13,7 +14,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useSession } from "../../context/SessionContext.tsx";
+import { useSession } from "../../context/SessionContext.tsx"; import { errorCopy } from "../../lib/errorCopy.ts";
 import { uuid } from "expo-modules-core";
 import {
   actOnOuting,
@@ -30,7 +31,7 @@ import {
   space,
   typography,
   type as typeStyle,
-} from "../../theme/tokens.ts"; import { formatDateTime, latinDigits, ltrText, plainNumber, tr } from '../../i18n/index.ts'; import { ltrInput } from '../../i18n/direction.ts'; import { failureWords } from '../../lib/failureWords.ts'; import { roamWord } from '../roam/roamWords.ts';
+} from "../../theme/tokens.ts"; import { formatDateTime, latinDigits, ltrText, plainNumber, tr } from '../../i18n/index.ts'; import { ltrInput } from '../../i18n/direction.ts'; import { roamWord } from '../roam/roamWords.ts';
 
 export function Button({
   label,
@@ -366,38 +367,6 @@ export function Schedule({
     </View>
   );
 }
-
-const receiptMessage: Record<string, string> = {
-  moved: tr('gems.theMeetingWasUpdated'),
-  ended: tr('gems.theOutingHasEnded'),
-  invalid_meeting_time: tr('gems.chooseFutureMeetingDeadlineWithinOuting'),
-  checked_in: tr('gems.yourPartyCheckedIn'),
-  started: tr('gems.theOutingStarted'),
-  paused: tr('gems.admissionsArePaused'),
-  open: tr('gems.admissionsAreOpen'),
-  waitlist_enabled: tr('gems.newWaitlistRequestsOpen'),
-  waitlist_disabled: tr('gems.newWaitlistRequestsClosed'),
-  pending: tr('gems.theHostReceivedPartyRequest'),
-  approved: tr('gems.theApprovalWasRecorded'),
-  withdrawn: tr('gems.theWithdrawalWasRecorded'),
-  waitlisted: tr('gems.thePartyJoinedWaitlist'),
-  held: tr('gems.thePlacesHeldUntilOfferExpires'),
-  waitlist:
-    tr('gems.thereTooFewPlacesPartyCanJoin'),
-  request: tr('gems.placesAvailableCanRequestThemNow'),
-  full: tr('gems.thereTooFewPlacesWholeParty'),
-  party_mismatch: tr('gems.thePartySizeChangedReviewCurrentRequest'),
-  request_changed: tr('gems.thisRequestChangedReviewCurrentState'),
-  refresh_checkpoint: tr('gems.theMeetingChangedReviewNewMeetingPoint'),
-  traveler_must_confirm_change:
-    tr('gems.theTravelerMustAcceptChangedMeeting'),
-  approval_closed: tr('gems.approvalClosedRequest'),
-  joining_closed: tr('gems.theOutingClosedNewRequests'),
-  no_active_change: tr('gems.theMeetingConfirmationWindowHasClosed'),
-  active_parties: tr('gems.thisOutingStillHasActiveParties'),
-  unpublished: tr('gems.theOutingRemovedFromPublicLivePlans'),
-  cohost_removed: tr('gems.cohostApprovalAccessHasBeenRemoved'),
-};
 
 function HostMeetingControls({
   row,
@@ -778,7 +747,7 @@ function OutingsForMember({ momentId, canSchedule }: PanelProps) {
         setRows([]);
         setMembers([]);
         setMessage(
-          err instanceof Error ? failureWords(err.message) : tr('gems.refreshCheckOuting'),
+          errorCopy(err, tr('gems.refreshCheckOuting')),
         );
       }
     } finally {

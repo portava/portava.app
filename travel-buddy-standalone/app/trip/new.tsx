@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react'; import { showAlert } from '../../src/lib/showAlert.ts';
-import { View, Text, TextInput, Pressable, ActivityIndicator, ScrollView, StyleSheet, Switch, Image } from 'react-native';
+import { View, Text, TextInput, Pressable, ActivityIndicator, StyleSheet, Switch, Image } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { router } from 'expo-router';
 import { CalendarDays, MapPin, X, Sparkles, ImagePlus } from 'lucide-react-native';
@@ -33,7 +33,7 @@ import { CreationAssist, AiWritingAssist, CREATION_FIELD_IDS, reportServedTask, 
 import { useAiWritingAssist } from '../../src/hooks/useAiWritingAssist.ts';
 import { useStampToast } from '../../src/components/stamps/StampEarnedToast'; import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx';
 import { uploadMedia, type PickedMedia } from '../../src/services/media.ts';
-import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts'; import { tr } from '../../src/i18n/index.ts'; import { nameList, networkText, placeToShow } from '../../src/lib/tripEventWords.ts';
+import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts'; import { tr } from '../../src/i18n/index.ts'; import { nameList, placeToShow } from '../../src/lib/tripEventWords.ts';
 
 export default function NewTrip() {
   const { pickMedia } = useMediaPicker();
@@ -139,7 +139,7 @@ export default function NewTrip() {
     try {
       const upload = await uploadMedia(picked, { surface: 'trip' });
       if (!upload.ok || !upload.url) {
-        showAlert(tr('trips.uploadFailed'), upload.message ?? tr('trips.couldNotUploadPhotoTryAgain'));
+        showAlert(tr('trips.uploadFailed'), errorCopy(upload.message, tr('trips.couldNotUploadPhotoTryAgain')));
         return;
       }
       setCoverUrl(upload.url);
@@ -340,7 +340,7 @@ export default function NewTrip() {
         );
       }
     } catch (e: any) {
-      setError(e?.message ? networkText(e) : tr('common.somethingWentWrong2')); if (!outcomeReported) reportServedTask(served, 'trip_created', false);
+      setError(errorCopy(e, tr('common.somethingWentWrong2'), UNCONFIRMED_CHANGE)); if (!outcomeReported) reportServedTask(served, 'trip_created', false);
     } finally {
       setBusy(false);
       saveLock.current = false;
@@ -354,7 +354,7 @@ export default function NewTrip() {
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
       <AppHeader variant="detail" title={tr('trips.newTrip')} onBack={router.back} />
 
-      <ScrollView
+      <FormScrollView
         contentContainerStyle={{ padding: space.lg, gap: space.lg }}
         keyboardShouldPersistTaps="handled"
       >
@@ -543,7 +543,7 @@ export default function NewTrip() {
           style={[styles.create, busy && { opacity: 0.7 }]} onPress={create} disabled={busy}>
           {busy ? <ActivityIndicator color={color.onInk} /> : <Text style={styles.createText}>{tr('trips.createTrip')}</Text>}
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
 
       {/* Calendar picker — range mode */}
       <GlobalCalendarPicker

@@ -159,7 +159,7 @@ export function WallFeed({
 
   return (
     <WallItemVisibilityProvider visibleIds={visibleIds}>
-    <FlatList
+    <FlatList keyboardShouldPersistTaps="handled"
       testID="wall-feed"
       data={items}
       keyExtractor={(item) => item.projectionId}

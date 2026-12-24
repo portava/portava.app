@@ -14,6 +14,7 @@ jest.mock('../../services/apiToken.ts', () => ({
   freshToken: async () => (require('../../services/__tests__/observedOwnerSessionFixture.ts') as typeof import('../../services/__tests__/observedOwnerSessionFixture.ts')).observedOwnerAccessToken('owner', 's-owner'),
 }));
 jest.mock('../../services/collections.ts', () => ({ ...jest.requireActual('../../services/collections.ts'), checkSaved: jest.fn(async () => false) }));
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }) }));
 // NOTE: intentionally exhaustive — these reach native camera, video and map modules; none of them is opened here.
 jest.mock('expo-image-picker', () => ({}));
 // NOTE: intentionally exhaustive — see above.

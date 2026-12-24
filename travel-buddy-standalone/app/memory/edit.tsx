@@ -8,9 +8,9 @@ import { memoryEditPatch } from '../../src/services/memoryEditPatch.ts'; import 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { z } from 'zod';
 import {
-  View, Text, ScrollView, Pressable, TextInput,
+  View, Text, Pressable, TextInput,
   StyleSheet, ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { router, useLocalSearchParams, Redirect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -26,7 +26,7 @@ import { MemoryNarrativeDraft } from '../../src/features/memories/MemoryNarrativ
 import { WritingAssistControl } from '../../src/platform/input-assistance/compass/WritingAssistControl.tsx';
 import { AI_WRITING_FIELD_IDS } from '../../src/platform/input-assistance/compass/compassFields.ts';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
-import { placeToLocationFields } from '../../src/lib/location/locationPayload';
+import { placeToLocationFields } from '../../src/lib/location/locationPayload'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 import type { Place } from '../../src/lib/location/placeTypes'; import { MemoryTypePicker } from '../../src/features/memories/canonical/MemoryTypePicker.tsx'; import { isMemoryType, memoryPlaceLine, occurrenceNameOfPick, shownPlace, type MemoryType } from '../../src/features/memories/canonical/memoryCanonical.ts'; import { latinDigits, tr } from '../../src/i18n/index.ts'; // H40/H71; on this line so no cited line moves
 
 // ── Visibility options ────────────────────────────────────────────────────────
@@ -220,7 +220,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
       const result = await getMemory(id, scope);
       if (!scope.isCurrent()) return;
       setLoading(false);
-      if (!result.ok) { setLoadError(result.message); return; }
+      if (!result.ok) { setLoadError(errorCopy(result.message, tr('memories.thisMemoryCouldNotLoadedPleaseTry'))); return; }
       const m = result.memory;
       loadedBase.current = m;
       setTitle(m.title ?? '');
@@ -285,7 +285,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
       if (!request.isCurrent() || request.signal.aborted) return;
 
       if (!result.ok) {
-        setSaveError(result.message);
+        setSaveError(errorCopy(result.message, tr('memories.yourChangesNotSavedPleaseTryAgain'), tr('memories.yourChangesCouldNotConfirmedCheck')));
         return;
       }
 
@@ -348,7 +348,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
         </Pressable>
       </View>
 
-      <ScrollView
+      <FormScrollView
         style={{ flex: 1 }}
         contentContainerStyle={[s.body, { paddingBottom: insets.bottom + space.xxl }]}
         keyboardShouldPersistTaps="handled"
@@ -458,7 +458,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
 
         {saveError ? <Text style={s.error}>{saveError}</Text> : null}
 
-      </ScrollView>
+      </FormScrollView>
 
       <GlobalPlacePicker
         visible={placePickerOpen}

@@ -10,7 +10,7 @@
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet, TextInput, ActivityIndicator } from 'react-native';
 import { cancelEventWithReason } from '../../services/events.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   eventId: string;
@@ -43,7 +43,7 @@ export function EventCancelControl({ eventId, onCancelled }: Props) {
     setError(null);
     const res = await cancelEventWithReason(eventId, reason);
     setBusy(false);
-    if (!res.ok) { setError(res.message ?? tr('events.theEventNotCancelledPleaseTryAgain')); return; }
+    if (!res.ok) { setError(errorCopy(res.message, tr('events.theEventNotCancelledPleaseTryAgain'), UNCONFIRMED_CHANGE)); return; }
     setConfirming(false);
     onCancelled();
   }

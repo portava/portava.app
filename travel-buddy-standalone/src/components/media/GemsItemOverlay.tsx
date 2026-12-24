@@ -33,7 +33,7 @@ import { avatar, color, space, radius, type as t } from '../../theme/tokens.ts';
 import type { GemsFeedItem } from '../../hooks/useGemsFeed.ts';
 import { PlaceQuickActions } from '../PlaceQuickActions.tsx';
 import { StampButton } from '../stamps/StampButton.tsx';
-import { GemStateBadge } from '../gems/GemStateBadge.tsx'; import { countSublabel, isKnownFalse } from '../../lib/unreadCount.ts'; import { codeText, ltrText, placeWithCountry, tr, withoutMarks } from '../../i18n/index.ts';
+import { GemStateBadge } from '../gems/GemStateBadge.tsx'; import { countSublabel, isKnownFalse } from '../../lib/unreadCount.ts'; import { codeText, ltrText, placeWithCountry, tr } from '../../i18n/index.ts'; import { OWN_NAMES } from '../../lib/location/shownPlace.ts';
 
 // ── Helper: place type display label ─────────────────────────────────────────
 
@@ -244,7 +244,7 @@ export function GemsItemOverlay({
             <PlaceQuickActions
               place={{
                 id: loc.canonicalPlaceId ?? undefined,
-                name: loc.name ?? withoutMarks(tr('gems.place')),
+                name: loc.name ?? OWN_NAMES.place,
                 city: loc.city ?? null,
                 lat: loc.lat ?? null,
                 lng: loc.lng ?? null,

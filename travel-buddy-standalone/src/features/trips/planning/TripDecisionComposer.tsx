@@ -20,7 +20,7 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, Pressable, TextInput, ActivityIndicator, StyleSheet } from 'react-native';
 import { CheckCircle2 } from 'lucide-react-native'; import { ListPlus } from '../../../components/icons/directional.tsx';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import {
   addDecisionTask, addRisk, entryKey, DECISION_TASK_TYPES, RISK_LEVELS, ENTRY_TEXT_MAX,
   type DecisionTaskType, type RiskLevel, type EntryResult,
@@ -146,7 +146,7 @@ export function TripDecisionComposer({ tripId, onAdded, addTask = addDecisionTas
             <Text style={[s.detail, { color: color.signalStrong }]} testID="decision-compose-refused">{tr('tripPayments.notAdded', { detail: res.detail })}</Text>
           ) : res?.state === 'unavailable' ? (
             <View testID="decision-compose-unavailable">
-              <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripPayments.couldntReachTripNothingAdded', { detail: res.detail })}</Text>
+              <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripPayments.couldntReachTripNothingAdded', { detail: errorCopy(res.detail, '') })}</Text>
               <Pressable onPress={() => attempt && void send(attempt.mode, attempt.key)} style={s.button} testID="decision-compose-retry" accessibilityRole="button">
                 <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
               </Pressable>

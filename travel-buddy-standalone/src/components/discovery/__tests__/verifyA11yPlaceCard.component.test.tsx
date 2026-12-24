@@ -153,7 +153,7 @@ import { PlaceCard } from '../PlaceCard.tsx';
 import type { DiscoveryPlace } from '../../../services/discovery.ts';
 
 const PLACE: DiscoveryPlace = {
-  id: 'node/1',
+  id: 'db/9c1d2e3f-0000-0000-0000-000000000001', // its bookmark goes to collections, mocked above
   name: 'Sirao Flower Garden',
   category: 'nature',
   type: 'Garden',

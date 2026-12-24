@@ -25,7 +25,7 @@ import {
   useWindowDimensions, Share, Alert, Linking,
 } from 'react-native';
 import { useLocalSearchParams, useFocusEffect } from 'expo-router';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { RouteBackButton } from '../../src/components/ui/RouteBackButton.tsx';
 import { AlertTriangle } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MapPin, X as XIcon } from 'lucide-react-native';
@@ -128,7 +128,7 @@ import {
   coordinateTarget,
   objectTarget,
   coordinateOf,
-  describeTarget,
+  describeTarget, savedTargetName,
   resolveShareBound,
   type LongPressTarget,
 } from '../../src/features/map/interaction/longPress.ts';
@@ -163,7 +163,7 @@ import {
   type MapObjectKind,
   type MapAction,
 } from '../../src/types/mapObjects.ts';
-import { canonicalUrl } from '../../src/constants/canonicalUrl.ts'; import { tr, withoutMarks, errorText } from '../../src/i18n/index.ts'; import { commaList } from '../../src/features/map/commaList.ts';
+import { mapPinShare } from '../../src/services/shareAdapters.ts'; import { withLink } from '../../src/lib/shareLink.ts'; import { tr } from '../../src/i18n/index.ts'; import { commaList } from '../../src/features/map/commaList.ts';
 import { rsvpEvent } from '../../src/services/events.ts';
 import { openDirectThread } from '../../src/services/messaging.ts'; import { chatNotOpened } from '../../src/features/telegraph/sharing/chatNotOpened.ts'; import { forThisAccount } from '../../src/services/forThisAccount.ts';
 import { followUser } from '../../src/services/follows.ts';
@@ -189,7 +189,7 @@ import { toTemporalObjects, offsetsEqual } from '../../src/features/map/time/tim
 import { buildTemporalView } from '../../src/features/map/time/temporalView.ts';
 import { useTemporalEntities } from '../../src/hooks/useTemporalEntities.ts';
 import type { DiscoveryMapViewProps } from '../../src/components/discovery/DiscoveryMapView.tsx';
-import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
+import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 // ── Lazy-load native map component only on native ─────────────────────────────
 // This avoids importing MapLibre on web where it would crash.
@@ -371,17 +371,17 @@ function savePayloadForObject(obj: MapObject): AddToTripPayload {
 }
 
 /**
- * §8/§25 `share`. Same message and same origin helper `MapEntityActionRow`
+ * §8/§25 `share`. Same text and same address helper `MapEntityActionRow`
  * uses, so a link shared from the map sheet and one shared from a carousel card
  * are byte-identical rather than two builders drifting apart.
  */
 async function shareMapObject(obj: MapObject): Promise<void> {
-  const path = obj.interaction?.detailRoute;
-  if (!path) return;
+  const pin = mapPinShare(obj.title, obj.interaction?.detailRoute, obj.payload);
+  if (!pin) return;
   try {
-    await Share.share({
-      message: `${withoutMarks(tr('system.shareNamed', { name: obj.title }))}\n${canonicalUrl(path)}`,
-    });
+    await Share.share(
+      withLink(pin.text, pin.url),
+    );
   } catch {
     // Cancelled, or sharing unavailable — silent, exactly as the action row.
   }
@@ -417,7 +417,7 @@ async function joinMapObject(
   const res = await rsvpEvent(rawObjectId(obj.id), 'going');
   if (!telemetryOwner.isCurrent()) return;
   if (!res.ok) {
-    Alert.alert(tr('map.couldNotRsvp'), (res as { message?: string }).message ?? tr('common.pleaseTryAgain'));
+    Alert.alert(tr('map.couldNotRsvp'), errorCopy((res as { message?: string }).message, tr('common.pleaseTryAgain')));
     return;
   }
   const data = res.data as { status?: string; position?: number } | null;
@@ -515,7 +515,7 @@ async function followMapObject(obj: MapObject): Promise<void> {
   if (!userId) return;
   const res = await followUser(userId);
   if (!res.ok) {
-    Alert.alert(tr('map.couldNotFollow'), res.message ?? tr('common.pleaseTryAgain'));
+    Alert.alert(tr('map.couldNotFollow'), errorCopy(res.message, tr('common.pleaseTryAgain')));
     return;
   }
   // A private account answers a follow with a REQUEST, not a follow. Saying
@@ -544,7 +544,7 @@ function blockMapObject(obj: MapObject): void {
       onPress: forThisAccount(() => {
         void (async () => {
           const res = await blockUser(userId);
-          if (!res.ok) Alert.alert(tr('map.couldNotBlock'), res.error ?? tr('common.pleaseTryAgain'));
+          if (!res.ok) Alert.alert(tr('map.couldNotBlock'), errorCopy(res.error, tr('common.pleaseTryAgain')));
         })();
       }),
     },
@@ -618,7 +618,7 @@ const p = StyleSheet.create({
 
 function PermissionPrompt({ onBrowse }: { onBrowse: () => void }) {
   const { refreshLocation, isLoading } = useLocationContext();
-  const focused = useIsFocused();
+  const focused = useIsFocused(), insets = useSafeAreaInsets();
   const pending = useRef<{ left: boolean; timer: ReturnType<typeof setTimeout> } | null>(null);
   const generation = useRef(0);
   const [opening, setOpening] = useState(false);
@@ -669,7 +669,7 @@ function PermissionPrompt({ onBrowse }: { onBrowse: () => void }) {
   }
 
   return (
-    <View style={pp.root}>
+    <View style={pp.root}><View style={{ position: 'absolute', top: insets.top, start: space.lg }}><RouteBackButton fallback="/(tabs)/discovery" /></View>
       <View style={pp.iconCircle}>
         <MapPin size={28} color={color.signal} />
       </View>
@@ -991,13 +991,13 @@ function FullScreenMapScreenInner() {
         setPassportEntities(buildPassportEntities(res.data.markers));
         setPassportError(null);
       } else {
-        setPassportError(res.message ?? tr('map.couldNotLoadStamps'));
+        setPassportError(errorCopy(res.message, tr('map.couldNotLoadStamps')));
       }
     }).catch((e: unknown) => {
       clearTimeout(loadingTimer);
       if (cancelled) return;
       setPassportLoading(false);
-      setPassportError(errorText(e, tr('common.networkError')));
+      setPassportError(errorCopy(e, tr('map.couldNotLoadStamps')));
     });
     return () => {
       cancelled = true;
@@ -1281,7 +1281,7 @@ function FullScreenMapScreenInner() {
       placesFetchedRef.current = true;
       setPlaces([]); setPlacesPartial(false); // clear any stale pins so the error card is visible
       setPlacesLoading(false);
-      setPlacesError(errorText(e, tr('common.networkError')));
+      setPlacesError(errorCopy(e, tr('map.couldNotLoadNearbyPlaces')));
     });
 
     return () => { cancelled = true; };
@@ -1542,7 +1542,7 @@ function FullScreenMapScreenInner() {
   // When a Compass query is active, compassOverrideEntities replaces defaultEntities
   // for both the marker layers and the carousel.  Cleared via the ✕ dismiss button.
   const [compassOverrideEntities, setCompassOverrideEntities] = useState<MapEntity[] | null>(null);
-  const [compassQuery, setCompassQuery] = useState<string | null>(null);
+  const [compassQuery, setCompassQuery] = useState<string | null>(null); const [asking, setAsking] = useState(false);
   /**
    * §14: Compass Map Mode "reduces visual noise and highlights approximately
    * three to five best next moves". These are the picks as MapObjects, carrying
@@ -2386,8 +2386,8 @@ function FullScreenMapScreenInner() {
   const dropCheckpoint = useCallback(
     async (target: LongPressTarget) => {
       if (!locateSessionId) return;
-      const label = describeTarget(target);
-      const res = await publishManualCheckpoint({ sessionId: locateSessionId, label: withoutMarks(label) }).catch(
+      const label = savedTargetName(target);
+      const res = await publishManualCheckpoint({ sessionId: locateSessionId, label }).catch(
         () => null,
       );
       if (!res || !res.ok || !res.data.stored) {
@@ -2773,14 +2773,14 @@ function FullScreenMapScreenInner() {
         onRecenter={() => dispatchMapEvent({ type: 'RECENTER' })}
       />
 
-      {/* §3 floating controls: zoom in/out + orientation reset (compass → N).
-          Steps from activeZoom — the camera's REAL zoom — so a tap is one level
-          from where the map actually is, not from a stale commanded value. */}
-      <MapFloatingControls
+      {/* §3 floating controls: zoom in/out + orientation reset (compass → N), from activeZoom — the camera's REAL zoom — so a
+          tap is one level from where the map is. Not while somebody asks Compass: above the keyboard they would lie on
+          "Send", and another layer for the bar would move its text field, which closes the keyboard. */}
+      {asking ? null : <MapFloatingControls
         cameraRef={cameraRef}
         zoom={activeZoom}
-        bottomInset={insets.bottom + 220}
-      />
+        bottomInset={insets.bottom + 276} // above the card of nearby places (16 + 252): the lowest button covered the one that opens it
+      />}
 
       {/* Places loading indicator — small spinner overlay while getDiscoveryPlaces
           is in-flight.  Rendered over the map (not in the carousel) so the user
@@ -2850,7 +2850,7 @@ function FullScreenMapScreenInner() {
               <Text style={s.filterLabelText} numberOfLines={1}>
                 {tr('map.showing2', { compassQuery })}
               </Text>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('common.clear')}
                 style={s.filterClearBtn}
                 onPress={handleCompassClear}
                 hitSlop={8}
@@ -2880,7 +2880,7 @@ function FullScreenMapScreenInner() {
             userLat={userLat}
             userLng={userLng}
             bottomInset={insets.bottom}
-            onResults={handleCompassResults}
+            onResults={handleCompassResults} onAsking={setAsking}
             onClear={handleCompassClear}
           />
         </View>
@@ -3545,8 +3545,8 @@ const s2 = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
-  ttlChooser: {
-    position: 'absolute',
+  ttlChooser: { // a panel that asks for an answer, in front of the card of nearby places (10) and the zoom buttons (20)
+    position: 'absolute', zIndex: 25,
     alignSelf: 'center',
     alignItems: 'center',
     gap: 8,

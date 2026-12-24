@@ -10,7 +10,7 @@ export interface OutboxEntry extends OutboxScope {
   attempts: number;
   nextAttemptAt: number;
   state: 'queued' | 'retryable' | 'blocked' | 'accepted';
-  failure?: string; /** The server's own reason code, kept while the entry is blocked. */ failureReason?: string;
+  failure?: string; /** The server's own reason code, kept while the entry is blocked. */ failureReason?: string; /** The language of `failure`. Absent: English. */ failureIn?: string;
   serverMessage?: unknown;
 }
 export interface OutboxStorage {

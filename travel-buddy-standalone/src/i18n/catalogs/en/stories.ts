@@ -404,4 +404,8 @@ export const stories = {
   lifetimePermanent: 'Explicit or milestone-driven durable Highlight.',
   unreadableHighlights: 'Unreadable Highlights response',
   unreadableHighlightsFeed: 'Unreadable Highlights feed',
+  yourOwnStoriesCouldNotLoaded: 'Your own stories could not be loaded.',
+  yourStoriesCouldNotLoadedPlease: 'Your stories could not be loaded. Please try again.',
+  theTimeRestoreStoryOver: 'The time to restore this story is over.',
+  thisStoryCouldNotSavedPleaseTry: 'This story could not be saved. Please try again.',
 } as const;

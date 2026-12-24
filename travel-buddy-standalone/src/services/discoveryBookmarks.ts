@@ -205,7 +205,7 @@ async function journal(owner: string): Promise<PendingPlaceChange[]> {
 }
 async function setJournal(owner: string, values: PendingPlaceChange[]) {
   if (values.length) await _storage.setItem(pendingKey(owner), JSON.stringify(values));
-  else await _storage.removeItem(pendingKey(owner));
+  else await _storage.removeItem(pendingKey(owner)); for (const hear of pendingListeners) try { hear(owner, values); } catch { /* a screen that fails must not stop the save */ }
 }
 const samePair = (a: BookmarkedPlace, b: BookmarkedPlace) => a.id === b.id && (a.listId ?? 'global') === (b.listId ?? 'global');
 function knownOwner() {
@@ -309,9 +309,9 @@ export interface ToggleSaveResult {
  * independently to multiple trips without interfering.
  *
  * Returns { added, synced } — callers can surface a "saved offline" indicator
- * when synced is false.
+ * when synced is false. With `saved` the caller names the state to reach, whatever this device's copy says.
  */
-export function toggleSave(place: BookmarkedPlace, listId = 'global'): Promise<ToggleSaveResult> {
+export function toggleSave(place: BookmarkedPlace, listId = 'global', saved?: boolean): Promise<ToggleSaveResult> {
   // Wrap the storage read+write in the write queue so concurrent calls (e.g. a
   // rapid save→unsave tap) are serialised.  Without this, both calls could read
   // the same stale list, both decide to remove the item, and both fire
@@ -323,12 +323,12 @@ export function toggleSave(place: BookmarkedPlace, listId = 'global'): Promise<T
     // 1. Update AsyncStorage first — fast, works offline
     const all = await readAll();
     const idx = all.findIndex((b) => b.id === place.id && (b.listId ?? 'global') === listId);
-    const removing = idx >= 0;
+    const removing = saved === undefined ? idx >= 0 : !saved;
     const changedPlace = {...place,listId,savedAt: Date.now()};
     await remember(owner, changedPlace, !removing);
     if (removing) {
       // remove just this (place, list) pair — other trips keep their copy
-      all.splice(idx, 1);
+      if (idx >= 0) all.splice(idx, 1);
       await writeAll(all);
       // When the last place for this list is removed, the category-filter key
       // becomes stale. Clear it as a fire-and-forget cleanup.
@@ -340,7 +340,7 @@ export function toggleSave(place: BookmarkedPlace, listId = 'global'): Promise<T
       }
     } else {
       // add, tagging with listId so per-trip filtering works
-      all.unshift({ ...place, listId, savedAt: Date.now() });
+      if (idx >= 0) all.splice(idx, 1); all.unshift({ ...place, listId, savedAt: Date.now() });
       await writeAll(all);
     }
 
@@ -576,4 +576,13 @@ export function ensureSavedInList(place: BookmarkedPlace, listId: string): Promi
     all.unshift({ ...place, listId, savedAt: place.savedAt || Date.now() });
     await writeAll(all);
   });
+}
+
+type PendingListener = (owner: string, changes: readonly PendingPlaceChange[]) => void;
+const pendingListeners = new Set<PendingListener>();
+
+/** Hear what this device still has to tell the server, each time that changes. Returns an unsubscribe. */
+export function onPendingPlaceChanges(listener: PendingListener): () => void {
+  pendingListeners.add(listener);
+  return () => { pendingListeners.delete(listener); };
 }

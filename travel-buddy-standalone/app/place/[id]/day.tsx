@@ -61,7 +61,7 @@ export default function PlaceDayScreen() {
       ) : !day ? (
         <View style={styles.center}><Text style={styles.emptyTitle}>{tr('discovery.noPlaceDayYet')}</Text><Text style={styles.emptyBody}>{tr('discovery.theresNoEligibleActivityLocalDate')}</Text></View>
       ) : (
-        <ScrollView contentContainerStyle={styles.content}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
           <Text style={styles.status}>{day.status === 'active' ? tr('discovery.happeningToday') : day.status === 'closing' ? tr('discovery.dayIsClosing') : tr('discovery.archivedDay')}</Text>
           {recapsEnabled && day.status !== 'active' ? <Pressable testID="create-place-recap" style={styles.recap} onPress={async () => { const result = await createPlaceDayRecap(day.id); if (result?.recap?.id) router.push(`/recaps/${result.recap.id}` as any); else Alert.alert(tr('discovery.recapNotCreated'), tr('discovery.theTravelRecapCouldNotMadeRight')); }}><Text style={styles.recapText}>{tr('discovery.createTravelRecap')}</Text></Pressable> : null}
            {momentsEnabled ? <Pressable testID="open-shared-moments" style={styles.moments} onPress={() => router.push({ pathname: '/place/[id]/moments', params: { id: placeId, placeDayId: day.id } } as any)}><UsersRound size={16} color={color.deep} /><Text style={styles.momentsText}>{tr('discovery.sharedMoments')}</Text></Pressable> : null}

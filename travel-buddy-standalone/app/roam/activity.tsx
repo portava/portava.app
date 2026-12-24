@@ -4,7 +4,7 @@ import { mediaReturnHeader } from "../../src/components/ui/RouteBackButton.tsx";
 import { Stack, router, useFocusEffect } from "expo-router";
 import { useFeatureFlags } from "../../src/context/FeatureFlagsContext";
 import { useSession } from "../../src/context/SessionContext";
-import { fetchOwnedApi } from "../../src/services/ownedApiRequest"; import { formatDateTime, tr } from '../../src/i18n/index.ts'; import { failureWords } from '../../src/lib/failureWords.ts'; import { roamWord } from '../../src/features/roam/roamWords.ts';
+import { fetchOwnedApi } from "../../src/services/ownedApiRequest"; import { errorCopy } from "../../src/lib/errorCopy.ts"; import { formatDateTime, tr } from '../../src/i18n/index.ts'; import { roamWord } from '../../src/features/roam/roamWords.ts';
 
 const labels = {
   meeting_point: tr('gems.meetingUpdated'),
@@ -100,7 +100,7 @@ function Inbox() {
         setItems([]);
         setCursor(null);
         setMessage(
-          err instanceof Error ? failureWords(err.message) : tr('gems.couldNotCheckActivity'),
+          errorCopy(err, tr('gems.couldNotCheckActivity')),
         );
       }
     } finally {

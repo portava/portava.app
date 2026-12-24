@@ -34,7 +34,7 @@ import {
   precisionRank,
   type MapObject,
   type PrivacyClass,
-} from '../../../types/mapObjects.ts'; import { tr, withoutMarks } from '../../../i18n/index.ts';
+} from '../../../types/mapObjects.ts'; import { tr } from '../../../i18n/index.ts'; import { OWN_NAMES } from '../../../lib/location/shownPlace.ts';
 
 /** Who a meeting point is published to. Mirrors §35's audience vocabulary. */
 export const MEET_AUDIENCES = ['crew', 'friends', 'group', 'buddy'] as const;
@@ -97,7 +97,7 @@ export function proposeMeetHere(target: MeetTarget): MeetHereDecision {
       ok: true,
       proposal: {
         // A label, never "16.0500, 108.2000" — a meeting point people read.
-        title: withoutMarks(target.label?.trim() || tr('map.droppedPin')),
+        title: target.label?.trim() || OWN_NAMES.droppedPin, // shownName() on every phone
         sharedAs: MEET_POINT_CEILING,
         anchor: { lat: target.lat, lng: target.lng },
         subjectId: null,

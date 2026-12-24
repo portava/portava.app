@@ -6,13 +6,12 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, ScrollView, Pressable, ActivityIndicator,
+  View, Text, Pressable, ActivityIndicator,
   StyleSheet, TextInput, Platform,
   AppState, type AppStateStatus, Modal, Linking, Animated, Switch,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { Avatar } from '../../src/components/ui/Avatar';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
-import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   MapPin, CalendarClock, Check, ThumbsUp, ThumbsDown,
@@ -37,7 +36,7 @@ import {
 } from '../../src/lib/meetupEditForm.ts';
 import { meetupWallTime, showClock, showMeetupDay, showMeetupDayTime } from '../../src/lib/meetupTime.ts';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { codeText, tr } from '../../src/i18n/index.ts'; import { dotted } from '../../src/lib/inLine.ts'; import { ageLimitRule, ageLimitText } from '../../src/lib/meetupAge.ts';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { codeText, tr } from '../../src/i18n/index.ts'; import { dotted } from '../../src/lib/inLine.ts'; import { ageLimitRule, ageLimitText } from '../../src/lib/meetupAge.ts'; import { shownName } from '../../src/lib/location/shownPlace.ts';
 
 const TODAY_START = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })();
 
@@ -62,8 +61,8 @@ function timeOptionPill(opt: import('../../src/services/meetups').MeetupTimeOpti
 /** The value a part holds on the server, for a person about to write over it. */
 function describePart(m: MeetupDetail, part: MeetupEditPart): string {
   switch (part) {
-    case 'title':       return tr('meetups.title2', { title: m.title });
-    case 'location':    return tr('meetups.place', { locationName: m.locationName || tr('meetups.none') });
+    case 'title':       return tr('meetups.title2', { title: shownName(m.title) });
+    case 'location':    return tr('meetups.place', { locationName: shownName(m.locationName) || tr('meetups.none') });
     case 'description': return tr('meetups.description', { description: m.description || tr('meetups.none') });
     case 'when': {
       const block = m.timeBlock ? BLOCK_LABELS[m.timeBlock] ?? m.timeBlock : '';
@@ -112,7 +111,7 @@ function ConfirmedTimeBanner({ meetup }: { meetup: MeetupDetail }) {
         {meetup.locationName ? (
           <View style={cb.locRow}>
             <MapPin size={12} color="#15803D" />
-            <Text style={cb.locText}>{meetup.locationName}</Text>
+            <Text style={cb.locText}>{shownName(meetup.locationName)}</Text>
           </View>
         ) : null}
       </View>
@@ -293,7 +292,7 @@ export default function MeetupScreen() {
     const now = await getMeetup(id);
     if (!now.ok || !now.data) {
       setActioning(null);
-      showAlert(tr('common.error'), now.message ?? tr('meetups.couldNotSaveChanges'));
+      showAlert(tr('common.error'), errorCopy(now.message, tr('meetups.couldNotSaveChanges')));
       return;
     }
     const current = now.data;
@@ -321,7 +320,7 @@ export default function MeetupScreen() {
       setMeetup((prev) => prev ? { ...prev, ...patch, ...res.data } : prev);
       setEditing(false);
     } else {
-      showAlert(tr('common.error'), res.message ?? tr('meetups.couldNotSaveChanges'));
+      showAlert(tr('common.error'), errorCopy(res.message, tr('meetups.couldNotSaveChanges')));
     }
   }
 
@@ -335,7 +334,7 @@ export default function MeetupScreen() {
     const res = await getMeetup(id);
     setLoading(false);
     if (res.ok && res.data) setMeetup(res.data);
-    else setError(res.message ?? tr('meetups.failedToLoadMeetup'));
+    else setError(errorCopy(res.message, tr('meetups.failedToLoadMeetup')));
   }, [id]);
 
   const silentPoll = useCallback(async () => {
@@ -386,7 +385,7 @@ export default function MeetupScreen() {
           : undefined,
       );
     } else {
-      showAlert(tr('meetups.cannotJoin'), res.message ?? tr('meetups.couldNotRsvp'));
+      showAlert(tr('meetups.cannotJoin'), errorCopy(res.message, tr('meetups.couldNotRsvp')));
     }
     setActioning(null);
   }
@@ -407,7 +406,7 @@ export default function MeetupScreen() {
         };
       });
     } else {
-      showAlert(tr('common.error'), res.message ?? tr('meetups.couldNotRecordVote'));
+      showAlert(tr('common.error'), errorCopy(res.message, tr('meetups.couldNotRecordVote')));
     }
     setActioning(null);
   }
@@ -425,7 +424,7 @@ export default function MeetupScreen() {
             await load();
             showAlert(tr('meetups.confirmed'), tr('meetups.theMeetupTimeHasBeenSet'));
           } else {
-            showAlert(tr('common.error'), res.message ?? tr('meetups.couldNotConfirmTime'));
+            showAlert(tr('common.error'), errorCopy(res.message, tr('meetups.couldNotConfirmTime')));
           }
           setActioning(null);
         },
@@ -501,7 +500,7 @@ export default function MeetupScreen() {
     } else if (result.reason === 'denied') {
       setShowCalendarDenied(true);
     } else {
-      showAlert(tr('meetups.calendarError'), result.message ?? tr('meetups.couldNotAddEventCalendar'));
+      showAlert(tr('meetups.calendarError'), errorCopy(result.message, tr('meetups.couldNotAddEventCalendar')));
     }
   }
 
@@ -527,31 +526,31 @@ export default function MeetupScreen() {
           const res = await cancelMeetup(id);
           setActioning(null);
           if (res.ok) { router.back(); }
-          else showAlert(tr('common.error'), res.message ?? tr('meetups.couldNotCancelMeetup'));
+          else showAlert(tr('common.error'), errorCopy(res.message, tr('meetups.couldNotCancelMeetup')));
         },
       },
     ]);
   }
 
-  if (loading) {
-    return (
-      <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center' }}>
-        <ActivityIndicator color={color.signal} />
-      </View>
-    );
-  }
-
-  if (error || !meetup) {
+  if (loading || error || !meetup) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
           <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} hitSlop={8}><ArrowLeft size={20} color={color.ink} /></Pressable>
           <Text style={s.headerTitle}>{tr('meetups.meetup')}</Text>
         </View>
-        <View style={s.center}>
-          <Text style={s.errText}>{error ?? tr('meetups.meetupNotFound')}</Text>
-          <Pressable style={s.retryBtn} onPress={load}><Text style={s.retryText}>{tr('common.retry')}</Text></Pressable>
-        </View>
+        {loading ? (
+          <View style={s.center}>
+            <ActivityIndicator color={color.signal} />
+          </View>
+        ) : (
+          <View style={s.center}>
+            <Text style={s.errText}>{error ?? tr('meetups.meetupNotFound')}</Text>
+            <Pressable style={s.retryBtn} onPress={load}>
+              <Text style={s.retryText}>{tr('common.retry')}</Text>
+            </Pressable>
+          </View>
+        )}
       </View>
     );
   }
@@ -565,7 +564,7 @@ export default function MeetupScreen() {
         <Pressable accessibilityRole="button" accessibilityLabel={editing ? tr('meetups.cancelEditing') : tr('common.back')} onPress={() => { if (editing) { setEditing(false); } else { router.back(); } }} hitSlop={8}>
           {editing ? <X size={20} color={color.ink} /> : <ArrowLeft size={20} color={color.ink} />}
         </Pressable>
-        <Text style={s.headerTitle} numberOfLines={1}>{editing ? tr('meetups.editMeetup') : meetup.title}</Text>
+        <Text style={s.headerTitle} numberOfLines={1}>{editing ? tr('meetups.editMeetup') : shownName(meetup.title)}</Text>
         {editing ? (
           <Pressable
             accessibilityRole="button"
@@ -593,14 +592,15 @@ export default function MeetupScreen() {
         ) : null}
       </View>
 
-      <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
 
         {/* Confirmed time banner — visible without scrolling on any phone */}
         <ConfirmedTimeBanner meetup={meetup} />
 
-        {/* Status + title (edit mode or view mode) */}
+        {/* Status + title (edit mode or view mode). The form has no keyboard wrapper: this list makes the room, and
+            inside a list a wrapper adds its room again each time it has grown. */}
         {editing ? (
-          <KeyboardSafeScrollView>
+          <View>
             <View style={s.card}>
               <Text style={s.editLabel}>{tr('common.title')}</Text>
               <TextInput
@@ -715,7 +715,7 @@ export default function MeetupScreen() {
                 </View>
               )}
             </View>
-          </KeyboardSafeScrollView>
+          </View>
         ) : (
           <View style={s.card}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm, flexWrap: 'wrap' }}>
@@ -730,7 +730,7 @@ export default function MeetupScreen() {
                 </View>
               )}
             </View>
-            <Text style={s.title}>{meetup.title}</Text>
+            <Text style={s.title}>{shownName(meetup.title)}</Text>
             {meetup.description ? (
               <RichText
                 content={meetup.description}
@@ -759,7 +759,7 @@ export default function MeetupScreen() {
             {meetup.locationName ? (
               <View style={s.metaRow}>
                 <MapPin size={14} color={color.mute} />
-                <Text style={s.metaText}>{meetup.locationName}</Text>
+                <Text style={s.metaText}>{shownName(meetup.locationName)}</Text>
               </View>
             ) : canManageMeetup(meetup) && meetup.status === 'confirmed' && !isCancelled ? (
               <View style={s.noDateRow}>
@@ -1005,7 +1005,7 @@ export default function MeetupScreen() {
         )}
 
         <NavBarFiller />
-      </ScrollView>
+      </FormScrollView>
 
       {/* Success toast */}
       <Animated.View style={[s.toast, { opacity: toastOpacity }]} pointerEvents="none">
@@ -1020,7 +1020,7 @@ export default function MeetupScreen() {
         animationType="slide"
         onRequestClose={() => setShowCalendarDenied(false)}
       >
-        <Pressable style={s.modalBackdrop} onPress={() => setShowCalendarDenied(false)} />
+        <Pressable accessible={false} style={s.modalBackdrop} onPress={() => setShowCalendarDenied(false)} />
         <View style={[s.modalSheet, { paddingBottom: insets.bottom + space.md }]}>
           <View style={s.modalHandle} />
           <CalendarDays size={32} color={color.signal} style={{ alignSelf: 'center', marginBottom: space.sm }} />
@@ -1134,7 +1134,7 @@ const s = StyleSheet.create({
   calBtnText: { ...t.bodyStrong, color: color.signal },
   calBtnTextAdded: { color: color.onInk },
   calBtnDisabled: { borderColor: color.haze, opacity: 0.55 },
-  calBtnTextDisabled: { color: color.haze },
+  calBtnTextDisabled: { color: color.mute },
 
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
   modalSheet: { backgroundColor: color.paperRaised, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: space.xl, gap: space.md, ...shadow.card },

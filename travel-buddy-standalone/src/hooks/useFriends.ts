@@ -22,7 +22,7 @@ import { onFriendsChanged, emitFriendsChanged } from '../lib/friendEvents.ts';
 import { bumpSocialVersion } from './useSocialVersion.ts';
 import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { noteAccessReduced } from '../services/accessRevocation.ts';
-import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts'; import { tr } from '../i18n/index.ts';
+import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { tr } from '../i18n/index.ts';
 
 /** Friend status for a single user (e.g., on their profile page). */
 export function useFriendStatus(userId: string | null | undefined) {
@@ -47,7 +47,7 @@ export function useFriendStatus(userId: string | null | undefined) {
       if (res.ok && res.data) {
         setState({ context, status: res.data.status, requestId: res.data.requestId, loading: false, error: null });
       } else {
-        setState((prev) => ({ ...prev, loading: false, error: res.message ?? tr('ui.failedLoadFriendStatus') }));
+        setState((prev) => ({ ...prev, loading: false, error: errorCopy(res.message, tr('ui.failedLoadFriendStatus')) }));
       }
     } catch {
       if (current() && revision === context.revision) {
@@ -81,7 +81,7 @@ export function useFriendStatus(userId: string | null | undefined) {
         if (next.social) bumpSocialVersion();
         if (next.notify) emitFriendsChanged();
       } else {
-        setState((prev) => ({ ...prev, error: res.message ?? tr('ui.couldNotUpdateFriendshipPleaseTryAgain') }));
+        setState((prev) => ({ ...prev, error: errorCopy(res.message, tr('ui.couldNotUpdateFriendshipPleaseTryAgain')) }));
       }
       return res;
     } catch {
@@ -130,7 +130,7 @@ export function useIncomingFriendRequests() {
     setError(null);
     const res = await getIncomingFriendRequests();
     if (res.ok) setData((res.data as any)?.requests ?? []);
-    else setError(res.message ?? tr('ui.failedToLoadRequests'));
+    else setError(errorCopy(res.message, tr('ui.failedToLoadRequests')));
     setLoading(false);
   }, []);
 
@@ -173,7 +173,7 @@ export function useMyFriends() {
     setError(null);
     const res = await getMyFriends();
     if (res.ok) setData((res.data as any)?.friends ?? []);
-    else setError(res.message ?? tr('ui.failedToLoadFriends'));
+    else setError(errorCopy(res.message, tr('ui.failedToLoadFriends')));
     setLoading(false);
   }, []);
 

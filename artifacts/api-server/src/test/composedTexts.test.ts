@@ -636,7 +636,7 @@ describe("Telegraph", () => {
     assert.deepEqual(command.proposedActions.map((action) => action.params.title), [...titles.slice(0, 3), tr("vi", "command.nameTonight")]);
     assert.deepEqual(command.proposedActions.map((action) => action.label), titles.map((title) => `Lưu ${title}`));
     const suggestions = [{ id: "event_1", title: "iPhone photo walk", reason: "x", category: "music", estimatedTime: "2 hours", priceLevel: "$" }];
-    assert.equal(briefForReader("vi", { date: "2026-03-02", suggestions } as never).suggestions![0]!.title, "iPhone photo walk");
+    assert.equal(briefForReader("vi", { date: "2026-03-02", suggestions } as unknown as Parameters<typeof briefForReader>[1]).suggestions![0]!.title, "iPhone photo walk");
     assert.equal(suggestionTitle("ar", "Find great food in Hue"), "ابحث عن طعام رائع في Hue", "kept and shown to the whole crew, so without invisible marks");
   });
 

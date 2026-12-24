@@ -81,7 +81,7 @@ function isNetworkError(e: unknown): boolean {
  */
 export async function searchMemories(q: MemorySearchQuery, access: MemoryDetailAccess): Promise<MemorySearchResult> {
   if (!isSupabaseConfigured || !apiBase()) {
-    return { state: 'unavailable', detail: tr('memories.backendNotConfigured') };
+    return { state: 'unavailable', detail: tr('memories.thisVersionAppHasNoConnectionPortava') };
   }
   const unavailable = { state: 'unavailable', detail: tr('memories.couldNotVerifyTheseResultsPleaseTry') } as const;
   try {

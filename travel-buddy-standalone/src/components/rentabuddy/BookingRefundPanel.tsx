@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { listBookingPayments, refundBookingPayment, refundIsAnswered, type AdminBookingPayment } from '../../services/rentABuddyAdmin.ts';
-import { closeOpenRefund, keepOpenRefund, readOpenRefund, type OpenRefund } from '../../services/openRefund.ts'; import { codeLabel, formatDateTime, latinDigits, tr, currencyDecimals, formatMinorUnits } from '../../i18n/index.ts';
+import { closeOpenRefund, keepOpenRefund, readOpenRefund, type OpenRefund } from '../../services/openRefund.ts'; import { staffErrorCopy } from '../../lib/errorCopy.ts'; import { codeLabel, formatDateTime, latinDigits, tr, currencyDecimals, formatMinorUnits } from '../../i18n/index.ts';
 
 // The server counts in the smallest unit of the currency, and VND has none below the dong.
 const money = (minor: number, currency: string) => formatMinorUnits(minor, currency);
@@ -49,7 +49,7 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
     const r = await listBookingPayments(bookingId);
     if (r.ok) { setPayments(r.data.payments); setOwn(r.data.ownBooking); }
     else if (r.error === 'forbidden') setPayments(null);
-    if (!r.ok) setFailed(r.error === 'forbidden' ? tr('buddyBooking.youMayNotSeePaymentsBooking') : r.error);
+    if (!r.ok) setFailed(r.error === 'forbidden' ? tr('buddyBooking.youMayNotSeePaymentsBooking') : staffErrorCopy(r.error, tr('buddyBooking.thePaymentsOfThisBookingCouldNotBeRead')));
   }, [bookingId]);
   useEffect(() => { void load(); }, [load]);
 
@@ -71,8 +71,8 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
       const r = await refundBookingPayment(bookingId, kept);
       if (refundIsAnswered(r, again)) {
         await closeOpenRefund(bookingId, kept.requestKey).catch(() => undefined);
-        setSaid(r.ok ? r.data?.message ?? tr('buddyBooking.theRefundAsked') : r.error);
-      } else setSaid(r.ok ? null : r.error);
+        setSaid(staffErrorCopy(r.ok ? r.data?.message : r.error, r.ok ? tr('buddyBooking.theRefundAsked') : tr('buddyBooking.theRefundWasNotAccepted')));
+      } else setSaid(r.ok ? null : staffErrorCopy(r.error, tr('buddyBooking.theRefundIsNotConfirmed')));
       if (r.ok) {
         setChosen(null);
         setAmount('');

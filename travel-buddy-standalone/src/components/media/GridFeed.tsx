@@ -66,7 +66,7 @@ function GridForViewer() {
     setFilter,
     items,
     loading,
-    error,
+    error, offline,
     loadFeed,
     loadMore,
     continuePage,
@@ -188,7 +188,7 @@ function GridForViewer() {
   }
 
   if (error && items.length === 0) {
-    const isNetworkError = error === tr('common.networkError') || error.toLowerCase().includes('network'); // our own sentence, or what the phone wrote
+    const isNetworkError = offline;
     return (
       <View style={styles.container}>
         <GridFilterBar selectedFilter={filter} onFilterChange={handleFilterChange} />

@@ -183,7 +183,7 @@ export function ReportSheet({
       onRequestClose={emergencyHelp ? () => setEmergencyHelp(false) : handleClose}
     >
       {emergencyHelp ? <EmergencyHelp onClose={() => setEmergencyHelp(false)} /> : <KeyboardSafeScrollView style={rs.overlay}>
-        <Pressable testID="report-sheet-backdrop" style={StyleSheet.absoluteFill} onPress={handleClose} />
+        <Pressable accessible={false} testID="report-sheet-backdrop" style={StyleSheet.absoluteFill} onPress={handleClose} />
         <View style={rs.sheet}>
           <View style={rs.handle} />
 

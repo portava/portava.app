@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react"; import { errorCopy } from "../../lib/errorCopy.ts";
 import { Button, Text, TextInput, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { uuid } from "expo-modules-core";
@@ -7,7 +7,7 @@ import {
   updateCohost,
   findRoamVenues,
   type RoamOuting,
-} from "../../services/roamOutings.ts"; import { ltrInput } from "../../i18n/direction.ts"; import { isolate, tr } from '../../i18n/index.ts'; import { failureWords } from '../../lib/failureWords.ts';
+} from "../../services/roamOutings.ts"; import { ltrInput } from "../../i18n/direction.ts"; import { isolate, tr } from '../../i18n/index.ts';
 export function VenueChoice({
   city,
   select,
@@ -108,7 +108,7 @@ export function InviteCohost({
               setMessage(tr('gems.invitationSent'));
               await changed();
             })
-            .catch((e) => setMessage(failureWords(e.message)));
+            .catch((e) => setMessage(errorCopy(e, tr('gems.theInvitationNotSent'))));
         }}
       />
       {!!message && <Text>{message}</Text>}
@@ -165,7 +165,7 @@ export function CohostInvitations({
                     action,
                   })
                     .then(changed)
-                    .catch((e) => setMessage(failureWords(e.message)));
+                    .catch((e) => setMessage(errorCopy(e, tr('posts.nothingChangedPleaseTryAgain'))));
                 }}
               />
             ),

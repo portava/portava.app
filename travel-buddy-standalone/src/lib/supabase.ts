@@ -30,7 +30,39 @@ export const supabase = createClient<Database>(url || 'https://placeholder.supab
     // when replacing this v2 lock on a future SDK major.
     lock: processLock,
   },
+  global: { fetch: (input, init) => (FOR_LOGIN.test(String(input)) ? loginFetch(input, init) : fetch(input, init)) },
 });
+
+const FOR_LOGIN = /\/auth\/v1\/(user|logout|token\?grant_type=refresh_token)/;
+const running = new Map<AbortController, string>(); // the requests for a login that are under way, with its token
+let ended: unknown[] = []; // both tokens of the login that was signed out last
+
+/**
+ * The client's own requests for a login (token refresh, reading or changing the account, sign-out) have no limit, hold
+ * its lock, and save or remove the login of this phone when they are answered late. So they end together with their
+ * login, see endRequestsOf. The client then gets a refusal: it would repeat a refresh that merely failed.
+ */
+async function loginFetch(input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> {
+  const token = /"refresh_token":"([^"]+)"/.exec(String(init?.body))?.[1]
+    ?? new Headers(init?.headers).get('Authorization')?.replace('Bearer ', '') ?? '';
+  const stop = new AbortController();
+  running.set(stop, token);
+  try {
+    if (!ended.includes(token)) return await fetch(input, { ...init, signal: stop.signal });
+  } catch (error) {
+    if (!ended.includes(token)) throw error;
+  } finally { running.delete(stop); }
+  return new Response('{"msg":"Signed out on this device."}', { status: 403 });
+}
+
+/** The login saved as `saved` leaves this phone: end the client's requests for it, also those it has yet to send. */
+export function endRequestsOf(saved: string | null): void {
+  try {
+    const session = JSON.parse(saved ?? '{}');
+    ended = [session.access_token, session.refresh_token];
+  } catch { return; } // the client cannot read it either, so it asked nothing for it
+  running.forEach((token, stop) => { if (ended.includes(token)) stop.abort(); });
+}
 
 /**
  * Returns a client whose requests carry the user's access token in the Authorization

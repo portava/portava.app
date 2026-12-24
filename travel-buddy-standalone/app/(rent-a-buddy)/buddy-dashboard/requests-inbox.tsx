@@ -110,20 +110,20 @@ function OpenRequests() {
     return () => { reads.current++; };
   }, [load]));
 
-  if (loading) return <TravelLoadingState label={tr('buddyHost.loadingRequests')} />;
-  if (error) return <TravelErrorState title={tr('buddyHost.failedToLoad')} sub={error} onRetry={() => load()} />;
-
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} style={s.backBtn}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <View>
           <Text style={s.title}>{tr('buddyHost.travelerRequests')}</Text>
-          <Text style={s.sub}>{tr('buddyHost.openInYourCity', { count: open.length })}</Text>
+          <Text style={s.sub}>{loading || error ? ' ' : tr('buddyHost.openInYourCity', { count: open.length })}</Text>
         </View>
       </View>
+      {loading ? <TravelLoadingState label={tr('buddyHost.loadingRequests')} />
+        : error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title={tr('buddyHost.failedToLoad')} sub={error} onRetry={() => load()} /></View>
+        : <>
       <StaleNote show={stale} onRetry={() => { void load(true); }} />
 
       <FlatList
@@ -143,7 +143,7 @@ function OpenRequests() {
             sub={tr('buddyHost.whenTravelersPostRequestsCityCategory')}
           />
         }
-      />
+      /></>}
     </View>
   );
 }

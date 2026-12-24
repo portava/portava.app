@@ -350,3 +350,13 @@ describe('held answers, duplicates and stale outcomes (button callbacks; parent 
     expect(mockCancel.mock.calls).toEqual([['req-7'], ['req-7'], ['req-8']]);
   });
 });
+
+it.each([['Request is already accepted', 'Already answered'], ['Request is no longer pending', 'Request closed'], ['Request is already cancelled', 'Request closed']])(
+  'a server that sends no reasons yet is understood by its words: %s', async (message, title) => {
+    const onCancelled = jest.fn();
+    mockCancel.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'invalid_payload', message });
+    await render(<CancelRequestButton requestId="req-7" onCancelled={onCancelled} />);
+    await confirm();
+    await waitFor(() => expect(onCancelled).toHaveBeenCalledTimes(1));
+    expect(alertSpy.mock.calls.some((c) => c[0] === title)).toBe(true);
+  });

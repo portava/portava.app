@@ -535,4 +535,5 @@ export const trips: Translation<typeof en> = {
   kernelUnavailable: 'خدمة الرحلات غير متاحة',
   invitationNotAccepted: 'لم يتم قبول الدعوة',
   invitationNotDeclined: 'لم يتم رفض الدعوة',
+  recapNotLoaded: 'تعذّر تحميل ملخص هذه الرحلة.',
 };

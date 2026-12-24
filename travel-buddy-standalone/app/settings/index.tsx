@@ -3,7 +3,7 @@ import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { fetchOwnedApi } from '../../src/services/ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts'; import { forThisAccount } from '../../src/services/forThisAccount.ts'; import { mayLogOut } from '../../src/features/trips/crew/ownShares.ts';
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, ScrollView, Pressable, Switch, StyleSheet, TextInput, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, Pressable, Switch, StyleSheet, TextInput, Alert, ActivityIndicator } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { Zap, Brain, Globe } from 'lucide-react-native';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
@@ -21,7 +21,7 @@ import { resolveAccountButton, applyReactivateResult } from '../../src/screens/s
 import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 import { InputAssistanceSettings } from '../../src/platform/input-assistance/components/InputAssistanceSettings';
-import { KILL_SWITCH_FLAGS } from '../../src/screens/admin/featureFlags.machine'; import { tr, formatDate, appLocale, type MessageKey } from '../../src/i18n/index.ts'; import { LOCALES } from '../../src/i18n/locales.ts';
+import { KILL_SWITCH_FLAGS } from '../../src/screens/admin/featureFlags.machine'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts'; import { tr, formatDate, appLocale, type MessageKey } from '../../src/i18n/index.ts'; import { LOCALES } from '../../src/i18n/locales.ts';
 
 export default function Settings() {
   const scope = usePrivateSurfaceKey();
@@ -130,10 +130,10 @@ function ViewerSettings() {
             const res = await deactivateAccount(owner);
             if (!current()) return;
             if (res.ok) {
-              await signOut();
+              await signOut('everywhere'); // the server ends no login itself, and another device would go on as before
               if (currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) router.replace('/(auth)/sign-in');
             } else {
-              Alert.alert(tr('common.error'), res.message ?? tr('settings.deactivateFailed'));
+              Alert.alert(tr('common.error'), errorCopy(res.message, tr('settings.deactivateFailed'), UNCONFIRMED_CHANGE));
             }
           },
         },
@@ -189,7 +189,7 @@ function ViewerSettings() {
                 tr('settings.deletedBody'),
               );
             } else {
-              Alert.alert(tr('common.error'), res.message ?? tr('settings.deletionFailed'));
+              Alert.alert(tr('common.error'), errorCopy(res.message, tr('settings.deletionFailed'), UNCONFIRMED_CHANGE));
             }
           },
         },
@@ -215,7 +215,7 @@ function ViewerSettings() {
               setSelfRecoverableUntil(null);
               Alert.alert(tr('settings.recoveredTitle'), tr('settings.recoveredBody'));
             } else {
-              Alert.alert(tr('common.error'), res.message ?? tr('settings.recoverFailed'));
+              Alert.alert(tr('common.error'), errorCopy(res.message, tr('settings.recoverFailed'), UNCONFIRMED_CHANGE));
             }
           },
         },
@@ -364,7 +364,7 @@ function ViewerSettings() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <ScreenHeader title={tr('settings.title')} back />
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: space.xxxl }}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: space.xxxl }}>
         <LanguageRow />
         {/* Telegraph suggestions section */}
         <View style={{ gap: space.sm }}>
@@ -727,7 +727,7 @@ function ViewerSettings() {
             </>
           )}
         </View>
-      </ScrollView>
+      </FormScrollView>
     </View>
   );
 }

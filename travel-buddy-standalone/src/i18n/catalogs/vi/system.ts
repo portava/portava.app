@@ -47,4 +47,5 @@ export const system: Translation<typeof en> = {
   shareSnapshotCreated: 'Tạo lúc {date} · Múi giờ của chuyến đi: {timeZone}',
   shareSnapshotNote: 'Đây là những địa điểm hiển thị vào lúc xuất. Tình trạng còn chỗ và lượt đặt cần được kiểm tra lại.',
   shareSourceUpdated: 'Nguồn cập nhật {date}',
+  shareOnlyTripPeople: 'Chỉ những người trong chuyến đi này mới mở được.',
 };

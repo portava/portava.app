@@ -58,8 +58,8 @@ import {
   type MapContributionKind,
   type MediaKind,
 } from './liveTruth.ts';
-import type { MapObject } from '../../../types/mapObjects.ts'; import { tr } from '../../../i18n/index.ts';
-
+import type { MapObject } from '../../../types/mapObjects.ts';
+import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts';
 // ── Transport ─────────────────────────────────────────────────────────────────
 
 /** What the server answers when a contribution was NOT rejected outright. */
@@ -172,7 +172,7 @@ function readSubmit(
     return {
       ok: false,
       reason: refused ? 'refused' : 'transport_failed',
-      detail: result.error || null,
+      detail: errorCopy(result.error, '') || null,
     };
   }
   if (result.enabled === false || !(result.accepted >= 1)) {
@@ -260,7 +260,7 @@ export async function attachMediaEvidence(
     return {
       ok: false,
       reason: 'upload_failed',
-      detail: uploaded.message || null,
+      detail: errorCopy(uploaded.message, '') || null,
     };
   }
 

@@ -169,10 +169,8 @@ export default function BuddyDashboard() {
     setRefreshing(false);
   }, [load]);
 
-  if (loading) return <TravelLoadingState label={tr('buddyHost.loadingYourDashboard')} />;
-  if (error) return <TravelErrorState title={tr('buddyHost.couldntLoadDashboard')} sub={error} onRetry={() => load()} />;
-
-  const status = summary?.profile?.status ?? 'pending';
+  const unknown = loading || !summary; // then the page shows its header and a wheel, and nothing about the application
+  const status = error || unknown ? '' : summary.profile?.status ?? 'pending';
   const isActive = status === 'active';
 
   // Non-active statuses get a status screen instead of the full dashboard
@@ -249,16 +247,16 @@ export default function BuddyDashboard() {
     >
       {/* Header */}
       <View style={[s.header, { paddingTop: insets.top + space.md }]}>
-        <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)} style={s.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)} style={s.backBtn}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <View style={{ flex: 1 }}>
           <Stamp label={tr('buddyHost.buddyDashboard')} tone="onInk" rotate={-1} />
           <Text style={s.headerName} numberOfLines={1}>
-            {summary?.profile?.displayName ?? tr('buddyHost.myDashboard')}
+            {(status && summary?.profile?.displayName) || tr('buddyHost.myDashboard')}
           </Text>
         </View>
-        <View style={s.availRow}>
+        {status ? <View style={s.availRow}>
           <Text style={s.availLabel}>{tr('buddyHost.availableNow')}</Text>
           <Switch
             value={availableNow}
@@ -277,9 +275,12 @@ export default function BuddyDashboard() {
             trackColor={{ false: color.haze, true: color.success }}
             thumbColor={color.onInk}
           />
-        </View>
+        </View> : null}
       </View>
 
+      {error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title={tr('buddyHost.couldntLoadDashboard')} sub={error} onRetry={() => load()} /></View>
+        : unknown ? <TravelLoadingState label={tr('buddyHost.loadingYourDashboard')} />
+        : <>
       <StaleNote show={unread.all} onRetry={() => { void load(true); }} />
       <StatusBanner status={status} />{summary?.profile ? <LayoverSpecialistDeclaration categories={summary.profile.categories ?? []} onSaved={() => { void load(true); }} /> : null}
 
@@ -432,7 +433,7 @@ export default function BuddyDashboard() {
             </View>
           ))
         )}
-      </TravelCard>
+      </TravelCard></>}
     </ScrollView><DarkTop /></View>
   );
 }
@@ -449,7 +450,7 @@ const banner = StyleSheet.create({
 
 const stat = StyleSheet.create({
   card: {
-    flex: 1, backgroundColor: color.paperRaised,
+    flexBasis: '45%', flexGrow: 1, backgroundColor: color.paperRaised,
     borderRadius: radius.md, padding: space.md,
     alignItems: 'center', gap: 3,
     borderWidth: 1, borderColor: color.haze, ...shadow.card,
@@ -457,7 +458,7 @@ const stat = StyleSheet.create({
   iconWrap: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, alignItems: 'center', justifyContent: 'center', marginBottom: 2 },
   value: { ...t.heading, color: color.ink, fontSize: 20 },
   label: { fontFamily: 'Courier', fontSize: 9, color: color.mute, letterSpacing: 1, textAlign: 'center' },
-  sub: { ...t.small, color: color.haze, textAlign: 'center', fontSize: 11 },
+  sub: { ...t.small, color: color.mute, textAlign: 'center', fontSize: 11 },
 });
 
 const tile = StyleSheet.create({
@@ -511,7 +512,7 @@ const s = StyleSheet.create({
   cardList: { paddingHorizontal: space.lg, gap: space.sm, marginBottom: space.sm },
   bkDate: { ...t.bodyStrong, color: color.ink },
   bkCat: { ...t.small, color: color.mute, marginTop: 2 },
-  bkNote: { ...t.small, color: color.haze, marginTop: space.xs },
+  bkNote: { ...t.small, color: color.mute, marginTop: space.xs },
   statusPill: { paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.pill },
   statusText: { fontFamily: 'Courier', fontSize: 9, fontWeight: '700', letterSpacing: 0.5 },
 });

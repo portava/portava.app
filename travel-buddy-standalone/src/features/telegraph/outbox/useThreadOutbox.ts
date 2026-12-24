@@ -4,7 +4,7 @@ import { captureMessagingLogin, type MessagingOwnerRequest } from '../../../serv
 import { postOutboxEntry, type Message } from '../../../services/messaging.ts';
 import { messageOutbox } from './runtime.ts';
 import { pendingMessage } from './pendingMessages.ts';
-import { isRefusedCard, takeBackRefusedCards } from './refusedCard.ts'; import { tr } from '../../../i18n/index.ts';
+import { isRefusedCard, takeBackRefusedCards } from './refusedCard.ts'; import { appLocale, tr } from '../../../i18n/index.ts';
 export function useThreadOutbox(threadId: string | null, ownerId: string | null | undefined, recovered: (messages: Message[]) => void, replayed: () => void, failed: (message: string) => void, removed: (clientIds: string[]) => void) {
   const callbacks = useRef({ recovered, replayed, failed, removed });
   callbacks.current = { recovered, replayed, failed, removed };
@@ -31,7 +31,7 @@ export function useThreadOutbox(threadId: string | null, ownerId: string | null 
       if (gone.length > 0) callbacks.current.removed(gone);
       callbacks.current.recovered(waiting.map((entry) => messageOutbox.isSending(owner, entry.clientId) ? { ...pendingMessage(entry), deliveryStatus: 'sending' } : pendingMessage(entry)));
       if (refused.length > 0) {
-        await takeBackRefusedCards(refused.map((entry) => ({ clientId: entry.clientId, message: entry.failure })),
+        await takeBackRefusedCards(refused.map((entry) => ({ clientId: entry.clientId, message: (entry.failureIn ?? 'en') === appLocale() ? entry.failure : undefined })),
           (clientId) => messageOutbox.cancel(owner, clientId), (ids) => callbacks.current.removed(ids));
       }
       return waiting;

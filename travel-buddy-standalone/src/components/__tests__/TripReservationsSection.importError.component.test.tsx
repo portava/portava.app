@@ -95,7 +95,7 @@ describe('TripReservationsSection — extraction_failed error', () => {
 
     // The inline error must appear
     await waitFor(() => {
-      expect(view.getByText(/Extraction failed/)).toBeTruthy();
+      expect(view.getByText('Could not parse the confirmation text.')).toBeTruthy();
     });
   });
 });

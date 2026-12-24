@@ -203,7 +203,7 @@ export function TelegraphSearchScreen({
         </Text>
       )}
 
-      <FlatList
+      <FlatList keyboardShouldPersistTaps="handled"
         testID="telegraph-search-results"
         data={hits}
         keyExtractor={(h) => h.messageId}

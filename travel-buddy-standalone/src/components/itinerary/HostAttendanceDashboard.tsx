@@ -9,7 +9,7 @@ import {
   ActivityIndicator, Alert,
 } from 'react-native';
 import { X, Users, CheckCircle2, Clock, XCircle, ChevronDown } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { primaryIdentityText, secondaryIdentityText } from '../../lib/displayIdentity.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { primaryIdentityText, secondaryIdentityText } from '../../lib/displayIdentity.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   getAttendance, overrideAttendance,
   type AttendanceData, type AttendeeStatus, type AttendanceStatus,
@@ -65,7 +65,7 @@ function AttendeeRow({
               onOverridden(attendee.userId, newStatus);
               setOverrideOpen(false);
             } catch (e: any) {
-              showAlert(tr('common.error'), e.message ?? tr('itinerary.overrideFailed'));
+              showAlert(tr('common.error'), errorCopy(e, tr('itinerary.overrideFailed')));
             } finally {
               setSubmitting(false);
             }
@@ -134,7 +134,7 @@ export function HostAttendanceDashboard({ tripId, visible, onClose }: HostAttend
         setAttendees(result.attendees);
       }
     } catch (e: any) {
-      showAlert(tr('common.error'), e.message ?? tr('itinerary.couldNotLoadAttendance'));
+      showAlert(tr('common.error'), errorCopy(e, tr('itinerary.couldNotLoadAttendance')));
     } finally {
       setLoading(false);
     }

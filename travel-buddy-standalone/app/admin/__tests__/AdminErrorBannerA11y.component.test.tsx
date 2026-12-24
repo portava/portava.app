@@ -89,11 +89,11 @@ describe('admin error banners are announced to screen readers', () => {
   beforeEach(() => jest.clearAllMocks());
 
   it('gaming flags: load-failure banner has alert role + assertive live region', async () => {
-    mockFetchFlags.mockRejectedValue(new Error('boom'));
+    mockFetchFlags.mockRejectedValue(new Error('The flags are locked.'));
     await render(<GamingFlagsScreen />);
     await waitFor(() => expect(screen.getByTestId('gaming-flags-error')).toBeTruthy());
     expectAlertBanner('gaming-flags-error');
-    expect(screen.getByText('boom')).toBeTruthy();
+    expect(screen.getByText('The flags are locked.')).toBeTruthy();
   });
 
   it('trust reviews: load-failure banner has alert role + assertive live region', async () => {

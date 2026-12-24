@@ -52,7 +52,7 @@ import { tellSentAnyway } from '../kinds/otherShares.ts';
 import { showAlert } from '../../../lib/showAlert.ts';
 import { newClientEventId } from '../../../services/clientEventId.ts';
 import { currentAccountKey, onObservedLoginChange } from '../../../services/observedOwnerSnapshot.ts';
-import { applyPlaybackAudioMode } from '../../../services/audio/playbackAudioMode.ts'; import { tr } from '../../../i18n/index.ts';
+import { applyPlaybackAudioMode } from '../../../services/audio/playbackAudioMode.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** The slice of `expo-av`'s `Audio.Recording` this sheet uses. */
 export interface VoiceRecorderHandle {
@@ -379,7 +379,7 @@ export function VoiceRecorderSheet({
         const uploaded = await upload(localUri, 'audio/mp4', turn.upload.signal);
         if (stopped()) return;
         if (currentAccountKey() !== account) { if (open()) setPhase('review'); return; }
-        if (!uploaded.ok) { notSent(tr('telegraph.voiceMessageNotSent'), uploaded.message ?? tr('telegraph.theRecordingCouldNotUploaded')); return; }
+        if (!uploaded.ok) { notSent(tr('telegraph.voiceMessageNotSent'), errorCopy(uploaded.message, tr('telegraph.theRecordingCouldNotUploaded'))); return; }
         attempt.payload = {
           url: uploaded.data.url,
           durationSeconds: seconds,
@@ -401,7 +401,7 @@ export function VoiceRecorderSheet({
           onUnconfirmed?.();
           return;
         }
-        notSent(tr('telegraph.voiceMessageNotSent'), sent.message ?? tr('telegraph.theVoiceMessageCouldNotSent'));
+        notSent(tr('telegraph.voiceMessageNotSent'), errorCopy(sent.message, tr('telegraph.theVoiceMessageCouldNotSent')));
         // Nothing of it is on the server: the next try is a new one. One that is kept stays the same, so that it is forgotten when it is sent or discarded.
         if (open() && keptRecording(threadId) !== attempt) attemptRef.current = null;
         return;

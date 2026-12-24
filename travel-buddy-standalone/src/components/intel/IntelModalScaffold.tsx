@@ -7,7 +7,7 @@
  * with the place card that launches them.
  */
 import React from 'react';
-import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, Platform, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';
 import { router } from 'expo-router';
@@ -31,12 +31,12 @@ export function IntelModalScaffold({
   onClose,
   scroll = true,
 }: IntelModalScaffoldProps) {
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets(), top = Platform.OS === 'ios' && router.canGoBack() ? 0 : insets.top; // an iPhone sheet begins below the clock
   const close = onClose ?? (() => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as any)));
 
   return (
     <View style={styles.root}>
-      <View style={[styles.header, { paddingTop: Math.max(insets.top + space.sm, 24) }]}>
+      <View style={[styles.header, { paddingTop: Math.max(top + space.sm, 24) }]}>
         <View style={{ flex: 1 }}>
           <Text style={styles.title} numberOfLines={2}>{title}</Text>
           {subtitle ? <Text style={styles.subtitle} numberOfLines={2}>{subtitle}</Text> : null}

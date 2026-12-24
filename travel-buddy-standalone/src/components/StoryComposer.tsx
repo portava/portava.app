@@ -30,7 +30,7 @@ import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import type { StoryVisibility } from '../services/stories.ts';
 import { listMyTrips, type TripRow } from '../services/trips.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
-import { cancelStoryPublication, confirmStoryPublication, createStory, uploadStoryMedia, type CreateStoryInput, type Story } from '../services/stories.ts';
+import { cancelStoryPublication, confirmStoryPublication, createStory, uploadStoryMedia, type CreateStoryInput, type Story } from '../services/stories.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 import {
   fetchStoryRetentionPolicy,
   composerRetentionLine,
@@ -349,7 +349,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
           { recording, maxVideoDurationSeconds: mediaComposer.policy.videoMaxDuration ?? 60 }, recording.session.owner);
         if (!current() || !session.isCurrent()) return;
         if (!receipt.ok || !receipt.captureAccepted || !recording.session.owner.isCurrent()) {
-          Alert.alert(tr('stories.recordingUploadNotConfirmed'), receipt.message ?? tr('stories.tryAgainTurnOffRecordingStamp')); return;
+          Alert.alert(tr('stories.recordingUploadNotConfirmed'), errorCopy(receipt.message, tr('stories.tryAgainTurnOffRecordingStamp'))); return;
         }
         uploaded = receipt.url;
       } else uploaded = await uploadStoryMedia(mediaUri, mediaType, session);
@@ -382,7 +382,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
         await journal.clear(item);
         if (!current()) return;
         setPending(null);
-        Alert.alert(tr('stories.couldNotPostStory'), result.message ?? tr('common.pleaseTryAgain'));
+        Alert.alert(tr('stories.couldNotPostStory'), errorCopy(result.message, tr('common.pleaseTryAgain'), UNCONFIRMED_CHANGE));
       } else if (result.notSent) Alert.alert(tr('stories.couldntFinishSharing'), tr('common.checkConnectionTryAgain'));
     } catch {
       if (current()) Alert.alert(tr('stories.couldntVerifyStoryProgress'), tr('stories.tryAgainWhenDeviceStorageConnection'));
@@ -487,7 +487,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
           </Pressable>
         </View>
 
-        {pending && !stamp.pending && !posting && <Text accessibilityRole="alert" style={s.retentionUnavailableText}>
+        {pending && !stamp.pending && !posting && <Text accessibilityRole="alert" style={[s.retentionNote, { color: color.signal }]}>
           {tr('stories.yourStoryMayAlreadySharedCheckStatus')}
         </Text>}
         {/* Three states, and none of them is silence. The loading state is
@@ -526,7 +526,6 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
         ) : null}
 
         <KeyboardSafeView
-          offset={insets.top}
           scrollViewProps={{ style: { flex: 1 } }}
           contentContainerStyle={{ padding: space.lg, gap: space.lg }}
         >

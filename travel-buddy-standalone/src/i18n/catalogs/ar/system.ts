@@ -47,4 +47,5 @@ export const system: Translation<typeof en> = {
   shareSnapshotCreated: 'تاريخ الإنشاء: {date} · المنطقة الزمنية للرحلة: {timeZone}',
   shareSnapshotNote: 'هذه هي الأماكن الظاهرة وقت التصدير. يجب التحقق من التوفر والحجوزات من جديد.',
   shareSourceUpdated: 'آخر تحديث للمصدر: {date}',
+  shareOnlyTripPeople: 'لا يمكن فتحه إلا للمشاركين في هذه الرحلة.',
 };

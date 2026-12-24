@@ -25,7 +25,7 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { CachedImage } from '../../../src/components/CachedImage'; import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -43,7 +43,7 @@ import {
 import { ArrowLeft, ChevronRight } from '../../../src/components/icons/directional';
 
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { color, radius, space, type as t } from '../../../src/theme/tokens';
+import { color, radius, space, type as t } from '../../../src/theme/tokens'; import { staffErrorCopy } from '../../../src/lib/errorCopy';
 import {
   getMediaProcessingFailures,
   getMediaReported,
@@ -131,7 +131,7 @@ function ModerateSheet({
         reason: reason.trim() || undefined,
       });
       if (!res.ok) {
-        Alert.alert('Error', res.error);
+        Alert.alert('Error', staffErrorCopy(res.error, 'The decision was not saved.'));
         return;
       }
       onDone();
@@ -143,16 +143,16 @@ function ModerateSheet({
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={sc.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={sc.backdrop} onPress={onClose} />
       <View style={[sc.sheet, { paddingBottom: insets.bottom + space.md }]}>
         <View style={sc.sheetHeader}>
           <Text style={sc.sheetTitle} numberOfLines={1}>{title}</Text>
-          <Pressable onPress={onClose} hitSlop={10} style={sc.closeBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10} style={sc.closeBtn}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
 
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
+        <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
           <Text style={sc.sectionLabel}>Reason (required for reject / flag)</Text>
           <TextInput
             style={sc.input}
@@ -198,7 +198,7 @@ function ModerateSheet({
               }
             </Pressable>
           </View>
-        </ScrollView>
+        </FormScrollView>
       </View>
     </Modal>
   );
@@ -573,7 +573,7 @@ export default function AdminMediaScreen() {
     <View style={[sc.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={sc.header}>
-        <Pressable onPress={() => router.back()} hitSlop={12} style={sc.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={12} style={sc.backBtn}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={sc.headerTitle}>Media Review</Text>
@@ -581,7 +581,7 @@ export default function AdminMediaScreen() {
       </View>
 
       {/* Tab bar */}
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled"
         horizontal
         showsHorizontalScrollIndicator={false}
         style={sc.tabBar}
@@ -621,7 +621,7 @@ const sc = StyleSheet.create({
   backBtn:     { width: 36, height: 36, justifyContent: 'center' },
   headerTitle: { flex: 1, textAlign: 'center', ...t.heading, color: color.ink },
 
-  tabBar:        { flexShrink: 0, borderBottomWidth: 1, borderBottomColor: color.haze },
+  tabBar:        { flexGrow: 0, flexShrink: 0, borderBottomWidth: 1, borderBottomColor: color.haze },
   tabBarContent: { paddingHorizontal: space.md, gap: space.sm, flexDirection: 'row', paddingVertical: space.xs },
   tabItem:       { paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, backgroundColor: color.haze },
   tabItemActive: { backgroundColor: color.ink },

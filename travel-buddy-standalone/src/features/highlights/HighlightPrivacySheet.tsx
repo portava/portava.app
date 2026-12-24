@@ -54,7 +54,7 @@ import {
 } from 'react-native';
 import { X, Check, AlertTriangle } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color, space, radius, type as t, shadow, avatar, icon } from '../../theme/tokens.ts';
+import { color, space, radius, type as t, shadow, avatar, icon } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   fetchResurfacingControls,
   setResurfacingControl,
@@ -136,7 +136,7 @@ function messageFor(kind: PrivacyErrorKind | undefined, message?: string): strin
     case 'unauthenticated':
       return tr('stories.pleaseSignInAgain');
     default:
-      return message ?? tr('stories.somethingWentWrongNothingChanged');
+      return errorCopy(message, tr('stories.somethingWentWrongNothingChanged'));
   }
 }
 

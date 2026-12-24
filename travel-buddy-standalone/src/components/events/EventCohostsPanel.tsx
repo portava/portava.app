@@ -20,7 +20,7 @@ import {
   type EventCohost, type EventDetail,
 } from '../../services/events.ts';
 import { Avatar } from '../ui.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   event: Pick<EventDetail, 'id' | 'hostId' | 'isHost' | 'myRole' | 'goingAttendees'>;
@@ -45,7 +45,7 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
     setError(null);
     const res = await getEventCohosts(event.id);
     if (res.ok && Array.isArray(res.data?.cohosts)) setCohosts(res.data!.cohosts);
-    else { setCohosts(null); setError(res.message ?? tr('events.weCouldntLoadCoHosts')); }
+    else { setCohosts(null); setError(errorCopy(res.message, tr('events.weCouldntLoadCoHosts'))); }
     setLoading(false);
   }, [event.id]);
 
@@ -57,7 +57,7 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
     setActionError(null);
     const res = await addEventCohost(event.id, userId);
     setBusyId(null);
-    if (!res.ok) { setActionError(res.message ?? tr('events.couldNotAddCoHost')); return; }
+    if (!res.ok) { setActionError(errorCopy(res.message, tr('events.couldNotAddCoHost'))); return; }
     await load();
     onChanged?.();
   }
@@ -68,7 +68,7 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
     setActionError(null);
     const res = await removeEventCohost(event.id, userId);
     setBusyId(null);
-    if (!res.ok) { setActionError(res.message ?? tr('events.couldNotRemoveCoHost')); return; }
+    if (!res.ok) { setActionError(errorCopy(res.message, tr('events.couldNotRemoveCoHost'))); return; }
     setCohosts((prev) => (prev ?? []).filter((c) => c.user_id !== userId));
     onChanged?.();
   }

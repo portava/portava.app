@@ -100,7 +100,7 @@ function Query({ access, intent = { kind: 'mine' }, search = searchMemoriesApi, 
         { viewerId: access.viewerId, signal: controller.signal, isCurrent: current });
       if (current()) setResult(answer);
     } catch {
-      if (current()) setResult({ state: 'unavailable', detail: tr('memories.couldNotVerifyTheseResultsPleaseTry') });
+      if (current()) setResult({ state: 'unavailable', detail: tr('memories.couldNotSearchRightNow') });
     } finally {
       if (current()) setBusy(false);
       if (active.current === controller) active.current = null;
@@ -161,7 +161,7 @@ function Query({ access, intent = { kind: 'mine' }, search = searchMemoriesApi, 
       )}
 
       {!busy && page && (
-        <ScrollView contentContainerStyle={s.list} testID="memory-search-results">
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.list} testID="memory-search-results">
           <Text style={s.meta} testID="memory-search-meta">
             {partial ? tr('memories.shown', { count: page.hits.length }) : tr('memories.matched', { count: page.deterministicMatchCount })}
             {page.semanticRerankApplied ? ` · ${tr('memories.reorderedByYourWords')}` : ''}

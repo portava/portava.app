@@ -7,7 +7,7 @@
  * certain to refuse, which a person meets as an error instead of learning it
  * from the menu.
  */
-import type { Message, MsgResult } from '../../../services/messaging.ts'; import { SIGN_IN_UNCHECKED } from '../../../services/signInMissing.ts'; import { tr } from '../../../i18n/index.ts';
+import type { Message, MsgResult } from '../../../services/messaging.ts'; import { SIGN_IN_UNCHECKED } from '../../../services/signInMissing.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts';
 
 type EditableShape = Pick<Message, 'body' | 'deleted' | 'msgType' | 'subtype'> &
   Partial<Pick<Message, 'mediaUrl' | 'ciphertext' | 'clientId' | 'deliveryStatus'>>;
@@ -48,7 +48,7 @@ export function editErrorCopy(code: string | undefined, message: string | undefi
     // Without a message the edit had already left the phone (services/messaging.ts), so it may have been saved.
     case 'sign_in_unchecked': return message ? tr('telegraph.weCouldNotCheckSignSoEdit')
       : tr('telegraph.weCouldNotConfirmEditCheckMessage');
-    default: return message ?? tr('telegraph.yourEditNotSavedMessageUnchanged');
+    default: return errorCopy(message, tr('telegraph.yourEditNotSavedMessageUnchanged'), tr('telegraph.weCouldNotConfirmEditCheckMessage'));
   }
 }
 
@@ -61,11 +61,11 @@ export function editErrorCopy(code: string | undefined, message: string | undefi
  * declined the request — so it disappeared — whatever the block returned. A
  * block that failed looked exactly like one that worked, and the person who
  * believed they were safe could still be messaged. The copy says the one thing
- * that matters: nothing changed.
+ * that matters: nothing changed. An answer that does not confirm the block stands alone: then nobody knows.
  */
 export function blockFailedCopy(error: string | undefined): string {
   const base = tr('telegraph.nothingChangedTheyCanStillMessagePlease');
-  return error && error.trim().length > 0 ? `${error.replace(/[^.!?؟]$/, '$&.')} ${base}` : base;
+  const said = errorCopy(error, '').replace(/[^.!?؟]$/, '$&.'); return !said ? base : said === tr('ui.blockNotConfirmedCheckBlockedAccounts') ? said : `${said} ${base}`;
 }
 
 /**
@@ -75,5 +75,5 @@ export function blockFailedCopy(error: string | undefined): string {
 export function leaveFailedCopy(left: Pick<MsgResult<unknown>, 'unconfirmed' | 'errorKind' | 'message'>, title: string, still: string): [title: string, text: string] {
   return left.unconfirmed || (left.errorKind === SIGN_IN_UNCHECKED && !left.message)
     ? [tr('telegraph.notConfirmed'), tr('telegraph.weCouldNotConfirmCheckConversations')]
-    : [title, left.message ?? tr('telegraph.pleaseTryAgain', { still })];
+    : [title, errorCopy(left.message, tr('telegraph.pleaseTryAgain', { still }))];
 }

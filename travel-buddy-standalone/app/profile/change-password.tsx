@@ -8,7 +8,7 @@ import { router } from 'expo-router';
 import { Eye, EyeOff } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { changePassword } from '../../src/services/auth';
-import { color, space, radius } from '../../src/theme/tokens'; import { tr } from '../../src/i18n/index.ts';
+import { color, space, radius } from '../../src/theme/tokens'; import { errorCopy } from '../../src/lib/errorCopy'; import { tr } from '../../src/i18n/index.ts';
 
 export default function ChangePassword() {
   const insets = useSafeAreaInsets();
@@ -37,7 +37,7 @@ export default function ChangePassword() {
       }
       const result = await changePassword(newPassword);
       if (result.error) {
-        Alert.alert(tr('auth.couldNotUpdatePassword'), result.error);
+        Alert.alert(tr('auth.couldNotUpdatePassword'), errorCopy(result.error, tr('auth.yourPasswordNotChangedPleaseTryAgain')));
         return;
       }
       Alert.alert(tr('auth.passwordUpdated2'), tr('auth.yourPasswordHasBeenChangedSuccessfully'), [

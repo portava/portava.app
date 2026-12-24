@@ -45,7 +45,7 @@ export function TranslationSettingsSheet({
       transparent
       onRequestClose={onClose}
     >
-      <Pressable style={ts.overlay} onPress={onClose} />
+      <Pressable accessible={false} style={ts.overlay} onPress={onClose} />
       <View style={ts.sheet}>
         <View style={ts.handle} />
 

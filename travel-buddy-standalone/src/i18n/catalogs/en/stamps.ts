@@ -232,4 +232,6 @@ export const stamps = {
   trips: 'Trips',
   events: 'Events',
   noPublicStampsOf: "{handle} hasn't earned any public stamps yet.",
+  theStampsCouldNotLoadedPleaseTry: 'The stamps could not be loaded. Please try again.',
+  yourStampsCouldNotLoadedPleaseTry: 'Your stamps could not be loaded. Please try again.',
 } as const;

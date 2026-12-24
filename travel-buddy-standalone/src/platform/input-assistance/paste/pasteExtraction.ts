@@ -14,7 +14,7 @@
 import { withInputApiResponse } from '../services/inputApiRequest.ts';
 import type { InputContext } from '../types/inputContext.ts';
 import type { InputSessionContext } from '../types/inputSuggestion.ts';
-import { parsePasteExtraction, type PasteExtraction } from './pasteReview.ts'; import { tr } from '../../../i18n/index.ts';
+import { parsePasteExtraction, type PasteExtraction } from './pasteReview.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts';
 
 export interface PasteExtractRequest {
   context: InputContext;
@@ -52,8 +52,8 @@ export async function extractPastedEntities(
         const body = (await res.json().catch(() => null)) as { message?: unknown } | null;
         const message = typeof body?.message === 'string' ? body.message : null;
         if (res.status === 429) return { ok: false, error: tr('input.tooManyPastesOnceWaitMinuteTry'), retryable: true };
-        if (res.status >= 500) return { ok: false, error: message ?? tr('input.weCouldntReadPasteTryAgain'), retryable: true };
-        return { ok: false, error: message ?? tr('input.thatPasteCouldntReadHttp', { status: res.status }), retryable: false };
+        if (res.status >= 500) return { ok: false, error: errorCopy(message, tr('input.weCouldntReadPasteTryAgain')), retryable: true };
+        return { ok: false, error: errorCopy(message, tr('input.thatPasteCouldntReadHttp')), retryable: false };
       }
 
       const parsed = parsePasteExtraction(await res.json().catch(() => null));

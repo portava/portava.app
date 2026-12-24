@@ -11,7 +11,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ScrollView,
   ActivityIndicator, Alert, TextInput,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { X, Check, X as XIcon, UserX, Crown, Shield, Clock, Sparkles } from 'lucide-react-native';
 import {
@@ -24,7 +24,7 @@ import { searchUsers, type TravelerSearchResult } from '../services/follows.ts';
 import { Avatar } from './ui.tsx';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
-import { GenerateHeaderSheet } from './events/GenerateHeaderSheet.tsx'; import { EventAttendancePanel } from './events/EventAttendancePanel.tsx'; import { EventCohostsPanel } from './events/EventCohostsPanel.tsx'; import { EventCancelControl } from './events/EventCancelControl.tsx'; import { codeText, formatTime, tr } from '../i18n/index.ts'; import { trx } from '../i18n/rich.ts';
+import { GenerateHeaderSheet } from './events/GenerateHeaderSheet.tsx'; import { EventAttendancePanel } from './events/EventAttendancePanel.tsx'; import { EventCohostsPanel } from './events/EventCohostsPanel.tsx'; import { EventCancelControl } from './events/EventCancelControl.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts'; import { codeText, formatTime, tr } from '../i18n/index.ts'; import { trx } from '../i18n/rich.ts';
 
 interface Props {
   event: EventDetail;
@@ -136,7 +136,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
       const res = await reviewJoinRequest(event.id, userId, action);
       if (!mounted.current) return;
       if (!res.ok || res.data?.ok !== true || res.data.action !== action) {
-        Alert.alert(tr('ui.decisionNotConfirmed'), res.message ?? tr('ui.reopenDashboardCheckRequest'));
+        Alert.alert(tr('ui.decisionNotConfirmed'), errorCopy(res.message, tr('ui.reopenDashboardCheckRequest')));
         return;
       }
       setRequests((prev) => prev.filter((r) => r.userId !== userId));
@@ -154,7 +154,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
       const res = await assignEventRole(event.id, userId, role);
       if (!mounted.current) return;
       if (!res.ok || res.data?.ok !== true || res.data.userId !== userId || res.data.role !== role) {
-        Alert.alert(tr('ui.roleChangeNotConfirmed'), res.message ?? tr('ui.reopenDashboardCheckPersonsRole'));
+        Alert.alert(tr('ui.roleChangeNotConfirmed'), errorCopy(res.message, tr('ui.reopenDashboardCheckPersonsRole')));
         return;
       }
       if (role === 'banned') {
@@ -185,7 +185,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
 
   async function handleRemoveRole(userId: string) {
     const res = await removeEventRole(event.id, userId);
-    if (!res.ok) Alert.alert(tr('common.error'), res.message ?? tr('ui.failed'));
+    if (!res.ok) Alert.alert(tr('common.error'), errorCopy(res.message, tr('ui.thisRoleCouldNotRemovedPleaseTry'), UNCONFIRMED_CHANGE));
     else onRefresh();
   }
 
@@ -194,7 +194,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
     setPosting(true);
     const res = await postEventUpdate(event.id, updateBody.trim(), true);
     setPosting(false);
-    if (!res.ok) Alert.alert(tr('common.error'), res.message ?? tr('ui.failed'));
+    if (!res.ok) Alert.alert(tr('common.error'), errorCopy(res.message, tr('ui.yourUpdateNotPostedPleaseTryAgain'), UNCONFIRMED_CHANGE));
     else { setUpdateBody(''); Alert.alert(tr('ui.posted'), tr('ui.yourPinnedUpdateHasBeenSentAttendees')); }
   }
 
@@ -212,7 +212,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
         style: newState === 'cancelled' ? 'destructive' : 'default',
         onPress: async () => {
           const res = newState === 'completed' ? await completeEvent(event.id) : await updateEvent(event.id, { state: newState }); // POST /complete awards attendance trust, stamps and review prompts; PATCH skipped them
-          if (!res.ok) Alert.alert(tr('common.error'), res.message ?? tr('ui.failed'));
+          if (!res.ok) Alert.alert(tr('common.error'), errorCopy(res.message, tr('ui.theEventCouldNotChangedPleaseTry'), UNCONFIRMED_CHANGE));
           else onRefresh();
         },
       },
@@ -226,7 +226,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
         text: tr('ui.postpone'),
         onPress: async () => {
           const res = await postponeEvent(event.id);
-          if (!res.ok) Alert.alert(tr('common.error'), res.message ?? tr('ui.failed'));
+          if (!res.ok) Alert.alert(tr('common.error'), errorCopy(res.message, tr('ui.theEventCouldNotPostponedPleaseTry'), UNCONFIRMED_CHANGE));
           else { Alert.alert(tr('ui.postponed'), tr('ui.eventMovedDraftUpdateDateRepublish')); onRefresh(); }
         },
       },
@@ -240,7 +240,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
         text: tr('ui.archive'), style: 'destructive',
         onPress: async () => {
           const res = await archiveEvent(event.id);
-          if (!res.ok) Alert.alert(tr('common.error'), res.message ?? tr('ui.failed'));
+          if (!res.ok) Alert.alert(tr('common.error'), errorCopy(res.message, tr('ui.theEventCouldNotArchivedPleaseTry'), UNCONFIRMED_CHANGE));
           else onRefresh();
         },
       },
@@ -250,7 +250,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
   async function handleToggleRsvp() {
     const isOpen = !event.rsvpClosed;
     const res = isOpen ? await closeRsvps(event.id) : await reopenRsvps(event.id);
-    if (!res.ok) Alert.alert(tr('common.error'), res.message ?? tr('ui.failed'));
+    if (!res.ok) Alert.alert(tr('common.error'), errorCopy(res.message, tr('ui.rsvpsCouldNotOpenedClosedPleaseTry'), UNCONFIRMED_CHANGE));
     else onRefresh();
   }
 
@@ -267,7 +267,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
     setInviteSending(userId);
     const res = await inviteUserToEvent(event.id, userId);
     setInviteSending(null);
-    if (!res.ok) Alert.alert(tr('common.error'), res.message ?? tr('ui.couldNotSendInvite'));
+    if (!res.ok) Alert.alert(tr('common.error'), errorCopy(res.message, tr('ui.couldNotSendInvite')));
     else setInvitedIds((prev) => new Set([...prev, userId]));
   }
 
@@ -290,7 +290,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
           </View>
 
           {/* Tabs */}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tabs} contentContainerStyle={s.tabsContent}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={s.tabs} contentContainerStyle={s.tabsContent}>
             {TABS.map((tb) => (
               <Pressable
                 key={tb.key}
@@ -307,7 +307,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
             ))}
           </ScrollView>
 
-          <ScrollView contentContainerStyle={s.body}>
+          <FormScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
 
             {/* ── Requests tab ── */}
             {tab === 'requests' && (
@@ -582,7 +582,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                 </Pressable>
               </>
             )}
-          </ScrollView>
+          </FormScrollView>
         </View>
       </View>
       <GenerateHeaderSheet
@@ -605,7 +605,7 @@ const s = StyleSheet.create({
   panel:      { backgroundColor: color.paperRaised, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '85%' },
   head:       { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
   headTitle:  { ...t.title, color: color.ink, fontWeight: '800', flex: 1 },
-  tabs:       { borderBottomWidth: 1, borderBottomColor: color.haze, maxHeight: 44 },
+  tabs:       { borderBottomWidth: 1, borderBottomColor: color.haze, maxHeight: 44, flexShrink: 0 },
   tabsContent:{ paddingHorizontal: space.lg, gap: space.sm, alignItems: 'center' },
   tab:        { paddingHorizontal: space.md, paddingVertical: 10 },
   tabActive:  { borderBottomWidth: 2, borderBottomColor: color.signal },

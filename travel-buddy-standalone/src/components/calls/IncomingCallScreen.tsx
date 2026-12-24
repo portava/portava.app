@@ -10,7 +10,7 @@ import { CallAvatar } from './CallAvatar.tsx';
 import { Phone, PhoneOff, Video } from 'lucide-react-native';
 import type { IncomingCallInfo } from '../../context/CallContext.tsx';
 import { avatar } from '../../theme/tokens.ts';
-import { PassportVerificationStamp } from '../PassportVerificationStamp.tsx'; import { tr } from '../../i18n/index.ts';
+import { VerifiedStamp } from '../ui/VerifiedStamp.tsx'; import { tr } from '../../i18n/index.ts';
 
 export function IncomingCallScreen({
   info, visible, onAcceptVoice, onAcceptVideo, onDecline,
@@ -33,7 +33,7 @@ export function IncomingCallScreen({
           <CallAvatar uri={info.caller.avatarUrl} name={displayName} size={118} initialsSize={36} />
           <View style={s.nameRow}>
             <Text style={s.name} numberOfLines={1}>{displayName}</Text>
-            {info.caller.verified ? <PassportVerificationStamp status="verified" /> : null}
+            {info.caller.verified ? <VerifiedStamp size="sm" dark /> : null}
           </View>
           <Text style={s.kind}>
             {isVideo ? tr('calls.incomingVideoCall') : tr('calls.incomingVoiceCall')}

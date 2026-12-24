@@ -12,7 +12,7 @@ import { RouteBuilderSheet } from '../../src/components/RouteBuilderSheet';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, Pressable,
   ActivityIndicator, Alert, Modal, TextInput, FlatList,
-} from 'react-native';
+} from 'react-native'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { CachedImage } from '../../src/components/CachedImage';
 import { resolveHeaderImage } from '../../src/lib/visuals/resolveHeaderImage';
 import { fallbackUriFor } from '../../src/lib/visuals/fallbackAssets';
@@ -38,7 +38,7 @@ import { ThreadPickerSheet } from '../../src/components/ThreadPickerSheet';
 import { StampButton } from '../../src/components/stamps/StampButton';
 import * as Sentry from '@sentry/react-native';
 import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
-import { icon } from '../../src/theme/tokens'; import { codeText, formatDistance, formatSpan, isolate, placeWithCountry, tr } from '../../src/i18n/index.ts'; import { commaList } from '../../src/lib/commaList.ts'; import { failureWords } from '../../src/lib/failureWords.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts';
+import { icon } from '../../src/theme/tokens'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { codeText, formatDistance, formatSpan, isolate, placeWithCountry, tr } from '../../src/i18n/index.ts'; import { commaList } from '../../src/lib/commaList.ts'; import { priceRangeText } from '../../src/lib/gems/priceRangeText.ts';
 
 // ── Privacy section ────────────────────────────────────────────────────────────
 
@@ -97,7 +97,7 @@ function CheckinModal({
   const done = result != null;
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet ground="#0A1628" />
       <View style={styles.modal}>
         <View style={styles.modalHeader}>
           <Text style={styles.modalTitle}>{tr('gems.verifyYourVisit')}</Text>
@@ -172,13 +172,13 @@ const REPORT_REASONS = [
 ];
 
 function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: string; onClose: () => void }) {
-  const { report, loading, done } = useGemReport();
+  const insets = useSafeAreaInsets(); const { report, loading, done } = useGemReport();
   const [reason, setReason]       = useState('');
   const [notes, setNotes]         = useState('');
 
   if (done) {
     return (
-      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet ground="#0A1628" />
         <View style={styles.modal}>
           <Ionicons name="checkmark-circle" size={56} color="#4CAF7D" style={styles.modalIcon} />
           <Text style={styles.modalSuccessTitle}>{tr('gems.reportSubmitted')}</Text>
@@ -192,8 +192,8 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View style={styles.modal}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet ground="#0A1628" />
+      <FormScrollView sheetTop={insets.top} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={styles.root} contentContainerStyle={[styles.modal, { flex: 0 }]}>
         <View style={styles.modalHeader}>
           <Text style={styles.modalTitle}>{tr('gems.reportThisGem')}</Text>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('gems.closeReport')} style={styles.closeBtn} onPress={onClose}>
@@ -235,7 +235,7 @@ function ReportModal({ visible, gemId, onClose }: { visible: boolean; gemId: str
             ? <ActivityIndicator color="#fff" />
             : <Text style={styles.primaryBtnText}>{tr('gems.submitReport')}</Text>}
         </TouchableOpacity>
-      </View>
+      </FormScrollView>
     </Modal>
   );
 }
@@ -329,7 +329,7 @@ function GemDetailForViewer() {
       await shareGemToTelegraph(gem.id, threadId);
       Alert.alert(tr('gems.shared'), tr('gems.wasSharedChat', { name: gem.name }));
     } catch (e: any) {
-      Alert.alert(tr('common.error'), e.message ? failureWords(e.message) : tr('gems.failedToShare'));
+      Alert.alert(tr('common.error'), errorCopy(e, tr('gems.failedToShare')));
     } finally {
       sharingRef.current = false;
       setSharing(false);
@@ -351,7 +351,7 @@ function GemDetailForViewer() {
   if (loading) {
     return (
       <DarkPage style={styles.root} edges={['top']}>
-        <View style={styles.loadingContainer}>
+        <View style={styles.detailHeader}><TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('gems.goBack')} onPress={() => returnToPreviousScreen('/(tabs)/discovery')} style={styles.backBtn}><Ionicons name={ionicon('arrow-back')} size={22} color="#E8F0FE" /></TouchableOpacity></View><View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color="#4C8BF5" />
         </View>
       </DarkPage>
@@ -381,7 +381,7 @@ function GemDetailForViewer() {
   const whyNoCheckin = checkinObstacle(gem);
   return (
     <DarkPage style={styles.root} edges={['top']}>
-      <ScrollView onScroll={navBarScrollHandler} scrollEventThrottle={16}>
+      <ScrollView keyboardShouldPersistTaps="handled" onScroll={navBarScrollHandler} scrollEventThrottle={16}>
         {/* Header */}
         <View style={styles.detailHeader}>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('gems.goBack')} onPress={() => returnToPreviousScreen('/(tabs)/discovery')} style={styles.backBtn}>

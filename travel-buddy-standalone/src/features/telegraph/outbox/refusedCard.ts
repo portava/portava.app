@@ -1,5 +1,5 @@
 import { showAlert } from '../../../lib/showAlert.ts';
-import { cancelPendingMessage } from '../../../services/messaging.ts';
+import { cancelPendingMessage } from '../../../services/messaging.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import type { OutboxEntry } from './types.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** The server's reason for a card the chat will never take. */
@@ -32,7 +32,7 @@ export async function takeBackRefusedCards(
   const untold = cards.filter((card) => !told.has(card.clientId));
   if (untold.length > 0) {
     untold.forEach((card) => told.add(card.clientId));
-    showAlert(CARD_REFUSED_TITLE, untold.find((card) => card.message)?.message ?? CARD_REFUSED_MESSAGE);
+    showAlert(CARD_REFUSED_TITLE, errorCopy(untold.find((card) => card.message)?.message, CARD_REFUSED_MESSAGE));
   }
   // An entry that could not be removed keeps its reason, and the open chat tries again.
   await Promise.all(cards.map((card) => cancel(card.clientId).catch(() => undefined)));

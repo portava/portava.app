@@ -28,7 +28,7 @@ import {
   getBaseMapRegionStatus,
   type BaseMapRegionBounds,
   type OfflineBaseMapDeps,
-} from '../../map/cache/offlineBaseMap.ts'; import { formatPercent, tr } from '../../../i18n/index.ts';
+} from '../../map/cache/offlineBaseMap.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { formatPercent, tr } from '../../../i18n/index.ts';
 
 /** A trip's pack is one region, replaced on every refresh. */
 export function tripTileScope(tripId: string): string {
@@ -132,7 +132,7 @@ export function describeTripTiles(outcome: TripTileOutcome | null, status: TripT
       case 'offline_unavailable': return tr('tripLive.mapNotSavedOfflineOfflineMapsNot');
     }
   }
-  if (outcome?.state === 'failed') return tr('tripLive.mapNotSavedOffline', { detail: outcome.detail });
+  if (outcome?.state === 'failed') return tr('tripLive.mapNotSavedOffline', { detail: errorCopy(outcome.detail, tr('tripLive.mapCouldNotBeDownloaded')) });
   if (status?.state === 'complete') return tr('tripLive.mapTripAreaSavedOfflineUse');
   if (status?.state === 'downloading') return tr('tripLive.savingMapTripAreaOfflineUse', { percent: formatPercent(status.percentage) });
   if (outcome?.state === 'cached') return tr('tripLive.savingMapTripAreaOfflineUse2');

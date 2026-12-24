@@ -8,7 +8,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, Pressable, Modal, ScrollView, StyleSheet, Alert, ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from '../ui/ClockRoom.tsx';
 import { closeThenNavigate, closeThenRun } from '../../lib/deferredNavigate.ts'; import { showAlert } from '../../lib/showAlert.ts';
 import { router as appRouter, useRouter } from 'expo-router';
 // NOTE — deliberate exception to the app-wide Portava share icon.
@@ -319,7 +319,7 @@ function PendingCard({ session, onSessionEnded, onSessionUpdated, compact = fals
         <ChevronRight size={16} color={color.mute} />
       </Pressable>
       {expanded ? (
-        <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setExpanded(false)}>
+        <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setExpanded(false)}><ClockRoom sheet />
           <View style={styles.modalRoot}>
             <View style={styles.modalHeader}>
               <Shield size={20} color={STATUS_COLOR.pending} />
@@ -571,7 +571,7 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
     session.notifyTripCrewEnabled && tr('safety.audienceCrew'),
   ].filter((name): name is string => Boolean(name));
   return (
-    <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
       <View style={styles.modalRoot}>
         <View style={styles.modalHeader}>
           <Shield size={20} color={statusColor} />

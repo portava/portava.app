@@ -241,4 +241,5 @@ export const auth: Translation<typeof en> = {
   repeatYourNewPassword: 'إعادة إدخال كلمة المرور الجديدة',
   hidePasswordConfirmation: 'إخفاء تأكيد كلمة المرور',
   showPasswordConfirmation: 'إظهار تأكيد كلمة المرور',
+  yourPasswordNotChangedPleaseTryAgain: 'لم يتم تغيير كلمة المرور. يُرجى إعادة المحاولة.',
 };

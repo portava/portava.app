@@ -58,7 +58,7 @@ const APP_CONTRACT = resolve(
 );
 const SERVER_CONTRACT = resolve(__dir, "../lib/mapObjects.ts");
 
-const appSource = readFileSync(APP_CONTRACT, "utf8");
+const appSource = sourceInEnglish(readFileSync(APP_CONTRACT, "utf8"));
 const serverSource = readFileSync(SERVER_CONTRACT, "utf8");
 
 /** Extract the string members of `export const NAME = [ ... ] as const;`. */
@@ -285,3 +285,4 @@ describe("contract invariants that must hold on the server side", () => {
     assert.equal(PRIVACY_CLASSES[0], "none");
   });
 });
+import { sourceInEnglish } from "../../../../travel-buddy-standalone/src/i18n/testing/sourceInEnglish.ts";

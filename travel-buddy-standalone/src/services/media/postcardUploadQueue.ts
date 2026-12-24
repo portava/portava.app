@@ -243,7 +243,7 @@ export class PostcardUploadQueue {
         const uncertain = job.stage === 'poster' && !deps.publish;
         let cleanupPending = !!job.postId && !uncertain;
         if (cleanupPending) { try { await deps.discardShell(job.postId!); cleanupPending = false; } catch { /* retry cleanup next foreground */ } }
-        job = { ...job, cleanupPending, localAssetPending: !!job.input.retainedDraftAssetUri, stage: 'failed', retryable: false, updatedAt: this.rt.now(),
+        job = { ...job, lastErrorIn: appLocale(), cleanupPending, localAssetPending: !!job.input.retainedDraftAssetUri, stage: 'failed', retryable: false, updatedAt: this.rt.now(),
           ...(uncertain ? { completionUncertain: true, lastError: tr('memories.confirmationTimedOutCheckPostcardsBefore') } : { lastError: tr('memories.uploadGaveUpAfterRepeatedFailures') }),
           pendingOutcomes: job.input.trackOutcomes ? [...(job.pendingOutcomes ?? []), { event_id: newClientEventId(), version: 1 as const, surface: 'postcard' as const, outcome: 'upload_failed' as const, failure_code: 'unknown' as const }].slice(-50) : job.pendingOutcomes };
         await this.upsert(accountId, job);
@@ -274,7 +274,7 @@ export class PostcardUploadQueue {
       // A paused job stays paused for this run; the next trigger resumes it.
       } catch (error) {
         if (deps.isCurrent?.() !== false && await this.rt.accountId() === accountId) {
-          this.emit({ job: { ...stored, retryable: true,
+          this.emit({ job: { ...stored, retryable: true, lastErrorIn: appLocale(),
             lastError: tr('memories.uploadPausedCheckConnectionStorage') } });
         }
         throw error;
@@ -331,4 +331,4 @@ export async function liveUploadOwners(storage: QueueStorage): Promise<Set<strin
     return null;
   }
 }
-import { slotOwnerKey } from './resumableUpload.ts'; import { tr } from '../../i18n/index.ts';
+import { slotOwnerKey } from './resumableUpload.ts'; import { appLocale, tr } from '../../i18n/index.ts';

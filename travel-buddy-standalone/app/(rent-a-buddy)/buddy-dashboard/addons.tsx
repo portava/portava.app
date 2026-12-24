@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, FlatList, StyleSheet, Pressable, Alert, Modal,
   TextInput, Switch, ScrollView,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { Plus, Edit2, Trash2, X, Save } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
@@ -56,11 +56,11 @@ function EditSheet({
   function canSave() { return form.title.trim().length > 0 && (form.priceUsd ?? 0) > 0; }
 
   return (
-    <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} visible>
+    <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} visible><ClockRoom sheet />
       <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <View style={[sh.header, { paddingTop: insets.top + space.md }]}>
+        <View style={[sh.header, { paddingTop: space.md }]}>
           <Text style={sh.title}>{tr('buddyHost.addOnDetails')}</Text>
-          <Pressable onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.close')} onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
@@ -72,7 +72,7 @@ function EditSheet({
           {!form.isCustom && (
             <View style={{ marginBottom: space.xl }}>
               <Text style={sh.presetLabel}>{tr('buddyHost.pickAPreset')}</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false}>
                 <View style={{ flexDirection: 'row', gap: space.sm }}>
                   {PRESET_ADDONS.map((p) => (
                     <Pressable
@@ -100,17 +100,17 @@ function EditSheet({
             value={addonText(form.title)}
             onChangeText={(v) => update({ title: addonStored(v) })}
             placeholder={tr('buddyHost.eGVipClubAccess')}
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
           />
 
           {/* Description */}
-          <Text style={sh.fieldLabel}>{trx('buddyHost.description', { text: <Text style={{ color: color.haze, fontWeight: '400' }}>{tr('buddyHost.optional')}</Text> })}</Text>
+          <Text style={sh.fieldLabel}>{trx('buddyHost.description', { text: <Text style={{ color: color.mute, fontWeight: '400' }}>{tr('buddyHost.optional')}</Text> })}</Text>
           <TextInput
             style={[fi.input, fi.multi, { marginBottom: space.lg }]}
             value={addonText(form.description)}
             onChangeText={(v) => update({ description: addonStored(v) })}
             placeholder={tr('buddyHost.whatDoesAddInclude')}
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             multiline
           />
 
@@ -121,7 +121,7 @@ function EditSheet({
             value={form.priceUsd}
             onChange={(priceUsd) => update({ priceUsd })}
             placeholder={tr('buddyHost.forExample', { value: 20 })}
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             keyboardType="numeric"
           />
           {form.priceUsd === null ? <Text accessibilityLiveRegion="polite" style={sh.problem}>{numberNeeded(tr('buddyHost.priceUsd'), 2)}</Text> : null}
@@ -170,10 +170,10 @@ function AddonCard({ addon, onEdit, onDelete }: { addon: BuddyAddon; onEdit: () 
           </Text>
         </View>
         <View style={{ flexDirection: 'row', gap: space.md }}>
-          <Pressable onPress={onEdit} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('safety.edit', { name: addonText(addon.title) })} onPress={onEdit} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <Edit2 size={15} color={color.deep} />
           </Pressable>
-          <Pressable onPress={onDelete} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('safety.delete', { name: addonText(addon.title) })} onPress={onDelete} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <Trash2 size={15} color={color.signal} />
           </Pressable>
         </View>
@@ -251,21 +251,21 @@ export default function BuddyAddons() {
     ]);
   }
 
-  if (loading) return <TravelLoadingState label={tr('buddyHost.loadingAddOns')} />;
-  if (error) return <TravelErrorState title={tr('buddyHost.couldntLoadAddOns')} sub={error} onRetry={load} />;
-
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-        <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <Text style={s.headerTitle}>{tr('buddyHost.addOns')}</Text>
-        <Pressable style={s.addBtn} onPress={() => setEditing({ addon: null, form: emptyForm() })}>
+        {!loading && !error && <Pressable accessibilityRole="button" accessibilityLabel={tr('buddyHost.addAnAddOn')} style={s.addBtn} onPress={() => setEditing({ addon: null, form: emptyForm() })}>
           <Plus size={18} color={color.onInk} />
-        </Pressable>
+        </Pressable>}
       </View>
 
+      {loading ? <TravelLoadingState label={tr('buddyHost.loadingAddOns')} />
+        : error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title={tr('buddyHost.couldntLoadAddOns')} sub={error} onRetry={load} /></View>
+        :
       <FlatList
         data={addons}
         keyExtractor={(item) => item.id}
@@ -295,7 +295,7 @@ export default function BuddyAddons() {
             onAction={() => setEditing({ addon: null, form: emptyForm() })}
           />
         }
-      />
+      />}
 
       {editing && (
         <EditSheet form={editing.form} busy={busy} onClose={() => setEditing(null)} onSave={(form) => { void handleSave(form); }} />

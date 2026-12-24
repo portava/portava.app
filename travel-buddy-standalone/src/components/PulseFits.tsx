@@ -10,7 +10,7 @@ import { HighlightRing } from './HighlightRing.tsx';
 import { HighlightViewer } from './HighlightViewer.tsx';
 import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
 import { useVisibleEvent } from '../features/eventMenu/useVisibleEvent.ts';
-import { eventHref } from '../lib/feedAttribution.ts'; import { codeText, formatTime, tr } from '../i18n/index.ts';
+import { eventHref } from '../lib/feedAttribution.ts'; import { codeText, formatTime, tr } from '../i18n/index.ts'; import { firstName } from '../lib/inLine.ts';
 
 /* avatar stack for attendees — shows count without fixture data */
 function AvatarStack({ count }: { count: number }) {
@@ -99,7 +99,7 @@ export function FitsCard({
         {ev.host && (
           <View style={styles.hostRow}>
             <HostAvatar host={ev.host} />
-            <Text style={styles.host}>{tr('posts.hostedBy', { name: ev.host.name })}</Text>
+            <Text style={styles.host}>{tr('posts.hostedBy', { name: firstName(ev.host.name) })}</Text>
           </View>
         )}
         <View style={styles.metaRow}>

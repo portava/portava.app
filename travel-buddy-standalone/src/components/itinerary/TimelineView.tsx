@@ -9,7 +9,7 @@ import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus } from '../../t
 import { removePlanItem, updatePlanItem, reorderTimelineStops } from '../../features/trips/planning/tripPlan.ts';
 import { LOCK_LABEL, LOCK_STYLE } from './LockTypeSelector.tsx';
 import { color, space, radius, type as t, dot } from '../../theme/tokens.ts';
-import { planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { formatISODay } from '../../lib/dateTime/formatters.ts'; import { codeText, formatDate, dayWord, tr } from '../../i18n/index.ts';
+import { planDay, planTimeText, samePlanSlot } from '../../lib/planTime.ts'; import { isGemPlanSource } from '../../lib/gemPlanSource.ts'; import { formatISODay } from '../../lib/dateTime/formatters.ts'; import { codeText, formatDate, dayWord, tr } from '../../i18n/index.ts'; import { shownName } from '../../lib/location/shownPlace.ts';
 
 // ── Category / status maps ─────────────────────────────────────────────────────
 
@@ -154,7 +154,7 @@ function PlanItemCard({
           </View>
 
           <Text style={[ic.title, item.status === 'done' && ic.titleDone]} numberOfLines={2}>
-            {item.title}
+            {shownName(item.title)}
           </Text>
 
           <WarningBadges warnings={item.warnings ?? []} />
@@ -192,7 +192,7 @@ function PlanItemCard({
       <Modal visible={menuOpen && canAct} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
         <Pressable accessible={false} style={ic.menuOverlay} onPress={() => setMenuOpen(false)}>
           <ScrollView style={{ maxHeight: '90%', flexGrow: 0 }} contentContainerStyle={ic.menuSheet}>
-            <Text style={ic.menuTitle} numberOfLines={1}>{item.title}</Text>
+            <Text style={ic.menuTitle} numberOfLines={1}>{shownName(item.title)}</Text>
 
             <Pressable accessibilityRole="button" style={ic.menuItem} onPress={() => { setMenuOpen(false); onPress(item); }}>
               <Tag size={16} color={color.deep} />
@@ -770,7 +770,7 @@ const dl = StyleSheet.create({
 });
 
 const tv = StyleSheet.create({
-  wrap:       { gap: 0 },
+  wrap:       { gap: 0, paddingHorizontal: space.lg },
   empty:      { paddingVertical: 24, alignItems: 'center' },
   emptyTitle: { ...t.small, color: color.faint },
   filterHint: { ...t.small, color: '#8B6914', backgroundColor: '#FFF3CD', borderRadius: radius.sm, paddingHorizontal: 10, paddingVertical: 6, marginBottom: 8 },

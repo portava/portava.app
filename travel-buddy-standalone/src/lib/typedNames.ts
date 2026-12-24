@@ -45,3 +45,6 @@ export const storedCountry = (typed: string): string =>
   stored(typed, () => COUNTRY_DICTIONARY.map(({ label, aliases = [] }) => [label, [...aliases, countryName(label)]]));
 export const storedLanguage = (typed: string): string =>
   stored(typed, () => LANGUAGE_DICTIONARY.map(({ label, aliases = [] }) => [label, [...aliases, codeText(label), ...(MORE_LANGUAGES[label] ?? [])]]));
+/** Several, as in "tiếng Anh, tiếng Nhật": each by its stored name. */
+export const storedLanguages = (typed: string): string =>
+  typed.split(/[,،]/).map((one) => storedLanguage(one)).filter(Boolean).join(', ');

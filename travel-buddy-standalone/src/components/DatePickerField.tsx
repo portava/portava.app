@@ -95,7 +95,7 @@ export function DatePickerField({ value, onChange, placeholder = tr('ui.selectDa
 
       {showPicker && Platform.OS === 'ios' && (
         <Modal transparent animationType="slide" onRequestClose={handleIOSCancel}>
-          <Pressable style={dp.overlay} onPress={handleIOSCancel} />
+          <Pressable accessible={false} style={dp.overlay} onPress={handleIOSCancel} />
           <View style={dp.iosSheet}>
             <View style={dp.iosBar}>
               <Pressable onPress={handleIOSCancel} hitSlop={8}>
@@ -107,7 +107,7 @@ export function DatePickerField({ value, onChange, placeholder = tr('ui.selectDa
             </View>
             <DateTimePicker
               value={tempDate}
-              mode="date" locale={pickerLocale('date')}
+              timeZoneName="UTC" mode="date" locale={pickerLocale('date')}
               display="spinner"
               onChange={handleIOSChange}
               style={{ height: 200 }}
@@ -128,7 +128,7 @@ const dp = StyleSheet.create({
   },
   inner: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
   fieldText: { ...t.body, color: color.ink, flex: 1 },
-  placeholder: { color: color.faint },
+  placeholder: { color: color.mute },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
   iosSheet: {
     backgroundColor: color.paper,

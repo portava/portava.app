@@ -23,7 +23,7 @@ import { CheckCircle2, MessageSquarePlus } from 'lucide-react-native';
 
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
 import { OFFERED_PROPOSAL_TYPES, DECISION_RULES, PROPOSAL_TITLE_MAX, PROPOSAL_TEXT_MAX, type OfferedProposalType, type DecisionRule, type ProposalInput } from './tripProposalPayloads.ts';
-import { createProposal, proposalKey, type ProposalResult } from './tripProposals.ts'; import { tr } from '../../../i18n/index.ts';
+import { createProposal, proposalKey, type ProposalResult } from './tripProposals.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts';
 
 interface Props {
   tripId: string;
@@ -126,7 +126,7 @@ export function TripProposalComposer({ tripId, onProposed, propose = createPropo
         <Text style={[s.detail, { color: color.signalStrong }]} testID="proposal-compose-refused">{tr('tripPayments.notProposed', { detail: res.detail })}</Text>
       ) : res?.state === 'unavailable' ? (
         <View testID="proposal-compose-unavailable">
-          <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripPayments.couldntReachTripNothingProposed', { detail: res.detail })}</Text>
+          <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripPayments.couldntReachTripNothingProposed', { detail: errorCopy(res.detail, '') })}</Text>
           <Pressable onPress={() => attempt && void send(attempt.input, attempt.key)} style={s.button} testID="proposal-compose-retry" accessibilityRole="button" accessibilityLabel={tr('tripPayments.tryProposingItAgain')}>
             <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
           </Pressable>

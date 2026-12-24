@@ -23,7 +23,7 @@ import {
 import { splitMeetupInbox } from '../../src/lib/meetupInvites.ts';
 import { showMeetupDay, showMeetupDayTime } from '../../src/lib/meetupTime.ts';
 import { Avatar } from '../../src/components/ui.tsx';
-import { color, space, radius, type as t, shadow } from '../../src/theme/tokens.ts'; import { ltrText, tr } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts'; import { dotted } from '../../src/lib/inLine.ts';
+import { color, space, radius, type as t, shadow } from '../../src/theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts'; import { ltrText, tr } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts'; import { dotted } from '../../src/lib/inLine.ts'; import { shownName } from '../../src/lib/location/shownPlace.ts';
 
 const BLOCK_LABEL: Record<string, string> = { morning: tr('meetups.morning'), afternoon: tr('meetups.afternoon'), evening: tr('meetups.evening'), late: tr('meetups.late') };
 
@@ -54,7 +54,7 @@ export default function MeetupInvitesScreen() {
     if (isRefresh) setRefreshing(true); else setLoading(true);
     setError(null);
     const res = await getMyMeetupInvites();
-    if (!res.ok || !Array.isArray(res.data?.invites)) setError(res.message ?? tr('meetups.weCouldntLoadMeetupInvites'));
+    if (!res.ok || !Array.isArray(res.data?.invites)) setError(errorCopy(res.message, tr('meetups.weCouldntLoadMeetupInvites')));
     else setInvites(res.data!.invites);
     setLoading(false);
     setRefreshing(false);
@@ -68,7 +68,7 @@ export default function MeetupInvitesScreen() {
     setRowError(null);
     const res = await rsvpMeetup(invite.meetupId, status);
     setBusy(null);
-    if (!res.ok) { setRowError({ id: invite.inviteId, message: res.message ?? tr('meetups.yourAnswerNotSavedPleaseTryAgain') }); return; }
+    if (!res.ok) { setRowError({ id: invite.inviteId, message: errorCopy(res.message, tr('meetups.yourAnswerNotSavedPleaseTryAgain'), UNCONFIRMED_CHANGE) }); return; }
     setInvites((prev) => prev.filter((i) => i.inviteId !== invite.inviteId));
     if (status !== 'declined') router.push(`/meetup/${invite.meetupId}` as any);
   }
@@ -120,9 +120,9 @@ export default function MeetupInvitesScreen() {
                 </View>
                 {m && (
                   <Pressable onPress={() => router.push(`/meetup/${m.id}` as any)} accessibilityRole="link">
-                    <Text style={styles.title} numberOfLines={2}>{m.title}</Text>
+                    <Text style={styles.title} numberOfLines={2}>{shownName(m.title)}</Text>
                     <View style={styles.metaRow}><CalendarClock size={12} color={color.mute} /><Text style={styles.metaText}>{whenLine(m)}</Text></View>
-                    {m.locationName ? <View style={styles.metaRow}><MapPin size={12} color={color.mute} /><Text style={styles.metaText} numberOfLines={1}>{m.locationName}</Text></View> : null}
+                    {m.locationName ? <View style={styles.metaRow}><MapPin size={12} color={color.mute} /><Text style={styles.metaText} numberOfLines={1}>{shownName(m.locationName)}</Text></View> : null}
                   </Pressable>
                 )}
                 {rowError?.id === inv.inviteId ? <Text style={styles.rowError}>{rowError.message}</Text> : null}
@@ -155,7 +155,7 @@ export default function MeetupInvitesScreen() {
             >
               <View style={styles.inviterRow}>
                 <CalendarCheck size={16} color={color.success} />
-                <Text style={styles.title} numberOfLines={1}>{inv.meetup.title}</Text>
+                <Text style={styles.title} numberOfLines={1}>{shownName(inv.meetup.title)}</Text>
               </View>
               <Text style={styles.metaText}>{dotted(whenLine(inv.meetup), inv.status === 'maybe' && tr('meetups.youSaidMaybe'))}</Text>
             </Pressable>

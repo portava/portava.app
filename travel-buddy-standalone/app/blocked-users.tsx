@@ -17,7 +17,7 @@ import { color, space, radius, type as t } from '../src/theme/tokens';
 import { getBlockList, unblockUser } from '../src/services/blocks';
 import type { BlockedUser } from '../src/services/blocks'; import { forThisAccount } from '../src/services/forThisAccount.ts';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { tr } from '../src/i18n/index.ts';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy.ts'; import { tr } from '../src/i18n/index.ts';
 
 export default function BlockedUsersScreen() {
   const [users, setUsers] = useState<BlockedUser[]>([]);
@@ -53,7 +53,7 @@ export default function BlockedUsersScreen() {
             if (res.ok) {
               setUsers((prev) => prev.filter((u) => u.id !== user.id));
             } else {
-              Alert.alert(tr('common.error'), res.error ?? tr('profile.couldNotUnblockUser'));
+              Alert.alert(tr('common.error'), errorCopy(res.error, tr('profile.couldNotUnblockUser')));
             }
           }),
         },

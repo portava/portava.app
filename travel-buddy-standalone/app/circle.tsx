@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'; import { showAlert } from '../src/lib/showAlert.ts';
-import { View, Text, ScrollView, Image, Pressable, StyleSheet, ActivityIndicator, RefreshControl, TextInput } from 'react-native';
+import { View, Text, Image, Pressable, StyleSheet, ActivityIndicator, RefreshControl, TextInput } from 'react-native'; import { FormScrollView } from '../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { MessageCircle, CalendarClock, ChevronDown, ChevronUp, Compass, Shield, UserPlus } from 'lucide-react-native';
 import { localDateKey } from '../src/utils/localDate';
@@ -26,7 +26,7 @@ import { UserNameButton } from '../src/components/interaction/UserNameButton';
 import { UserOverflowMenu } from '../src/components/interaction/UserOverflowMenu'; import { MenuFocusList, MenuFocusHost } from '../src/components/interaction/MenuFocusScope.tsx';
 import { useBlockedIds } from '../src/context/BlockedIdsContext';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { usePlainBottomInset } from '../src/hooks/useBottomInset'; import { MyCircleMembersPanel } from '../src/components/circle/MyCircleMembersPanel'; import { JoinedCirclesPanel } from '../src/components/circle/JoinedCirclesPanel'; import { formatStoredDay, lowerLimit, numberProblem, parseTypedInteger, tr, withoutMarks } from '../src/i18n/index.ts'; import { trx } from '../src/i18n/rich.ts';
+import { usePlainBottomInset } from '../src/hooks/useBottomInset'; import { MyCircleMembersPanel } from '../src/components/circle/MyCircleMembersPanel'; import { JoinedCirclesPanel } from '../src/components/circle/JoinedCirclesPanel'; import { errorCopy } from '../src/lib/errorCopy.ts'; import { formatStoredDay, lowerLimit, numberProblem, parseTypedInteger, tr, withoutMarks } from '../src/i18n/index.ts'; import { trx } from '../src/i18n/rich.ts';
 
 
 function CircleUserRow({
@@ -234,7 +234,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
       setAgeSettings(res.data);
       showAlert(tr('circle.saved'), tr('circle.yourCircleAgeSettingsHaveBeenUpdated'));
     } else {
-      showAlert(tr('common.error'), res.message ?? tr('circle.couldNotSaveAgeSettings'));
+      showAlert(tr('common.error'), errorCopy(res.message, tr('circle.couldNotSaveAgeSettings')));
     }
   }
 
@@ -258,7 +258,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
       const params = new URLSearchParams({ title: title ?? withoutMarks(fallbackTitle), threadType: 'circle', contextId: circleOwnerId });
       router.push(`/messages/${threadId}?${params.toString()}`);
     } else {
-      showAlert(tr('circle.chatUnavailable'), res.message ?? (circleOwnerId === userId ? tr('circle.couldNotOpenCircleChat') : tr('circle.couldNotOpenCircleChat2')));
+      showAlert(tr('circle.chatUnavailable'), errorCopy(res.message, circleOwnerId === userId ? tr('circle.couldNotOpenCircleChat') : tr('circle.couldNotOpenCircleChat2')));
     }
   }
   const handleOpenCircleChat = () => { if (userId) void openChatOf(userId, tr('circle.myCircle')); };
@@ -284,7 +284,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <ScrollView
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         contentContainerStyle={{ paddingBottom: bottomInset }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={color.signal} />}
         onScroll={navBarScrollHandler}
@@ -395,7 +395,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
               <View style={styles.ageBody}>
                 <View style={styles.ageToggleRow}>
                   <Text style={styles.ageToggleLabel}>{tr('circle.enableAgeRestriction')}</Text>
-                  <Pressable
+                  <Pressable accessibilityRole="switch" accessibilityLabel={tr('circle.enableAgeRestriction')} accessibilityState={{ checked: ageEnabled }}
                     style={[styles.toggle, ageEnabled && styles.toggleOn]}
                     onPress={() => setAgeEnabled((v) => !v)}
                     hitSlop={8}
@@ -543,7 +543,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
             )}
           </View>
         )}
-      </ScrollView>
+      </FormScrollView>
 
       {/* Meetup creation — triggered from availability grid "Plan meetup this day" */}
       {meetupDate && userId && (

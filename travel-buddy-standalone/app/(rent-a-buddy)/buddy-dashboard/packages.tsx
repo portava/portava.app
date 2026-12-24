@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, FlatList, StyleSheet, Pressable, Alert, Modal,
   TextInput, ScrollView, Switch,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { Plus, Edit2, Trash2, X, Save, Minus } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
@@ -78,11 +78,11 @@ function EditSheet({
   }
 
   return (
-    <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} visible>
+    <Modal animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} visible><ClockRoom sheet />
       <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <View style={[sh.header, { paddingTop: insets.top + space.md }]}>
+        <View style={[sh.header, { paddingTop: space.md }]}>
           <Text style={sh.title}>{tr('buddyHost.packageDetails')}</Text>
-          <Pressable onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.close')} onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
@@ -92,15 +92,15 @@ function EditSheet({
         >
           {/* Title */}
           <FieldLabel label={tr('buddyHost.packageTitle')} />
-          <TextInput style={[fi.input, { marginBottom: space.lg }]} value={form.title} onChangeText={(v) => update({ title: v })} placeholder={tr('buddyHost.eGBangkokNightMarketTour')} placeholderTextColor={color.haze} />
+          <TextInput style={[fi.input, { marginBottom: space.lg }]} value={form.title} onChangeText={(v) => update({ title: v })} placeholder={tr('buddyHost.eGBangkokNightMarketTour')} placeholderTextColor={color.mute} />
 
           {/* Description */}
           <FieldLabel label={tr('common.description')} optional />
-          <TextInput style={[fi.input, fi.multi, { marginBottom: space.lg }]} value={form.description} onChangeText={(v) => update({ description: v })} placeholder={tr('buddyHost.whatsSpecialAboutPackage')} placeholderTextColor={color.haze} multiline />
+          <TextInput style={[fi.input, fi.multi, { marginBottom: space.lg }]} value={form.description} onChangeText={(v) => update({ description: v })} placeholder={tr('buddyHost.whatsSpecialAboutPackage')} placeholderTextColor={color.mute} multiline />
 
           {/* Category */}
           <FieldLabel label={tr('buddyHost.category')} />
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.lg }}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.lg }}>
             <View style={{ flexDirection: 'row', gap: space.sm }}>
               {CATEGORIES.map((c) => (
                 <TravelChip key={c.value} label={c.label} active={form.category === c.value} onPress={() => update({ category: c.value })} />
@@ -113,11 +113,11 @@ function EditSheet({
             <View style={{ flex: 1 }}>
               <FieldLabel label={tr('buddyHost.durationHours')} />
               <View style={num.row}>
-                <Pressable style={num.btn} onPress={() => update({ durationH: Math.max(0.5, form.durationH - 0.5) })}>
+                <Pressable accessibilityRole="button" accessibilityLabel={tr('buddyHost.halfAnHourLess')} style={num.btn} onPress={() => update({ durationH: Math.max(0.5, form.durationH - 0.5) })}>
                   <Minus size={14} color={color.ink} />
                 </Pressable>
                 <Text style={num.val}>{formatSpan(form.durationH, 'hour')}</Text>
-                <Pressable style={num.btn} onPress={() => update({ durationH: Math.min(24, form.durationH + 0.5) })}>
+                <Pressable accessibilityRole="button" accessibilityLabel={tr('buddyHost.halfAnHourMore')} style={num.btn} onPress={() => update({ durationH: Math.min(24, form.durationH + 0.5) })}>
                   <Plus size={14} color={color.ink} />
                 </Pressable>
               </View>
@@ -129,7 +129,7 @@ function EditSheet({
                 value={form.priceUsd}
                 onChange={(priceUsd) => update({ priceUsd })}
                 placeholder={tr('buddyHost.forExample', { value: 60 })}
-                placeholderTextColor={color.haze}
+                placeholderTextColor={color.mute}
                 keyboardType="numeric"
               />{form.priceUsd === null ? <Text accessibilityLiveRegion="polite" style={sh.problem}>{numberNeeded(tr('buddyHost.priceUsd'), 2)}</Text> : null}
             </View>
@@ -138,11 +138,11 @@ function EditSheet({
           {/* Max group */}
           <FieldLabel label={tr('buddyHost.maxGroupSize')} />
           <View style={[num.row, { marginBottom: space.lg, alignSelf: 'flex-start' }]}>
-            <Pressable style={num.btn} onPress={() => update({ maxGroup: Math.max(1, form.maxGroup - 1) })}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('buddyBooking.onePersonLess')} style={num.btn} onPress={() => update({ maxGroup: Math.max(1, form.maxGroup - 1) })}>
               <Minus size={14} color={color.ink} />
             </Pressable>
             <Text style={num.val}>{form.maxGroup}</Text>
-            <Pressable style={num.btn} onPress={() => update({ maxGroup: Math.min(20, form.maxGroup + 1) })}>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('buddyBooking.onePersonMore')} style={num.btn} onPress={() => update({ maxGroup: Math.min(20, form.maxGroup + 1) })}>
               <Plus size={14} color={color.ink} />
             </Pressable>
           </View>
@@ -160,10 +160,10 @@ function EditSheet({
                   update({ stops: next });
                 }}
                 placeholder={tr('buddyHost.stop', { i: i + 1 })}
-                placeholderTextColor={color.haze}
+                placeholderTextColor={color.mute}
               />
               {form.stops.length > 1 && (
-                <Pressable onPress={() => update({ stops: form.stops.filter((_, j) => j !== i) })} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <Pressable accessibilityRole="button" accessibilityLabel={stop ? tr('circle.remove', { name: stop }) : tr('gems.removeStop', { i: i + 1 })} onPress={() => update({ stops: form.stops.filter((_, j) => j !== i) })} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
                   <X size={14} color={color.mute} />
                 </Pressable>
               )}
@@ -176,7 +176,7 @@ function EditSheet({
 
           {/* Meetup rules */}
           <FieldLabel label={tr('buddyHost.meetupRules')} optional />
-          <TextInput style={[fi.input, fi.multi, { marginBottom: space.lg }]} value={form.meetupRules} onChangeText={(v) => update({ meetupRules: v })} placeholder={tr('buddyHost.eGMeetBtsAsokExit3')} placeholderTextColor={color.haze} multiline />
+          <TextInput style={[fi.input, fi.multi, { marginBottom: space.lg }]} value={form.meetupRules} onChangeText={(v) => update({ meetupRules: v })} placeholder={tr('buddyHost.eGMeetBtsAsokExit3')} placeholderTextColor={color.mute} multiline />
 
           {/* Active */}
           <View style={sh.toggleRow}>
@@ -228,10 +228,10 @@ function PackageCard({
           </Text>
         </View>
         <View style={{ flexDirection: 'row', gap: space.md }}>
-          <Pressable style={pc.actionBtn} onPress={onEdit} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('safety.edit', { name: pkg.title })} style={pc.actionBtn} onPress={onEdit} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <Edit2 size={15} color={color.deep} />
           </Pressable>
-          <Pressable style={pc.actionBtn} onPress={onDelete} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('safety.delete', { name: pkg.title })} style={pc.actionBtn} onPress={onDelete} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <Trash2 size={15} color={color.signal} />
           </Pressable>
         </View>
@@ -320,21 +320,21 @@ export default function BuddyPackages() {
     ]);
   }
 
-  if (loading) return <TravelLoadingState label={tr('buddyHost.loadingPackages')} />;
-  if (error) return <TravelErrorState title={tr('buddyHost.couldntLoadPackages')} sub={error} onRetry={load} />;
-
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-        <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <Text style={s.headerTitle}>{tr('buddyHost.packages')}</Text>
-        <Pressable style={s.addBtn} onPress={() => setEditing({ pkg: null, form: emptyForm() })}>
+        {!loading && !error && <Pressable accessibilityRole="button" accessibilityLabel={tr('buddyHost.addAPackage')} style={s.addBtn} onPress={() => setEditing({ pkg: null, form: emptyForm() })}>
           <Plus size={18} color={color.onInk} />
-        </Pressable>
+        </Pressable>}
       </View>
 
+      {loading ? <TravelLoadingState label={tr('buddyHost.loadingPackages')} />
+        : error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title={tr('buddyHost.couldntLoadPackages')} sub={error} onRetry={load} /></View>
+        :
       <FlatList
         data={packages}
         keyExtractor={(item) => item.id}
@@ -368,7 +368,7 @@ export default function BuddyPackages() {
             onAction={() => setEditing({ pkg: null, form: emptyForm() })}
           />
         }
-      />
+      />}
 
       {editing && (
         <EditSheet pkg={editing.form} busy={busy} onClose={() => setEditing(null)} onSave={(form) => { void handleSave(form); }} />
@@ -448,7 +448,7 @@ function FieldLabel({ label, optional }: { label: string; optional?: boolean }) 
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: space.xs }}>
       <Text style={{ ...t.bodyStrong, color: color.ink, fontSize: 13 }}>{label}</Text>
-      {optional && <Text style={{ ...t.small, color: color.haze }}>{tr('buddyHost.optional')}</Text>}
+      {optional && <Text style={{ ...t.small, color: color.mute }}>{tr('buddyHost.optional')}</Text>}
     </View>
   );
 }

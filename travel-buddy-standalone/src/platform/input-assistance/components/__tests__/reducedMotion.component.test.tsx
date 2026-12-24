@@ -29,7 +29,7 @@ jest.mock('../../../../services/apiToken.ts', () => ({ freshToken: async () => '
 
 import { DisambiguationSheet } from '../DisambiguationSheet.tsx';
 import { PasteReviewSheet } from '../../paste/PasteReviewSheet.tsx';
-import type { InputSuggestion } from '../../types/inputSuggestion.ts';
+import type { InputSuggestion } from '../../types/inputSuggestion.ts'; jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }) }));
 
 const CANDIDATES: InputSuggestion[] = [
   { id: 'c1', type: 'disambiguation', context: 'city_picker', label: 'Paris', subtitle: 'France', source: 'canonical', policyVersion: 'v' },

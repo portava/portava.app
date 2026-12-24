@@ -16,7 +16,7 @@ import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
 import { useHostAlert } from '../../../components/circle/hostAlert.tsx';
 import { NEED_HELP_EMERGENCY } from '../../../components/circle/needHelpCopy.ts';
 import { alreadyThere } from '../kinds/otherShares.ts';
-import { postQuickState, type CoordinationResult, type SentState } from './coordinationApi.ts'; import { tr } from '../../../i18n/index.ts';
+import { postQuickState, type CoordinationResult, type SentState } from './coordinationApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts';
 
 const TITLE = tr('telegraph.requestForHelp');
 const SENT = tr('telegraph.yourRequestHelpSentConversationIfDont');
@@ -60,7 +60,7 @@ export function useHelpRequest(threadId: string, isCovered: () => boolean, onUnc
     const sent = !result.ok ? null : result.data.idempotentReplay
       ? tr('telegraph.yourRequestHelpAlreadyConversation2', { alreadyThere: alreadyThere(result.data.createdAt, tr('telegraph.needHelp2')) }) : SENT;
     const [here, elsewhere] = sent ? [sent, sent] : unconfirmed ? [UNCONFIRMED, UNCONFIRMED] : [
-      tr('telegraph.youCanAlsoContactSomeoneTrustDirectly', { ok: (!result.ok && result.message) || tr('telegraph.yourRequestHelpNotSent') }),
+      tr('telegraph.youCanAlsoContactSomeoneTrustDirectly', { ok: errorCopy(!result.ok && result.message, tr('telegraph.yourRequestHelpNotSent')) }),
       tr('telegraph.yourRequestHelpNotSentGoBack'),
     ];
     const shown = showFailure({ title: TITLE, body: `${here}\n\n${NEED_HELP_EMERGENCY}`, retry: false });

@@ -825,7 +825,7 @@ export function DiscoveryMapView({
       {legendOpen && (
         <>
           {/* Transparent overlay — tap anywhere outside the panel to close */}
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setLegendOpen(false)} />
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.close')} style={StyleSheet.absoluteFill} onPress={() => setLegendOpen(false)} />
 
           <View style={[s.legendPanel, { top: 102 + topInset }]}>
             {/* Traveler picks entry listed first per spec */}

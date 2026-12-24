@@ -17,7 +17,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Trophy, MapPin, RefreshCw } from 'lucide-react-native'; import { ArrowLeft } from '../src/components/icons/directional';
 import { color, space, radius, type as t, shadow } from '../src/theme/tokens';
-import { getFeaturedHub, type FeaturedGroup, type FeaturedPost } from '../src/services/featured'; import { placeWithCountry, tr } from '../src/i18n/index.ts'; import { featuredCategoryLabel } from '../src/components/FeaturedBadge';
+import { getFeaturedHub, type FeaturedGroup, type FeaturedPost } from '../src/services/featured'; import { errorCopy } from '../src/lib/errorCopy'; import { placeWithCountry, tr } from '../src/i18n/index.ts'; import { featuredCategoryLabel } from '../src/components/FeaturedBadge';
 
 // ── Category icon map ─────────────────────────────────────────────────────────
 
@@ -217,7 +217,7 @@ export default function FeaturedHubScreen() {
       setWinners(result.data.thisWeeksWinners);
       setIsFallback(result.data.isFallback === true);
     } else {
-      setError(result.message ?? tr('discovery.couldNotLoadFeaturedPosts'));
+      setError(errorCopy(result.message, tr('discovery.couldNotLoadFeaturedPosts')));
     }
 
     if (isRefresh) setRefreshing(false);

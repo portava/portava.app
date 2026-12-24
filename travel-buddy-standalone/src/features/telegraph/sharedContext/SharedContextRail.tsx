@@ -242,7 +242,7 @@ function ScopedSharedContextRail({
       ) : null}
 
       {presentation.mode === 'EXPANDED_NOW' || presentation.mode === 'COMPACT_UPCOMING' ? (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.railRow}

@@ -18,7 +18,7 @@ import { ArrowLeft } from '../../../src/components/icons/directional';
 import { color, radius, space, type as t } from '../../../src/theme/tokens.ts';
 import { MemoryCollection } from '../../../src/features/memories/social/MemoryCollection.tsx';
 import type { MemoryDetailAccess } from '../../../src/services/memoryOwnerRequest.ts';
-import { getTripMemoryRecap, type TripRecapRow } from '../../../src/services/memorySocial.ts'; import { formatDate, placeWithCountry, tr } from '../../../src/i18n/index.ts';
+import { getTripMemoryRecap, type TripRecapRow } from '../../../src/services/memorySocial.ts'; import { errorCopy } from '../../../src/lib/errorCopy.ts'; import { formatDate, placeWithCountry, tr } from '../../../src/i18n/index.ts';
 
 type State =
   | { kind: 'loading' }
@@ -51,7 +51,7 @@ function TripRecap({ tripId, access }: { tripId:string; access:MemoryDetailAcces
     if (!access.isCurrent() || request !== generation.current) return;
     if (res.ok) setState({ kind: 'ready', rows: res.rows });
     else if (res.kind === 'not_found') setState({ kind: 'unavailable' });
-    else setState({ kind: 'error', message: res.message });
+    else setState({ kind: 'error', message: errorCopy(res.message, tr('trips.recapNotLoaded')) });
   }, [tripId, access]);
 
   useEffect(() => { void load(); }, [load]);

@@ -17,7 +17,7 @@
 import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, Text, TextInput, View, ActivityIndicator } from 'react-native';
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
-import { useMessageActionSheet } from './sheetStyles.ts'; import { tr } from '../../../i18n/index.ts';
+import { useMessageActionSheet } from './sheetStyles.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts';
 
 export const EDIT_MAX_CHARS = 4000;
 
@@ -53,12 +53,12 @@ export function EditMessageSheet({ visible, initialBody, onClose, onSubmit }: Ed
     const r = await onSubmit(draft.trim());
     setSaving(false);
     if (r.ok) onClose();
-    else setError(r.message ?? tr('telegraph.yourEditNotSavedMessageUnchanged'));
+    else setError(errorCopy(r.message, tr('telegraph.yourEditNotSavedMessageUnchanged')));
   }
 
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={sheet.overlay} onPress={saving ? undefined : onClose} />
+    <Modal visible animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeScrollView>
+      <Pressable accessible={false} style={sheet.overlay} onPress={saving ? undefined : onClose} />
       <View style={sheet.sheet} testID="telegraph-edit-sheet">
         <View style={sheet.handle} />
         <Text style={sheet.title}>{tr('telegraph.editMessage')}</Text>
@@ -70,7 +70,7 @@ export function EditMessageSheet({ visible, initialBody, onClose, onSubmit }: Ed
           autoFocus
           maxLength={EDIT_MAX_CHARS}
           editable={!saving}
-          style={sheet.input}
+          style={[sheet.input, { flexShrink: 1 }]} // a long message scrolls in here; the buttons stay above the keyboard
           accessibilityLabel={tr('telegraph.messageText')}
           testID="telegraph-edit-input"
         />
@@ -90,7 +90,7 @@ export function EditMessageSheet({ visible, initialBody, onClose, onSubmit }: Ed
           <Text style={sheet.secondaryLabel}>{tr('common.cancel')}</Text>
         </Pressable>
       </View>
-    </Modal>
+    </KeyboardSafeScrollView></Modal>
   );
 }
 

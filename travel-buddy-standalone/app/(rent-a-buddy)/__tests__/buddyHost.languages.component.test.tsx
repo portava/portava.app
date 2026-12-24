@@ -81,6 +81,7 @@ describe.each(['en', 'vi', 'ar'] as const)('in %s', (locale) => {
     await fireEvent.changeText(screen.getByDisplayValue('Hanoi'), words.city);
     await fireEvent.press(screen.getByText(tr('buddyHost.addAnotherLanguage')));
     await fireEvent.changeText(screen.getAllByPlaceholderText(tr('buddyHost.language'))[1]!, words.language);
+    expect(screen.getByRole('button', { name: tr('circle.remove', { name: words.language }) })).toBeTruthy();
     await next();
     await fireEvent.press(read(words.culture));
     await next();

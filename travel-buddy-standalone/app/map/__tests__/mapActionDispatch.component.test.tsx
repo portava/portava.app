@@ -21,13 +21,12 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
  * being called with the bare event id.
  *
  * `save` and `share` reuse the flows `MapEntityActionRow` already owns
- * (TripWishlistPicker, and the same canonicalUrl-built message) rather than a
+ * (TripWishlistPicker, and the same text and address, mapPinShare) rather than a
  * third copy, so the assertions here are about the same shapes that file
  * produces.
  */
 import React from 'react';
 import { render, screen, act, waitFor, fireEvent } from '@testing-library/react-native';
-import { canonicalUrl } from '../../../src/constants/canonicalUrl.ts';
 import { speaking } from '../../../src/i18n/testing/speaking.ts';
 import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 import { Share, Alert } from 'react-native';
@@ -36,6 +35,7 @@ import { point, MAP_ACTIONS, type MapObject } from '../../../src/types/mapObject
 import { mapObjectsToEntities } from '../../../src/types/mapTypes.ts';
 import { buildCompassMapMode } from '../../../src/features/map/compass/compassMapModel.ts';
 import { tripToMapObjects } from '../../../src/features/trips/map/tripMapModel.ts';
+import { SHAREABLE_PINS, serverAvailable, serverPages } from '../../../src/__fixtures__/shareablePins.ts';
 
 const EVENT: MapObject = {
   id: 'event:e1',
@@ -407,6 +407,14 @@ function emitted(name: string): Record<string, unknown>[] {
     .map((c: unknown[]) => c[1] as Record<string, unknown>);
 }
 
+/** The text and the address handed to the phone's share sheet. */
+function sent(): { text: string; address: string } {
+  const { message, url } = shareSpy.mock.calls[0][0] as { message: string; url?: string };
+  const lines = message.split('\n');
+  const address = url ?? lines.pop()!;
+  return { text: lines.join('\n'), address };
+}
+
 /** Tap a marker so the rail has a subject, then hand back its onAction. */
 async function selectAndGetAction(entityId: string) {
   await render(<FullScreenMapScreen />);
@@ -539,10 +547,22 @@ describe('FullScreenMapScreen — §25 share', () => {
     await speaking(locale, () => act(async () => { onAction('share', EVENT); }));
 
     await waitFor(() => expect(shareSpy).toHaveBeenCalledTimes(1));
-    const message = (shareSpy.mock.calls[0][0] as { message: string }).message;
-    // The link is built from the object's own detail route through
-    // canonicalUrl — the same origin helper MapEntityActionRow uses.
-    expect(message).toBe(`${text}\n${canonicalUrl('/event/e1')}`);
+    const { text: shared, address } = sent(); expect(shared).toBe(text);
+    expect(address).toMatch(/^https:\/\/[^/]+\/event\/e1$/);
+  });
+
+  // The card's half of these cases is in src/components/map/__tests__/mapPinShare.component.test.tsx.
+  (serverAvailable ? it : it.skip).each(SHAREABLE_PINS)('sends an address the server has a page for: %s', async (_name, pin, id) => {
+    const onAction = await selectAndGetAction('event:e1');
+
+    await act(async () => { onAction('share', pin); });
+
+    await waitFor(() => expect(shareSpy).toHaveBeenCalledTimes(1));
+    const { text, address } = sent();
+    const [, page, ...rest] = new URL(address).pathname.split('/');
+    expect(serverPages()).toContain(page);
+    expect(rest).toEqual([id]);
+    expect(text).toBe(`Check out ${pin.title} on Portava!${pin.kind === 'meeting_point' ? '\nOnly people on this trip can open it.' : ''}`);
   });
 });
 

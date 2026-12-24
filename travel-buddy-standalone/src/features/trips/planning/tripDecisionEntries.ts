@@ -24,7 +24,7 @@
  * tap when the kernel could not be reached, so a retry cannot add the task twice
  * and a second, deliberate task is not answered with the first one's receipt.
  */
-import { intentKey } from '../shared/tripApi.ts'; import { tr } from '../../../i18n/index.ts';
+import { intentKey } from '../shared/tripApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts';
 import type { TripCommandRequest, TripCommandResult } from '../../../services/tripCommands.ts';
 
 /** 2762 `trip_decision_tasks_type_known`, in that order. */
@@ -65,7 +65,7 @@ const REFUSAL_TEXT: Record<string, string> = {
 function toResult(r: TripCommandResult): EntryResult {
   if (r.ok) return { state: 'recorded', duplicate: r.duplicate };
   if (r.kind === 'unavailable') return { state: 'unavailable', detail: r.detail };
-  return { state: 'refused', reason: r.reason, detail: REFUSAL_TEXT[r.reason] ?? r.detail ?? r.reason };
+  return { state: 'refused', reason: r.reason, detail: REFUSAL_TEXT[r.reason] ?? errorCopy(r.detail, tr('tripPayments.entryNotAccepted')) };
 }
 
 const refusedLocally = (): EntryResult => ({ state: 'refused', reason: 'LOCAL_INVALID', detail: REFUSAL_TEXT.LOCAL_INVALID! });

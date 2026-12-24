@@ -40,12 +40,13 @@ export function RentABuddyGate({ children }: React.PropsWithChildren) {
     return () => clearTimeout(timer);
   }, [loading]);
   const help = userId ? <SafetyAlertPanel /> : null;
+  const back = <Text accessibilityRole="button" style={styles.back} onPress={() => router.canGoBack() ? router.back() : router.push('/(tabs)/' as any)}>{tr('buddyBooking.back')}</Text>;
 
   if (loading) {
     return (
       <View style={[styles.center, { paddingTop: insets.top }]}>
         <ActivityIndicator color={color.signal} />
-        {slow && help}
+        {slow && <>{help}{back}</>}
       </View>
     );
   }
@@ -60,6 +61,7 @@ export function RentABuddyGate({ children }: React.PropsWithChildren) {
           onRetry={retry}
         />
         {help}
+        <View style={{ alignItems: 'center' }}>{back}</View>
       </View>
     );
   }
@@ -78,12 +80,7 @@ export function RentABuddyGate({ children }: React.PropsWithChildren) {
           <RabGateRefusalState refusal={masterSwitchOffRefusal()} onRetry={retry} compact testID="rab-layout-gate" />
         </View>
         {help}
-        <Text
-          style={styles.back}
-          onPress={() => router.canGoBack() ? router.back() : router.push('/(tabs)/' as any)}
-        >
-          {tr('buddyBooking.back')}
-        </Text>
+        {back}
       </View>
     );
   }

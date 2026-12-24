@@ -43,7 +43,7 @@ import {
   type VisualStatus,
 } from '../../services/visuals.ts';
 import { useSession } from '../../context/SessionContext.tsx';
-import { color, radius, space, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts';
+import { color, radius, space, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts'; import { trx } from '../../i18n/rich.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -217,7 +217,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
       if (!v || !matches) {
         if (res.failure === 'refused' || res.failure === 'missing') {
           stopPoll(scope);
-          fail(res.message ?? tr('events.youNoLongerHaveAccessImage'), tr('events.imageUnavailable'),
+          fail(errorCopy(res.message, tr('events.youNoLongerHaveAccessImage')), tr('events.imageUnavailable'),
             // Refused: retry re-checks access. Missing: there is nothing left to wait for.
             res.failure === 'refused' ? id : undefined);
         } else if (++failures >= MAX_POLL_FAILURES) {
@@ -284,7 +284,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
     scope.busy = false;
 
     if (!res.ok || !res.data?.id) {
-      fail(res.message ?? tr('events.failedStartImageGeneration'));
+      fail(errorCopy(res.message, tr('events.failedStartImageGeneration')));
       return;
     }
 
@@ -360,7 +360,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
     } else {
       scope.busy = false;
       setPhase('ready'); // revert so they can retry
-      Alert.alert(tr('events.couldNotApply'), res.message ?? tr('events.weCouldNotConfirmImageAppliedPlease'));
+      Alert.alert(tr('events.couldNotApply'), errorCopy(res.message, tr('events.weCouldNotConfirmImageAppliedPlease')));
     }
   }
 
@@ -385,7 +385,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
         return;
       }
       if (res.failure === 'refused' || res.failure === 'rate_limited') {
-        fail(res.message ?? tr('events.thisImageCannotRegenerated'));
+        fail(errorCopy(res.message, tr('events.thisImageCannotRegenerated')));
         return;
       }
     }

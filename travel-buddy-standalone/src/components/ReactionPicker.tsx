@@ -14,7 +14,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { color, space, radius, shadow, avatar } from '../theme/tokens.ts';
-import { useBottomInset } from '../hooks/useBottomInset.ts';
+import { useBottomInset } from '../hooks/useBottomInset.ts'; import { tr } from '../i18n/index.ts';
 
 export const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '😡', '👍', '🔥', '✈️'] as const;
 export type ReactionEmoji = typeof REACTION_EMOJIS[number];
@@ -56,7 +56,7 @@ export function ReactionPicker({ visible, myReaction, onSelect, onRemove, onClos
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('common.close')} style={s.backdrop} onPress={onClose} />
       <View style={[s.pickerWrap, { paddingBottom: bottomInset + space.xl }]} pointerEvents="box-none">
         <View style={s.picker}>
           {REACTION_EMOJIS.map((emoji) => (

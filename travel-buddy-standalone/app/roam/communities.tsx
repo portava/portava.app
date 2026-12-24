@@ -5,7 +5,7 @@ import { Stack, useFocusEffect } from "expo-router";
 import { useSession } from "../../src/context/SessionContext";
 import { useFeatureFlags } from "../../src/context/FeatureFlagsContext";
 import { Button } from "../../src/features/sharedMoments/RoamOutingsPanel";
-import { fetchOwnedApi } from "../../src/services/ownedApiRequest"; import { tr } from '../../src/i18n/index.ts'; import { failureWords } from '../../src/lib/failureWords.ts';
+import { fetchOwnedApi } from "../../src/services/ownedApiRequest"; import { errorCopy } from "../../src/lib/errorCopy.ts"; import { tr } from '../../src/i18n/index.ts';
 
 type Community = {
   id: string;
@@ -67,7 +67,7 @@ function Directory() {
         setSelected(null);
         setMore(false);
         setMessage(
-          err instanceof Error ? failureWords(err.message) : tr('gems.refreshToTryAgain'),
+          errorCopy(err, tr('gems.refreshToTryAgain')),
         );
       }
     } finally {

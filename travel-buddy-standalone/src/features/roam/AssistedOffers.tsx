@@ -1,7 +1,7 @@
 import { offerApplication } from "./offerApplication.ts"; import { forgetFiling, readFiling, rememberFiling, type LastFiling } from "./lastFiling.ts"; import { useSession } from "../../context/SessionContext.tsx"; import { currentDiscoveryScope, viewerKeyForUser } from "../../services/discoveryViewerScope.ts";
 import { usePrivateSurfaceKey } from "../../hooks/usePrivateSurfaceKey.ts";
 import { useMediaSurfaceActivity } from "../../hooks/useMediaSurfaceActivity.ts";
-import { VenueChoice } from "./PublicHosting.tsx";
+import { VenueChoice } from "./PublicHosting.tsx"; import { errorCopy } from "../../lib/errorCopy.ts";
 import React, { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { uuid } from "expo-modules-core";
@@ -17,7 +17,7 @@ import {
   type AssistanceLane,
   type AssistanceGrant,
   type RoamOuting,
-} from "../../services/roamOutings.ts"; import { formatDateTime, plainNumber, tr } from '../../i18n/index.ts'; import { failureWords } from '../../lib/failureWords.ts'; import { commaList } from '../../lib/commaList.ts'; import { roamWord } from './roamWords.ts';
+} from "../../services/roamOutings.ts"; import { formatDateTime, plainNumber, tr } from '../../i18n/index.ts'; import { commaList } from '../../lib/commaList.ts'; import { roamWord } from './roamWords.ts';
 
 function useAction() {
   const lock = useRef(false),
@@ -34,7 +34,7 @@ function useAction() {
       if (isCurrent()) setMessage(answer || "");
     } catch (err) {
       if (isCurrent()) setMessage(
-        err instanceof Error ? failureWords(err.message) : tr('gems.refreshCheckOffer'),
+        errorCopy(err, tr('gems.refreshCheckOffer')),
       );
     } finally {
       lock.current = false;

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet,
-  Modal, Alert, ActivityIndicator, ScrollView, TextInput,
-} from 'react-native';
+  Modal, Alert, ActivityIndicator, TextInput,
+} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { X } from 'lucide-react-native';
 import { reportContent, type ReasonCode } from '../services/reports.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
@@ -68,7 +68,7 @@ export function ReportPostSheet({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose}>
       <KeyboardSafeScrollView style={rps.overlay}>
-        <Pressable testID="report-post-backdrop" style={StyleSheet.absoluteFill} onPress={handleClose} />
+        <Pressable accessible={false} testID="report-post-backdrop" style={StyleSheet.absoluteFill} onPress={handleClose} />
         <View style={rps.sheet}>
           <View style={rps.handle} />
           {done ? (
@@ -81,12 +81,12 @@ export function ReportPostSheet({
             <>
               <View style={rps.header}>
                 <Text style={rps.title}>{tr('posts.reportPost')}</Text>
-                <Pressable testID="report-post-close" onPress={handleClose} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel={tr('common.close')} testID="report-post-close" onPress={handleClose} hitSlop={8}>
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>
               <Text style={rps.sub}>{tr('posts.whyReportingPost')}</Text>
-              <ScrollView showsVerticalScrollIndicator={false}>
+              <FormScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
                 {REPORT_POST_REASONS.map((r) => (
                   <Pressable
                     key={r.code}
@@ -111,7 +111,7 @@ export function ReportPostSheet({
                     maxLength={500}
                   />
                 )}
-              </ScrollView>
+              </FormScrollView>
               <Pressable
                 testID="report-post-submit"
                 style={[rps.submitBtn, !canSubmitReport({ reason, detail, submitting, done }) && rps.submitBtnDisabled]}

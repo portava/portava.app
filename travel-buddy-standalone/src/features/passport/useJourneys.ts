@@ -12,7 +12,7 @@
  * MyWorld). When there is no session the hook fails soft with a sign-in message.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { useSession } from '../../context/SessionContext.tsx';
+import { useSession } from '../../context/SessionContext.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   getPassportJourneys,
   type JourneysProjection,
@@ -58,7 +58,7 @@ export function useJourneys(targetUserId?: string | null): UseJourneysResult {
       setJourneys(res.data.journeys);
       setRestricted(res.data.restricted);
     } else {
-      setError(res.message ?? tr('passport.couldNotLoadJourneys'));
+      setError(errorCopy(res.message, tr('passport.couldNotLoadJourneys')));
       setJourneys(null);
       setRestricted(false);
     }

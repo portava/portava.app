@@ -5,7 +5,7 @@ import React, { useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, Pressable, Image, ScrollView,
   ActivityIndicator, Modal, TextInput, Alert,
-} from 'react-native';
+} from 'react-native'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from './ui/ClockRoom.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { CachedImage } from './CachedImage.tsx';
 import * as ImagePicker from 'expo-image-picker';
 import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
@@ -31,7 +31,7 @@ import type { TripRow } from '../services/trips.ts';
 import { groupMemoriesByTrip, groupMemoriesByPlace } from './passport/memoryViews.ts';
 import { MemoriesMapView } from './passport/MemoriesMapView';
 import { OwnMemoryAlbums } from '../features/memories/social/OwnMemoryAlbums.tsx';
-import { MemoryPeopleView } from './passport/MemoryPeopleView.tsx'; import { formatDate, placeWithCountry, tr } from '../i18n/index.ts'; import { shownPlace } from '../features/memories/canonical/memoryCanonical.ts';
+import { MemoryPeopleView } from './passport/MemoryPeopleView.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts'; import { formatDate, placeWithCountry, tr } from '../i18n/index.ts'; import { shownPlace } from '../features/memories/canonical/memoryCanonical.ts';
 
 const CATEGORIES = [
   { key: 'city', label: tr('memories.city2') },
@@ -148,7 +148,7 @@ function PickPlaceRow({ onPress, testID, disabled }: { onPress: () => void; test
 }
 
 function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalProps) {
-  const [title, setTitle] = useState('');
+  const insets = useSafeAreaInsets(); const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [city, setCity] = useState('');
   const [country, setCountry] = useState('');
@@ -246,7 +246,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
         const uploadMsg =
           up.errorKind === 'rate_limited' ? tr('memories.tooManyUploadsPleaseWaitMomentTry') :
           up.errorKind === 'invalid_payload' ? tr('memories.thisFileCouldntReadTryDifferentPhoto') :
-          (up.message ?? tr('memories.photoUploadFailedCanSaveWithoutPhoto'));
+          errorCopy(up.message, tr('memories.photoUploadFailedCanSaveWithoutPhoto'));
         setUploadError(uploadMsg);
         setSaving(false);
         return;
@@ -265,21 +265,21 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
 
     const res = await updatePassportMemory(memory.id, patch);
     setSaving(false);
-    if (!res.ok) { setError(res.message); return; }
+    if (!res.ok) { setError(errorCopy(res.message, tr('memories.yourChangesNotSavedPleaseTryAgain'), UNCONFIRMED_CHANGE)); return; }
     onSaved(memory.id, patch);
     onClose();
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <KeyboardSafeView>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
+      <KeyboardSafeView offset={insets.top}>
         <View style={cm.header}>
           <Text style={cm.title}>{tr('memories.editMemory')}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.closeMemoryEditor')} onPress={onClose} hitSlop={8} disabled={isBusy}>
             <X size={22} color={color.ink} />
           </Pressable>
         </View>
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={cm.body} keyboardShouldPersistTaps="handled">
+        <FormScrollView style={{ flex: 1 }} contentContainerStyle={cm.body} keyboardShouldPersistTaps="handled">
           <Text style={cm.label}>{tr('memories.title')}</Text>
           <TextInput
             style={cm.input}
@@ -395,7 +395,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
               ? <ActivityIndicator color="#fff" size="small" />
               : <Text style={cm.saveBtnText}>{tr('common.save')}</Text>}
           </Pressable>
-        </ScrollView>
+        </FormScrollView>
       </KeyboardSafeView>
 
       {/* Mounted only while open: the picker reads safe-area insets and starts
@@ -559,7 +559,7 @@ interface CreateModalProps {
 }
 
 export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalProps) {
-  const [title, setTitle] = useState('');
+  const insets = useSafeAreaInsets(); const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [city, setCity] = useState('');
   const [country, setCountry] = useState('');
@@ -630,7 +630,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
         const uploadMsg =
           up.errorKind === 'rate_limited' ? tr('memories.tooManyUploadsPleaseWaitMomentTry') :
           up.errorKind === 'invalid_payload' ? tr('memories.thisFileCouldntReadTryDifferentPhoto') :
-          (up.message ?? tr('memories.uploadFailedCanSaveWithoutMediaTry'));
+          errorCopy(up.message, tr('memories.uploadFailedCanSaveWithoutMediaTry'));
         setUploadError(uploadMsg);
         setSaving(false);
         return;
@@ -649,7 +649,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
       mediaType: photoUrl ? (mediaType ?? 'image') : undefined,
     });
     setSaving(false);
-    if (!res.ok) { setError(res.message); return; }
+    if (!res.ok) { setError(errorCopy(res.message, tr('events.theMemoryNotSavedPleaseTryAgain'), UNCONFIRMED_CHANGE)); return; }
     onCreated(res.data);
     resetForm();
     onClose();
@@ -663,8 +663,8 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
   const isBusy = saving || uploading;
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}>
-      <KeyboardSafeView>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={handleClose}><ClockRoom sheet />
+      <KeyboardSafeView offset={insets.top}>
         <View style={cm.header}>
           <Text style={cm.title}>{tr('memories.newMemory')}</Text>
           <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.closeNewMemory')} onPress={handleClose} hitSlop={8}><X size={22} color={color.ink} /></Pressable>
@@ -691,7 +691,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
           </View>
 
           <Text style={cm.label}>{tr('memories.category')}</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cm.chips}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cm.chips}>
             {CATEGORIES.map((c) => (
               <Pressable
                 accessibilityRole="button"
@@ -992,7 +992,7 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
               />
             )}
             {viewVideoMemory?.photoUrl && (
-              <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setViewVideoMemory(null)}>
+              <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setViewVideoMemory(null)}><ClockRoom sheet ground="#000" />
                 <View style={vv.container}>
                   <View style={vv.header}>
                     <Text style={vv.title} numberOfLines={1}>{viewVideoMemory.title ?? tr('memories.memory')}</Text>
@@ -1152,7 +1152,7 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
         />
       )}
       {viewVideoMemory?.photoUrl && (
-        <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setViewVideoMemory(null)}>
+        <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setViewVideoMemory(null)}><ClockRoom sheet ground="#000" />
           <View style={vv.container}>
             <View style={vv.header}>
               <Text style={vv.title} numberOfLines={1}>{viewVideoMemory.title ?? tr('memories.memory')}</Text>

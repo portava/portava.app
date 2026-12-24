@@ -14,7 +14,7 @@ import { showClock, showMeetupDay, showMeetupTime } from '../lib/meetupTime.ts';
 import { getMeetup, rsvpMeetup } from '../services/meetups.ts'; import { ageRefusalPresentation } from '../lib/ageRefusal.ts'; import { showAlert } from '../lib/showAlert.ts';
 import type { AttendeePreview, MeetupCounts, MeetupCreator, MeetupTimeOption, RsvpStatus } from '../services/meetups.ts';
 import type { Message } from '../services/messaging.ts';
-import { icon, radius, space, type as t } from '../theme/tokens.ts'; import { formatDate, tr, ltrText } from '../i18n/index.ts';
+import { icon, radius, space, type as t } from '../theme/tokens.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { formatDate, tr, ltrText } from '../i18n/index.ts'; import { shownName } from '../lib/location/shownPlace.ts';
 
 /** "YYYY-MM-DD" or full ISO → "Fri Jun 27" */
 function fmtDate(isoDate: string): string {
@@ -254,7 +254,7 @@ export function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine
         setMyRsvp(prev);
         setCounts(prevCounts);
         const age = ageRefusalPresentation(res.reason, res.message, 'meetup'); const act = age?.action;
-        if (!age) showAlert(tr('common.error'), res.message ?? tr('telegraph.couldNotRsvp'));
+        if (!age) showAlert(tr('common.error'), errorCopy(res.message, tr('telegraph.couldNotRsvp')));
         else showAlert(age.title, age.body, act ? [{ text: tr('common.notNow'), style: 'cancel' }, { text: act.label, onPress: () => router.push(act.route as never) }] : undefined);
       }
     } finally {
@@ -330,14 +330,14 @@ export function MeetupCard({ payload, mine }: { payload: MeetupCardPayload; mine
       ) : null}
 
       <Pressable accessibilityRole="button" accessibilityLabel={isCancelled ? tr('telegraph.cancelled3', { title: fetchedLive?.title ?? payload.title }) : undefined} onPress={openMeetup}>
-        <Text style={[mc.title, mine && mc.titleMine]} numberOfLines={2}>{fetchedLive?.title ?? payload.title}</Text>
+        <Text style={[mc.title, mine && mc.titleMine]} numberOfLines={2}>{shownName(fetchedLive?.title ?? payload.title)}</Text>
       </Pressable>
       {goingAttendees.length > 0 && (
         <AvatarStack attendees={goingAttendees} totalGoing={counts?.going ?? totalGoing} />
       )}
       {(fetchedLive ? fetchedLive.locationName : payload.locationName) ? (
         <View style={mc.metaRow}>
-          <Text style={mc.meta} numberOfLines={1}>📍 {fetchedLive ? fetchedLive.locationName : payload.locationName}</Text>
+          <Text style={mc.meta} numberOfLines={1}>📍 {shownName(fetchedLive ? fetchedLive.locationName : payload.locationName)}</Text>
         </View>
       ) : null}
       {when ? (

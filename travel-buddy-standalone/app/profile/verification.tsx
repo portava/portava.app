@@ -14,7 +14,7 @@ import {
   getVerificationStatus, createVerificationSession,
   type VerificationStatusResult, type VerificationLevel, type NormalizedVerificationStatus,
 } from '../../src/services/verification';
-import { PP, PP_LABEL } from '../../src/theme/passportTokens';
+import { PP, PP_LABEL } from '../../src/theme/passportTokens'; import { errorCopy } from '../../src/lib/errorCopy';
 import { space } from '../../src/theme/tokens'; import { verificationFailureCopy, verificationRetryAllowed, VERIFICATION_NEVER_STORED, VERIFICATION_KEPT, AGE_POLICY_ROUTE } from '../../src/lib/verificationDisclosure'; import { formatDate, tr } from '../../src/i18n/index.ts'; // one line: census-trust cites this file by line
 
 // ── Status helpers ────────────────────────────────────────────────────────────
@@ -70,7 +70,7 @@ export default function VerificationScreen() {
       setStatus(res.result);
       setFetchError(null);
     } else {
-      setFetchError(res.error);
+      setFetchError(errorCopy(res.error, tr('intel.yourVerificationStatusCouldNotLoaded')));
     }
     setLoading(false);
     setRefreshing(false);
@@ -100,7 +100,7 @@ export default function VerificationScreen() {
     try {
       const res = await createVerificationSession(level);
       if (!res.ok) {
-        Alert.alert(tr('intel.couldNotStartVerification'), res.error);
+        Alert.alert(tr('intel.couldNotStartVerification'), errorCopy(res.error, tr('common.pleaseTryAgain')));
         return;
       }
       const { redirectUrl } = res.result;

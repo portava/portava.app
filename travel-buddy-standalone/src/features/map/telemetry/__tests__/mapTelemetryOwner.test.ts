@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'; import { dirname } from 'node:path';
 import ts from 'typescript';
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import * as telemetry from '../mapTelemetry.ts';
+import * as telemetry from '../mapTelemetry.ts'; import { errorCopy } from '../../../../lib/errorCopy.ts';
 import type { MapTelemetryBatch, FetchTelemetryTransportOptions } from '../mapTelemetry.ts';
 
 const __dir = dirname(fileURLToPath(import.meta.url)); const screenPath = `${__dir}/../../../../../app/map/index.tsx`;
@@ -488,7 +488,7 @@ describe('mapTelemetry — asynchronous screen producers', () => {
   for (const [outcome, response, expectedTitle] of [
     ['confirmed', { ok: true, data: { status: 'confirmed' } }, "You're going!"],
     ['waitlisted', { ok: true, data: { status: 'waitlisted', position: 9 } }, "You're on the waitlist"],
-    ['error', { ok: false, message: 'account-A private failure' }, 'Could not RSVP'],
+    ['error', { ok: false, message: 'Private failure of account A.' }, 'Could not RSVP'],
   ] as const) {
     for (const transition of ['different-owner', 'logout-login', 'refresh'] as const) {
       it(`RSVP ${outcome} alert belongs only to its initiating epoch after ${transition}`, async () => {
@@ -501,7 +501,7 @@ describe('mapTelemetry — asynchronous screen producers', () => {
         const operation = screenOperation(producerExpression('joinMapObject'), {
           ...telemetry,
           rsvpEvent: (...args: unknown[]) => { requests.push(args); return pending.promise; },
-          Alert: { alert: (...args: unknown[]) => { alerts.push(args); } },
+          Alert: { alert: (...args: unknown[]) => { alerts.push(args); } }, errorCopy,
         });
         const completion = operation({ id: 'event:account-A-event', kind: 'event', privacyClass: 'place_level', geometry: null }, 'map');
         if (transition === 'different-owner') auth.changeOwner('account-B');
@@ -515,7 +515,7 @@ describe('mapTelemetry — asynchronous screen producers', () => {
         if (transition === 'refresh') {
           assert.equal(alerts[0]?.[0], expectedTitle);
           if (outcome === 'waitlisted') assert.match(String(alerts[0]?.[1]), /#9/);
-          if (outcome === 'error') assert.equal(alerts[0]?.[1], 'account-A private failure');
+          if (outcome === 'error') assert.equal(alerts[0]?.[1], 'Private failure of account A.');
         }
         screen.unmount();
       });

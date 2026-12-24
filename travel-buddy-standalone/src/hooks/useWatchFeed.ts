@@ -16,7 +16,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { newClientEventId } from '../services/clientEventId.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { fetchWatchFeed, trackMediaWindow } from '../services/mediaFeed.ts';
-import { fetchOwnedApi } from '../services/ownedApiRequest.ts';
+import { fetchOwnedApi } from '../services/ownedApiRequest.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 import type { MediaFeedItem, WatchFeedType } from '../types/media.ts'; import { tr } from '../i18n/index.ts';
 
 // ── Per-feed state ────────────────────────────────────────────────────────────
@@ -31,7 +31,7 @@ interface FeedSlot {
   manual: boolean;
   sessionId: string;
   loading: boolean;
-  error: string | null;
+  error: string | null; offline?: boolean;
   /** Index of the visible (active) item. */
   activeIndex: number;
 }
@@ -63,7 +63,7 @@ export interface WatchFeedState {
   items: MediaFeedItem[];
   sessionId: string;
   loading: boolean;
-  error: string | null;
+  error: string | null; /** The error is that no answer came. */ offline: boolean;
   activeIndex: number;
   setActiveIndex: (idx: number) => void;
 
@@ -148,7 +148,7 @@ export function useWatchFeed(): WatchFeedState {
           ...latest,
           nextCursor: result.errorKind === 'cursor' ? null : latest.nextCursor,
           loading: false,
-          error: result.message ?? tr('posts.failedToLoadFeed'),
+          error: errorCopy(result.message, tr('posts.failedToLoadFeed')), offline: result.errorKind === 'network',
         };
       }
 
@@ -261,7 +261,7 @@ export function useWatchFeed(): WatchFeedState {
     items: visible,
     sessionId: slot.sessionId,
     loading: slot.loading,
-    error: slot.error,
+    error: slot.error, offline: slot.offline === true,
     activeIndex: Math.max(0, Math.min(slot.activeIndex, visible.length - 1)),
     setActiveIndex,
     loadFeed,

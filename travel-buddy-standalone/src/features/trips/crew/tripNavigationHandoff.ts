@@ -33,7 +33,7 @@
  * told which, rather than the handoff quietly doing half of its job.
  */
 import type { setMyPresence } from './tripPresence.ts';
-import type { TripCommandResult } from '../../../services/tripCommands.ts'; import { appLocale, formatStoredInstant, tr } from '../../../i18n/index.ts';
+import type { TripCommandResult } from '../../../services/tripCommands.ts'; import { formatStoredInstant, tr } from '../../../i18n/index.ts';
 
 /** Where the traveller is going. One of `lat`/`lng` or `locationName` is required. */
 export interface NavigationTarget {
@@ -150,8 +150,8 @@ export async function startNavigation(
   const startedAt = new Date(now).toISOString();
   try {
     await openUrl(url);
-  } catch (e: any) {
-    return { state: 'refused', reason: 'LINK_UNAVAILABLE', detail: (appLocale() === 'en' && e?.message) || tr('tripLive.theMapsAppCouldNotOpened') }; // the phone says why in English only
+  } catch { // the system's own words are about a link, not for a person
+    return { state: 'refused', reason: 'LINK_UNAVAILABLE', detail: tr('tripLive.theMapsAppCouldNotOpened') };
   }
   const pending: PendingHandoff = { tripId, planItemId: target.planItemId, startedAt, startsAt: target.startsAt ?? null, url };
   const s = await store();

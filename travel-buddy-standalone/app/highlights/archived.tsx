@@ -47,7 +47,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Archive, RotateCcw } from 'lucide-react-native'; import { ArrowLeft } from '../../src/components/icons/directional';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { DisplayMediaImage } from '../../src/components/ui/DisplayMediaImage';
-import { HighlightSourcesDisclosure } from '../../src/components/highlights/HighlightSourcesDisclosure';
+import { HighlightSourcesDisclosure } from '../../src/components/highlights/HighlightSourcesDisclosure'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 import {
   fetchArchivedHighlights,
   unarchiveHighlight,
@@ -72,7 +72,7 @@ function messageFor(kind: HighlightErrorKind | undefined, message?: string): str
     case 'config_error':
       return tr('stories.yourArchiveIsntAvailableBuild');
     default:
-      return message ?? tr('stories.weCouldntLoadArchivedHighlights');
+      return errorCopy(message, tr('stories.weCouldntLoadArchivedHighlights'));
   }
 }
 

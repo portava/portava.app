@@ -10,8 +10,8 @@
  */
 import React, { useState, useCallback } from 'react';
 import {
-  View, Text, TextInput, Pressable, ScrollView, StyleSheet, Alert, Switch,
-} from 'react-native';
+  View, Text, TextInput, Pressable, StyleSheet, Alert, Switch,
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
@@ -23,7 +23,7 @@ import { TravelChip } from '../../src/components/primitives';
 import { createRequest, bookingErrorCopy, findSentRequest } from '../../src/services/rentABuddy';
 import { noReply } from '../../src/services/rentABuddyBookingErrors';
 import { useOneAtATime } from '../../src/hooks/useOneAtATime';
-import { SentCheckNotice, useSentCheck } from '../../src/components/rentabuddy/SentCheck'; import { codeLabel, formatSpan, formatUsd, ltrText, tr } from '../../src/i18n/index.ts';
+import { SentCheckNotice, useSentCheck } from '../../src/components/rentabuddy/SentCheck'; import { codeLabel, formatSpan, formatUsd, ltrText, tr } from '../../src/i18n/index.ts'; import { storedLanguages } from '../../src/lib/typedNames.ts';
 
 // ── Open-request form (Mode B) ─────────────────────────────────────────────
 
@@ -68,7 +68,7 @@ function OpenRequestForm() {
       category, durationMinutes, groupSize,
       budgetMinUsd: budget.min ?? undefined,
       budgetMaxUsd: budget.max ?? undefined,
-      languageNeeded: language.trim() || undefined,
+      languageNeeded: storedLanguages(language) || undefined,
       safetyPrefs: { publicOnly },
       notes: notes.trim() || undefined,
     };
@@ -86,12 +86,12 @@ function OpenRequestForm() {
   return (
     <KeyboardSafeScrollView style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} style={s.backBtn}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={s.title}>{tr('buddyBooking.requestABuddy')}</Text>
       </View>
-      <ScrollView style={s.body} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <FormScrollView style={s.body} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <Text style={s.notice}>{POLICY_TEXT}</Text>
 
         <Text style={s.label}>{tr('buddyBooking.city')}</Text>
@@ -161,7 +161,7 @@ function OpenRequestForm() {
           <Send size={16} color="#fff" />
           <Text style={s.submitBtnLabel}>{loading ? tr('buddyBooking.posting') : tr('buddyBooking.postRequest')}</Text>
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
     </KeyboardSafeScrollView>
   );
 }

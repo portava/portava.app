@@ -158,7 +158,7 @@ export function StampShowcaseCurationSheet({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={cs.overlay} onPress={onClose} />
+      <Pressable accessible={false} style={cs.overlay} onPress={onClose} />
       <View style={cs.sheet}>
         <View style={cs.handle} />
         <Text style={cs.title}>{tr('stamps.featureYourStamps')}</Text>

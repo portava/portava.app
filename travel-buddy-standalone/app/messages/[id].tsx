@@ -119,7 +119,7 @@ import { RentABuddyThreadHeader } from '../../src/components/rentabuddy/BookingT
 import { MessageEntrance, useMessageEntranceGate } from '../../src/components/MessageEntrance';
 import { BookingMilestoneMessage } from '../../src/components/rentabuddy/BookingMilestoneMessage'; import { latestBookingTransitionKey } from '../../src/features/telegraph/booking/bookingTransition.ts'; // census-telegraph T320
 import { E2EE_VERIFICATION_UI_ENABLED, E2EE_CLAIM_UI_ENABLED } from '../../src/lib/e2ee/verificationGate';
-import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts'; import { formatDate, dayWord, ltrText, tr } from '../../src/i18n/index.ts';
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts'; import { formatDate, dayWord, ltrText, tr } from '../../src/i18n/index.ts'; import { sentLine } from '../../src/features/telegraph/kinds/ownWords.ts';
 
 // ── Day label helpers ─────────────────────────────────────────────────────────
 
@@ -250,7 +250,7 @@ function LongPressActionSheet({
                 // Read back from the server, not asserted here.
                 Alert.alert(tr('telegraph.savedToMemory'), draftSavedMessage(r.data.draft));
               } else {
-                Alert.alert(tr('common.notSaved'), r.message ?? tr('telegraph.weCouldNotSaveNothingCreated'));
+                Alert.alert(tr('common.notSaved'), errorCopy(r.message, tr('telegraph.weCouldNotSaveNothingCreated'), UNCONFIRMED_CHANGE));
               }
             }}
           >
@@ -288,7 +288,7 @@ function LongPressActionSheet({
                 else {
                   Alert.alert(
                     tr('telegraph.notUnsent'),
-                    r.message ?? tr('telegraph.thatMessageCouldNoLongerUnsent'),
+                    errorCopy(r.message, tr('telegraph.thatMessageCouldNoLongerUnsent'), UNCONFIRMED_CHANGE),
                   );
                 }
               }}
@@ -617,7 +617,7 @@ function MessageBubble({
   }
   // §30A.13 / census T430 — the second of the two unknown-type fallbacks; see
   // the header of unsupportedPayload.ts for why the rule is this narrow.
-  if (!rendersKnownMessageType(item.msgType)) bodyToShow = safeUnknownBody(bodyToShow);
+  if (!rendersKnownMessageType(item.msgType)) bodyToShow = safeUnknownBody(bodyToShow); bodyToShow = sentLine(bodyToShow);
 
   const isTranslated = item.translated && autoTranslate && !showOriginal;
   const isPending = item.translationStatus === 'pending';
@@ -820,7 +820,7 @@ function AddToPlanSheet({
 
   return (
     <Modal visible={intent.isCurrent()} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={sheetStyles.overlay} onPress={onClose} />
+      <Pressable accessible={false} style={sheetStyles.overlay} onPress={onClose} />
       <View style={[sheetStyles.sheet, { paddingBottom: plainInsetForSheets }]}>
         <View style={sheetStyles.handle} />
         <Text style={sheetStyles.title}>{tr('telegraph.addToTripPlan')}</Text>
@@ -1343,7 +1343,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
 
   // Handle delete for me from the action sheet
   const handleDeleteForMe = useCallback(async (msgId: string) => {
-    const deleted = await deleteMessage(msgId); if (!deleted.ok) Alert.alert(tr('telegraph.notDeleted'), deleted.message ?? tr('telegraph.thatMessageCouldNotDeletedEveryoneConversation')); // a refused delete used to close the sheet in silence, as if it had worked
+    const deleted = await deleteMessage(msgId); if (!deleted.ok) Alert.alert(tr('telegraph.notDeleted'), errorCopy(deleted.message, tr('telegraph.thatMessageCouldNotDeletedEveryoneConversation'), UNCONFIRMED_CHANGE)); // a refused delete used to close the sheet in silence, as if it had worked
     reload();
   }, [reload]);
 
@@ -1641,7 +1641,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
               onPress={async () => {
                 const next = !threadIsMuted;
                 const r = await muteThread(id ?? '', next); // the icon shows what the server holds, not what was asked
-                if (r.ok) setThreadIsMuted(next); else Alert.alert(next ? tr('telegraph.couldNotMute') : tr('telegraph.couldNotUnmute'), r.message ?? tr('telegraph.nothingChangedPleaseTryAgain'));
+                if (r.ok) setThreadIsMuted(next); else Alert.alert(next ? tr('telegraph.couldNotMute') : tr('telegraph.couldNotUnmute'), errorCopy(r.message, tr('telegraph.nothingChangedPleaseTryAgain'), UNCONFIRMED_CHANGE));
               }}
             >
               <VolumeX size={18} color={threadIsMuted ? palette.operational : palette.mute} />
@@ -2248,7 +2248,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         onToggleMute={async () => {
           const next = !threadIsMuted;
           const r = await muteThread(id ?? '', next); // the toggle shows what the server holds, not what was asked
-          if (r.ok) setThreadIsMuted(next); else Alert.alert(next ? tr('telegraph.couldNotMute') : tr('telegraph.couldNotUnmute'), r.message ?? tr('telegraph.nothingChangedPleaseTryAgain'));
+          if (r.ok) setThreadIsMuted(next); else Alert.alert(next ? tr('telegraph.couldNotMute') : tr('telegraph.couldNotUnmute'), errorCopy(r.message, tr('telegraph.nothingChangedPleaseTryAgain'), UNCONFIRMED_CHANGE));
         }}
         hideAiSuggestions={hideAiSuggestions}
         onToggleHideAi={toggleHideAiSuggestions}
@@ -2280,7 +2280,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           if (left.ok) router.replace('/messages'); else Alert.alert(...leaveFailedCopy(left, tr('telegraph.couldNotDelete'), tr('telegraph.theConversationStillInbox')));
         } : undefined}
         onReport={async (reason: string) => {
-          const r = await reportThread(id ?? '', reason); Alert.alert(r.ok ? tr('telegraph.reportSubmitted') : tr('telegraph.reportNotSent'), r.ok ? tr('telegraph.thankOurTeamWillReviewConversation') : (r.message ?? tr('telegraph.nothingFiledPleaseTryAgain')));
+          const r = await reportThread(id ?? '', reason); Alert.alert(r.ok ? tr('telegraph.reportSubmitted') : tr('telegraph.reportNotSent'), r.ok ? tr('telegraph.thankOurTeamWillReviewConversation') : errorCopy(r.message, tr('telegraph.nothingFiledPleaseTryAgain'), UNCONFIRMED_CHANGE));
         }}
       />
 
@@ -2301,7 +2301,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           if (!id) return;
           saveMessage(id, msg.id).then((r) => {
             if (r.ok) Alert.alert(tr('telegraph.saved'), tr('telegraph.messageSavedCollection'), [{ text: tr('common.ok') }, { text: tr('telegraph.viewSaved'), onPress: () => router.push('/messages/saved' as never) }]);
-            else Alert.alert(tr('common.error'), r.message ?? tr('telegraph.couldNotSaveMessage'));
+            else Alert.alert(tr('common.error'), errorCopy(r.message, tr('telegraph.couldNotSaveMessage')));
           });
         }}
         onUnsent={() => { void reload(); }} onEdit={(m) => setEditingMsg(m)} onHistory={(m) => setHistoryMsg(m)} canEdit={canEditMessage(actionMsg, actionMsgMine, treatAsE2eeForEdit(conversationProjection))} blockLabel={isDirect && otherUserId ? tr('telegraph.blockThisPerson2') : undefined} onBlockSender={isDirect && otherUserId ? () => { void (async () => { if (!telegraphHeader.isCurrent()) return; setBlockingUser(true); const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; setBlockingUser(false); if (blocked.ok) router.replace('/messages'); else Alert.alert(tr('telegraph.couldNotBlock'), blockFailedCopy(blocked.error)); })(); } : undefined}

@@ -11,13 +11,12 @@ import {
   View, Text, TextInput, Pressable, ScrollView, StyleSheet, Modal,
   ActivityIndicator, Alert,
 } from 'react-native';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { useLocalSearchParams } from 'expo-router';
 import { NavigationRouteContext } from '@react-navigation/native';
 import { singleQueryText } from '../lib/routeParams.ts';
 import { Zap, ChevronDown, ChevronUp, Sparkles, CheckCircle } from 'lucide-react-native'; import { Send } from './icons/directional.tsx';
 import { color, space, radius, type as t, icon, avatar, dot} from '../theme/tokens.ts';
-import { sendConciergeCommand, confirmCommandAction, declineCommandAction } from '../services/intelligence.ts'; import { appLocale, tr } from '../i18n/index.ts'; import { dotted } from '../lib/inLine.ts';
+import { sendConciergeCommand, confirmCommandAction, declineCommandAction } from '../services/intelligence.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { tr } from '../i18n/index.ts'; import { dotted } from '../lib/inLine.ts';
 
 const PROMPT_CHIPS = [ // `command` is what the server reads, the same in every language
   { command: 'Plan tonight', label: tr('compass.planTonight') }, // i18n-ignore: the command
@@ -96,7 +95,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
     setLoading(false);
 
     if (!res.ok || !res.data) {
-      setError((appLocale() === 'en' && res.error) || tr('compass.telegraphUnavailablePleaseTryAgain')); // `error` is a code or the phone's own English
+      setError(errorCopy(res.error, tr('compass.telegraphUnavailablePleaseTryAgain')));
       return;
     }
     setResponse(res.data);
@@ -138,7 +137,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
     const res = await confirmCommandAction(commandId, action.id);
     setConfirming(false);
     if (res.ok) {
-      Alert.alert(tr('common.done'), res.data?.message ?? tr('compass.confirmed', { label: action.label }));
+      Alert.alert(tr('common.done'), errorCopy(res.data?.message, tr('compass.confirmed', { label: action.label })));
     } else {
       Alert.alert(tr('common.error'), tr('compass.couldNotCompleteActionMayNotHave'));
     }
@@ -152,7 +151,8 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
   }
 
   return (
-    <KeyboardSafeScrollView>
+    // No keyboard wrapper: the page's list makes the room, and inside a list a wrapper would grow without end.
+    <View>
       <View style={s.wrap}>
         {/* Header */}
         <View style={s.header}>
@@ -194,7 +194,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
 
         {/* Prompt chips */}
         {!response && !loading && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
             {PROMPT_CHIPS.map((chip) => (
               <Pressable key={chip.command} style={s.chip} onPress={() => submit(chip.command)}>
                 <Text style={s.chipText}>{chip.label}</Text>
@@ -237,7 +237,7 @@ function ConciergeCommandBar({ tripId, destination, compact: _compact = false },
         onConfirm={() => confirmAction && doConfirm(confirmAction.commandId, confirmAction.action)}
         onDecline={handleDecline}
       />
-    </KeyboardSafeScrollView>
+    </View>
   );
 });
 

@@ -183,12 +183,12 @@ export function GpsLocationCapture({ onCapture, initialLabel, initialLat, initia
 
   return (
     <View style={s.idleWrap}>
-      <TouchableOpacity style={s.captureBtn} onPress={capture} activeOpacity={0.75}>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('discovery.useMyCurrentLocation')} style={s.captureBtn} onPress={capture} activeOpacity={0.75}>
         <Ionicons name="location-outline" size={18} color="#4C8BF5" />
         <Text style={s.captureBtnText}>{tr('discovery.useMyCurrentLocation')}</Text>
       </TouchableOpacity>
 
-      {IN_BROWSER ? null : <TouchableOpacity style={s.mapBtn} onPress={() => setPickerOpen(true)} activeOpacity={0.75}>
+      {IN_BROWSER ? null : <TouchableOpacity accessibilityRole="button" accessibilityLabel={tr('discovery.pickOnMap')} style={s.mapBtn} onPress={() => setPickerOpen(true)} activeOpacity={0.75}>
         <Ionicons name="map-outline" size={18} color="#8A9BB5" />
         <Text style={s.mapBtnText}>{tr('discovery.pickOnMap')}</Text>
       </TouchableOpacity>}

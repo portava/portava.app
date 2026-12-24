@@ -33,7 +33,7 @@ import {
 import { restrictionUntilLabel } from '../src/services/appealRestrictions';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { PlainBottomFiller } from '../src/hooks/useBottomInset';
-import { KeyboardSafeView } from '../src/components/ui/KeyboardSafeView'; import { appLocale, codeText, formatDate, tr } from '../src/i18n/index.ts';
+import { KeyboardSafeView } from '../src/components/ui/KeyboardSafeView'; import { AppHeader } from '../src/components/ui/AppHeader.tsx'; import { errorCopy } from '../src/lib/errorCopy'; import { appLocale, codeText, formatDate, tr } from '../src/i18n/index.ts';
 
 // ── State badge ───────────────────────────────────────────────────────────────
 
@@ -153,13 +153,13 @@ export default function AppealsScreen() {
     } catch (e: any) {
       const code = (e as any).code;
       if (code === 'appeal_target_unavailable') {
-        Alert.alert(tr('profile.notAvailableYet'), e?.message ?? tr('profile.appealingRestrictionNotAvailableYet'));
+        Alert.alert(tr('profile.notAvailableYet'), errorCopy(e, tr('profile.appealingRestrictionNotAvailableYet')));
       } else if (code === 'appeal_already_active') {
         Alert.alert(tr('profile.alreadyAppealed'), tr('profile.youAlreadyHaveActiveAppealCheckBelow'));
         setShowForm(false);
         await load();
       } else {
-        Alert.alert(tr('common.error'), e?.message ?? tr('profile.couldNotSubmitAppealPleaseTryAgain'));
+        Alert.alert(tr('common.error'), errorCopy(e, tr('profile.couldNotSubmitAppealPleaseTryAgain')));
       }
     } finally {
       setSubmitting(false);
@@ -167,18 +167,15 @@ export default function AppealsScreen() {
   };
 
   return (
+    <View style={s.container}>
+    <AppHeader variant="detail" title={tr('profile.appeals')} onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as never))} />
     <KeyboardSafeView
-      style={s.container}
       contentContainerStyle={s.content}
       scrollViewProps={{ onScroll: navBarScrollHandler, scrollEventThrottle: 16 }}
     >
 
-      {/* Header */}
+      {/* What this page is for; its title stands in the bar above, clear of the clock */}
       <View style={s.header}>
-        <TouchableOpacity onPress={() => router.back()} style={s.backBtn}>
-          <Text style={s.backText}>{tr('profile.back')}</Text>
-        </TouchableOpacity>
-        <Text style={s.title}>{tr('profile.appeals')}</Text>
         <Text style={s.subtitle}>
           {tr('profile.appealModerationDecisionWeReviewEvery')}
         </Text>
@@ -296,6 +293,7 @@ export default function AppealsScreen() {
       <PlainBottomFiller />
 
     </KeyboardSafeView>
+    </View>
   );
 }
 
@@ -304,9 +302,6 @@ const s = StyleSheet.create({
   content:   { padding: 20, paddingBottom: 60 },
 
   header:   { marginBottom: 20 },
-  backBtn:  { marginBottom: 12 },
-  backText: { fontSize: 16, color: '#6B7280' },
-  title:    { fontSize: 24, fontWeight: '700', color: '#11110F', marginBottom: 6 },
   subtitle: { fontSize: 14, color: '#6B7280', lineHeight: 20 },
 
   form:       {

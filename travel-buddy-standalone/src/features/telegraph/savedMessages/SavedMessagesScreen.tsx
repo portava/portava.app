@@ -32,7 +32,7 @@ import { Bookmark } from 'lucide-react-native';
 import { AppHeader } from '../../../components/ui/AppHeader.tsx';
 import { NavBarFiller, useNavBarScrollHandler } from '../../../hooks/useNavBarCollapse.ts';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
-import { getSavedMessages, unsaveSavedMessage, type SavedMessageItem } from '../../../services/messaging.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts'; import { formatDate, tr } from '../../../i18n/index.ts';
+import { getSavedMessages, unsaveSavedMessage, type SavedMessageItem } from '../../../services/messaging.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts'; import { formatDate, tr } from '../../../i18n/index.ts';
 
 type Phase = 'loading' | 'error' | 'ready';
 
@@ -86,7 +86,7 @@ export function SavedMessagesScreen() {
     const r = await unsaveSavedMessage(item.messageId);
     setRemoving(null);
     if (r.ok) setItems((prev) => prev.filter((m) => m.messageId !== item.messageId));
-    else showAlert(tr('telegraph.notRemoved'), r.message ?? tr('telegraph.weCouldNotRemoveSavedMessageStill'));
+    else showAlert(tr('telegraph.notRemoved'), errorCopy(r.message, tr('telegraph.weCouldNotRemoveSavedMessageStill'), UNCONFIRMED_CHANGE));
   }, []);
 
   return (

@@ -49,7 +49,7 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
 
   return (
     <VisibleRecommendation item={gem.id} token={gem.recommendationId}>
-    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.8}>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={[gem.name, gem.category && codeText(gem.category), isProtected && tr('gems.protected'), `${gem.neighborhood ? `${gem.neighborhood}, ` : ''}${gem.city}${isApproximate ? ` ${tr('gems.approx')}` : ''}`, gem.description, verificationBadge(gem.verificationLevel), gem.priceRange && priceRangeText(gem.priceRange)].filter(Boolean).join('. ')} style={styles.card} onPress={onPress} activeOpacity={0.8}>
       {gem.imageUrl ? (
         <CachedImage
           source={{ uri: gem.imageUrl }}
@@ -111,7 +111,7 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
         </View>
 
         {gem.vibeTags.length > 0 && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tagScroll}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.tagScroll}>
             {gem.vibeTags.slice(0, 5).map((t) => (
               <View key={t} style={styles.tag}>
                 <Text style={styles.tagText}>{isolate(`#${t}`)}</Text>
@@ -196,10 +196,10 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
       </View>
 
       {/* Category chips + Near Me */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
         {/* Near Me chip */}
         <TouchableOpacity
-          style={[styles.chip, nearMe && styles.chipActive]}
+          accessibilityRole="button" accessibilityLabel={tr('gems.nearMe')} accessibilityState={{ selected: nearMe }} style={[styles.chip, nearMe && styles.chipActive]}
           onPress={handleNearMe}
         >
           <Ionicons name="navigate-outline" size={14} color={nearMe ? '#fff' : '#8A9BB5'} />
@@ -208,7 +208,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
         {CATEGORIES.map((c) => (
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityState={{ selected: Boolean(category === c.key) }}
+            accessibilityLabel={c.label} accessibilityState={{ selected: Boolean(category === c.key) }}
             key={c.key}
             style={[styles.chip, category === c.key && styles.chipActive]}
             onPress={() => setCategory(c.key)}
@@ -414,7 +414,7 @@ function GemsForViewer() {
             </TouchableOpacity>
           )}
           <TouchableOpacity
-            style={styles.submitBtn}
+            accessibilityRole="button" accessibilityLabel={tr('common.submit')} style={styles.submitBtn}
             onPress={() => router.push('/gems/submit')}
           >
             <Ionicons name="add" size={20} color="#fff" />
@@ -554,7 +554,7 @@ const styles = StyleSheet.create({
   },
   searchBtnText: { color: '#fff', fontWeight: '600' },
 
-  chipScroll: { paddingHorizontal: 16, marginBottom: 8 },
+  chipScroll: { flexGrow: 0, flexShrink: 0, paddingHorizontal: 16, marginBottom: 8 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',

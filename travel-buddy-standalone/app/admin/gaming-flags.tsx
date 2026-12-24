@@ -41,7 +41,7 @@ function FlagRow({
   const count = item.metadata?.count;
 
   return (
-    <Pressable style={styles.row} onPress={onView} android_ripple={{ color: '#E5E7EB' }}>
+    <Pressable accessible={false} style={styles.row} onPress={onView} android_ripple={{ color: '#E5E7EB' }}>
       <View style={styles.rowTop}>
         <Text style={styles.patternLabel}>{label}</Text>
         {typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 && (
@@ -92,7 +92,7 @@ function FlagQueue({operator}:ReportQueueProps) {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={20} color="#111827" />
         </Pressable>
         <Text style={styles.title}>Gaming Flags</Text>

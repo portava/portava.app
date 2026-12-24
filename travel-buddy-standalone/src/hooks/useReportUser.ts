@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { submitReport, type SubmitReportPayload } from '../services/reports.ts'; import { tr } from '../i18n/index.ts';
+import { submitReport, type SubmitReportPayload } from '../services/reports.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { tr } from '../i18n/index.ts';
 
 export function useReportUser() {
   const [loading, setLoading] = useState(false);
@@ -10,7 +10,7 @@ export function useReportUser() {
     const res = await submitReport(payload);
     setLoading(false);
     if (res.ok) return true;
-    setError(res.error ?? tr('posts.failedToSubmitReport'));
+    setError(errorCopy(res.error, tr('posts.failedToSubmitReport')));
     return false;
   }
 

@@ -3,7 +3,7 @@ export const profile = {
   networkUnavailable: 'Network unavailable',
   pleaseSignIn: 'Please sign in',
   reopenPassportEditLayout: 'Reopen your passport to edit this layout.',
-  someFieldsCouldNotSaved: 'Some fields could not be saved: {unsavedFields}',
+  someFieldsCouldNotSaved: 'Some fields could not be saved: {unsavedFields}.',
   couldNotConfirmSavedLayoutPleaseTry: 'Could not confirm the saved layout. Please try again.',
   notSignedIn: 'Not signed in',
   couldNotCheckUsername: 'Could not check username',
@@ -98,7 +98,6 @@ export const profile = {
   alreadyAppealed: 'Already appealed',
   youAlreadyHaveActiveAppealCheckBelow: 'You already have an active appeal for this. Check below for its status.',
   couldNotSubmitAppealPleaseTryAgain: 'Could not submit appeal. Please try again.',
-  back: '‹ Back',
   appeals: 'Appeals',
   appealModerationDecisionWeReviewEvery: 'Appeal a moderation decision — we review every appeal carefully.',
   explanation: 'Explanation *',
@@ -893,4 +892,6 @@ export const profile = {
   youWillStopAppearingEvent: 'You will stop appearing in the {label} circle. You can turn it back on from the event detail screen.',
   noCoTravelersCanSeeTrip: 'No co-travelers can see you in this trip yet.',
   noCoTravelersCanSeeEvent: 'No co-travelers can see you in this event yet.',
+  whatYouCanDoWithPersonNotLoaded: 'What you can do with this person could not be loaded.',
+  yourPostAppearsTomorrowPlace: 'Your post appears tomorrow at {clock}, with the place.',
 } as const;

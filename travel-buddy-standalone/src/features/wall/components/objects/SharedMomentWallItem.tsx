@@ -19,7 +19,7 @@ import {
   formatRelative,
 } from './wallItemShared.tsx';
 import { ContextThreadView } from '../ContextThreadView.tsx';
-import type { SharedMomentProjection } from '../../types/wallProjection.ts'; import { formatAgo, tr } from '../../../../i18n/index.ts';
+import type { SharedMomentProjection } from '../../types/wallProjection.ts'; import { tr } from '../../../../i18n/index.ts';
 
 export function SharedMomentWallItem({ projection }: { projection: SharedMomentProjection }) {
   'use no memo'; const media = projection.media?.[0];
@@ -43,7 +43,7 @@ export function SharedMomentWallItem({ projection }: { projection: SharedMomentP
         {who}
       </Text>
       <Text style={s.sub} numberOfLines={1}>
-        {tr('memories.crossedPaths', { relative: agoOrDate(when) })}
+        {tr('memories.crossedPaths', { relative: formatRelative(when) })}
       </Text>
       {media ? (
         <View style={s.media}>
@@ -75,11 +75,3 @@ const s = StyleSheet.create({
   sub: { ...t.small, color: color.mute, marginTop: 2 },
   media: { marginTop: space.md },
 });
-
-/** formatRelative with the "ago" that a sentence needs: "Crossed paths 5m ago". Older days stay a date. */
-function agoOrDate(iso: string): string {
-  const minutes = Math.floor((Date.now() - Date.parse(iso)) / 60_000);
-  if (!(minutes >= 1 && minutes < 7 * 24 * 60)) return formatRelative(iso);
-  if (minutes < 60) return formatAgo(minutes, 'minute');
-  return minutes < 24 * 60 ? formatAgo(Math.floor(minutes / 60), 'hour') : formatAgo(Math.floor(minutes / (24 * 60)), 'day');
-}

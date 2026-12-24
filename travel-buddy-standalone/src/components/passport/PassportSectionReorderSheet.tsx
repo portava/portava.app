@@ -23,7 +23,7 @@ import {
 } from './passportSections.ts';
 import { PP } from '../../theme/passportTokens.ts';
 import { space, radius, type as t } from '../../theme/tokens.ts';
-import { PassportReorderRowIndex } from './PassportReorderRowIndex.tsx'; import { tr } from '../../i18n/index.ts';
+import { PassportReorderRowIndex } from './PassportReorderRowIndex.tsx'; import { errorCopy } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts';
 
 const ROW_HEIGHT = 56;
 
@@ -141,7 +141,7 @@ function SectionEditor({ visible, initialOrder, initialHidden, onClose, onSaved,
     submitting.current = false;
     setSaving(false);
     if (!res.ok) {
-      Alert.alert(tr('passport.couldNotSaveLayout'), res.message ?? tr('common.pleaseTryAgain'));
+      Alert.alert(tr('passport.couldNotSaveLayout'), errorCopy(res.message, tr('common.pleaseTryAgain')));
       return;
     }
     onSaved(order, hiddenArr);

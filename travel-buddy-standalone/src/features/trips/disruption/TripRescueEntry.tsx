@@ -13,7 +13,7 @@ import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-nati
 import { LifeBuoy, CloudOff } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
-import { requestRescue, declaredLine, RESCUE_PROBLEMS, PROBLEM_LABEL, rescueWord, type RescueProblem, type RescueResult } from './tripRescue.ts'; import { codeText, tr } from '../../../i18n/index.ts';
+import { requestRescue, declaredLine, RESCUE_PROBLEMS, PROBLEM_LABEL, rescueWord, type RescueProblem, type RescueResult } from './tripRescue.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { codeText, tr } from '../../../i18n/index.ts';
 
 interface Props {
   tripId: string;
@@ -59,7 +59,7 @@ export function TripRescueEntry({ tripId, attentionMode, request = requestRescue
       ) : result.state === 'unavailable' ? (
         <View style={[s.row]} testID="trip-rescue-unavailable">
           <CloudOff size={14} color={color.mute} />
-          <Text style={s.detail}>{tr('itinerary.couldNotGetPlanCallLocalEmergency', { detail: result.detail })}</Text>
+          <Text style={s.detail}>{tr('itinerary.couldNotGetPlanCallLocalEmergency', { detail: errorCopy(result.detail, '') })}</Text>
         </View>
       ) : (
         <View style={s.plan} testID="trip-rescue-plan">
@@ -84,7 +84,7 @@ const s = StyleSheet.create({
   wrapAlarm: { borderColor: color.signal },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
   title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
+  detail: { ...t.stamp, color: color.mute, marginTop: 2, flexShrink: 1 },
   pad: { paddingHorizontal: space.lg, paddingBottom: space.md },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.md },
   button: { paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.signal },

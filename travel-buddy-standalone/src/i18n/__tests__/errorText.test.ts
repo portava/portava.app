@@ -20,6 +20,7 @@ describe('the words of an error', () => {
       assert.equal(errorText(new Error(ours), otherwise), ours);
       for (const theirs of [new SyntaxError('JSON Parse error: Unexpected token <'), new Error('API 500'), new Error('')]) assert.equal(errorText(theirs, otherwise), otherwise);
       assert.equal(errorText(undefined, otherwise), otherwise);
+      assert.equal(errorText(new TypeError('Network request failed'), otherwise), tr('ui.networkRequestFailed'));
     });
   }
 });

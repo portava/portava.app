@@ -20,3 +20,6 @@ export const meetingPlaceText = (stored: string): string => PUBLIC_ZONES.find(({
 /** The notes of a booking. For a visit from an airport the server writes the meeting place, in English, into their first line. */
 export const bookingNotesText = (notes: string): string =>
   notes.replace(/^Public meeting place: (.+)/, (_line, place: string) => tr('buddyBooking.publicMeetingPlaceIs', { place: meetingPlaceText(place) }));
+
+/** The way back from meetingPlaceText(), for a field that shows a suggestion and lets the person change it. */
+export const meetingPlaceStored = (shown: string): string => PUBLIC_ZONES.find(({ label }) => label === shown)?.value ?? shown;

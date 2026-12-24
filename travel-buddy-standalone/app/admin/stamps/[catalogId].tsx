@@ -18,10 +18,10 @@ import {
   View,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { CheckCircle, XCircle, RefreshCw, TriangleAlert } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CheckCircle, XCircle, RefreshCw, TriangleAlert } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView'; import { ArrowLeft } from '../../../src/components/icons/directional';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { color, space, radius, type as t, aspect } from '../../../src/theme/tokens';
+import { color, space, radius, type as t, aspect } from '../../../src/theme/tokens'; import { staffErrorCopy } from '../../../src/lib/errorCopy';
 import {
   getAdminCatalogEntry,
   activateStampVersion,
@@ -68,7 +68,7 @@ export default function StampCatalogDetail() {
       Alert.alert('Approved', 'This artwork version is now active for all users.');
       load();
     } else {
-      Alert.alert('Error', (res as any).error ?? 'Failed to activate version');
+      Alert.alert('Error', staffErrorCopy((res as any).error, 'Failed to activate version'));
     }
   }, [catalogId, load]);
 
@@ -90,7 +90,7 @@ export default function StampCatalogDetail() {
     const res = await rejectCatalogEntry(catalogId!, reason);
     setActing(false);
     if (res.ok) { Alert.alert('Rejected', 'Catalog entry marked as rejected.'); load(); }
-    else Alert.alert('Error', (res as any).error ?? 'Failed to reject');
+    else Alert.alert('Error', staffErrorCopy((res as any).error, 'Failed to reject'));
   }, [catalogId, load, rejectReason]);
 
   const handleRegenerate = useCallback(() => {
@@ -102,7 +102,7 @@ export default function StampCatalogDetail() {
           const res = await regenerateCatalogEntry(catalogId!);
           setActing(false);
           if (res.ok) { Alert.alert('Queued', 'New artwork generation has been queued.'); load(); }
-          else Alert.alert('Error', (res as any).error ?? 'Failed to regenerate');
+          else Alert.alert('Error', staffErrorCopy((res as any).error, 'Failed to regenerate'));
         },
       },
     ]);
@@ -169,7 +169,7 @@ export default function StampCatalogDetail() {
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.title} numberOfLines={1}>{entry.display_name}</Text>
@@ -306,7 +306,7 @@ export default function StampCatalogDetail() {
         transparent
         animationType="fade"
         onRequestClose={() => setRejectVisible(false)}
-      >
+      ><KeyboardSafeScrollView>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard} testID="reject-modal">
             <Text style={styles.modalTitle}>Reject Entry</Text>
@@ -340,7 +340,7 @@ export default function StampCatalogDetail() {
             </View>
           </View>
         </View>
-      </Modal>
+      </KeyboardSafeScrollView></Modal>
     </View>
   );
 }

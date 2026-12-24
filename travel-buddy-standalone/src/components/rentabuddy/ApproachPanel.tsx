@@ -5,7 +5,7 @@ import * as Location from 'expo-location';
 import { approachAction, type ApproachGrant, type BuddyBooking } from '../../services/rentABuddy.ts';
 import { space, type as typography } from '../../theme/tokens.ts'; import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
 import { elapsedMs, moment, surelyElapsedMs, timeLeftMs, type Moment, type TimeGrant } from '../../lib/liveShareTime.ts';
-import { useAccountKey } from '../../hooks/useAccountKey.ts'; import { meetingPlaceText } from '../../lib/rentBuddyPublicZones.ts'; import { appLocale, formatTime, formatDistance, tr } from '../../i18n/index.ts';
+import { useAccountKey } from '../../hooks/useAccountKey.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { meetingPlaceText } from '../../lib/rentBuddyPublicZones.ts'; import { formatTime, formatDistance, tr } from '../../i18n/index.ts';
 
 const UNAVAILABLE = tr('buddyBooking.approachSharingUnavailableUseAgreed'), DECLINED = tr('buddyBooking.locationPermissionDeclinedUseAgreed');
 
@@ -219,7 +219,7 @@ function Approach({ booking }: { booking: BuddyBooking }) {
       watch.current = subscription;
       setStreaming(true);
     } catch (e) {
-      if (alive.current) setError(e instanceof Error && (appLocale() === 'en' || e.message === DECLINED) ? e.message : tr('buddyBooking.positionUnavailable')); // the phone gives its reasons in English
+      if (alive.current) setError(errorCopy(e, tr('buddyBooking.positionUnavailable')));
     } finally {
       if (alive.current) setBusy(false);
     }

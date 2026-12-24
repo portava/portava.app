@@ -138,7 +138,7 @@ interface SessionContextValue {
   isAuthed: boolean;
   loading: boolean;
   configured: boolean;
-  signOut: () => Promise<void>;
+  signOut: (reach?: 'everywhere') => Promise<void>; // on this device only, unless `everywhere`
   role: string | null;
   roleLoaded: boolean;
   accountStatus: AccountStatus | null;
@@ -206,7 +206,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       if (uid && uid === outgoingUserId) notifyMediaCredentialsChanged();
       const publish = () => {
         if (!active || epoch !== authEpoch) return;
-        cleanup = undefined;
+        if (uid) cleanup = undefined;
         telegraphRealtime.setViewer(uid);
         setUserId(uid);
         setPublishedEpoch(sessionEpoch.current);
@@ -221,7 +221,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           // The queue names no account, so it must be gone before the next one reads it.
           endedUid && uid ? clearPrivateAsyncKeys() : undefined]);
       }
-      if (cleanup) void cleanup.then(publish);
+      // An ended login is known at once; only whoever signs in next waits for the erasure. While the old account was
+      // still published without a status, the account gate drew its waiting screen in the place of every page. Pages that
+      // vanish like that leave no time to close what lies above them: with the camera or the photo library open, the
+      // picture of the post form stayed on the iPhone's screen for good and nothing reacted any more.
+      if (cleanup && uid) void cleanup.then(publish);
       else publish();
     });
     return () => { active = false; unsub(); telegraphRealtime.setViewer(null); };
@@ -428,7 +432,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return () => sub.remove();
   }, [userId]);
 
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async (reach?: 'everywhere') => {
     const stillOutgoing = () => sessionEpoch.current === publishedEpoch && userIdRef.current === userId;
     if (!stillOutgoing()) return;
     clearPostAuthRedirect();
@@ -477,7 +481,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if (!stillOutgoing()) return;
     await unregisterPushDeviceOnSignOut({ userId }).catch(() => 'failed');
     if (!stillOutgoing()) return;
-    await svcSignOut(); // TM-social PLAT-F20: DELETE /me/devices/:id needs the OUTGOING token, so it runs before the session is torn down (bounded; never blocks sign-out)
+    await svcSignOut(reach); // TM-social PLAT-F20: DELETE /me/devices/:id needs the OUTGOING token, so it runs before the session is torn down (bounded; never blocks sign-out)
     if (userId && isAccountScopedStorageEnabled() && currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) {
       void clearScopedRemindersForLogout(userId).catch(() => {});
     }

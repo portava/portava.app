@@ -32,7 +32,7 @@ import {
   COMPASS_FIELD_IDS,
 } from '../../src/platform/input-assistance';
 import { useInputAssistance } from '../../src/platform/input-assistance/hooks/useInputAssistance.ts';
-import { color, space, radius, type as t, shadow, avatar } from '../../src/theme/tokens'; import { tr, withoutMarks } from '../../src/i18n/index.ts';
+import { color, space, radius, type as t, shadow, avatar } from '../../src/theme/tokens'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { tr, withoutMarks } from '../../src/i18n/index.ts';
 
 type ChatEntry =
   | { kind: 'user';    id: string; text: string }
@@ -242,7 +242,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
       if (result.ok && result.data?.message?.trim() && !result.data.fallback) {
         finish({ kind: 'rec', id: pendingId, rec: result.data });
       } else {
-        const message = result.data?.message || (
+        const message = errorCopy(result.data?.message,
           result.error === 'timeout' ? tr('compass.compassTookTooLongReplyTryAgain') :
           result.error === 'http_401' ? tr('compass.signAskCompassQuestion') :
           result.error === 'http_429' ? tr('compass.compassHasReachedRequestLimitTryAgain') :
@@ -371,7 +371,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
         title={tr('compass.aiBuddy')}
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any))}
       />
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled"
         ref={scroll}
         contentContainerStyle={{ padding: space.lg, gap: space.md }}
         onScroll={onChatScroll}

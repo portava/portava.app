@@ -16254,8 +16254,9 @@ How it is built and how a language is added: `travel-buddy-standalone/docs/trans
 
 ### 100.3 Evidence
 
-- The direction was measured in a browser: 263 screens drawn from left to right and from right to left with the same words, 9,746 parts
-  compared. All of them mirror but a user-name field, which runs from left to right on purpose, and two shapes outside of the screen.
+- The direction was measured in a browser: 216 page addresses drawn from left to right and from right to left with the same words,
+  7,472 parts compared. Four pages have parts that do not mirror to the point, all of them names, dates or hints that are cut off
+  with "…"; two of these pages were looked at. A user-name field runs from left to right on purpose.
 - Component tests draw the most used screens of every area in Vietnamese and Arabic and fail on English that is left
   (`travel-buddy-standalone/src/i18n/testing/inLanguage.ts:9#englishOnScreen`).
 - The words themselves are machine-made. Settings says so to the reader until a native speaker has checked a language.

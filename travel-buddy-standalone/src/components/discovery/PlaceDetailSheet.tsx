@@ -16,9 +16,9 @@ import { useSession } from '../../context/SessionContext.tsx';
 import { GenerateHeaderSheet } from '../events/GenerateHeaderSheet.tsx';
 import type { DiscoveryPlace, PlaceLiveStatus, WikidataEnrichment } from '../../services/discovery.ts';
 import { getPlaceLiveStatus, getWikidataEnrichment, recordAlreadyKnown } from '../../services/discovery.ts'; import { listedHoursText, LISTED_HOURS_UNVERIFIED_NOTE } from '../../features/discovery/listedHours.ts';
-import { checkSaved, toggleSave } from '../../services/collections.ts';
-import { color, space, radius, type as t, shadow, avatar, dot } from '../../theme/tokens.ts'; import { appLocale, ltrText, tr } from '../../i18n/index.ts';
-import { categoryColor } from './PlaceCard.tsx'; import { placeKind, placeWord, wordCase } from '../../features/discovery/placeWords.ts';
+import { checkSaved, toggleSave } from '../../services/collections.ts'; import { bookmarkPlaceId } from '../../lib/tripPlaceId.ts'; import { useMapPlaceBookmark } from '../../hooks/useMapPlaceBookmark.ts';
+import { color, space, radius, type as t, shadow, avatar, dot } from '../../theme/tokens.ts';
+import { categoryColor } from './PlaceCard.tsx'; import { appLocale, ltrText, tr } from '../../i18n/index.ts'; import { placeKind, placeWord, wordCase } from '../../features/discovery/placeWords.ts';
 import { TripWishlistPicker } from './TripWishlistPicker.tsx';
 import { usePlainBottomInset } from '../../hooks/useBottomInset.ts';
 import { useRankOutcome, type RankSurface } from '../../hooks/useRankOutcome.ts';
@@ -42,16 +42,16 @@ interface PlaceDetailSheetProps {
   place: DiscoveryPlace | null;
   visible: boolean;
   onClose: () => void;
-  onAddToPlan: (place: DiscoveryPlace) => void;
+  onAddToPlan?: (place: DiscoveryPlace) => void; /* without it, "Plan" is not offered */
   /**
    * @deprecated Explore's city context. It no longer disambiguates the live
    * open-now lookup: the place's own coordinates do (lead ruling D-67).
    * Accepted so callers need not change.
    */
-  city?: string | null; /** Id to bookmark, when it is not `place.id`. Null: this is no place to bookmark, so there is no such control. */ saveId?: string | null;
+  city?: string | null; /** Id to bookmark, when it is not the place's own. Null: this is no place, so there is nothing to bookmark or to put into a trip. */ saveId?: string | null;
 }
 
-export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSurface, saveId = place?.id ?? null }: PlaceDetailSheetProps) {
+export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSurface, saveId = place ? bookmarkPlaceId(place.id) : null }: PlaceDetailSheetProps) {
   const plainInset = usePlainBottomInset();
   // Outcome reporting for the ranking loop — same rules as PlaceCard: tap for
   // Directions / opening the full place page, save for a confirmed bookmark or
@@ -61,7 +61,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
   // this served place, bound to its exposure id. Inert unless the dwell flag
   // (3395, seeded OFF) is on, the surface served it, and the viewer is signed in.
   const dwell = useDiscoveryDwell({ surface: rankSurface ?? null, itemId: place?.id ?? null, recommendationId: place?.recommendationId ?? null, visible });
-  const [saved, setSaved]              = useState(false); const saveTicket = useRef(0); // the newest tap or place; an older reply may not repaint it
+  const listed = useMapPlaceBookmark(saveId), itemId = listed ? null : saveId; /* collections refuse an id of the map data */ const [itemSaved, setSaved] = useState(false); const saved = listed?.saved ?? itemSaved; const saveTicket = useRef(0); // the newest tap or place; an older reply may not repaint it
   const [pickerVisible, setPickerVisible] = useState(false);
   const [liveStatus, setLiveStatus]     = useState<PlaceLiveStatus | null>(null);
   const [generateSheetVisible, setGenerateSheetVisible] = useState(false);
@@ -148,13 +148,13 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
     // icon and made the next save/unsave tap toggle against the wrong base value.
     // The cancelled guard drops a slow response for a place the user already left.
     setSaved(false); const ticket = ++saveTicket.current;
-    if (saveId === null) return;
+    if (itemId === null) return;
     let cancelled = false;
-    checkSaved('place', saveId)
+    checkSaved('place', itemId)
       .then(({ saved, ok }) => { if (!cancelled && ticket === saveTicket.current && ok !== false) setSaved(saved); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [place?.id, saveId]);
+  }, [place?.id, itemId]);
 
   // Live open-now lookup (Phase 8) — honest degradation: any failure leaves
   // liveStatus null and no pill is shown; a status is never invented. The
@@ -261,7 +261,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={styles.backdrop} onPress={onClose} />
 
       <View style={styles.sheet} onTouchStart={dwell.noteInteraction}>
         {/* Handle */}
@@ -338,16 +338,16 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
                 <Text style={[styles.type, { color: accent }]}>
                   {capitalize(placeKind(place))}
                 </Text>
-              ) : null}
+              ) : null}{listed?.waiting ? <Text style={[styles.lastKnownNote, { color: color.mute }]}>{tr('discovery.waitingToSync')}</Text> : null}
             </View>
           </View>
           {saveId !== null && <Pressable accessibilityRole="button" accessibilityLabel={saved ? tr('discovery.removePlaceFromSaved') : tr('discovery.savePlace')}
             style={({ pressed }) => [styles.saveHeaderBtn, saved && styles.saveHeaderBtnActive, pressed && { opacity: 0.7 }]}
             onPress={() => {
-              if (saveId === null) return;
+              if (listed) { void listed.toggle(place).then(ok => { if (ok) reportSave(place.id, place.recommendationId); }); return; } if (itemId === null) return;
               const next = !saved;
               setSaved(next); const ticket = ++saveTicket.current;
-              toggleSave('place', saveId, !next)
+              toggleSave('place', itemId, !next)
                 .then((nowSaved) => {
                   if (ticket === saveTicket.current) setSaved(nowSaved);
                   // Outcomes follow the API, not the tap: only a CONFIRMED save.
@@ -355,7 +355,7 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
                 })
                 .catch(() => { if (ticket === saveTicket.current) setSaved(!next); });
             }}
-            hitSlop={8}
+            hitSlop={8} disabled={listed?.busy}
             testID="place-sheet-save"
           >
             <Bookmark size={18} color={saved ? color.signal : color.mute} fill={saved ? color.signal : 'none'} />
@@ -572,17 +572,17 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
               <Text style={styles.dirText}>{tr('discovery.directions')}</Text>
             </Pressable>
           ) : null}
-          <Pressable
+          {saveId !== null && <Pressable
             style={styles.wishlistBtn}
             onPress={() => setPickerVisible(true)}
           >
             <ListPlus size={18} color={color.deep} />
             <Text style={styles.wishlistText}>{tr('discovery.saveToTrip')}</Text>
-          </Pressable>
-          <Pressable style={styles.addBtn} onPress={() => onAddToPlan(place)}>
+          </Pressable>}
+          {onAddToPlan ? <Pressable style={styles.addBtn} onPress={() => onAddToPlan(place)}>
             <Plus size={18} color={color.onInk} />
             <Text style={styles.addText}>{tr('discovery.plan')}</Text>
-          </Pressable>
+          </Pressable> : null}
         </View>
       </View>
 

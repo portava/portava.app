@@ -9,4 +9,4 @@ export {
   formatDecimal, formatPercent, formatCompact, formatDistance, formatAway, formatUsd, formatAmount, formatWithCode, currencyDecimals, formatMinorUnits,
 } from './format.ts';
 export { latinDigits, asTyped, plainNumber, parseTypedNumber, parseTypedInteger, parseTypedCoordinate, lowerLimit, numberProblem, numberNeeded } from './typedNumbers.ts';
-export { errorText } from './errorText.ts';
+export { errorText, inEnglish, NAMES_CONNECTION, NO_CONNECTION, TRY_AGAIN_AT_END } from './errorText.ts';

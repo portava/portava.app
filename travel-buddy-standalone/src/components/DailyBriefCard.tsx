@@ -198,7 +198,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
           {brief.openWindows?.length > 0 && (
             <View style={s.section}>
               <Text style={s.sectionLabel}>{tr('compass.freeTimeToday')}</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
+              <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
                 {brief.openWindows.map((w: any, i: number) => (
                   <View key={i} style={s.chip}>
                     <Clock size={10} color={color.deep} />
@@ -223,7 +223,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
           {brief.gapDays?.length > 0 && (
             <View style={s.section}>
               <Text style={s.sectionLabel}>{tr('compass.unplannedDaysAhead')}</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
+              <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
                 {brief.gapDays.map((d: string) => (
                   <View key={d} style={s.gapChip}>
                     <Calendar size={10} color={color.signal} />
@@ -442,7 +442,7 @@ function WeatherForecastStrip({ forecasts }: { forecasts: ForecastDay[] }) {
   return (
     <View style={s.forecastWrap}>
       <Text style={s.forecastLabel}>{tr('compass.tripForecast')}</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.forecastRow}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.forecastRow}>
         {forecasts.map((f) => {
           const Icon = forecastIcon(f.weatherCode);
           const iconColor = forecastIconColor(f.weatherCode);

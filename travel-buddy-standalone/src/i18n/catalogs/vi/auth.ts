@@ -241,4 +241,5 @@ export const auth: Translation<typeof en> = {
   repeatYourNewPassword: 'Nhập lại mật khẩu mới',
   hidePasswordConfirmation: 'Ẩn mật khẩu xác nhận',
   showPasswordConfirmation: 'Hiện mật khẩu xác nhận',
+  yourPasswordNotChangedPleaseTryAgain: 'Mật khẩu của bạn chưa được thay đổi. Vui lòng thử lại.',
 };

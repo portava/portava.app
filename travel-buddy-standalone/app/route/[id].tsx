@@ -35,7 +35,7 @@ import { useSafeReturnSetup } from '../../src/components/safeReturn/useSafeRetur
 import { useLocationContext } from '../../src/context/LocationContext';
 import type { RouteStop, RouteLeg } from '../../src/services/routePlan';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { useStickyBarInset } from '../../src/hooks/useBottomInset'; import { formatDistance as distanceText, formatHoursMinutes, formatSpan, tr, withoutMarks, errorText } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts';
+import { useStickyBarInset } from '../../src/hooks/useBottomInset'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { formatDistance as distanceText, formatHoursMinutes, formatSpan, tr, withoutMarks } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts'; import { shownName } from '../../src/lib/location/shownPlace.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -107,7 +107,7 @@ function ActiveRoute() {
     } catch (e) {
       Alert.alert(
         status === 'arrived' ? tr('itinerary.couldNotMarkArrived') : tr('itinerary.couldNotSkipStop'),
-        (e as Error)?.message || tr('common.pleaseTryAgain'),
+        errorCopy(e, tr('common.pleaseTryAgain')),
       );
     }
   }, [markArrived, skipStop]);
@@ -231,7 +231,7 @@ function ActiveRoute() {
       // button turns into "Leave Route" now, not at the next poll.
       await refreshMembers();
     } catch (e) {
-      Alert.alert(tr('itinerary.couldNotJoinRoute'), (e as Error).message ?? tr('common.pleaseTryAgain'));
+      Alert.alert(tr('itinerary.couldNotJoinRoute'), errorCopy(e, tr('common.pleaseTryAgain')));
     } finally {
       setMembershipLoading(false);
     }
@@ -250,7 +250,7 @@ function ActiveRoute() {
             await leaveRoutePlan(id);
             await refreshMembers();
           } catch (e) {
-            Alert.alert(tr('itinerary.couldNotLeaveRoute'), (e as Error).message ?? tr('common.pleaseTryAgain'));
+            Alert.alert(tr('itinerary.couldNotLeaveRoute'), errorCopy(e, tr('common.pleaseTryAgain')));
           } finally {
             setMembershipLoading(false);
           }
@@ -282,7 +282,7 @@ function ActiveRoute() {
     } catch (e) {
       Alert.alert(
         tr('itinerary.couldntStartThisRoute'),
-        errorText(e, tr('common.pleaseTryAgain')),
+        errorCopy(e, tr('common.pleaseTryAgain')),
       );
     } finally {
       setStartingRoute(false);
@@ -312,7 +312,7 @@ function ActiveRoute() {
               .catch((e) => {
                 Alert.alert(
                   tr('itinerary.couldntEndThisRoute'),
-                  errorText(e, tr('itinerary.itMayStillShowActive')),
+                  errorCopy(e, tr('itinerary.itMayStillShowActive')),
                 );
               })
               .finally(() => router.back());
@@ -329,6 +329,7 @@ function ActiveRoute() {
   if (loading) {
     return (
       <View style={styles.centered}>
+        <Stack.Screen options={{ title: tr('itinerary.route'), headerShown: true }} />
         <ActivityIndicator size="large" color={color.deep} />
         <Text style={styles.loadingText}>{tr('itinerary.loadingRoute')}</Text>
       </View>
@@ -338,6 +339,7 @@ function ActiveRoute() {
   if (!fullPlan) {
     return (
       <View style={styles.centered}>
+        <Stack.Screen options={{ title: tr('itinerary.route'), headerShown: true }} />
         <Text style={styles.errorText}>{error ?? tr('itinerary.routeNotFound')}</Text>
         <Pressable onPress={() => router.back()} style={styles.backBtn}>
           <Text style={styles.backBtnText}>{tr('common.goBack')}</Text>
@@ -351,7 +353,7 @@ function ActiveRoute() {
 
   return (
     <>
-      <Stack.Screen options={{ title: plan.title, headerBackTitle: tr('common.back') }} />
+      <Stack.Screen options={{ title: shownName(plan.title), headerShown: true }} />
 
       <View style={styles.root}>
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: barInset }]} showsVerticalScrollIndicator={false} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
@@ -514,7 +516,7 @@ function ActiveRoute() {
                     </View>
                   </View>
                   <View style={styles.stopCardBody}>
-                    <Text style={[styles.stopTitle, isDone && styles.stopTitleDone]}>{stop.title}</Text>
+                    <Text style={[styles.stopTitle, isDone && styles.stopTitleDone]}>{shownName(stop.title)}</Text>
                     {isSkipped ? <Text style={styles.skippedLabel}>{tr('itinerary.skipped')}</Text> : null}
                     {heldBack === stop.id && !isDone && !isSkipped ? (
                       <Text style={styles.skippedLabel} accessibilityRole="alert">
@@ -551,7 +553,7 @@ function ActiveRoute() {
                         await requestRoundTripFare(plan.id, stops[0].id, stop.id);
                         Alert.alert(tr('itinerary.quoteRequestRecorded'), tr('itinerary.roundTripFromTo', { title: stops[0].title, title2: stop.title }));
                       } catch (error) {
-                        Alert.alert(tr('itinerary.quoteUnavailable'), errorText(error, tr('common.pleaseTryAgain')));
+                        Alert.alert(tr('itinerary.quoteUnavailable'), errorCopy(error, tr('common.pleaseTryAgain')));
                       }
                     }}>
                     <Text style={styles.legModeText}>{tr('itinerary.requestRoundTripFareFrom', { title: stops[0].title })}</Text>

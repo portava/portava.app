@@ -13,9 +13,9 @@ import { currentSocialVersion, useSocialVersion } from '../../src/hooks/useSocia
 import { captureObservedOwnerSnapshot } from '../../src/services/observedOwnerSnapshot.ts';
 import type { MemoryDetailAccess } from '../../src/services/memoryOwnerRequest.ts';
 import {
-  View, Text, ScrollView, Pressable,
+  View, Text, Pressable,
   StyleSheet, ActivityIndicator, Alert, Dimensions,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { CachedImage } from '../../src/components/CachedImage';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -32,7 +32,7 @@ import { MemorySocialBar } from '../../src/features/memories/social/MemorySocial
 import { useSession } from '../../src/context/SessionContext';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { PlainBottomFiller } from '../../src/hooks/useBottomInset';
+import { PlainBottomFiller } from '../../src/hooks/useBottomInset'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 import { useMemoryViewedTelemetry } from '../../src/features/passport/useMemoryViewedTelemetry.ts'; import { MEMORY_TYPE_LABELS, isMemoryType, memoryPlaceLine } from '../../src/features/memories/canonical/memoryCanonical.ts'; // H40/H71; on this line so no cited line moves
 
 const { width: SCREEN_W } = Dimensions.get('window');
@@ -133,7 +133,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
     setAccess(read);
     if (!result.ok) {
       setTagLookup(result.tagLookup === true);
-      setError(result.message);
+      setError(errorCopy(result.message, tr('memories.thisMemoryCouldNotLoadedPleaseTry')));
       return;
     }
     setMemory(result.memory);
@@ -346,7 +346,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
         )}
       </View>
 
-      <ScrollView
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}
         onScroll={navBarScrollHandler}
@@ -479,7 +479,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
         </View>
 
         <PlainBottomFiller />
-      </ScrollView>
+      </FormScrollView>
 
     </View>
   );

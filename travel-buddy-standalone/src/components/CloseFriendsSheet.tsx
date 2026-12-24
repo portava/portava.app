@@ -10,7 +10,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { forThisAccount } from '../services/forThisAccount.ts'; import { ltrInput } from '../i18n/direction.ts';
 import { X, Heart, Search } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../theme/tokens.ts';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
+import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { errorCopy } from '../lib/errorCopy.ts';
 import {
   getCloseFriends, addCloseFriend, removeCloseFriend,
   type CloseFriend,
@@ -49,7 +49,7 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
       setAddInput('');
       await load();
     } else {
-      Alert.alert(tr('circle.couldNotAdd'), res.message ?? tr('circle.userNotFoundMustFollowThemFirst'));
+      Alert.alert(tr('circle.couldNotAdd'), errorCopy(res.message, tr('circle.userNotFoundMustFollowThemFirst')));
     }
   }
 
@@ -76,14 +76,14 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+      <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onClose} />
       <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
         <View style={s.handle} />
 
         <View style={s.headerRow}>
           <Heart size={18} color={color.signal} fill={color.signal} />
           <Text style={s.title}>{tr('circle.closeFriends')}</Text>
-          <Pressable onPress={onClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.close')} onPress={onClose} hitSlop={8}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
@@ -118,7 +118,7 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
             <Text style={s.emptySub}>{tr('circle.addPeopleAboveShareCloseFriendsStories')}</Text>
           </View>
         ) : (
-          <FlatList
+          <FlatList keyboardShouldPersistTaps="handled"
             data={friends}
             keyExtractor={(item) => item.userId}
             style={{ maxHeight: 360 }}

@@ -66,7 +66,7 @@ import { HighlightPrivacySheet } from '../features/highlights/HighlightPrivacySh
 // and no client (census H142/H143); these are the writer's callers.
 import { pinHighlight, unpinHighlight } from '../features/highlights/lifetimeApi.ts';
 import { EngagementUserListSheet } from './EngagementUserListSheet.tsx';
-import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
+import { UserIdentityLink } from './interaction/UserIdentityLink.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 
@@ -337,10 +337,10 @@ export function HighlightViewer({
     const result = await archiveHighlight(id);
     setArchiving(false);
     if (!result.ok) {
-      Alert.alert(tr('stories.couldNotArchive'), result.message ?? tr('common.pleaseTryAgain'));
+      Alert.alert(tr('stories.couldNotArchive'), errorCopy(result.message, tr('common.pleaseTryAgain')));
       return;
     }
-    dropCurrentFromViewer(id, ownerId); Alert.alert(tr('stories.highlightArchived'), tr('stories.itsOffRingsKeptArchivedHighlights'), [{ text: tr('common.undo'), onPress: () => { void unarchiveHighlight(id).then((r) => { if (r.ok) { invalidateHighlightCache(ownerId); onDeleted?.(); } else { Alert.alert(tr('stories.couldNotUndo'), r.message ?? tr('stories.youCanRestoreFromArchivedHighlights')); } }); } }, { text: tr('common.ok'), style: 'cancel' }]); // an archive left without a word, one icon from Delete: the owner's highlight just vanished (owner's iPhone, 2026-10-23, archived 11 s after it was opened)
+    dropCurrentFromViewer(id, ownerId); Alert.alert(tr('stories.highlightArchived'), tr('stories.itsOffRingsKeptArchivedHighlights'), [{ text: tr('common.undo'), onPress: () => { void unarchiveHighlight(id).then((r) => { if (r.ok) { invalidateHighlightCache(ownerId); onDeleted?.(); } else { Alert.alert(tr('stories.couldNotUndo'), errorCopy(r.message, tr('stories.youCanRestoreFromArchivedHighlights'))); } }); } }, { text: tr('common.ok'), style: 'cancel' }]); // an archive left without a word, one icon from Delete: the owner's highlight just vanished (owner's iPhone, 2026-10-23, archived 11 s after it was opened)
   }
 
   function goNext() {
@@ -370,7 +370,7 @@ export function HighlightViewer({
             const result = await deleteHighlight(current.id);
             setDeleting(false);
             if (!result.ok) {
-              Alert.alert(tr('stories.couldNotDelete'), result.message ?? tr('common.pleaseTryAgain'));
+              Alert.alert(tr('stories.couldNotDelete'), errorCopy(result.message, tr('common.pleaseTryAgain')));
               return;
             }
             dropCurrentFromViewer(current.id, ownerId);
@@ -401,7 +401,7 @@ export function HighlightViewer({
         currentlyPinned ? tr('stories.couldNotUnpin') : tr('stories.couldNotPin'),
         result.kind === 'not_available'
           ? tr('stories.pinningIsntAvailableVersionPortavaYet')
-          : result.detail,
+          : errorCopy(result.detail, tr('common.pleaseTryAgain')),
       );
       return;
     }
@@ -471,7 +471,7 @@ export function HighlightViewer({
     const send = async (reason: string) => {
       const r = await reportHighlight(id, reason);
       if (r.ok) Alert.alert(tr('stories.reported'), tr('stories.thankYou'));
-      else Alert.alert(tr('stories.couldNotSendReport'), r.message ?? tr('stories.yourReportNotSentPleaseTryAgain'));
+      else Alert.alert(tr('stories.couldNotSendReport'), errorCopy(r.message, tr('stories.yourReportNotSentPleaseTryAgain'), UNCONFIRMED_CHANGE));
     };
     Alert.alert(tr('stories.reportHighlight'), tr('stories.whyReporting'), [
       { text: tr('stories.inappropriate'), onPress: forThisAccount(() => send('inappropriate')) },
@@ -674,7 +674,7 @@ export function HighlightViewer({
 
         {/* Bottom: caption + actions — keyboard-safe so the reply input stays
             above the keyboard when open */}
-        <KeyboardSafeScrollView style={s.bottomWrap}>
+        <KeyboardSafeScrollView hangsAtBottom style={s.bottomWrap}>
         <View style={[s.bottom, { paddingBottom: Math.max(insets.bottom, 24) }]}>
           {current.caption ? (
             <Text style={s.caption} numberOfLines={3}>{current.caption}</Text>
@@ -927,7 +927,6 @@ const s = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 10,
-    flex: 0,
   },
   bottom: {
     padding: space.lg,

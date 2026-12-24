@@ -29,8 +29,8 @@
  * not rendered — the same rule `SmartInput` applies (`no_assistance` → plain).
  */
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { AlertTriangle, CalendarClock, CheckCircle2 } from 'lucide-react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'; import { ClockRoom } from '../../../components/ui/ClockRoom.tsx';
+import { AlertTriangle, CalendarClock, CheckCircle2 } from 'lucide-react-native'; import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
 
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { GEO_FIELD_IDS } from '../../../platform/input-assistance/geographic/geoFields.ts';
@@ -49,7 +49,7 @@ import {
   type CommitmentType, type CommitmentFlexibility, type StructureEntryResult,
 } from './tripStructureEntries.ts';
 import type { CommitmentInput } from './tripStructurePayloads.ts';
-import { getTrip } from '../../../services/trips.ts'; import { tr as trText } from '../../../i18n/index.ts'; import { commaList, dotted } from '../../../lib/inLine.ts';
+import { getTrip } from '../../../services/trips.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr as trText } from '../../../i18n/index.ts'; import { commaList, dotted } from '../../../lib/inLine.ts';
 
 /** The trip's dates, as `services/trips.ts#getTrip` returns them. */
 export interface TripDates { startDate: string | null; endDate: string | null }
@@ -219,7 +219,7 @@ export function TripItineraryPaste({
       </Pressable>
 
       <Modal visible={open} animationType={reduceMotion ? 'none' : 'slide'} onRequestClose={close} statusBarTranslucent testID="itinerary-paste-modal">
-        <View style={s.screen} accessibilityViewIsModal testID="itinerary-paste-sheet">
+        <ClockRoom /><View style={s.screen} accessibilityViewIsModal testID="itinerary-paste-sheet">
           <View style={s.header}>
             <Text style={s.title} accessibilityRole="header">{phase === 'review' ? trText('tripPayments.reviewBeforeAdding') : trText('tripPayments.pasteAnItinerary')}</Text>
             <Pressable onPress={close} accessibilityRole="button" accessibilityLabel={trText('common.close')} hitSlop={8} testID="itinerary-paste-close">
@@ -228,7 +228,7 @@ export function TripItineraryPaste({
           </View>
 
           {phase === 'compose' || phase === 'error' ? (
-            <View style={{ gap: space.md }}>
+            <KeyboardSafeView contentContainerStyle={{ gap: space.md, paddingBottom: space.lg }}>
               <Text style={s.help}>
                 {trText('tripPayments.aPlanTimesEGFridaySky36')}
               </Text>
@@ -250,7 +250,7 @@ export function TripItineraryPaste({
               >
                 <Text style={s.primaryText}>{phase === 'error' && error?.retryable ? trText('common.tryAgain') : trText('tripPayments.readTimes')}</Text>
               </Pressable>
-            </View>
+            </KeyboardSafeView>
           ) : null}
 
           {phase === 'reading' ? (
@@ -422,7 +422,7 @@ function StopRow({ stop, send, ticked, busy, onTick, onFix }: {
         <Text style={[s.body, { color: color.signalStrong }]} testID={`itinerary-stop-refused-${i}`}>{trText('tripPayments.notAdded', { detail: send.result.detail })}</Text>
       ) : send?.result.state === 'unavailable' ? (
         <Text style={[s.body, { color: color.signalStrong }]} testID={`itinerary-stop-unavailable-${i}`}>
-          {trText('tripPayments.couldntReachTripNothingAddedOneTry', { detail: send.result.detail })}
+          {trText('tripPayments.couldntReachTripNothingAddedOneTry', { detail: errorCopy(send.result.detail, '') })}
         </Text>
       ) : null}
     </View>
@@ -432,7 +432,7 @@ function StopRow({ stop, send, ticked, busy, onTick, onFix }: {
 const s = StyleSheet.create({
   entry: { flexDirection: 'row', alignItems: 'center', gap: space.xs, alignSelf: 'flex-start', marginTop: space.sm, paddingVertical: space.xs },
   entryText: { ...t.small, color: color.deep, fontWeight: '600' },
-  screen: { flex: 1, backgroundColor: color.paper, paddingTop: space.xxl, paddingHorizontal: space.md },
+  screen: { flex: 1, backgroundColor: color.paper, paddingTop: space.md, paddingHorizontal: space.md },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: space.md },
   title: { ...t.heading, color: color.ink, flex: 1 },
   link: { ...t.bodyStrong, color: color.deep },

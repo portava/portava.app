@@ -53,17 +53,17 @@ const WORDS = {
   en: {
     size: "2", offered: (start: string, until: string) => `Starts ${start}. 1 place available. Meet at Tháp Rùa before ${until}.`, ask: "Request 2 places", result: "Booking result: pending for 2.",
     mine: "Pending for 2", waiting: "@lan · 3 guests · waitlisted", offer: "Offer 3 places",
-    interrupted: "Tháp Rùa. Recorded result: checked in. Your party of 2 is withdrawn.",
+    interrupted: "Tháp Rùa. Your party checked in. Your party of 2 is withdrawn.",
   },
   vi: {
     size: "2", offered: (start: string, until: string) => `Bắt đầu ${start}. Còn 1 chỗ. Gặp nhau tại Tháp Rùa trước ${until}.`, ask: "Yêu cầu 2 chỗ", result: "Kết quả đặt chỗ cho 2 người: đang chờ duyệt.",
     mine: "Đang chờ duyệt · 2 người", waiting: "@lan · 3 khách · đang trong danh sách chờ", offer: "Đề nghị 3 chỗ",
-    interrupted: "Tháp Rùa. Kết quả được ghi nhận: đã check-in. Nhóm 2 người của bạn: đã rút.",
+    interrupted: "Tháp Rùa. Nhóm của bạn đã check-in. Nhóm 2 người của bạn: đã rút.",
   },
   ar: {
     size: "٢", offered: (start: string, until: string) => `تبدأ ${start}. مقعد واحد متاح. اللقاء في Tháp Rùa قبل ${until}.`, ask: "طلب مقعدين", result: "نتيجة الحجز لشخصين: بانتظار الموافقة.",
     mine: "بانتظار الموافقة · شخصان", waiting: "@lan · 3 ضيوف · في قائمة الانتظار", offer: "تقديم عرض بـ 3 مقاعد",
-    interrupted: "Tháp Rùa. النتيجة المسجّلة: تم تسجيل الوصول. حالة مجموعتك (شخصان): تم السحب.",
+    interrupted: "Tháp Rùa. تم تسجيل وصول مجموعتك. حالة مجموعتك (شخصان): تم السحب.",
   },
 };
 

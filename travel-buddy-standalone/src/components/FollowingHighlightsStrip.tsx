@@ -118,7 +118,7 @@ export function FollowingHighlightsStrip({
 
   return (
     <View style={styles.wrapper}>
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled"
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.content}

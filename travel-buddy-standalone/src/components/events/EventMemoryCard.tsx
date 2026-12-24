@@ -14,7 +14,7 @@ import { router } from 'expo-router';
 import { BookHeart, CircleCheck } from 'lucide-react-native';
 import { convertEventToMemory, type EventDetail } from '../../services/events.ts';
 import { canSaveEventAsMemory } from '../../lib/eventCommunity.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   event: Pick<EventDetail, 'id' | 'state' | 'isHost' | 'myRole' | 'myRsvp'>;
@@ -34,7 +34,7 @@ export function EventMemoryCard({ event }: Props) {
     const res = await convertEventToMemory(event.id);
     setBusy(false);
     if (res.ok && res.data?.memoryId) { setSaved(true); return; }
-    setError(res.message ?? tr('events.theMemoryNotSavedPleaseTryAgain'));
+    setError(errorCopy(res.message, tr('events.theMemoryNotSavedPleaseTryAgain'), UNCONFIRMED_CHANGE));
   }
 
   return (

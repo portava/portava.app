@@ -12,12 +12,12 @@ import { CandidateInbox } from '../../src/features/memories/candidates/Candidate
 import { SharedExperienceInvitations } from '../../src/features/memories/SharedExperienceInvitations.tsx';
 import { Pressable, Text } from 'react-native';
 import { router } from 'expo-router';
-import { color, space } from '../../src/theme/tokens.ts'; import { tr } from '../../src/i18n/index.ts';
+import { color, space } from '../../src/theme/tokens.ts'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { tr } from '../../src/i18n/index.ts';
 
 export default function MemoryTimelineRoute() {
   const load = useCallback<MemoryRowsLoad>(async access => {
     const res = await getMemoryTimeline(access);
-    if (!res.ok) return { ok: false, message: res.message };
+    if (!res.ok) return { ok: false, message: errorCopy(res.message, tr('memories.yourTimelineCouldNotLoadedPlease')) };
     return {
       ok: true,
       truncated: res.truncated,

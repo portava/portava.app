@@ -20,11 +20,11 @@ import {
   FlatList,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context'; // React Native's own keeps clear of the clock on an iPhone only
 import { router } from 'expo-router';
 import { Clock, MapPin, XCircle, Zap } from 'lucide-react-native'; import { ArrowLeft } from '../src/components/icons/directional';
 import { color, space, radius, type as t } from '../src/theme/tokens';
@@ -36,7 +36,7 @@ import {
   type PendingPostRow,
 } from '../src/services/posts';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { codeText, formatTime, tr } from '../src/i18n/index.ts';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy'; import { codeText, formatTime, tr } from '../src/i18n/index.ts';
 
 function statusLabel(post: PendingPostRow): string {
   switch (post.postStatus) {
@@ -129,7 +129,7 @@ export default function PendingPostsScreen() {
       setPosts(result.data);
       setError(null);
     } else {
-      setError(result.message ?? tr('posts.couldNotLoadPendingPosts'));
+      setError(errorCopy(result.message, tr('posts.couldNotLoadPendingPosts')));
     }
     setLoading(false);
     setRefreshing(false);
@@ -151,7 +151,7 @@ export default function PendingPostsScreen() {
             if (result.ok) {
               setPosts((prev) => prev.filter((p) => p.id !== post.id));
             } else {
-              Alert.alert(tr('common.error'), result.message ?? tr('posts.couldNotUpdatePost'));
+              Alert.alert(tr('common.error'), errorCopy(result.message, tr('posts.couldNotUpdatePost')));
             }
           },
         },
@@ -173,7 +173,7 @@ export default function PendingPostsScreen() {
             if (result.ok) {
               setPosts((prev) => prev.filter((p) => p.id !== post.id));
             } else {
-              Alert.alert(tr('common.error'), result.message ?? tr('posts.couldNotPublish'));
+              Alert.alert(tr('common.error'), errorCopy(result.message, tr('posts.couldNotPublish')));
             }
           },
         },
@@ -195,7 +195,7 @@ export default function PendingPostsScreen() {
             if (result.ok) {
               setPosts((prev) => prev.filter((p) => p.id !== post.id));
             } else {
-              Alert.alert(tr('common.error'), result.message ?? tr('posts.couldNotCancel'));
+              Alert.alert(tr('common.error'), errorCopy(result.message, tr('posts.couldNotCancel')));
             }
           },
         },

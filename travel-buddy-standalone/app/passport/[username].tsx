@@ -55,7 +55,7 @@ import { PassportDivider } from '../../src/components/passport/PassportDivider';
 import { CircleSection } from '../../src/components/profile/CircleSection';
 import { UuidHandleRedirect, isUuidParam } from '../../src/components/profile/UuidHandleRedirect';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
+import { usePlainBottomInset } from '../../src/hooks/useBottomInset'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 // Tab order is resolved from the owner's saved preference at render time.
 
@@ -241,7 +241,7 @@ function PassportDocumentScreenInner() {
             if (res.ok) {
               if (mounted.current) router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any);
             } else {
-              Alert.alert(tr('common.error'), res.error ?? tr('passport.couldNotBlockUser'));
+              Alert.alert(tr('common.error'), errorCopy(res.error, tr('passport.couldNotBlockUser')));
             }
           },
         },
@@ -254,7 +254,7 @@ function PassportDocumentScreenInner() {
     const res = await submitReport({ targetUserId: profile.id, reason }).catch(() => ({ ok: false, error: undefined }));
     if (!menuOwner.active) return;
     if (res.ok) Alert.alert(tr('passport.reportSubmitted'), tr('passport.thankHelpingKeepCommunitySafe'));
-    else Alert.alert(tr('passport.couldNotSubmitReport'), res.error ?? tr('common.pleaseTryAgain'));
+    else Alert.alert(tr('passport.couldNotSubmitReport'), errorCopy(res.error, tr('common.pleaseTryAgain')));
   }
 
   // ── Render states ──────────────────────────────────────────────────────────

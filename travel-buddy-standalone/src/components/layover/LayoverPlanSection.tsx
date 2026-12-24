@@ -190,13 +190,13 @@ function LayoverPlanEditor({
           </View>
           {canEdit && (
             <View style={styles.stopActions}>
-              <Pressable hitSlop={6} disabled={i === 0} onPress={() => handleMove(i, -1)}>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('layover.moveStopUp', { title: s.title })} hitSlop={6} disabled={i === 0} onPress={() => handleMove(i, -1)}>
                 <ArrowUp size={16} color={i === 0 ? color.haze : color.mute} />
               </Pressable>
-              <Pressable hitSlop={6} disabled={i === stops.length - 1} onPress={() => handleMove(i, 1)}>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('layover.moveStopDown', { title: s.title })} hitSlop={6} disabled={i === stops.length - 1} onPress={() => handleMove(i, 1)}>
                 <ArrowDown size={16} color={i === stops.length - 1 ? color.haze : color.mute} />
               </Pressable>
-              <Pressable hitSlop={6} onPress={() => handleDelete(s.id)}>
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('layover.removeStop', { title: s.title })} hitSlop={6} onPress={() => handleDelete(s.id)}>
                 <Trash2 size={16} color={color.signalDim} />
               </Pressable>
             </View>
@@ -226,7 +226,7 @@ function LayoverPlanEditor({
         <View style={styles.form}>
           <View style={styles.formHead}>
             <Text style={styles.formTitle}>{tr('layover.newStop')}</Text>
-            <Pressable hitSlop={8} onPress={() => updateDraft(() => setAdding(false))}><X size={16} color={color.mute} /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={tr('common.close')} hitSlop={8} onPress={() => updateDraft(() => setAdding(false))}><X size={16} color={color.mute} /></Pressable>
           </View>
           <TextInput
             style={styles.input}

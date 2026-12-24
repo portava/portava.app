@@ -16,6 +16,9 @@ jest.mock('../../../lib/supabase.ts', () => require('../../../services/__tests__
 jest.mock('../../../services/apiToken.ts', () => ({ ...jest.requireActual('../../../services/apiToken.ts'), freshToken: async () => 'token' }));
 // NOTE: intentional stub — the place search has its own tests.
 jest.mock('../../selectors/GlobalPlacePicker.tsx', () => ({ GlobalPlacePicker: () => null }));
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 
 const POINT: MeetingPoint = {
   id: 'p', venueLabel: 'Old Bar', approximateLabel: 'Makati CBD', description: null, lat: 14.55, lng: 121.02,

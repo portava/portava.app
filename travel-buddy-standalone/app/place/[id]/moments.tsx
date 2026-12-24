@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFeatureFlags } from '../../../src/context/FeatureFlagsContext.tsx';
@@ -39,14 +39,14 @@ export default function PlaceMomentsScreen() {
     {!available ? <View style={styles.center}><Text style={styles.title}>{tr('discovery.sharedMomentsAreUnavailable')}</Text><Text style={styles.body}>{tr('discovery.thisSpaceOpensWhenLivePlacesShared')}</Text></View> :
       listFailed ? <View style={styles.center} testID="moments-list-error"><Text style={styles.title}>{tr('discovery.couldntLoadSharedMoments')}</Text><Pressable testID="moments-list-retry" onPress={load} style={styles.button}><Text style={styles.buttonText}>{tr('common.tryAgain')}</Text></Pressable></View> :
       moments === null ? <View style={styles.center}><ActivityIndicator color={color.signal} /></View> :
-      <ScrollView contentContainerStyle={styles.content}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.content}>
         <Text style={styles.heading}>{tr('discovery.gatherTravelActivityIntentionally')}</Text>
         <Text style={styles.body}>{tr('discovery.nothingAddedSharedUntilPersonChooses')}</Text>
         <MomentInvitesAndSuggestions placeId={placeId} />
         <View style={styles.create}><TextInput value={title} onChangeText={setTitle} placeholder={tr('discovery.nameThisMoment')} placeholderTextColor={color.faint} style={styles.input} maxLength={140} /><Pressable testID="create-shared-moment" onPress={create} style={[styles.button, (!title.trim() || creating) && styles.disabled]} disabled={!title.trim() || creating}><Text style={styles.buttonText}>{creating ? tr('discovery.creating') : tr('common.create')}</Text></Pressable></View>
         {moments.length === 0 ? <View style={styles.empty}><Text style={styles.title}>{tr('discovery.noSharedMomentsYet')}</Text><Text style={styles.body}>{tr('discovery.startOnePeopleWhoWantContributeTogether')}</Text></View> :
           moments.map((moment) => <Pressable key={moment.id} style={styles.card} onPress={() => router.push(`/shared-moments/${moment.id}` as any)}><Text style={styles.title}>{moment.title}</Text>{moment.description ? <Text style={styles.body}>{moment.description}</Text> : null}<Text style={styles.meta}>{moment.role === 'owner' ? tr('discovery.youManageThisMoment') : tr('discovery.member')}</Text></Pressable>)}
-      </ScrollView>}
+      </FormScrollView>}
   </SafeAreaView>;
 }
 const styles = StyleSheet.create({

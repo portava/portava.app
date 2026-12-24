@@ -11,8 +11,8 @@
  * component, tests will catch the mismatch.
  */
 
-import type { ProfileResult } from '../../services/profile.ts'; import { tr } from '../../i18n/index.ts';
-
+import type { ProfileResult } from '../../services/profile.ts';
+import { errorCopy } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts';
 /** Which account-management button the Settings screen should render. */
 export type AccountButtonMode = 'reactivate' | 'deactivate';
 
@@ -43,6 +43,6 @@ export function applyReactivateResult(
   const message =
     res.errorKind === 'forbidden'
       ? tr('settings.reactivateRefused')
-      : (res.message ?? tr('settings.reactivateFailed'));
+      : errorCopy(res.message, tr('settings.reactivateFailed'));
   return { type: 'error', message };
 }

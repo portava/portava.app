@@ -46,7 +46,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, Pressable, StyleSheet } from 'react-native';
 import { Radio, CloudOff, EyeOff } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import {
   fetchTripPresence, freshnessLabel, setMyPresence, clearMyPresence, commandWasApplied,
   type PresenceRead, type PresenceEntry, type PresenceState,
@@ -172,8 +172,8 @@ export function TripCrewPresenceCard({
         // 'refused' and 'unavailable' stay apart: one means the kernel said no,
         // the other that it may never have been asked.
         setWriteNote(r.kind === 'refused'
-          ? tr('tripLive.notRecorded2', { reason: r.reason })
-          : tr('tripLive.weCouldntTellWhetherRecorded', { detail: r.detail }));
+          ? tr('tripLive.notRecorded2', { detail: errorCopy(r.detail, tr('tripLive.tripDidntAcceptIt')) })
+          : tr('tripLive.weCouldntTellWhetherRecorded', { detail: errorCopy(r.detail, tr('tripLive.checkItBeforeTryingAgain')) }));
       } else if (!commandWasApplied(r)) {
         // The STALE_OBSERVATION case. A success that changed nothing.
         setWriteNote(tr('tripLive.aNewerUpdateAlreadyCoversSoNothing'));

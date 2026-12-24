@@ -481,7 +481,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
 
       <View style={g.sectionHeader}>
         <Text style={g.sectionTitle}>{tr('circle.whosSharing')}</Text>
-        <Pressable onPress={goToSettings} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.settings')} onPress={goToSettings} hitSlop={8}>
           <Settings size={16} color={color.mute} />
         </Pressable>
       </View>
@@ -490,7 +490,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
 
   return (
     <View style={g.screen}>
-      <FlatList
+      <FlatList keyboardShouldPersistTaps="handled"
         data={otherMembers}
         keyExtractor={(m) => m.userId}
         renderItem={({ item }) => <CircleMemberRow member={item} />}

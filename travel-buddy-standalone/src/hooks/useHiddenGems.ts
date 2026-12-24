@@ -3,7 +3,7 @@
  * All hooks poll/cache via useState + useEffect; no external state library needed.
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
+import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 import {
   listGems,
   getGem,
@@ -17,7 +17,7 @@ import {
   type HiddenGem,
   type ListGemsOptions,
   type GuideProfile,
-} from '../services/hiddenGems.ts'; import { tr } from '../i18n/index.ts'; import { failureWords } from '../lib/failureWords.ts';
+} from '../services/hiddenGems.ts'; import { tr } from '../i18n/index.ts';
 
 // ── useGemList ─────────────────────────────────────────────────────────────────
 
@@ -37,7 +37,7 @@ function useGemRows(query: string, read: () => Promise<HiddenGem[]>, fallback: s
       if (sequence.current === request) setPage({ key, gems, error: null });
     } catch (error) {
       if (sequence.current === request)
-        setPage({ key, gems: [], error: error instanceof Error ? failureWords(error.message) : fallback });
+        setPage({ key, gems: [], error: errorCopy(error, fallback) });
     }
     // The query contains every argument to the reader.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -79,7 +79,7 @@ export function useGemDetail(gemId: string, tripId?: string) {
       setSavedByMe(data.savedByMe);
       setGuideProfile(data.guideProfile);
     } catch (e: any) {
-      setError(e.message ?? tr('gems.failedToLoadGem'));
+      setError(errorCopy(e, tr('gems.failedToLoadGem')));
     } finally {
       setLoading(false);
     }
@@ -137,7 +137,7 @@ export function useLayoverGems(availableMinutes: number, city?: string) {
 function refusedCheckinMessage(e: unknown): string {
   const { status, code, message } = (e ?? {}) as { status?: number; code?: string; message?: string };
   const refused = (status !== undefined && status >= 400 && status < 500) || code === 'degraded_unavailable';
-  return refused && message ? message : tr('gems.weCouldNotCheckRightNowPlease');
+  return errorCopy(refused && message, tr('gems.weCouldNotCheckRightNowPlease'));
 }
 
 export function useGemCheckin() {

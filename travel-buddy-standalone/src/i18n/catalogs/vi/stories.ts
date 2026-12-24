@@ -407,4 +407,8 @@ export const stories: Translation<typeof en> = {
   lifetimePermanent: 'Khoảnh khắc nổi bật lâu dài, do bạn chọn hoặc gắn với một cột mốc.',
   unreadableHighlights: 'Không đọc được câu trả lời của máy chủ về khoảnh khắc nổi bật',
   unreadableHighlightsFeed: 'Không đọc được bảng tin khoảnh khắc nổi bật',
+  yourOwnStoriesCouldNotLoaded: 'Không thể tải tin của chính bạn.',
+  yourStoriesCouldNotLoadedPlease: 'Không thể tải các tin của bạn. Vui lòng thử lại.',
+  theTimeRestoreStoryOver: 'Đã hết thời hạn khôi phục tin này.',
+  thisStoryCouldNotSavedPleaseTry: 'Không thể lưu tin này. Vui lòng thử lại.',
 };

@@ -74,3 +74,29 @@ describe.each(['vi', 'ar'] as const)('the media feed in %s', (locale) => {
     expect(englishOnScreen('media')).toEqual([]);
   });
 });
+
+describe('the media feed in English', () => {
+  const app = inLanguage('en', () => ({
+    ...require('../GridFeed.tsx') as typeof import('../GridFeed.tsx'),
+    ...require('../../../stores/mediaStore.ts') as typeof import('../../../stores/mediaStore.ts'),
+    ...require('../../../services/discoveryViewerScope.ts') as typeof import('../../../services/discoveryViewerScope.ts'),
+    ...require('../../../services/__tests__/observedOwnerSessionFixture.ts') as typeof import('../../../services/__tests__/observedOwnerSessionFixture.ts'),
+  }));
+
+  it('tells a missing connection from a failure of the server', async () => {
+    const { GridFeed, MediaStoreProvider, setDiscoveryViewerFromSession, seedObservedOwnerSession, render, screen, fireEvent } = app();
+    setDiscoveryViewerFromSession('alice');
+    mockToken = seedObservedOwnerSession('alice', 'a1').access_token;
+    let online = false;
+    global.fetch = (async (input: string) => {
+      if (!online) throw new TypeError('Network request failed');
+      return { url: String(input), ok: false, status: 500, redirected: false, headers: new Headers(), json: async () => ({}) };
+    }) as unknown as typeof fetch;
+    await render(<MediaStoreProvider><GridFeed /></MediaStoreProvider>);
+    await screen.findByText('No connection');
+    online = true;
+    await fireEvent.press(screen.getByText('Try again'));
+    await screen.findByText('Couldn’t load feed');
+    expect(screen.queryByText('No connection')).toBeNull();
+  });
+});

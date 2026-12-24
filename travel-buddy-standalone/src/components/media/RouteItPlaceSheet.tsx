@@ -19,7 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MapPin, X, Navigation } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, avatar } from '../../theme/tokens.ts';
 import { usePlanPicker } from '../PlanPickerController.tsx';
-import type { MediaFeedPlace } from '../../types/media.ts'; import { placeWithCountry, tr, withoutMarks } from '../../i18n/index.ts';
+import type { MediaFeedPlace } from '../../types/media.ts'; import { placeWithCountry, tr } from '../../i18n/index.ts'; import { OWN_NAMES } from '../../lib/location/shownPlace.ts';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 
@@ -48,7 +48,7 @@ export function RouteItPlaceSheet({
     openPlanPicker({
       id: place?.id ?? mediaId,
       type: 'place',
-      title: mediaTitle ?? place?.name ?? withoutMarks(tr('itinerary.videoLocation')),
+      title: mediaTitle ?? place?.name ?? OWN_NAMES.videoLocation,
       city: place?.city ?? undefined,
       locationName: locationParts.join(', ') || undefined,
       lat: place?.lat ?? null,
@@ -64,7 +64,7 @@ export function RouteItPlaceSheet({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
       <View style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={s.handle} />
 

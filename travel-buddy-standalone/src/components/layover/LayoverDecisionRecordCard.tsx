@@ -32,18 +32,18 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { FileCheck } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
-import { fmtClock, fmtDur } from './layoverFormat.ts';
+import { fmtClock, fmtDur } from './layoverFormat.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   explainLayoverDecision,
   replayLayoverDecisions,
   type LayoverDecisionExplainRead,
   type LayoverDecisionReplayRead,
-} from '../../services/layover.ts'; import { tr } from '../../i18n/index.ts';
+} from '../../services/layover.ts'; import { codeText, tr } from '../../i18n/index.ts'; import { commaList } from '../../lib/inLine.ts';
 
 const SNAPSHOT_ID = /^snap:[0-9a-f]{32}$/;
 const STORED_STATES = new Set(['recorded', 'already_recorded']);
 
-/** The route's named refusals, in a traveller's words. Anything else is shown as its code. */
+/** The route's named refusals, in a traveller's words. Anything else gets the general sentence. */
 const UNAVAILABLE: Record<string, string> = {
   feature_disabled: tr('layover.portavaNotKeepingRecordAnswersRight'),
   flag_unreadable: tr('layover.portavaCouldNotTellWhetherRecordSwitched'),
@@ -51,18 +51,18 @@ const UNAVAILABLE: Record<string, string> = {
 };
 
 export function unavailableSentence(reason: string): string {
-  return UNAVAILABLE[reason] ?? tr('layover.portavasRecordIsUnavailable', { reason });
+  return UNAVAILABLE[reason] ?? tr('layover.portavasRecordIsUnavailable');
 }
 
 export function notExplainedSentence(reason: string, detail: string[]): string {
-  const fields = detail.length > 0 ? ` (${detail.join(', ')})` : '';
+  const fields = detail.length > 0 ? ` (${commaList(detail.map(codeText))})` : '';
   if (reason === 'replay_mismatch') {
     return tr('layover.portavaWillNotExplainStoredAnswerRe', { fields });
   }
   if (reason === 'not_replayable') {
     return tr('layover.thisStoredAnswerMadeDifferentRulesSo', { fields });
   }
-  return tr('layover.portavaCouldNotExplainStoredAnswer', { reason, fields });
+  return tr('layover.portavaCouldNotExplainStoredAnswer', { fields });
 }
 
 /** The server's replay summary, said as counts the server gave. No arithmetic beyond pluralising. */
@@ -193,7 +193,7 @@ function ExplainResult({ read, timezone }: { read: LayoverDecisionExplainRead; t
             ? notExplainedSentence(read.reason, read.detail)
             : read.kind === 'gone'
               ? tr('layover.portavaHasNoStoredRecordAnswer')
-              : read.message}
+              : errorCopy(read.message, tr('layover.answerNotChecked'))}
       </Text>
     </View>
   );
@@ -217,7 +217,7 @@ function ReplayResult({ read }: { read: LayoverDecisionReplayRead }) {
             ? (read.runningEngineVersion ? tr('layover.theseAnswersWereMadeDifferentVersion', { runningEngineVersion: read.runningEngineVersion }) : tr('layover.theseAnswersWereMadeDifferentVersion2'))
             : read.kind === 'gone'
               ? tr('layover.portavaHasNoStoredRecordLayover')
-              : read.message}
+              : errorCopy(read.message, tr('layover.answersNotChecked'))}
       </Text>
     </View>
   );

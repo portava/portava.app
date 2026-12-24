@@ -254,7 +254,7 @@ test('the map names the kind of a saved place in the language of the app, and an
   try {
     const stops = [stop({ id: 'a', orderIndex: 0, lng: 108.200 }), stop({ id: 'b', orderIndex: 1, lng: 108.210 })];
     const savedIdeas = [{ id: 'idea', title: 'Cộng', lat: 16.06, lng: 108.2051, subtitle: 'coffee_shop' }];
-    const shown = tripToMapObjects({ tripId: 't1', stops, savedIdeas }).find((o) => o.payload.role === 'saved_idea');
+    const shown = tripToMapObjects({ tripId: 't1', stops, savedIdeas }).find((o) => o.payload?.role === 'saved_idea');
     assert.equal(shown?.subtitle, 'quán cà phê');
     // The Trip map writes the subtitle of an accepted idea into the plan item (app/map/index.tsx).
     const accepted = acceptProposal(optimizeToday(stops, { now: NOW, origin: { lat: 16.06, lng: 108.199 }, savedIdeas }), NOW);

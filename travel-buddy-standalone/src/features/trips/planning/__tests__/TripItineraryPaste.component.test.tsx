@@ -27,7 +27,7 @@ import { _seedPolicyForTests, sharedPolicyStore } from '../../../../platform/inp
 // NOTE: exhaustive — the real token helper reaches the Supabase client.
 jest.mock('../../../../services/apiToken.ts', () => ({ freshToken: async () => 'tok' }));
 // NOTE: exhaustive — the trip read reaches the Supabase client; only its dates are used here.
-jest.mock('../../../../services/trips.ts', () => ({ getTrip: jest.fn() }));
+jest.mock('../../../../services/trips.ts', () => ({ getTrip: jest.fn() })); jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }) }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const tripsMock = require('../../../../services/trips.ts') as { getTrip: jest.Mock };
 

@@ -75,7 +75,7 @@ import {
   point,
   type MapObject,
   type MapObjectKind,
-} from '../../../types/mapObjects.ts'; import { formatAgo, formatDistance, formatHoursMinutes, formatSpan, justNow, tr } from '../../../i18n/index.ts';
+} from '../../../types/mapObjects.ts'; import { formatAgo, formatDistance, formatHoursMinutes, formatSpan, justNow, tr } from '../../../i18n/index.ts'; import { shownName } from '../../../lib/location/shownPlace.ts';
 
 /** Locate My Friends is one §23 purpose and never borrows another's ceiling. */
 export const LOCATE_FRIENDS_PURPOSE: PresencePurpose = 'locate_my_friends';
@@ -847,7 +847,7 @@ export function describeMember(state: LocateMemberState): MemberDisplayState {
     return { kind: 'in_area', text: tr('circle.somewhereInTheArea'), distance: null, ...base };
   }
   if (r.rung === 'manual_checkpoint' || (r.rung === 'peer_relay' && r.checkpointLabel)) {
-    const label = r.checkpointLabel ?? tr('circle.checkpoint');
+    const label = shownName(r.checkpointLabel) ?? tr('circle.checkpoint');
     return { kind: 'checkpoint', text: tr('circle.checkpoint2', { label }), distance: null, ...base };
   }
   if (r.rung === 'last_known' || r.decayStage === 'last_known') {
@@ -862,7 +862,7 @@ export function describeMember(state: LocateMemberState): MemberDisplayState {
     };
   }
   if (r.checkpointLabel) {
-    return { kind: 'at_place', text: tr('circle.at', { checkpointLabel: r.checkpointLabel }), distance: null, ...base };
+    return { kind: 'at_place', text: tr('circle.at', { checkpointLabel: shownName(r.checkpointLabel) }), distance: null, ...base };
   }
   if (r.privacyClass === 'precise_temporary' && r.decayStage === 'precise') {
     return { kind: 'live', text: tr('circle.liveLocation'), distance: null, ...base };

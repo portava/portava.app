@@ -1,4 +1,4 @@
-import { withServiceRequest, type ServiceResponse } from '../../services/serviceRequest.ts'; import { tr } from '../../i18n/index.ts'; import { failedRequestText } from '../../lib/failedRequestText.ts';
+import { withServiceRequest, type ServiceResponse } from '../../services/serviceRequest.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts'; import { failedRequestText } from '../../lib/failedRequestText.ts';
 /**
  * TM-live (WP-11) — the one request helper every live decision surface uses.
  *
@@ -90,6 +90,6 @@ export function failureLine(call: Exclude<LiveCall<unknown>, { kind: 'ok' }>, wh
   if (call.kind === 'off') {
     return call.reason === 'feature_disabled' ? tr('intel.thisIsntSwitchedBuild', { what }) : tr('intel.signInToSee', { what });
   }
-  if (call.kind === 'refused') return call.detail ? tr('intel.theServerRefusedWhy', { what, reason: call.reason ?? call.error, detail: call.detail }) : tr('intel.theServerRefused', { what, reason: call.reason ?? call.error });
-  return tr('intel.couldntLoadNotEmptyAnswerCouldNot', { what, detail: call.detail });
+  const detail = errorCopy(call.kind === 'refused' ? call.detail : call.detail.replace(/^\w+ — /, ''), '').replace(/\.$/, ''); // the code stays with the call, for whoever compares it
+  return call.kind === 'refused' ? (detail ? tr('intel.theServerRefusedWhy', { what, detail }) : tr('intel.theServerRefused', { what })) : detail ? tr('intel.couldntLoadNotEmptyAnswerCouldNot', { what, detail }) : tr('intel.couldntLoadNotEmptyAnswer', { what });
 }

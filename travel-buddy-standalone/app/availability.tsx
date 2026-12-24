@@ -209,7 +209,7 @@ export default function AvailabilityScreen() {
                     <Text style={s.tripCity}>{w.citySlug}</Text>
                     <Text style={s.tripMeta}>{formatStoredDay((w.startDate ?? '').slice(0, 10))} – {formatStoredDay((w.endDate ?? '').slice(0, 10))} · {commaList(w.blocks.map(travelWord)) || tr('profile.flexible2')}</Text>
                   </View>
-                  <Pressable hitSlop={layout.hitSlop} onPress={() => removeTripWindow(w.id)}><Trash2 size={17} color={color.mute} /></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={tr('safety.delete', { name: w.citySlug })} hitSlop={layout.hitSlop} onPress={() => removeTripWindow(w.id)}><Trash2 size={17} color={color.mute} /></Pressable>
                 </View>
               ))}
             </View>

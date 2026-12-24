@@ -33,7 +33,7 @@ import { ZonedTimeField } from '../shared/ZonedTimeField.tsx';
 import { typedTimeOf, instantInZone, dateWords, usableZone, EMPTY_TYPED_TIME, type TypedTime } from '../shared/tripLocalTime.ts';
 import { stageBoundsDraft } from '../planning/structureDetailDrafts.ts';
 import { nextArrow, stageBoundsCommand, type Bounds, type StageArrow } from './tripStagePayloads.ts';
-import { setStageBounds, moveStage, stageControlKey, type StageChangeResult } from './tripStageEntries.ts'; import { readPlan, shiftedHours, type ReadRows } from './shiftedHours.ts'; import { formatStoredClock, formatStoredInstant, joinDateTime, tr } from '../../../i18n/index.ts'; import { dotted } from '../../../lib/inLine.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
+import { setStageBounds, moveStage, stageControlKey, type StageChangeResult } from './tripStageEntries.ts'; import { readPlan, shiftedHours, type ReadRows } from './shiftedHours.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { formatStoredClock, formatStoredInstant, joinDateTime, tr } from '../../../i18n/index.ts'; import { dotted } from '../../../lib/inLine.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 type Stage = TripStructure['stages'][number];
 
@@ -120,7 +120,7 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
           <CalendarRange size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>{tr('tripLive.stageDatesAndProgress')}</Text>
-            <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripLive.couldntReadTripsStagesIsntSameHaving', { detail: read.detail })}</Text>
+            <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripLive.couldntReadTripsStagesIsntSameHaving', { detail: errorCopy(read.detail, '') })}</Text>
             <Pressable onPress={() => void reread(true)} style={s.button} testID="stage-controls-reread" accessibilityRole="button" accessibilityLabel={tr('tripLive.readTripsStagesAgain')}>
               <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
             </Pressable>
@@ -211,7 +211,7 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
                 <Text style={[s.detail, { color: color.signalStrong }]} testID={`stage-control-refused-${st.id}`}>{tr('tripLive.notChanged', { detail: res.detail })}</Text>
               ) : res?.state === 'unavailable' ? (
                 <View testID={`stage-control-unavailable-${st.id}`}>
-                  <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripLive.couldntReachTripNothingChanged', { detail: res.detail })}</Text>
+                  <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripLive.couldntReachTripNothingChanged', { detail: errorCopy(res.detail, '') })}</Text>
                   <Pressable onPress={() => void send(st, a!.sent, a!.key)} style={s.button} testID={`stage-control-retry-${st.id}`} accessibilityRole="button" accessibilityLabel={tr('tripLive.tryChangeStageAgain', { stageName: stageName(st) })}>
                     <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
                   </Pressable>

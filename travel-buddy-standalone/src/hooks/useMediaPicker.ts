@@ -18,7 +18,7 @@
 import { beginCaptureSession, bindCameraRecording } from '../features/capture-stamps/recordingStamp.ts';
 import { useCallback } from 'react';
 import { Alert, Linking, Platform } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
+import * as ImagePicker from 'expo-image-picker'; import { phonePicker } from '../lib/media/phonePicker.ts';
 import { CAPTURE_QUALITY } from '../constants/mediaLimits.ts';
 import { COMPATIBLE_LIBRARY_OPTIONS, normalizeAllForUpload } from '../lib/media/normalizeUpload.ts'; import { tr } from '../i18n/index.ts';
 
@@ -213,13 +213,13 @@ export function useMediaPicker(): UseMediaPickerReturn {
           const ok = await requestCamera();
           if (!ok) { resolve(null); return; }
           const session = options.recordingStamp && hasVideo ? await beginCaptureSession() : null;
-          const result = await ImagePicker.launchCameraAsync({ exif: true,
+          const result = await phonePicker(ImagePicker.launchCameraAsync({ exif: true,
             mediaTypes,
             allowsEditing,
             aspect,
             quality,
             videoMaxDuration,
-          });
+          }));
           // Every pick leaves here uploadable: HEIC → JPEG, oversize photos fitted without distortion, .mov labelled QuickTime.
           const picked = result.canceled ? null : await normalizeAllForUpload(result.assets);
           bindCameraRecording(session, result.assets?.[0] ?? null, picked?.[0] ?? null);
@@ -229,7 +229,7 @@ export function useMediaPicker(): UseMediaPickerReturn {
         const launchLibrary = async () => {
           const ok = await requestLibrary();
           if (!ok) { resolve(null); return; }
-          const result = await ImagePicker.launchImageLibraryAsync({
+          const result = await phonePicker(ImagePicker.launchImageLibraryAsync({
             ...COMPATIBLE_LIBRARY_OPTIONS, // JPEG not HEIC, H.264 MP4 not HEVC — from iOS itself, aspect ratio kept
             mediaTypes,
             allowsEditing,
@@ -238,7 +238,7 @@ export function useMediaPicker(): UseMediaPickerReturn {
             allowsMultipleSelection,
             selectionLimit,
             videoMaxDuration,
-          });
+          }));
           // Every pick leaves here uploadable: HEIC → JPEG, oversize photos fitted without distortion, .mov labelled QuickTime.
           resolve(result.canceled ? null : await normalizeAllForUpload(result.assets));
         };

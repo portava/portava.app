@@ -13,7 +13,7 @@
  *   GET /.well-known/assetlinks.json
  *   GET /u/:username
  *   GET /passport/:username
- *   GET /posts/:id  /trips/:id  /event/:id  /place/:id  /memory/:id  /stamp/:id
+ *   GET /posts/:id  /trips/:id (and /trip/:id)  /event/:id  /place/:id  /memory/:id  /stamp/:id
  *   GET /gems/:id   /buddy/:id  /shared-moments/:id  /plan/:id
  *
  * Association files
@@ -719,7 +719,7 @@ function makeEntityShareHandler(spec: EntitySpec) {
 for (const spec of ENTITY_SPECS) {
   router.get(`/${spec.webSegment}/:id`, makeEntityShareHandler(spec));
 }
-
+router.get("/trip/:id", makeEntityShareHandler(ENTITY_SPECS.find((spec) => spec.webSegment === "trips")!)); // the app's own path for a trip: links with it are in people's chats
 // ── Trip invite landing page ─────────────────────────────────────────────────
 //
 // A trip owner's "Share Trip" used to send travelbuddy://invite/<token>, which

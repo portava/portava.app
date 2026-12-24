@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
-  View, Text, TextInput, Pressable, Modal, ScrollView, StyleSheet,
-} from 'react-native';
+  View, Text, TextInput, Pressable, Modal, StyleSheet,
+} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { X, ChevronDown } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory, TripPlanLockType } from '../types/models.ts';
@@ -9,7 +9,7 @@ import { createPlanItem } from '../features/trips/planning/tripPlan.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
 import { DatePickerField } from './DateTimePickerField';
 import { DAY_NEEDED } from '../lib/planTime.ts';
-import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx'; import { tr } from '../i18n/index.ts'; import { trx } from '../i18n/rich.ts'; import { inOurWords } from '../lib/errorCopy.ts';
+import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts'; import { tr } from '../i18n/index.ts'; import { trx } from '../i18n/rich.ts';
 
 // ── Category options ──────────────────────────────────────────────────────────
 
@@ -90,7 +90,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
       onAdded(item);
       reset();
     } catch (e: any) {
-      setError(inOurWords(e.message ?? tr('ui.couldNotAddItemPleaseTryAgain')));
+      setError(errorCopy(e, tr('ui.couldNotAddItemPleaseTryAgain'), UNCONFIRMED_CHANGE));
     } finally {
       setSubmitting(false);
     }
@@ -99,7 +99,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>
       <KeyboardSafeScrollView>
-        <Pressable style={sh.overlay} onPress={handleClose} />
+        <Pressable accessible={false} style={sh.overlay} onPress={handleClose} />
         <View style={sh.sheet}>
           <View style={sh.handle} />
           <View style={sh.header}>
@@ -107,7 +107,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
             <Pressable accessibilityRole="button" accessibilityLabel={tr('ui.closeAddToPlan')} onPress={handleClose} hitSlop={8}><X size={20} color={color.mute} /></Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={sh.body} keyboardShouldPersistTaps="handled">
+          <FormScrollView showsVerticalScrollIndicator={false} contentContainerStyle={sh.body} keyboardShouldPersistTaps="handled">
             <Text style={sh.label}>{trx('ui.title', { text: <Text style={sh.req}>*</Text> })}</Text>
             <TextInput
               style={sh.input}
@@ -191,7 +191,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
             >
               <Text style={sh.submitText}>{submitting ? tr('ui.adding') : tr('ui.addToTripPlan')}</Text>
             </Pressable>
-          </ScrollView>
+          </FormScrollView>
         </View>
       </KeyboardSafeScrollView>
     </Modal>

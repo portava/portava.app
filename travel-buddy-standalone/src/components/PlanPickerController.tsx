@@ -24,7 +24,7 @@ import type { TripPlanCategory, TripPlanLockType } from '../types/models.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import { useRankOutcome, type RankSurface } from '../hooks/useRankOutcome.ts';
 import { DatePickerField } from './DateTimePickerField'; import { DAY_NEEDED, whenOf } from '../lib/planTime.ts'; import { showMeetupDayTime } from '../lib/meetupTime.ts';
-import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx'; import { codeText, tr } from '../i18n/index.ts'; import { trx } from '../i18n/rich.ts';
+import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts'; import { codeText, tr } from '../i18n/index.ts'; import { trx } from '../i18n/rich.ts'; import { shownName } from '../lib/location/shownPlace.ts';
 
 // ── Source descriptor ─────────────────────────────────────────────────────────
 
@@ -288,9 +288,9 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
         if (onScreen()) close();
         showToast(tr('itinerary.alreadyNoDuplicateAdded', { title: selectedTrip.title }));
       } else if (onScreen()) {
-        setError(e.message ?? tr('itinerary.couldNotAddItemPleaseTryAgain'));
+        setError(errorCopy(e, tr('itinerary.couldNotAddItemPleaseTryAgain'), UNCONFIRMED_CHANGE));
       } else {
-        showToast(tr('itinerary.couldntAddPleaseTryAgain', { title: source.title }));
+        showToast(tr('itinerary.couldntAddPleaseTryAgain', { title: shownName(source.title) }));
       }
     } finally {
       if (onScreen()) setSubmitting(false);
@@ -312,7 +312,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
         animationType="slide"
         onRequestClose={close}
       >
-        <Pressable style={s.backdrop} onPress={close} />
+        <Pressable accessible={false} style={s.backdrop} onPress={close} />
         <View style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
           <View style={s.grab} />
 
@@ -335,7 +335,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
             <View style={s.preview}>
               <View style={s.previewIcon}><MapPin size={16} color={color.onInk} /></View>
               <View style={{ flex: 1 }}>
-                <Text style={s.previewTitle} numberOfLines={1}>{source.title}</Text>
+                <Text style={s.previewTitle} numberOfLines={1}>{shownName(source.title)}</Text>
                 <Text style={s.previewMeta} numberOfLines={1}>
                   {[source.category && codeText(source.category), source.city].filter(Boolean).join(' · ') || tr('itinerary.place')}
                 </Text>

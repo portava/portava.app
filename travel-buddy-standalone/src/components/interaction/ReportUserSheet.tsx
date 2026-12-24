@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, Pressable, Modal, ScrollView, TextInput, StyleSheet } from 'react-native';
+import { View, Text, Pressable, Modal, TextInput, StyleSheet } from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { REPORT_REASON_LABELS, type ReportReason } from '../../services/reports.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useSheetFocus } from '../../hooks/useSheetFocus.ts';
@@ -43,7 +43,7 @@ function ReportForm({ displayName, onSubmit, onCancel, loading, failed, title }:
       <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
         <Pressable accessible={false} accessibilityViewIsModal onAccessibilityEscape={onCancel} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
           <Text ref={title} accessibilityRole="header" style={styles.title}>{tr('posts.report', { displayName })}</Text>
-          <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
+          <FormScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
             {REASONS.map(([value, label]) => (
               <Pressable
                 key={value}
@@ -71,7 +71,7 @@ function ReportForm({ displayName, onSubmit, onCancel, loading, failed, title }:
                 numberOfLines={3}
               />
             )}
-          </ScrollView>
+          </FormScrollView>
           {failed && !loading ? (
             <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.optionText}>
               {tr('posts.couldNotSendReportPleaseTryAgain')}

@@ -41,8 +41,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AlertTriangle } from 'lucide-react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts'; import { ltrInput } from '../../i18n/direction.ts';
-import { fmtClock, fmtDur } from './layoverFormat.ts'; import { returnStateWord } from './layoverWords.ts';
+import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { fmtClock, fmtDur } from './layoverFormat.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { ltrInput } from '../../i18n/direction.ts'; import { returnStateWord } from './layoverWords.ts';
 import {
   readRememberedDisruption,
   rememberDisruption,
@@ -178,12 +178,12 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
         // re-reads, because the schedule may have moved.
         setAnswer(out.answer);
         setRememberedAt(null);
-        setNotRecorded(out.message);
+        setNotRecorded(errorCopy(out.message, tr('layover.appliedNotRecorded')));
         setDelayOpen(false);
         setConfirmCancel(false);
         onReported();
       } else {
-        setError(out.message);
+        setError(errorCopy(out.message, tr('layover.yourReportCouldNotSentPleaseTry')));
       }
     } finally {
       if (mounted.current) setBusy(null);

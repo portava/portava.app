@@ -177,7 +177,7 @@ test('layoverSafe and sensitivityLevel pass through', () => {
 });
 
 test('a layover time that is no number is told, and is never sent as no layover time', () => {
-  const typed = (minimumLayoverMinutes: string) => makeForm({ name: 'N', category: 'cafe', city: 'Hue', layoverSafe: true, minimumLayoverMinutes });
+  const typed = (minimumLayoverMinutes: string) => makeForm({ name: 'N', category: 'food', city: 'Hue', layoverSafe: true, minimumLayoverMinutes });
   for (const [text, minutes] of [['120', 120], ['1.200', 1200], ['120+', 120]] as const) {
     assert.equal(buildSubmitPayload(typed(text))?.minimumLayoverMinutes, minutes, text);
     assert.equal(canNext(1, typed(text)), true, text);

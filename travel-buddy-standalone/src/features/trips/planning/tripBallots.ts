@@ -21,7 +21,7 @@
  * vote. So `ballotKey` mints a fresh key per tap, and the card keeps it to
  * retry THAT tap when the kernel could not be reached.
  */
-import { intentKey } from '../shared/tripApi.ts';
+import { intentKey } from '../shared/tripApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import type { DecisionBoard } from './tripDecisions.ts';
 import type { TripCommandRequest, TripCommandResult } from '../../../services/tripCommands.ts'; import { codeLabel, tr } from '../../../i18n/index.ts';
 
@@ -57,7 +57,7 @@ const REFUSAL_TEXT: Record<string, string> = {
 function toResult(r: TripCommandResult): BallotResult {
   if (r.ok) return { state: 'recorded', duplicate: r.duplicate };
   if (r.kind === 'unavailable') return { state: 'unavailable', detail: r.detail };
-  return { state: 'refused', reason: r.reason, detail: REFUSAL_TEXT[r.reason] ?? r.detail ?? r.reason };
+  return { state: 'refused', reason: r.reason, detail: REFUSAL_TEXT[r.reason] ?? errorCopy(r.detail, tr('itinerary.tripDidNotAcceptThat')) };
 }
 
 /** A fresh key for one tap. Keep it to retry that tap; mint a new one for the next. */

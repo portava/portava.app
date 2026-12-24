@@ -47,7 +47,7 @@ import { useInputAccountEpoch } from '../../../../platform/input-assistance/hook
 import { useWallActionOptions, type WallActionOptions } from '../WallActionContext.tsx';
 import { followUser } from '../../../../services/follows.ts';
 import { bumpSocialVersion } from '../../../../hooks/useSocialVersion.ts';
-import { openDirectThread } from '../../../../services/messaging.ts'; import { chatNotOpened } from '../../../../features/telegraph/sharing/chatNotOpened.ts';
+import { openDirectThread } from '../../../../services/messaging.ts'; import { chatNotOpened } from '../../../../features/telegraph/sharing/chatNotOpened.ts'; import { errorCopy } from '../../../../lib/errorCopy.ts';
 import type {
   DisplayMedia,
   PublicActorRef,
@@ -270,7 +270,7 @@ export async function runWallAction(action: WallAction, projection: WallProjecti
       trackAction(projection, actionEventFor(action.type));
       return true;
     } catch (error) {
-      if (current()) Alert.alert(action.type === 'follow' ? tr('posts.couldNotFollow') : tr('posts.couldNotOpenChat'), errorText(error, tr('common.pleaseTryAgain')));
+      if (current()) Alert.alert(action.type === 'follow' ? tr('posts.couldNotFollow') : tr('posts.couldNotOpenChat'), errorCopy(error, tr('common.pleaseTryAgain')));
       return false;
     }
   }
@@ -283,7 +283,7 @@ export async function runWallAction(action: WallAction, projection: WallProjecti
     }
     try {
       const matchingPlace = place?.placeId === placeId ? place : undefined;
-      options.openPlanPicker({ id: placeId, type: 'place', title: matchingPlace?.name ?? tr('posts.place'), city: matchingPlace?.city ?? undefined, locationName: matchingPlace?.name, lat: matchingPlace?.lat, lng: matchingPlace?.lng });
+      options.openPlanPicker({ id: placeId, type: 'place', title: matchingPlace?.name ?? OWN_NAMES.place, city: matchingPlace?.city ?? undefined, locationName: matchingPlace?.name, lat: matchingPlace?.lat, lng: matchingPlace?.lng });
       trackAction(projection, 'tap');
       trackHandoff(projection, 'trip');
       return true;
@@ -714,7 +714,7 @@ const s = StyleSheet.create({
 
 // Imported at the TAIL so no cited line above moves; ESM hoists it.
 import { pickWallImageRef, wallImageTargetPx } from '../../services/wallImageVariant.ts';
-import { entityUrl } from '../../../../services/shareAdapters.ts'; import { appLocale, formatAgo, formatDate as dateText, justNow, formatSpan, ltrText, tr, errorText } from '../../../../i18n/index.ts';
+import { entityUrl } from '../../../../services/shareAdapters.ts'; import { appLocale, formatAgo, formatDate as dateText, justNow, formatSpan, ltrText, tr } from '../../../../i18n/index.ts'; import { OWN_NAMES } from '../../../../lib/location/shownPlace.ts';
 
 // ── Share (spec §2 "share") — at the tail for the same reason ───────────────
 

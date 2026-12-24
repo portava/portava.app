@@ -116,4 +116,6 @@ export const common: Translation<typeof en> = {
   reject: 'رفض',
   chooseOne: 'اختيار…',
   enterNumberSuchAs: '{field}: يُرجى إدخال رقم، مثل {example}.',
+  checkYourConnection: 'يُرجى التحقق من الاتصال.',
+  unconfirmedChange: 'تعذّر علينا تأكيد ذلك. يُرجى التحقق من الاتصال، ثم مراجعة ما تم قبل إعادة المحاولة.',
 };

@@ -218,7 +218,7 @@ export const circle = {
   notFound: 'Not found',
   noTravelerFoundUsernameMakeSureFollow: 'No traveler found with username "{handle}". Make sure you follow them first.',
   couldNotAdd: 'Could not add',
-  userNotFoundMustFollowThemFirst: 'User not found or you must follow them first.',
+  userNotFoundMustFollowThemFirst: 'Check that you follow this person, then try again.',
   removeFromCloseFriends: 'Remove from Close Friends?',
   willNoLongerSeeCloseFriendsStories: '{name} will no longer see your Close Friends stories.',
   notRemoved: 'Not removed',
@@ -420,4 +420,8 @@ export const circle = {
   extraDirectionsOrContext: 'Extra directions or context…',
   searchMeetingPointVenue: 'Search meeting point venue',
   searchBarCafeLandmark: 'Search bar, café, landmark…',
+  thisHistoryCouldNotLoaded: 'This history could not be loaded.',
+  thePeopleMemoriesCouldNotLoaded: 'The people in your Memories could not be loaded.',
+  yourMemoriesCouldNotLoaded: 'Your Memories could not be loaded.',
+  theAlbumCouldNotLinkedRefreshBefore: 'The album could not be linked. Refresh before trying again.',
 } as const;

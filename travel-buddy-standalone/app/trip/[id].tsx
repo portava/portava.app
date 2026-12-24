@@ -80,7 +80,7 @@ import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/
 import { useEventMenuRevision } from '../../src/services/eventMenuRevision.ts';
 import { useVisibleEvent } from '../../src/features/eventMenu/useVisibleEvent';
 import { EventSession } from '../../src/features/eventMenu/EventSession';
-import { useScreenFocused } from '../../src/hooks/useScreenFocused'; import { formatDate, formatStoredDay, formatTime } from '../../src/i18n/index.ts'; import { READINESS_WORDS } from '../../src/lib/tripEventWords.ts';
+import { useScreenFocused } from '../../src/hooks/useScreenFocused'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { formatDate, formatStoredDay, formatTime } from '../../src/i18n/index.ts'; import { READINESS_WORDS } from '../../src/lib/tripEventWords.ts';
 function TripDetailScreen() {
   const eventOwnerEpoch=useInputAccountEpoch();
   const [eventRevision, refreshEventMenu] = useState(0);
@@ -294,7 +294,7 @@ function TripDetailScreen() {
       const params = new URLSearchParams({ title: title ?? realTrip?.title ?? tr('trips.tripChat'), threadType: 'trip', contextId: id });
       router.push(`/messages/${threadId}?${params.toString()}`);
     } else {
-      showAlert(tr('trips.chatUnavailable'), res.message ?? tr('trips.couldNotOpenTripChatMakeSure'));
+      showAlert(tr('trips.chatUnavailable'), errorCopy(res.message, tr('trips.couldNotOpenTripChatMakeSure')));
     }
   }
 
@@ -343,9 +343,15 @@ function TripDetailScreen() {
     });
   }
   const endSafeReturn = (timerId: string) => { safeReturn.update(null, timerId); checkForNewStamps(2000); }; const withSafeReturn = (page: React.ReactElement, cardOnPage = false) => <SafeReturnFrame session={activeSafeReturnSession} cardOnPage={cardOnPage} asking={safeReturn.asking} onAskingClosed={safeReturn.dismiss} onUpdated={safeReturn.update} onEnded={endSafeReturn}>{page}</SafeReturnFrame>; // every answer below for somebody signed in goes through it: a missed check-in must not depend on the trip
-  if (!configured) {
-    return <View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={color.signal} /></View>;
-  }
+  const backRow = (
+    <View style={{ paddingTop: insets.top + space.sm, paddingHorizontal: space.md, paddingBottom: space.sm }}>
+      <Pressable onPress={returnFromTrip} accessibilityRole="button" accessibilityLabel={tr('common.back')} hitSlop={8} style={{ padding: 4 }}>
+        <ChevronLeft size={22} color={color.ink} />
+      </Pressable>
+    </View>
+  );
+  const reading = <View style={{ flex: 1, backgroundColor: color.paper }}>{backRow}<ActivityIndicator style={{ flex: 1 }} color={color.signal} /></View>;
+  if (!configured) return reading;
 
   if (!isAuthed) {
     return (
@@ -364,9 +370,7 @@ function TripDetailScreen() {
     );
   }
 
-  if (loading || (live && !!id && !realTrip && !tripError && previewRead === 'reading')) {
-    return withSafeReturn(<View style={{ flex: 1, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={color.signal} /></View>);
-  }
+  if (loading || (live && !!id && !realTrip && !tripError && previewRead === 'reading')) return withSafeReturn(reading);
 
   // Network/API failure is NOT "trip not found" — show an honest error with
   // retry instead of the misleading not-found copy (beta-audit fix).
@@ -392,12 +396,8 @@ function TripDetailScreen() {
   if (!realTrip && privateTrip) {
     return withSafeReturn(
       <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <View style={{ paddingTop: insets.top + space.sm, paddingHorizontal: space.md, paddingBottom: space.sm }}>
-          <Pressable onPress={returnFromTrip} accessibilityRole="button" accessibilityLabel={tr('common.back')} hitSlop={8} style={{ padding: 4 }}>
-            <ChevronLeft size={22} color={color.ink} />
-          </Pressable>
-        </View>
-        <ScrollView>
+        {backRow}
+        <ScrollView keyboardShouldPersistTaps="handled">
           <PrivateTripCard trip={privateTrip} />{ownShare}
         </ScrollView>
       </View>
@@ -473,7 +473,7 @@ function TripDetailScreen() {
 
   return withSafeReturn(
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <EventMenuScrollView
+      <EventMenuScrollView automaticallyAdjustKeyboardInsets
         scrollRef={pageScrollRef}
         testID="trip-detail-scroll"
         contentContainerStyle={{ paddingBottom: bottomInset }}
@@ -494,7 +494,7 @@ function TripDetailScreen() {
               Links, Edit Trip, Remind me, and Rent a Buddy when it is on): about
               720pt in one row on a ~390pt phone, so Links and Remind me were off
               the screen. They scroll sideways now, right-aligned when they fit. */}
-          <ScrollView
+          <ScrollView keyboardShouldPersistTaps="handled"
             horizontal
             showsHorizontalScrollIndicator={false}
             style={{ flex: 1 }}
@@ -1019,7 +1019,7 @@ function NeedSomeoneLocalSection({
         <Text style={nl.title}>{tr('trips.needSomeoneLocal')}</Text>
         <Text style={nl.sub}>{city ? tr('trips.findABuddyIn', { city }) : tr('trips.findLocalBuddyTrip')}</Text>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={nl.chips}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={nl.chips}>
         {CATEGORIES.map((c) => (
           <Pressable key={c.key} style={nl.chip} onPress={() => handleCategoryPress(c.key)}>
             <Users size={12} color={color.signal} />
@@ -1089,7 +1089,7 @@ function GapDayNudgeSection({
     <View style={gn.wrap}>
       <Text style={gn.label}>{tr('trips.unplannedDays')}</Text>
       <Text style={gn.hint}>{tr('trips.tapDayAskTelegraphIdeas')}</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={gn.row}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={gn.row}>
         {gapDays.map((d) => {
           const label = formatGapLabel(d);
           return (

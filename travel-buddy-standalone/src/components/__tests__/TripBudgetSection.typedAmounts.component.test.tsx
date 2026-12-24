@@ -65,3 +65,11 @@ it.each(['600 USD', '600..', '-600'])('a breakdown with %s for food is not saved
   await fireEvent.press(screen.getByLabelText('Save breakdown'));
   await waitFor(() => expect(mockSaved.mock.calls).toEqual([[{ breakdown: { food: 600, transport: 300 }, totalBudget: 900 }]]));
 });
+
+it('a total that is only looked at keeps the decimals that the field does not show', async () => {
+  await open({ totalBudget: 100.555 });
+  await fireEvent.press(await screen.findByText('$101'));
+  screen.getByDisplayValue('100.56');
+  await leave();
+  expect(mockSaved).not.toHaveBeenCalled();
+});

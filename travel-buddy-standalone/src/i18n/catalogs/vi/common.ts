@@ -116,4 +116,6 @@ export const common: Translation<typeof en> = {
   reject: 'Từ chối',
   chooseOne: 'Chọn…',
   enterNumberSuchAs: '{field}: hãy nhập một số, ví dụ {example}.',
+  checkYourConnection: 'Hãy kiểm tra kết nối.',
+  unconfirmedChange: 'Chúng tôi chưa xác nhận được việc này. Hãy kiểm tra kết nối, rồi xem lại trước khi thử lần nữa.',
 };

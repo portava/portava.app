@@ -135,7 +135,7 @@ export function MediaQuickCreateSheet({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={styles.backdrop} onPress={onClose} />
 
       <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
         {/* Grab bar */}

@@ -20,7 +20,7 @@
  * (see `intentKey`) and reused when that intent is retried, so a retry after
  * a lost response is a duplicate receipt, not a second transition.
  */
-import { isConfigured, apiBase, bearerToken } from './auth.ts'; import { trailPaymentNotice, type TrailPaymentNotice } from './trailPaymentNotice.ts'; import { tr } from '../../../i18n/index.ts'; import { noAnswerText } from './tripWords.ts';
+import { isConfigured, apiBase, bearerToken } from './auth.ts'; import { trailPaymentNotice, type TrailPaymentNotice } from './trailPaymentNotice.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts'; import { noAnswerText } from './tripWords.ts';
 
 export type ApiRead<T> =
   | { state: 'ok'; data: T }
@@ -122,8 +122,8 @@ export async function sendTripWrite<T = unknown>(
 
 /** What to say about a failed write, for an Alert or an inline line. Only a refusal, or a request that was never made, means that nothing was saved. */
 export function writeFailureText(w: Exclude<ApiWrite<unknown>, { state: 'done' }>): string {
-  if (w.state === 'unavailable' && w.sent === false) return tr('itinerary.nothingSavedBecauseChangeNotSent', { detail: w.detail });
-  return w.state === 'refused' ? w.detail : tr('itinerary.weCouldNotConfirmChangeCheckBefore', { detail: w.detail });
+  if (w.state === 'unavailable' && w.sent === false) return w.detail === tr('itinerary.notSignedIn') ? tr('itinerary.nothingSavedNotSignedIn') : tr('itinerary.nothingSavedBecauseChangeNotSent'); // the words sendTripWrite gives
+  const said = errorCopy(w.detail, '', ''); return w.state === 'refused' ? said || tr('itinerary.changeNotAcceptedNothingSaved') : said ? tr('itinerary.weCouldNotConfirmChangeCheckBefore', { detail: said }) : tr('itinerary.weCouldNotConfirmChange');
 }
 
 /** Whether a write that failed may be stored all the same, so that only a new read tells. */

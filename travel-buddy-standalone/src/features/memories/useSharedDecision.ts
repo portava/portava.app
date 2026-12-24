@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
 import type { MemoryDetailAccess } from '../../services/memoryOwnerRequest.ts';
 import type { SharedResult } from '../../services/memorySharedExperiences.ts'; import { tr } from '../../i18n/index.ts';
 
@@ -23,7 +23,7 @@ export function useSharedDecision(access: MemoryDetailAccess, refresh: () => Pro
     try {
       const reply = await work();
       if (!current()) return;
-      setNotice(!reply.ok ? reply.message
+      setNotice(!reply.ok ? errorCopy(reply.message, tr('meetups.yourAnswerNotSavedPleaseTryAgain'), UNCONFIRMED_CHANGE)
         : 'outcome' in reply && reply.outcome === 'already_member' ? tr('memories.alreadyRememberingThisTogether')
           : 'outcome' in reply && reply.outcome === 'already_invited' ? tr('memories.anInvitationAlreadyPending') : done);
       await refresh();

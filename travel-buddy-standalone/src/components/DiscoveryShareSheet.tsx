@@ -350,7 +350,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
+      <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={handleClose} />
       <View style={s.sheet}>
         <View style={s.handle} />
 
@@ -447,7 +447,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
               <Text style={s.emptyLabel}>{tr('discovery.noExistingChatsYet')}</Text>
             </View>
           ) : (
-            <FlatList
+            <FlatList keyboardShouldPersistTaps="handled"
               data={filteredThreads}
               keyExtractor={(th) => th.id}
               style={s.list}

@@ -10,7 +10,7 @@
  * Accessible from: Compass Preferences → "Compass Remembers".
  */
 import React, { useCallback, useRef, useState } from 'react';
-import { View, Text, ScrollView, StyleSheet, Alert, Pressable } from 'react-native';
+import { View, Text, StyleSheet, Alert, Pressable } from 'react-native'; import { FormScrollView } from '../src/components/ui/FormScrollView.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
@@ -267,7 +267,7 @@ function CompassMemories() {
         <Text style={styles.title}>{tr('compass.compassRemembers')}</Text>
         <View style={{ width: 48 }} />
       </View>
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: space.lg, gap: space.md }}>
         <CompassRemembers
           memories={memories}
           loading={loading}
@@ -291,7 +291,7 @@ function CompassMemories() {
           onForget={handleForget}
         />
         <PlainBottomFiller />
-      </ScrollView>
+      </FormScrollView>
     </View>
   );
 }

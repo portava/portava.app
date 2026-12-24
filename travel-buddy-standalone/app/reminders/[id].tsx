@@ -218,7 +218,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
     return (
       <View style={[styles.container, { paddingTop: insets.top }]}>
         <View style={styles.header}>
-          <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
           <Text style={styles.headerTitle}>{tr('ui.reminder')}</Text>
@@ -234,11 +234,11 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.headerTitle} numberOfLines={1}>{reminder.title}</Text>
-        <Pressable style={styles.deleteBtn} onPress={confirmDelete} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('ui.deleteReminder')} style={styles.deleteBtn} onPress={confirmDelete} hitSlop={8}>
           <Trash2 size={20} color={color.signal} />
         </Pressable>
       </View>

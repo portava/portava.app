@@ -570,4 +570,6 @@ export const passport: Translation<typeof en> = {
   stateAtEvent: 'في فعالية',
   stateWithCrew: 'مع الطاقم',
   stateUnavailable: 'غير متاح',
+  yourAvailabilityNotSavedPleaseTry: 'لم يتم حفظ أوقات توفّرك. يُرجى إعادة المحاولة.',
+  notEverythingSavedPleaseTryAgain: 'لم يتم حفظ كل شيء. يُرجى إعادة المحاولة.',
 };

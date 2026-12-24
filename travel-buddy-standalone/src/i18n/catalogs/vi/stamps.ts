@@ -235,4 +235,6 @@ export const stamps: Translation<typeof en> = {
   trips: 'Chuyến đi',
   events: 'Sự kiện',
   noPublicStampsOf: '{handle} chưa nhận được con dấu công khai nào.',
+  theStampsCouldNotLoadedPleaseTry: 'Không thể tải các con dấu. Vui lòng thử lại.',
+  yourStampsCouldNotLoadedPleaseTry: 'Không thể tải các con dấu của bạn. Vui lòng thử lại.',
 };

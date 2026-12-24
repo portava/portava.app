@@ -132,7 +132,7 @@ export function ImageSourceBadge({
         animationType="fade"
         onRequestClose={() => setInfoOpen(false)}
       >
-        <Pressable style={bs.backdrop} onPress={() => setInfoOpen(false)} />
+        <Pressable accessible={false} style={bs.backdrop} onPress={() => setInfoOpen(false)} />
         <View style={bs.sheet} testID="image-info-sheet">
           {/* Header */}
           <View style={bs.sheetHead}>

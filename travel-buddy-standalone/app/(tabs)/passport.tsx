@@ -66,7 +66,7 @@ import { useAvailabilityStore } from '../../src/context/AvailabilityStore';
 import { usePassportProjection } from '../../src/hooks/usePassportProjection.ts';
 import { openAvailabilityEditor } from '../../src/features/passport/passportNav.ts'; import { mayLogOut } from '../../src/features/trips/crew/ownShares.ts';
 import { usePassportViewedTelemetry } from '../../src/features/passport/usePassportViewedTelemetry.ts';
-import { useScreenTiming } from '../../src/hooks/useScreenTiming';
+import { useScreenTiming } from '../../src/hooks/useScreenTiming'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 export default function PassportScreen() {
   // A retained tab must retire its open sheets, page callbacks and local
@@ -158,7 +158,7 @@ function ViewerPassport() {
     const mime = uri.endsWith('.png') ? 'image/png' : uri.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
     const res = await uploadAvatar(uri, mime);
     if (!res.ok) {
-      Alert.alert(tr('passport.uploadFailed'), res.message ?? tr('passport.couldNotUpdateDisplayPhoto'));
+      Alert.alert(tr('passport.uploadFailed'), errorCopy(res.message, tr('passport.couldNotUpdateDisplayPhoto')));
       return;
     }
     reload();
@@ -507,7 +507,7 @@ function PassportContent({
     const res = await uploadCover(uri, mime);
     setCoverUploading(false);
     if (!res.ok) {
-      Alert.alert(tr('passport.uploadFailed'), res.message ?? tr('passport.couldNotUpdateCoverPhoto'));
+      Alert.alert(tr('passport.uploadFailed'), errorCopy(res.message, tr('passport.couldNotUpdateCoverPhoto')));
       return;
     }
     reload();

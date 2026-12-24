@@ -3,7 +3,7 @@ import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWind
 import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
-import { getImageUnderstandingStatus, requestImageUnderstanding, revokeImageUnderstanding, readImageUnderstanding, type ImageUnderstandingStatus } from '../../services/media/imageUnderstanding.ts'; import { codeText, tr } from '../../i18n/index.ts'; import { shownError } from '../../lib/shownError.ts';
+import { getImageUnderstandingStatus, requestImageUnderstanding, revokeImageUnderstanding, readImageUnderstanding, type ImageUnderstandingStatus } from '../../services/media/imageUnderstanding.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { codeText, tr } from '../../i18n/index.ts';
 
 export interface UnderstandingMedia { id: string; media_type: 'image' | 'video'; url: string; thumbnail_url?: string | null }
 interface Props { media: UnderstandingMedia[]; onClose(): void }
@@ -73,7 +73,7 @@ function SelectedMedia({ media }: { media: UnderstandingMedia }) {
         }
       }
     } catch (error) {
-      if (valid()) { setStatus(null); setMessage(shownError(error, tr('media.couldNotConfirmActionRefreshCheckStatus'))); }
+      if (valid()) { setStatus(null); setMessage(errorCopy(error, tr('media.couldNotConfirmActionRefreshCheckStatus'))); }
     } finally { if (pending.current === controller) { pending.current = null; if (mounted.current) setBusy(false); } }
   }
 

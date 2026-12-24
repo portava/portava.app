@@ -42,7 +42,7 @@ import {
 import { Send, ChevronRight } from '../../../components/icons/directional.tsx';
 
 import { color, space, radius, type as t, icon as iconToken } from '../../../theme/tokens.ts';
-import { closeThenNavigate } from '../../../lib/deferredNavigate.ts';
+import { closeThenNavigate } from '../../../lib/deferredNavigate.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx';
 import { usePlanPicker } from '../../../components/PlanPickerController.tsx';
 import { reportMedia } from '../../../services/mediaInteractions.ts';
 import { SaveToCollectionSheet } from '../../../components/SaveToCollectionSheet.tsx';
@@ -51,7 +51,7 @@ import type { CompiledExperiencePlan, LinkableEventRef, MediaAction, MediaAction
 import { useMediaActions } from '../hooks/useMediaActions.ts';
 import { useMediaAnalytics } from '../../../hooks/useMediaAnalytics.ts';
 import { emitMediaNorthStar, emitMediaSignal, emitsNorthStarOnTap } from '../telemetry/mediaTelemetry.ts';
-import { TripChoicePanel, InvitePanel, ContributePanel, EventLinkPanel, TelegraphObjectShareSheet, SECTION21_ACTION_ICONS, openRailDirections, saveRailRoute } from './MediaActionPanels.tsx'; import { tr } from '../../../i18n/index.ts';
+import { TripChoicePanel, InvitePanel, ContributePanel, EventLinkPanel, TelegraphObjectShareSheet, SECTION21_ACTION_ICONS, openRailDirections, saveRailRoute } from './MediaActionPanels.tsx'; import { tr } from '../../../i18n/index.ts'; import { OWN_NAMES } from '../../../lib/location/shownPlace.ts';
 
 // ── Icon + tone per action ────────────────────────────────────────────────────
 
@@ -222,7 +222,7 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
             lifetime.busy = false;
             setBusyId(null);
             if (!r.ok || !r.data) { setNotice(tr('media.thisExperienceHasNoPlanCanAdd')); return; }
-            const title = r.data.stops[0]?.title ?? tr('media.thisExperience');
+            const title = r.data.stops[0]?.title ?? OWN_NAMES.thisExperience;
             onClose();
             setTimeout(() => {
               if (!lifetime.owner?.isCurrent()) return;
@@ -345,9 +345,9 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
         onUnsaved={() => { if (current()) onSavedChange?.(mediaId, false); }}
         onClose={close}
       /> : <>
-      <Pressable style={s.backdrop} onPress={close} accessibilityLabel={tr('media.closeActions')} />
+      <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}><Pressable style={s.backdrop} onPress={close} accessibilityLabel={tr('media.closeActions')} />
 
-      <View style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
+      <View style={[s.sheet, { position: 'relative', flexShrink: 1, paddingBottom: insets.bottom + space.lg }]}>
         <View style={s.handle} />
 
         <View style={s.header}>
@@ -360,7 +360,7 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
           </Pressable>
         </View>
 
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           style={s.scrollArea}
           contentContainerStyle={s.scrollContent}
           showsVerticalScrollIndicator={false}
@@ -441,7 +441,7 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
             })
           )}
         </ScrollView>
-      </View>
+      </View></KeyboardSafeScrollView>
 
       {mediaId && shareObject ? (
         <TelegraphObjectShareSheet mediaId={mediaId} object={shareObject} onClose={() => setShareObject(null)} />

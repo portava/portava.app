@@ -221,7 +221,7 @@ export const circle: Translation<typeof en> = {
   notFound: 'لم يُعثر على نتيجة',
   noTravelerFoundUsernameMakeSureFollow: 'لم يُعثر على مسافر باسم المستخدم «{handle}». يُرجى التأكد من متابعته أولًا.',
   couldNotAdd: 'تعذّرت الإضافة',
-  userNotFoundMustFollowThemFirst: 'لم يُعثر على المستخدم، أو يجب متابعته أولًا.',
+  userNotFoundMustFollowThemFirst: 'يُرجى التأكد من متابعتك هذا الشخص، ثم إعادة المحاولة.',
   removeFromCloseFriends: 'إزالة من الأصدقاء المقرّبين؟',
   willNoLongerSeeCloseFriendsStories: 'لن تظهر قصصك المخصصة للأصدقاء المقرّبين لدى {name} بعد الآن.',
   notRemoved: 'لم تتم الإزالة',
@@ -423,4 +423,8 @@ export const circle: Translation<typeof en> = {
   extraDirectionsOrContext: 'إرشادات أو تفاصيل إضافية…',
   searchMeetingPointVenue: 'البحث عن مكان اللقاء',
   searchBarCafeLandmark: 'البحث عن بار أو مقهى أو معلم بارز…',
+  thisHistoryCouldNotLoaded: 'تعذّر تحميل هذا السجل.',
+  thePeopleMemoriesCouldNotLoaded: 'تعذّر تحميل الأشخاص في ذكرياتك.',
+  yourMemoriesCouldNotLoaded: 'تعذّر تحميل ذكرياتك.',
+  theAlbumCouldNotLinkedRefreshBefore: 'تعذّر ربط الألبوم. يُرجى التحديث قبل إعادة المحاولة.',
 };

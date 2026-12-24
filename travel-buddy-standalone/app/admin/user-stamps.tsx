@@ -20,7 +20,7 @@ import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../
 import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
 import { useSession } from '../../src/context/SessionContext';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
-import { lookupUser } from '../../src/services/adminUsers';
+import { lookupUser } from '../../src/services/adminUsers'; import { staffErrorCopy } from '../../src/lib/errorCopy.ts';
 import {
   awardStamp,
   isUuid,
@@ -100,7 +100,7 @@ function StampSearch({ operator }: { operator: MessagingOwnerRequest }) {
       const r = await listUserStamps(userId);
       if (!current(generation)) return;
       if (!r.ok && r.denied) { deny(); return; }
-      setData(r.ok ? { state: 'ready', rows: r.data.stamps, total: r.data.total } : { state: 'error', message: r.error });
+      setData(r.ok ? { state: 'ready', rows: r.data.stamps, total: r.data.total } : { state: 'error', message: staffErrorCopy(r.error, 'The stamps could not be loaded.') });
     } catch {
       if (current(generation)) setData({ state: 'error', message: 'The list could not be verified.' });
     }
@@ -122,7 +122,7 @@ function StampSearch({ operator }: { operator: MessagingOwnerRequest }) {
     try {
       const r = await lookupUser({ handle: q.replace(/^@/, '') });
       if (!current(request)) return;
-      if (!r.ok) { if (r.denied) deny(); else setFindError(r.error); return; }
+      if (!r.ok) { if (r.denied) deny(); else setFindError(staffErrorCopy(r.error, 'Could not look up this person.')); return; }
       const p = r.data?.profile;
       if (typeof p?.id !== 'string' || !isUuid(p.id)) { setFindError('Could not verify this person.'); return; }
       setTarget({ id: p.id, label: p.handle ? `@${p.handle}` : p.display_name ?? p.id });
@@ -154,7 +154,7 @@ function StampSearch({ operator }: { operator: MessagingOwnerRequest }) {
       if (!r.ok) {
         if (r.denied) deny();
         else if (r.uncertain) uncertain();
-        else setActionError(r.error);
+        else setActionError(staffErrorCopy(r.error, 'The change was not made.'));
         return;
       }
       const message = receipt(r.data);

@@ -96,7 +96,7 @@ describe('§15.2 — the trip and circle chat raises the same bar (source level;
 
   it('mounts SafetyModeBar for the thread, re-read on each new message, above the rail', () => {
     const line = group.match(/<SafetyModeBar\s+[\s\S]*?\/>/)?.[0] ?? '';
-    expect(line).toContain('<SafetyModeBar threadId={thread.id} refreshKey={messages[messages.length - 1]?.id ?? null}');
+    expect(line).toContain('<SafetyModeBar threadId={thread.id} viewerId={userId ?? null} refreshKey={messages[messages.length - 1]?.id ?? null}');
     expect(line).toContain('senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)}');
     expect(line).toContain('onModeChange={(m) => setSafetyQuiet(m.deprioritizeEntertainment)}');
     const railOwner = '<GroupSharedContext threadId={thread.id} />';

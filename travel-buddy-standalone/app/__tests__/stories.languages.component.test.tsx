@@ -59,7 +59,7 @@ describe.each(['vi', 'ar'] as const)('stories and highlights in %s', (locale) =>
     Stories: (require('../stories.tsx') as typeof import('../stories.tsx')).default,
     ...require('../../src/services/storyArchive.ts') as typeof import('../../src/services/storyArchive.ts'),
     ...require('../../src/services/storyRetentionPolicy.ts') as typeof import('../../src/services/storyRetentionPolicy.ts'),
-    ...require('../../src/services/storyReply.ts') as typeof import('../../src/services/storyReply.ts'),
+    ...require('../../src/services/storyReply.ts') as typeof import('../../src/services/storyReply.ts'), ...require('../../src/features/telegraph/kinds/ownWords.ts') as typeof import('../../src/features/telegraph/kinds/ownWords.ts'),
     ...require('../../src/features/highlights/HighlightPrivacySheet.tsx') as typeof import('../../src/features/highlights/HighlightPrivacySheet.tsx'),
   }));
 
@@ -80,13 +80,14 @@ describe.each(['vi', 'ar'] as const)('stories and highlights in %s', (locale) =>
     expect(plain(composerRetentionLine({ audienceWindowHours: 24, archiveRetentionDays: 365, deletedRecoveryDays: 30, engagementRetentionDays: 30 }))).toBe(says.kept);
   });
 
-  it('gives the story route the same word as in English and the chat a text without invisible marks', async () => {
-    const { sendStoryReply } = app();
+  it('gives the story route and the chat the same words as in English, and the reader their own', async () => {
+    const { sendStoryReply, sentLine } = app();
     mockGate.mockResolvedValue({ ok: true });
     mockSend.mockResolvedValue({ state: 'sent' });
     expect(await sendStoryReply({ storyId: 's-1', ownerId: 'mai', text: ' Đẹp quá! ' })).toEqual({ ok: true, threadId: 'chat-1' });
     expect(mockGate).toHaveBeenCalledWith('s-1', 'Private reply', mockLogin);
-    expect(mockSend).toHaveBeenCalledWith('chat-1', says.reply, {});
+    expect(mockSend).toHaveBeenCalledWith('chat-1', 'Replied to your story: Đẹp quá!', {});
+    expect(plain(sentLine('Replied to your story: Đẹp quá!'))).toBe(says.reply);
   });
 
   it('explains the privacy choices and stores their codes', async () => {

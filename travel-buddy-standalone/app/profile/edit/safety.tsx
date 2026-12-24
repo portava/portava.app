@@ -22,7 +22,7 @@ import { space, radius, type as t } from '../../../src/theme/tokens';
 import { getMyProfile } from '../../../src/services/profile';
 import type { OwnProfile } from '../../../src/types/models';
 import { TrustScoreInfoSheet } from '../../../src/components/passport/TrustScoreInfoSheet';
-import { EmergencyHelpSheet } from '../../../src/components/safeReturn/EmergencyHelpSheet'; import { formatDate, tr } from '../../../src/i18n/index.ts';
+import { EmergencyHelpSheet } from '../../../src/components/safeReturn/EmergencyHelpSheet'; import { errorCopy } from '../../../src/lib/errorCopy'; import { formatDate, tr } from '../../../src/i18n/index.ts';
 
 const VERIF_STATUS_LABEL: Record<OwnProfile['verificationStatus'], { label: string; tone: 'ok' | 'pending' | 'off' }> = {
   unverified: { label: tr('safety.notVerified'), tone: 'off' },
@@ -67,7 +67,7 @@ export default function SafetyVerificationScreen() {
         const res = await getMyProfile();
         if (!alive) return;
         if (res.ok && res.data) setProfile(res.data);
-        else setLoadError(res.message ?? tr('safety.couldNotLoadVerificationStatus'));
+        else setLoadError(errorCopy(res.message, tr('safety.couldNotLoadVerificationStatus')));
       } catch {
         if (alive) setLoadError(tr('safety.couldNotLoadVerificationStatusPlease'));
       } finally {

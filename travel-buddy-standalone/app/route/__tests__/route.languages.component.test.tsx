@@ -53,13 +53,13 @@ const WORDS = {
     walk: '🚶 Đi bộ', transit: '🚌 Phương tiện công cộng', start: 'Bắt đầu tuyến đường', arrived: 'Đã đến', skip: 'Bỏ qua điểm dừng',
     reason: 'Tuyến đường của bạn có 3 điểm dừng, tổng thời gian ước tính khoảng 100 phút.',
     question: 'Hãy gợi ý cách điều chỉnh tuyến đường cho các điểm dừng này theo thứ tự: Highlands, Phở Thìn, Bún chả',
-    notSkipped: ['Không thể bỏ qua điểm dừng', 'Lỗi mạng. Vui lòng thử lại.'],
+    notSkipped: ['Không thể bỏ qua điểm dừng', 'Hãy kiểm tra kết nối rồi thử lại.'],
   },
   ar: {
     walk: '🚶 مشي', transit: '🚌 نقل عام', start: 'بدء المسار', arrived: 'تم الوصول', skip: 'تخطّي المحطة',
     reason: 'في مسارك 3 محطات. المدة الإجمالية المقدّرة: \u2068100 دقيقة\u2069.',
     question: 'اقترح تعديلات على المسار لهذه المحطات بالترتيب: Highlands, Phở Thìn, Bún chả',
-    notSkipped: ['تعذّر تخطّي المحطة', 'خطأ في الشبكة. يُرجى إعادة المحاولة.'],
+    notSkipped: ['تعذّر تخطّي المحطة', 'يُرجى التحقق من الاتصال وإعادة المحاولة.'],
   },
 };
 

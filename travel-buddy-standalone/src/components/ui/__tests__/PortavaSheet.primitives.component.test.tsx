@@ -53,6 +53,20 @@ describe('PortavaSheet', () => {
     expect(backdrop.props.accessible).toBe(true);
   });
 
+  it('hangs at the bottom, and is lifted with the wrapper when it holds a text field', async () => {
+    const at = async (avoidKeyboard: boolean) => {
+      const { getByTestId, unmount } = await render(
+        <PortavaSheet visible onClose={() => {}} avoidKeyboard={avoidKeyboard} testID="sheet"><Text>x</Text></PortavaSheet>,
+      );
+      const { position, maxHeight, flexShrink } = flatStyle(getByTestId('sheet').props.style);
+      await unmount();
+      return { position, maxHeight, flexShrink };
+    };
+    expect(await at(false)).toEqual({ position: 'absolute', maxHeight: '80%', flexShrink: undefined });
+    // An absolute box does not move with the padding of the wrapper; and 80 % of what a keyboard leaves hid the button at the end.
+    expect(await at(true)).toEqual({ position: 'relative', maxHeight: undefined, flexShrink: 1 });
+  });
+
   it('closes on backdrop press', async () => {
     const onClose = jest.fn();
     const { getByTestId } = await render(

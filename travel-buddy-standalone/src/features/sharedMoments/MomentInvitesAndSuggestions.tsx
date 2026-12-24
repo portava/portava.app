@@ -14,7 +14,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { color, radius, space, type as t, typography } from '../../theme/tokens.ts';
+import { color, radius, space, type as t, typography } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   dismissSharedMomentSuggestion, listMySharedMomentInvites, listSharedMomentSuggestions,
   type SharedMomentInvite, type SharedMomentSuggestion,
@@ -30,15 +30,15 @@ export function MomentInvitesAndSuggestions({ placeId }: { placeId: string | und
     setInvites({ kind: 'loading' });
     setSuggestions({ kind: 'loading' });
     const [inv, sug] = await Promise.all([listMySharedMomentInvites(), listSharedMomentSuggestions()]);
-    setInvites(inv.ok ? { kind: 'ready', items: inv.data.filter((i) => !placeId || i.moment.placeId === placeId) } : { kind: 'error', message: inv.message });
-    setSuggestions(sug.ok ? { kind: 'ready', items: sug.data } : { kind: 'error', message: sug.message });
+    setInvites(inv.ok ? { kind: 'ready', items: inv.data.filter((i) => !placeId || i.moment.placeId === placeId) } : { kind: 'error', message: errorCopy(inv.message, tr('memories.yourInvitationsCouldNotLoaded')) });
+    setSuggestions(sug.ok ? { kind: 'ready', items: sug.data } : { kind: 'error', message: errorCopy(sug.message, tr('memories.theSuggestionsCouldNotLoaded')) });
   }, [placeId]);
 
   useEffect(() => { void load(); }, [load]);
 
   const dismiss = async (s: SharedMomentSuggestion) => {
     const res = await dismissSharedMomentSuggestion(s.id);
-    if (!res.ok) { Alert.alert(tr('memories.couldntDismissTheSuggestion'), res.message); return; }
+    if (!res.ok) { Alert.alert(tr('memories.couldntDismissTheSuggestion'), errorCopy(res.message, tr('common.pleaseTryAgain'))); return; }
     setSuggestions((prev) => (prev.kind === 'ready' ? { kind: 'ready', items: prev.items.filter((x) => x.id !== s.id) } : prev));
   };
 

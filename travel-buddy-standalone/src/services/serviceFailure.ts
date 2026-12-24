@@ -49,6 +49,6 @@ export function thrownFailure(
   fallback = tr('ui.couldNotReachServerPleaseCheckConnection'),
 ): string {
   logServiceError(`${service}.threw`, { raw: err });
-  const message = err instanceof Error ? err.message : typeof err === 'string' ? err : null;
-  return errorCopy(typeof message === 'string' ? message : null, fallback);
+  const said = err instanceof Error || typeof err === 'string' ? err : null; // the Error itself: outside of English only words of ours count
+  return errorCopy(said, fallback);
 }

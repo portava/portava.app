@@ -214,7 +214,7 @@ function SettingsEditor({context}: {context: Required<OwnedApiContext>}) {
   return (
     <KeyboardSafeView style={{ paddingTop: insets.top }} scrollViewProps={{ style: styles.container }} contentContainerStyle={{ paddingBottom: 48 }}>
         <View style={styles.header}>
-          <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
             <ArrowLeft size={20} color="#111827" />
           </Pressable>
           <Text style={styles.title}>Trust Settings</Text>

@@ -90,7 +90,7 @@ beforeEach(() => {
   setDiscoveryViewerFromSession('u-1'); seedObservedOwnerSession('u-1', 'session-a');
   mockFlagsOn.clear();
   jest.clearAllMocks();
-  Object.assign(mockFeed, { feedType: 'for_you', items: [{ id: 'v1' }], loading: false, error: null });
+  Object.assign(mockFeed, { feedType: 'for_you', items: [{ id: 'v1' }], loading: false, error: null, offline: false });
 });
 afterEach(() => { disposeObservedOwnerSession(); });
 
@@ -150,4 +150,11 @@ describe('WatchFeed — MEDIA_FOLLOWING_ENABLED gate', () => {
     await fireEvent.press(screen.getByText('For You'));
     expect(mockFeed.setFeedType).toHaveBeenCalledWith('for_you');
   });
+});
+
+it('says "offline" when no answer came, not that something went wrong', async () => {
+  Object.assign(mockFeed, { items: [], error: 'Failed to load feed. Check your connection.', offline: true });
+  await render(<WatchFeed />);
+  expect(screen.getByText("You're offline")).toBeTruthy();
+  expect(screen.queryByText('Something went wrong')).toBeNull();
 });

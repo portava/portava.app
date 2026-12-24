@@ -13,7 +13,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { radius, space, type as t } from '../../../theme/tokens.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { radius, space, type as t } from '../../../theme/tokens.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts';
 import {
   LEVEL_COPY,
   SAFETY_COPY,
@@ -44,7 +44,7 @@ export function ThreadNotificationSheet({ visible, threadId, onClose, onChanged 
     if (!threadId) return;
     setLoad({ status: 'loading' });
     const r = await fetchThreadNotificationPolicy(threadId);
-    setLoad(r.ok ? { status: 'ready', policy: r.data } : { status: 'error', message: r.message ?? tr('telegraph.weCouldNotReadSetting') });
+    setLoad(r.ok ? { status: 'ready', policy: r.data } : { status: 'error', message: errorCopy(r.message, tr('telegraph.weCouldNotReadSetting')) });
   }, [threadId]);
 
   useEffect(() => {
@@ -61,7 +61,7 @@ export function ThreadNotificationSheet({ visible, threadId, onClose, onChanged 
       setLoad({ status: 'ready', policy: r.data });
       onChanged?.(r.data);
     } else {
-      setSaveError(r.message ?? tr('telegraph.yourChoiceNotSavedNothingChanged'));
+      setSaveError(errorCopy(r.message, tr('telegraph.yourChoiceNotSavedNothingChanged'), UNCONFIRMED_CHANGE));
     }
   };
 

@@ -26,7 +26,7 @@
 import { captureMessagingLogin } from './messagingOwnerRequest.ts';
 import { currentAccountKey } from './observedOwnerSnapshot.ts';
 import { replyToStory } from './stories.ts';
-import { openDirectThread } from './messaging.ts'; import { sendSharedCard, type SharedCardSend } from '../features/telegraph/sharing/sendSharedCard.ts'; import { chatNotOpened } from '../features/telegraph/sharing/chatNotOpened.ts'; import { tr, withoutMarks } from '../i18n/index.ts';
+import { openDirectThread } from './messaging.ts'; import { sendSharedCard, type SharedCardSend } from '../features/telegraph/sharing/sendSharedCard.ts'; import { chatNotOpened } from '../features/telegraph/sharing/chatNotOpened.ts'; import { tr } from '../i18n/index.ts'; import { STORY_REPLY } from '../features/telegraph/kinds/ownWords.ts';
 
 /** `waiting`: stored on this device, not sent yet. The caller says so (tellNotSent); a second try would make a second reply. */
 export type StoryReplyResult = { ok: true; threadId: string; waiting?: Extract<SharedCardSend, { state: 'waiting' }> } | { ok: false; message: string; /** Another account is in use now. It is told nothing. */ ended?: true };
@@ -56,7 +56,7 @@ export async function sendStoryReply(input: { storyId: string; ownerId: string; 
     return { ok: false, message: chatNotOpened(thread) };
   }
   const threadId = thread.data.threadId;
-  const body = withoutMarks(tr('stories.repliedToYourStory', { text }));
+  const body = `${STORY_REPLY}${text}`; // sentLine() says it in the reader's language
 
   const sent = await sendSharedCard(threadId, body, {});
   switch (sent.state) {

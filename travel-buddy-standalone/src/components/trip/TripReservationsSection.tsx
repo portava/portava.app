@@ -21,7 +21,7 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { useFocusEffect } from 'expo-router';
 import {
   Plane,
@@ -47,7 +47,7 @@ import {ReservationLinks} from './ReservationLinks.tsx';
 import {ReservationCalendar} from './ReservationCalendar.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
-import { bookingDraft, bookingDraftNote, bookingTimeText, bookingZone, bookingZoneNote, reviewedTimes, showsDeadline } from '../../lib/bookingTime.ts'; import { forwardArrow, latinDigits, tr } from '../../i18n/index.ts'; import { ltrInput } from '../../i18n/direction.ts';
+import { bookingDraft, bookingDraftNote, bookingTimeText, bookingZone, bookingZoneNote, reviewedTimes, showsDeadline } from '../../lib/bookingTime.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { forwardArrow, latinDigits, tr } from '../../i18n/index.ts'; import { ltrInput } from '../../i18n/direction.ts';
 
 // ── Type icon map ─────────────────────────────────────────────────────────────
 
@@ -156,7 +156,7 @@ function ReviewRow({
   return (
     <View style={s.reviewRow}>
       {/* Type picker */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.sm }}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.sm }}>
         <View style={{ flexDirection: 'row', gap: space.sm }}>
           {RESERVATION_TYPES.map((tp) => (
             <Pressable
@@ -315,7 +315,7 @@ export function ImportSheet({
       return;
     }
     if (result.error) {
-      setExtractionError(tr('itinerary.extractionFailed', { error: result.error }));
+      setExtractionError(errorCopy(result.error, tr('itinerary.extractionFailed')));
       return;
     }
     if (!result.reservations || result.reservations.length === 0) {
@@ -391,7 +391,7 @@ export function ImportSheet({
               inside this content-sized sheet laid out to 0pt on iOS: "Paste a confirmation" opened as a bare title with
               no text box and no Extract button, and the review step showed no reservations to confirm. */}
           {step === 'paste' ? (
-            <ScrollView style={sh.pasteBody} keyboardShouldPersistTaps="handled">
+            <FormScrollView style={sh.pasteBody} keyboardShouldPersistTaps="handled">
               <Text style={sh.hint}>
                 {tr('itinerary.pasteConfirmationEmailBookingSummary')}
               </Text>
@@ -437,9 +437,9 @@ export function ImportSheet({
                   <Text style={sh.submitText}>{tr('itinerary.extractReservations')}</Text>
                 </Pressable>
               )}
-            </ScrollView>
+            </FormScrollView>
           ) : (
-            <ScrollView style={sh.reviewList} contentContainerStyle={{ paddingBottom: space.xl }}>
+            <ScrollView keyboardShouldPersistTaps="handled" style={sh.reviewList} contentContainerStyle={{ paddingBottom: space.xl }}>
               {ambiguous>0 && <Text style={sh.errorText}>{tr('itinerary.entriesShareBookingReferenceCheckEach', { count: ambiguous })}</Text>}
               {allDone ? (
                 <View style={sh.allDoneBox}>

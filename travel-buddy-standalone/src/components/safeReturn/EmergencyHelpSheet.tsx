@@ -28,7 +28,7 @@ import {
 } from 'react-native';
 import { X, Phone, MessageCircle, MapPin, Map as MapIcon, Users, Shield } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
-import { getCountryEssentials, getTripEssentials, type CountryEssentials } from '../../services/countryEssentials.ts'; import { tr } from '../../i18n/index.ts'; import { inARow } from '../../lib/inARow.ts';
+import { getCountryEssentials, getTripEssentials, type CountryEssentials } from '../../services/countryEssentials.ts'; import { tr } from '../../i18n/index.ts'; import { listMyTrips } from '../../services/trips.ts'; import { toISODate } from '../../lib/dateTime/formatters.ts'; import { inARow } from '../../lib/inARow.ts';
 
 interface HelpProps {
   onClose: () => void;
@@ -62,10 +62,10 @@ export function dialNumbersFor(e: CountryEssentials): DialNumber[] {
   return [...byNumber.entries()].map(([number, reaches]) => ({ number, reaches }));
 }
 
-type NumbersState = { state: 'loading' } | { state: 'known'; countries: CountryNumbers[] } | { state: 'unknown' };
+type NumbersState = { state: 'loading' } | { state: 'known'; countries: CountryNumbers[]; /** Nobody told where: the countries are those of the trip the person is on today, so they are named. */ guessed: boolean } | { state: 'unknown' };
 
 async function loadNumbers(countryCode: string | null | undefined, tripId: string | null | undefined): Promise<NumbersState> {
-  let list: CountryEssentials[] = [];
+  let list: CountryEssentials[] = []; const guessed = !countryCode && !tripId; if (guessed) tripId = await tripOfToday();
   if (countryCode) {
     const one = await getCountryEssentials(countryCode);
     list = one ? [one] : [];
@@ -76,7 +76,7 @@ async function loadNumbers(countryCode: string | null | undefined, tripId: strin
   const countries = list
     .map((e) => ({ country: e.code, numbers: dialNumbersFor(e), disclaimer: e.disclaimer }))
     .filter((c) => c.numbers.length > 0);
-  return countries.length > 0 ? { state: 'known', countries } : { state: 'unknown' };
+  return countries.length > 0 ? { state: 'known', countries, guessed } : { state: 'unknown' };
 }
 
 interface HandlerOption {
@@ -118,7 +118,7 @@ export function EmergencyHelp({ onClose, tripId, countryCode, onMessageTrustedCi
     { id: 'contact_crew', icon: Users, label: tr('safety.contactTripCrew'), sub: tr('safety.reachOutFellowTravellers'), color: '#1A6B5C', bg: '#E4F2EF', onPress: onContactTripCrew },
   ];
   const usable = options.filter((o) => typeof o.onPress === 'function');
-  const multiCountry = numbers.state === 'known' && numbers.countries.length > 1;
+  const multiCountry = numbers.state === 'known' && (numbers.guessed || numbers.countries.length > 1);
 
   return (
     <View style={styles.overlay}>
@@ -135,7 +135,7 @@ export function EmergencyHelp({ onClose, tripId, countryCode, onMessageTrustedCi
           {tr('safety.youreControlNothingHappensAutomatically')}
         </Text>
 
-        <ScrollView showsVerticalScrollIndicator={false}>
+        <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           {numbers.state === 'loading' && (
             <View style={[styles.option, styles.callBox]} testID="emergency-number-loading">
               <ActivityIndicator color={color.signal} />
@@ -238,3 +238,9 @@ const styles = StyleSheet.create({
   },
   closeBtnText: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
 });
+
+/** The trip somebody is on by its dates, where the screen that opened the help knows of none. */
+async function tripOfToday(): Promise<string | null> {
+  const today = toISODate(new Date());
+  return (await listMyTrips()).find(({ startDate, endDate }) => startDate && startDate <= today && (endDate ?? startDate) >= today)?.id ?? null;
+}

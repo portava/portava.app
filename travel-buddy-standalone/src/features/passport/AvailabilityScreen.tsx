@@ -53,7 +53,7 @@ import {
   WINDOW_AUDIENCE_LABEL,
   type UseAvailabilityEditorResult,
 } from './useAvailabilityEditor.ts';
-import { trackAvailabilitySet, trackOpenToPlansEnabled } from './passportTelemetry.ts';
+import { trackAvailabilitySet, trackOpenToPlansEnabled } from './passportTelemetry.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import type {
   IntentType,
   GroupPreference,
@@ -258,7 +258,7 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
     const wasOpenToPlans = currentWindow?.openToPlans === true;
     const res = await save();
     if (!res.ok) {
-      setSavedNote(res.message ?? tr('passport.couldNotSaveTryAgain'));
+      setSavedNote(errorCopy(res.message, tr('passport.couldNotSaveTryAgain')));
       return;
     }
     // §32 telemetry — the EXPLICIT answer was persisted (§7). Ids/enums/counts

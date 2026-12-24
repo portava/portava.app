@@ -235,4 +235,6 @@ export const stamps: Translation<typeof en> = {
   trips: 'الرحلات',
   events: 'الفعاليات',
   noPublicStampsOf: 'لا توجد أختام عامة لدى {handle} بعد.',
+  theStampsCouldNotLoadedPleaseTry: 'تعذّر تحميل الأختام. يُرجى إعادة المحاولة.',
+  yourStampsCouldNotLoadedPleaseTry: 'تعذّر تحميل أختامك. يُرجى إعادة المحاولة.',
 };

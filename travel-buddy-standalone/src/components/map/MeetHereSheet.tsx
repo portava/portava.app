@@ -22,14 +22,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Pressable, TextInput, ActivityIndicator, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MapPin, Users, X as XIcon } from 'lucide-react-native';
+import { MapPin, Users, X as XIcon } from 'lucide-react-native'; import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 import { mapChrome } from '../../theme/mapChrome.ts';
 import { space, radius, type as t } from '../../theme/tokens.ts';
 import { closeThenRun } from '../../lib/deferredNavigate.ts';
 import { showAlert } from '../../lib/showAlert.ts'; import { READ_ANSWER_MS, answerWithin } from '../../lib/answerWithin.ts';
 import { useIsOnScreen } from '../../hooks/useIsOnScreen.ts';
 import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
-import { NO_ANSWER, createMeetup, getMeetup, type MeetupVisibility } from '../../services/meetups.ts';
+import { NO_ANSWER, createMeetup, getMeetup, type MeetupVisibility } from '../../services/meetups.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   MEET_REFUSAL_TEXT,
   meetTripId,
@@ -41,7 +41,7 @@ import {
   type MeetTarget,
   type ReachableMeetAudience,
 } from '../../features/map/meet/meetHereModel.ts';
-import type { PrivacyClass } from '../../types/mapObjects.ts'; import { tr } from '../../i18n/index.ts';
+import type { PrivacyClass } from '../../types/mapObjects.ts'; import { tr } from '../../i18n/index.ts'; import { shownName } from '../../lib/location/shownPlace.ts';
 
 /**
  * §35's audience vocabulary mapped onto the meetup service's own visibility
@@ -189,7 +189,7 @@ export function MeetHereSheet({
       onRefused?.({ reason: decision.reason, surface });
     }
     return (
-      <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
+      <View style={[styles.sheet, styles.front, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
         <View style={styles.header}>
           <Text style={styles.title}>{tr('map.cantMeetHere')}</Text>
           <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel={tr('common.close')}>
@@ -247,7 +247,7 @@ export function MeetHereSheet({
     if (!res || !res.ok) {
       // Without an answer it may have been created, and another try would make a second one.
       const lost = !res || res.reason === NO_ANSWER;
-      const why = res?.message ?? tr('map.couldNotCreateMeetingPoint');
+      const why = errorCopy(res?.message, tr('map.couldNotCreateMeetingPoint'));
       if (stillOpen) {
         sending.current = false;
         setError(lost ? tr('map.weDontKnowWhetherCreated', { lookFirst: LOOK_FIRST }) : why);
@@ -290,14 +290,14 @@ export function MeetHereSheet({
     } : undefined);
   };
 
-  return (
-    <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
+  return ( // The page draws this below the map, so it hangs at the bottom.
+    <KeyboardSafeScrollView hangsAtBottom style={styles.front}><View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
       <View style={styles.header}>
         <View style={styles.headerText}>
           <Text style={styles.title}>{tr('map.meetHere2')}</Text>
           <View style={styles.placeRow}>
             <MapPin size={13} color={mapChrome.textOnDarkMute} />
-            <Text style={styles.place} numberOfLines={1}>{proposal.title}</Text>
+            <Text style={styles.place} numberOfLines={1}>{shownName(proposal.title)}</Text>
           </View>
         </View>
         <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel={tr('common.close')}>
@@ -309,7 +309,7 @@ export function MeetHereSheet({
         style={styles.input}
         value={title}
         onChangeText={setTitle}
-        placeholder={tr('map.whatsThePlanDefault', { title: proposal.title })}
+        placeholder={tr('map.whatsThePlanDefault', { title: shownName(proposal.title) })}
         placeholderTextColor={mapChrome.textOnDarkFaint}
         accessibilityLabel={tr('map.meetingTitle')}
       />
@@ -358,11 +358,11 @@ export function MeetHereSheet({
           <Text style={styles.primaryText}>{tr('map.createMeetingPoint')}</Text>
         )}
       </Pressable>
-    </View>
+    </View></KeyboardSafeScrollView>
   );
 }
 
-const styles = StyleSheet.create({
+const styles = StyleSheet.create({ front: { zIndex: 40 }, // like the other sheets of the map: the card of nearby places (10), the buttons and the header (30) lie behind it
   sheet: {
     backgroundColor: mapChrome.surface,
     borderTopLeftRadius: radius.lg,

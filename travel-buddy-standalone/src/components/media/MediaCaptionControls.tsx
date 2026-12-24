@@ -7,7 +7,7 @@ import { resolveCaptionSource, readCaptionTrack, readCaptionDraft, CaptionReques
 import { TimedCaptionOverlay, type CaptionPlaybackStatus } from './TimedCaptionOverlay.tsx';
 import { CaptionAuthoringSheet } from './CaptionAuthoringSheet.tsx';
 import { CaptionAsrSheet } from './CaptionAsrSheet.tsx';
-import { CaptionTranslationSheet } from './CaptionTranslationSheet.tsx'; import { codeText, tr } from '../../i18n/index.ts';
+import { CaptionTranslationSheet } from './CaptionTranslationSheet.tsx'; import { errorCopy } from '../../lib/errorCopy.ts'; import { codeText, tr } from '../../i18n/index.ts';
 
 export function MediaCaptionControls({ source, status, active = true, onSourceChanged }: { source: string; status: CaptionPlaybackStatus | null; active?: boolean; onSourceChanged?: () => void }) {
   const { isEnabled } = useFeatureFlags();
@@ -53,7 +53,7 @@ function CaptionSession({ source, status, onSourceChanged }: { source: string; s
     }).catch((error) => {
       if (!abort.signal.aborted) {
         setSourceFailed(true);
-        setSourceMessage(error instanceof CaptionRequestError ? error.message : tr('media.captionsUnavailableTryAgain'));
+        setSourceMessage(error instanceof CaptionRequestError ? errorCopy(error, tr('media.captionsUnavailableTryAgain')) : tr('media.captionsUnavailableTryAgain'));
       }
     }).finally(() => { if (!abort.signal.aborted) setResolving(false); });
     return () => abort.abort();
@@ -73,7 +73,7 @@ function CaptionSession({ source, status, onSourceChanged }: { source: string; s
       setExpiresAt(Date.now() + 10_000);
       setMessage(value.cues.length ? '' : tr('media.noTimedCaptionsYet'));
     }).catch((error) => {
-      if (!abort.signal.aborted) { setTrack(null); setTrackFailed(true); setMessage(error instanceof CaptionRequestError ? error.message : tr('media.captionsUnavailableTryAgain')); }
+      if (!abort.signal.aborted) { setTrack(null); setTrackFailed(true); setMessage(error instanceof CaptionRequestError ? errorCopy(error, tr('media.captionsUnavailableTryAgain')) : tr('media.captionsUnavailableTryAgain')); }
     }).finally(() => { if (!abort.signal.aborted) setBusy(false); });
     return () => abort.abort();
   }, [descriptor, shown, editing, refresh, language, reviewingDraft]);

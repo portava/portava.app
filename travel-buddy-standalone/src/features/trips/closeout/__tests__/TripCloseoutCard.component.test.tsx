@@ -76,7 +76,7 @@ describe('TripCloseoutCard', () => {
   it('unavailable says nothing was asked; off renders nothing', async () => {
     const { findByTestId, getByText } = await render(<TripCloseoutCard tripId={TRIP_ID} load={loader({ state: 'unavailable', detail: 'not crew' })} />);
     await findByTestId('trip-closeout-unavailable');
-    expect(getByText(/not crew\. Nothing was asked and nothing is answered/)).toBeTruthy();
+    expect(getByText(/^Nothing was asked and nothing is answered\.$/)).toBeTruthy();
     const off = await render(<TripCloseoutCard tripId={TRIP_ID} load={loader({ state: 'off' })} />);
     await waitFor(() => expect(off.queryByTestId('trip-closeout-loading')).toBeNull());
     expect(off.toJSON()).toBeNull();

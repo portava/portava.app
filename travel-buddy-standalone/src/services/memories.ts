@@ -570,7 +570,7 @@ export async function getTripMemory(
       // Crew and older callers can display an empty state: their 404 has a reason
       // only when it is not about the Memory. Offering creation needs the owner's explicit absence code.
       const absent = res.status === 404 && json?.error === 'not_found'
-        && (json.reason === 'trip_memory_absent' || (json.reason == null && (!access || (expectedOwner && expectedOwner !== owner.ownerId))));
+        && (json.reason === 'trip_memory_absent' || (json.reason == null && json.message !== 'Trip not found' && (!access || (expectedOwner && expectedOwner !== owner.ownerId)))); // the message: a server from before the reasons
       const kind = writeErrorKind(res.status,json);
       return { ok:false, message:!access && typeof json?.message === 'string' ? json.message : unavailable,
         kind:kind === 'not_found' && !absent ? 'db_error' : kind };

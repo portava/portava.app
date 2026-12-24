@@ -114,4 +114,6 @@ export const common = {
   reject: 'Reject',
   chooseOne: 'Choose…',
   enterNumberSuchAs: '{field}: enter a number such as {example}.',
+  checkYourConnection: 'Check your connection.',
+  unconfirmedChange: 'We could not confirm this. Check your connection, then look before you try again.',
 } as const;

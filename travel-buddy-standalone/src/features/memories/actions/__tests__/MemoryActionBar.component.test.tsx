@@ -188,11 +188,11 @@ it('FINDING 4: each withheld reason is SAID (owner\'s precision, protected, ambi
 it('FINDING 4: when one verb is a could-not-check and another a refusal, the could-not-check (with Try again) is what is said', async () => {
   mockGetMenu.mockResolvedValueOnce(menu({
     place: null,
-    actions: [d('DO_AGAIN', false, 'PLACE_CLOSED', 'This place has closed.'), d('TAKE_ME_BACK', false, 'PRIVACY_UNREADABLE', 'could not check'),
+    actions: [d('DO_AGAIN', false, 'PLACE_CLOSED', 'This place has closed.'), d('TAKE_ME_BACK', false, 'PRIVACY_UNREADABLE', 'This could not be checked right now.'),
       d('ADD_TO_TRIP', false, 'PLACE_CLOSED', 'This place has closed.'), d('VIEW_PLACE', false, 'PLACE_CLOSED', 'This place has closed.')],
   }));
   await render(<MemoryActionBar memoryId={MEM} />);
-  expect(await screen.findByText('could not check')).toBeTruthy();
+  expect(await screen.findByText('This could not be checked right now.')).toBeTruthy();
   expect(screen.getByTestId('memory-actions-retry')).toBeTruthy();
 });
 

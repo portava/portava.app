@@ -693,4 +693,5 @@ export const events: Translation<typeof en> = {
   categoryNature: 'الطبيعة',
   maxAttendeesField: 'الحد الأقصى للمشاركين',
   minimumTrustScoreField: 'الحد الأدنى لدرجة الثقة',
+  yourTripsCouldNotLoadedTapTry: 'تعذّر تحميل رحلاتك. اضغط لإعادة المحاولة.',
 };

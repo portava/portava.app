@@ -1266,7 +1266,7 @@ export const telegraph: Translation<typeof en> = {
   safetyWord: 'An toàn',
   haveArrived: { other: '{count} đã đến' },
   areOnTheWay: { other: '{count} đang trên đường' },
-  theNoticeWasNotSent: 'Thông báo chưa được gửi.',
+  theNoticeWasNotSent: 'Thông báo chưa được gửi. Vui lòng thử lại.',
   originalWas: 'Bản gốc: {original}',
   meetAt: 'Gặp nhau tại {place}',
   onceConnected: 'khi bạn có kết nối',

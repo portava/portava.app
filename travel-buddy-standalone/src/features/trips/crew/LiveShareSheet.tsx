@@ -74,7 +74,7 @@ export function LiveShareSheet({ visible, members, onDismiss, onStart }: Props) 
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onDismiss}>
-      <Pressable style={s.overlay} onPress={onDismiss} />
+      <Pressable accessible={false} style={s.overlay} onPress={onDismiss} />
       <View style={s.sheet}>
         <View style={s.handle} />
 

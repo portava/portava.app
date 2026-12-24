@@ -684,7 +684,7 @@ export function MapEntityPreviewCard({
 
   return (
     <View style={s.card}>
-      <Pressable style={s.closeBtn} onPress={onClose} hitSlop={8}>
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('common.close')} style={s.closeBtn} onPress={onClose} hitSlop={8}>
         <X size={16} color={color.mute} />
       </Pressable>
       {renderBody()}

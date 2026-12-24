@@ -15,6 +15,7 @@
  * anything the server tells us. That is the point — a server that could choose
  * the inputs could choose the output.
  */
+import { Platform } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafetyNumberScreen } from '../src/screens/SafetyNumberScreen'; import { tr } from '../src/i18n/index.ts';
 
@@ -28,7 +29,8 @@ export default function SafetyNumberRoute() {
     <SafetyNumberScreen
       peerName={peerName ?? tr('common.unknown')}
       threadId={threadId ?? ''}
-      onDismiss={() => router.back()}
+      onDismiss={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as never))}
+      belowClock={Platform.OS === 'ios' && router.canGoBack()}
     />
   );
 }

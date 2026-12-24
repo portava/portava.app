@@ -10,7 +10,7 @@ import {
 import { MapPin, CheckCircle2, Clock, Navigation, Info } from 'lucide-react-native';
 import { getCurrentGps } from '../../services/location.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import { checkIn, type GeofenceData, type AttendanceStatus } from '../../services/geofence.ts'; import { formatTime, tr } from '../../i18n/index.ts';
+import { checkIn, type GeofenceData, type AttendanceStatus } from '../../services/geofence.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { formatTime, tr } from '../../i18n/index.ts';
 
 // ── Status display ─────────────────────────────────────────────────────────────
 
@@ -66,18 +66,18 @@ export function PlanCheckInView({
         const newStatus = result.status as AttendanceStatus;
         setLocalStatus(newStatus);
         onStatusChange?.(newStatus);
-        showAlert(tr('itinerary.checkedIn'), result.message);
+        showAlert(tr('itinerary.checkedIn'), errorCopy(result.message, tr('itinerary.youAreCheckedIn')));
       } else {
         showAlert(
           result.reason === 'outside_radius' ? tr('itinerary.notCloseEnough') :
           result.reason === 'window_not_open' ? tr('itinerary.tooEarly') :
           result.reason === 'window_closed'   ? tr('itinerary.checkInClosed') :
           result.reason === 'suspicious_gps'  ? tr('itinerary.locationIssue') : tr('itinerary.checkInFailed'),
-          result.message,
+          errorCopy(result.message, tr('itinerary.youAreNotCheckedIn')),
         );
       }
     } catch (e: any) {
-      showAlert(tr('common.error'), e.message ?? tr('itinerary.checkInFailed'));
+      showAlert(tr('common.error'), errorCopy(e, tr('itinerary.checkInFailed')));
     } finally {
       setLoading(false);
     }

@@ -15,7 +15,7 @@ import React from 'react';
 import type { FlatListProps } from 'react-native';
 import type { BuddyProfile } from '../../../src/services/rentABuddy';
 import { searchBuddies } from '../../../src/services/rentABuddy';
-import { render, act } from '@testing-library/react-native';
+import { render, act, screen } from '@testing-library/react-native';
 
 // ── expo-router ───────────────────────────────────────────────────────────────
 // NOTE: intentional stub — expo-router is mocked so we can assert on router.push.
@@ -196,4 +196,13 @@ it('keeps offscreen image sources deferred and activates the visible rows after 
   expect(source(70).avatarUrl).toBe(rows[70].coverPhotoUrl);
   expect(source(71).avatarUrl).toBe(rows[71].coverPhotoUrl);
   expect(source(40).avatarUrl).toBeUndefined();
+});
+
+it('every kind of Buddy can be reached: the filters above the results move sideways', async () => {
+  mockParams = { city: 'Paris', mode: 'results' };
+  await render(<RentABuddySearch />);
+  await act(async () => {});
+  let list = screen.getByText('Custom Request').parent;
+  while (list && !list.props.horizontal) list = list.parent;
+  expect(list).toBeTruthy();
 });

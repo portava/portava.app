@@ -326,7 +326,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   },
   actions: {
     marginTop: space.sm,
-    flexDirection: 'row',
+    flexDirection: 'row', flexWrap: 'wrap',
     gap: space.sm,
   },
   addBtn: {

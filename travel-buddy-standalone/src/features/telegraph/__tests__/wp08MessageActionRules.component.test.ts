@@ -6,7 +6,7 @@
  * encrypted thread because it would put plaintext on the server, and the menu
  * must not offer what the server will refuse.
  */
-import { canEditMessage, canViewEditHistory, editErrorCopy, leaveFailedCopy } from '../messageActions/messageActionRules.ts';
+import { canEditMessage, canViewEditHistory, editErrorCopy, leaveFailedCopy } from '../messageActions/messageActionRules.ts'; import { inLanguage } from '../../../i18n/testing/inLanguage.ts';
 
 const base = { body: 'meet at 7', deleted: false, msgType: 'text', subtype: null } as const;
 
@@ -63,5 +63,20 @@ describe('leaveFailedCopy', () => {
     ['the login has ended', { errorKind: 'unauthenticated' }, ['Could not leave', 'You are still in this conversation. Please try again.']],
   ] as const)('claims that the person is still in the conversation only when that is known: %s', (_why, left, expected) => {
     expect(told(left)).toEqual(expected);
+  });
+});
+
+describe.each([
+  ['en', 'You cannot block this person'], ['vi', 'Bạn không thể chặn người này'], ['ar', 'لا يمكنك حظر هذا الشخص'],
+] as const)('blockFailedCopy in %s', (locale, refusal) => {
+  const app = inLanguage(locale, () => ({
+    ...(require('../messageActions/messageActionRules.ts') as typeof import('../messageActions/messageActionRules.ts')),
+    ...(require('../../../i18n/index.ts') as typeof import('../../../i18n/index.ts')),
+  }));
+  it('says that nothing changed, except when nobody knows whether the block was made', () => {
+    const { blockFailedCopy, tr } = app();
+    const unchanged = tr('telegraph.nothingChangedTheyCanStillMessagePlease');
+    const unsure = tr('ui.blockNotConfirmedCheckBlockedAccounts'); // what services/blocks.ts returns
+    expect([undefined, 'db_error', refusal, unsure].map(blockFailedCopy)).toEqual([unchanged, unchanged, `${refusal}. ${unchanged}`, unsure]);
   });
 });

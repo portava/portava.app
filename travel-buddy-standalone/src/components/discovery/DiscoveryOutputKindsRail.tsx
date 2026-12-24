@@ -31,7 +31,7 @@ import {
   getOutputKindRecommendations, outputKindItemLabel, outputKindItemId,
   type OutputKind, type OutputKindItem,
 } from '../../services/discoveryRecommendations.ts';
-import { listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY, type ListNoun } from '../../services/discoveryCoverageNotice.ts';
+import { listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY, type ListNoun } from '../../services/discoveryCoverageNotice.ts'; import { useReturns } from '../../hooks/useRefreshOnReturn.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
 
 /** The server's flag, read by name (api-server migration 3483). */
@@ -68,7 +68,7 @@ export function DiscoveryOutputKindsRail({ kind, destination, enabled, refreshKe
 function RecommendationPage({ kind, destination }: Pick<Props, 'kind' | 'destination'>) {
   const [items, setItems] = useState<OutputKindItem[]>([]);
   const [failed, setFailed] = useState(false);
-
+  const returns = useReturns();  // each one asks again: the items stay until the answer is here, and go when there is none
   useEffect(() => {
     let cancelled = false;
     getOutputKindRecommendations(kind, { destination })
@@ -80,7 +80,7 @@ function RecommendationPage({ kind, destination }: Pick<Props, 'kind' | 'destina
       })
       .catch(() => { if (!cancelled) { setItems([]); setFailed(false); } });
     return () => { cancelled = true; };
-  }, [kind, destination]);
+  }, [kind, destination, returns]);
 
   if (failed) {
     return (

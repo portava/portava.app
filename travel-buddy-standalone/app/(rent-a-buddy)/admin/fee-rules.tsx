@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  View, Text, ScrollView, StyleSheet, Pressable, TextInput, Alert, ActivityIndicator,
-} from 'react-native';
+  View, Text, StyleSheet, Pressable, TextInput, Alert, ActivityIndicator,
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Save, DollarSign, Percent } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
@@ -183,14 +183,14 @@ export default function FeeRulesEditor() {
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={s.backBtn}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Fee Rules</Text>
         {saving && <ActivityIndicator size="small" color={color.deep} />}
       </View>
 
-      <ScrollView contentContainerStyle={[s.content, { paddingBottom: insets.bottom + space.xxxl }]} showsVerticalScrollIndicator={false}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[s.content, { paddingBottom: insets.bottom + space.xxxl }]} showsVerticalScrollIndicator={false}>
         <View style={s.notice}>
           <Text style={s.noticeText}>The commission is a flat {FLAT_COMMISSION_BASIS_POINTS / 100}% ({FLAT_COMMISSION_BASIS_POINTS} basis points) across all Buddy levels. Any other rate is refused here: a market override requires separate approval and is set by product and market in the commission policy, not per level. Changes take effect for new bookings; existing bookings keep the rate already stored on their ledger row.</Text>
         </View>
@@ -211,7 +211,7 @@ export default function FeeRulesEditor() {
           <Save size={16} color="#fff" />
           <Text style={ed2.saveBtnLabel}>{saving ? 'Saving…' : 'Save Fee Rules'}</Text>
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
     </View>
   );
 }

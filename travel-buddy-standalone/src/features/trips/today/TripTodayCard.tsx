@@ -27,7 +27,7 @@ import {
   fetchTripToday, todayHeadline, todayAnswers, attentionBanner, sensingLine, unreadPlansLine, type TodayRead,
 } from './tripToday.ts';
 import { startNavigation, resolveNavigationReturn } from '../crew/tripNavigationHandoff.ts';
-import { phaseView, PHASE_NAME, SECTION_NAME } from './tripPhase.ts'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
+import { phaseView, PHASE_NAME, SECTION_NAME } from './tripPhase.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts'; import { failedRequestText } from '../../../lib/failedRequestText.ts';
 
 interface Props {
   tripId: string; /** The trip's time zone: the hours on the card are the hours there. */ timezone?: string | null;
@@ -107,7 +107,7 @@ export function TripTodayCard({ tripId, timezone, load = fetchTripToday, onAtten
           <View style={{ flex: 1 }}>
             <Text style={s.title}>{tr('tripLive.todayUnavailable')}</Text>
             <Text style={s.detail}>
-              {read.reason ? tr('tripLive.todayUnreadWithReason', { reason: read.reason, detail: read.detail }) : tr('tripLive.thisNotQuietDayCouldNotRead', { detail: read.detail })}
+              {tr('tripLive.thisNotQuietDayCouldNotRead', { detail: errorCopy(read.detail, '') })}
             </Text>
           </View>
         </View>

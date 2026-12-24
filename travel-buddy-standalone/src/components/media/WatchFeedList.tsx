@@ -48,7 +48,7 @@ import { useWatchStamp } from '../../hooks/useWatchStamp.ts';
 import type { MediaFeedItem } from '../../types/media.ts';
 import { color, radius, avatar, dot} from '../../theme/tokens.ts';
 import { usePlanPicker } from '../PlanPickerController.tsx';
-import { Share } from 'react-native'; import { tr } from '../../i18n/index.ts';
+import { Share } from 'react-native'; import { tr } from '../../i18n/index.ts'; import { OWN_NAMES } from '../../lib/location/shownPlace.ts';
 import { isPrivateMediaRefOf } from '../../services/playbackUri.ts';
 import { hydratedMediaSource } from '../../services/mediaRequestSource.ts'; import { ltrBox } from '../../i18n/direction.ts'; import { forwardChevron, isRTL, withoutMarks } from '../../i18n/index.ts';
 
@@ -220,7 +220,7 @@ const CellWrapper = React.memo(function CellWrapper({
     openPlanPicker({
       id: item.place?.id ?? item.id,
       type: 'place',
-      title: item.place?.name ?? (item.caption.slice(0, 60) || withoutMarks(tr('media.video'))),
+      title: item.place?.name ?? (item.caption.slice(0, 60) || OWN_NAMES.video),
       city: item.place?.city ?? undefined,
       locationName: locationParts.join(', ') || undefined,
     });
@@ -661,7 +661,7 @@ export function WatchFeedList({
   return (
     <View style={s.root}>
       {/* Retire native minimumViewTime timers on feed switches only. */}
-      <FlatList
+      <FlatList keyboardShouldPersistTaps="handled"
         key={sessionId}
         initialScrollIndex={sessionId && start.index > 0 && start.index < items.length ? start.index : undefined}
         data={items}

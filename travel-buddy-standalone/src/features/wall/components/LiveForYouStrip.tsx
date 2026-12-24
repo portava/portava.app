@@ -88,7 +88,7 @@ export function LiveForYouStrip({
         </Pressable>
       </View>
 
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled"
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={s.scroll}

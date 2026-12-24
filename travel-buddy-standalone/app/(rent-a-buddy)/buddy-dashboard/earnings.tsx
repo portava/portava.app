@@ -111,9 +111,6 @@ function EarningsView() {
     setRefreshing(false);
   }, [load]);
 
-  if (loading) return <TravelLoadingState label={tr('buddyHost.loadingEarnings')} />;
-  if (error) return <TravelErrorState title={tr('buddyHost.couldntLoadEarnings')} sub={error} onRetry={() => load()} />;
-
   // Completed list honors the date-range filter chips (previously a no-op).
   const filterCutoff = (() => {
     const now = new Date();
@@ -144,7 +141,7 @@ function EarningsView() {
     >
       {/* Header */}
       <View style={[s.header, { paddingTop: insets.top + space.md }]}>
-        <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <View style={{ flex: 1 }}>
@@ -152,6 +149,9 @@ function EarningsView() {
           <Text style={s.headerTitle}>{tr('buddyHost.earnings')}</Text>
         </View>
       </View>
+      {loading ? <TravelLoadingState label={tr('buddyHost.loadingEarnings')} />
+        : error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title={tr('buddyHost.couldntLoadEarnings')} sub={error} onRetry={() => load()} /></View>
+        : <>
       <StaleNote show={stale} onRetry={() => { void load(true); }} />
 
       {/* Payout warning banner */}
@@ -308,7 +308,7 @@ function EarningsView() {
             </TravelCard>
           </View>
         </>
-      )}
+      )}</>}
     </ScrollView><DarkTop /></View>
   );
 }
@@ -332,7 +332,7 @@ const stat = StyleSheet.create({
   },
   label: { fontFamily: 'Courier', fontSize: 9, color: color.mute, letterSpacing: 1, marginBottom: 4 },
   value: { ...t.heading, color: color.ink, fontSize: 22 },
-  sub: { ...t.small, color: color.haze, marginTop: 2 },
+  sub: { ...t.small, color: color.mute, marginTop: 2 },
 });
 
 const banner = StyleSheet.create({

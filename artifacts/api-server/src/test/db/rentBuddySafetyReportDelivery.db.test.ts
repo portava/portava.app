@@ -15,7 +15,7 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, describe, it } from "node:test";
@@ -29,17 +29,32 @@ import { lit, makeBridge, type Bridge, type BridgeEngine } from "./postgrestSqlB
 const skip = !HAVE_DB && "requires a disposable schema from scripts/local-db";
 type Row = Record<string, any>;
 
-const screen = (path: string) =>
-  readFileSync(new URL(`../../../../../travel-buddy-standalone/app/(rent-a-buddy)/${path}`, import.meta.url), "utf8");
-const strings = (text: string) => [...text.matchAll(/'([^'\n]+)'/g)].map((m) => m[1]!);
-const listIn = (text: string, name: string) => strings(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\n\\];`).exec(text)![1]!);
+const SCREENS = new URL("../../../../../travel-buddy-standalone/app/(rent-a-buddy)/", import.meta.url);
+const screen = (path: string) => readFileSync(new URL(path, SCREENS), "utf8");
+/** The reasons of a sheet: `const NAME = { 'what is sent': tr('what the person reads'), … };`. Every line has to be read, so a reason or a list that this cannot find fails here. */
+function sentFrom(text: string, name: string): string[] {
+  const list = new RegExp(`\\nconst ${name} = \\{[^\\n]*\\n([\\s\\S]*?)\\n\\};\\n`).exec(text);
+  assert.ok(list, `${name} is not written as this test reads it`);
+  return list[1]!.split("\n").map((line) => {
+    const reason = /^ {2}(?:'([^'\\]+)'|"([^"\\]+)"|(\w+)): tr\('[\w.]+'\),$/.exec(line);
+    assert.ok(reason, `${name}: no reason in "${line}"`);
+    return (reason[1] ?? reason[2] ?? reason[3])!;
+  });
+}
+/** The reasons written directly into a reportBooking() call. `{ reason, … }` sends the choice of the sheet. */
+function sentByCalls(path: string): string[] {
+  return screen(path).split("reportBooking(").slice(1).flatMap((call) => {
+    const reason = /^[\w.]+(?: as string)?, \{ reason(?:: '([^'\\\n]+)'|,)/.exec(call);
+    assert.ok(reason, `${path}: what does reportBooking(${call.slice(0, 80)} send?`);
+    return reason[1] ?? [];
+  });
+}
 
 const SAFETY = screen("buddy-dashboard/safety.tsx");
-const REPORT_REASONS = listIn(SAFETY, "REPORT_REASONS");
-const END_REASONS = listIn(SAFETY, "END_REASONS");
-/** Reasons written directly into a reportBooking() call. */
-const FIXED_REASONS = [...new Set(["active.tsx", "booking/[id].tsx", "buddy-dashboard/safety.tsx", "buddy-dashboard/earnings.tsx"]
-  .flatMap((p) => [...screen(p).matchAll(/reportBooking\([^)]*reason: '([^']+)'/g)].map((m) => m[1]!)))];
+const REPORT_REASONS = sentFrom(SAFETY, "REPORT_REASONS");
+const END_REASONS = sentFrom(SAFETY, "END_REASONS");
+const FIXED_REASONS = [...new Set(readdirSync(SCREENS, { recursive: true, encoding: "utf8" })
+  .filter((p) => p.endsWith(".tsx") && !p.includes("__tests__")).flatMap(sentByCalls))];
 const DISPUTE_REASONS = [...screen("booking/[id].tsx").matchAll(/\{ value: '([a-z_]+)', label:/g)].map((m) => m[1]!);
 
 const pool = HAVE_DB ? new pg.Pool({ connectionString: LOCAL_DB_URL, max: 4 }) : null;
@@ -156,7 +171,7 @@ async function readBy(who: string): Promise<string[]> {
   return seen;
 }
 
-describe("the reasons the app sends", { skip }, () => {
+describe("the reasons the app sends", () => {
   it("are read from its screens", () => {
     assert.ok(REPORT_REASONS.length >= 6 && END_REASONS.length >= 6, "the Safety Tools lists moved");
     for (const r of ["safety_concern", "Unapproved extra guest", "Earnings dispute"]) assert.ok(FIXED_REASONS.includes(r), r);

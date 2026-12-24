@@ -84,7 +84,7 @@ export const input = {
   readingPastedPlacesIsntAvailableBuild: 'Reading pasted places isn’t available on this build.',
   tooManyPastesOnceWaitMinuteTry: 'Too many pastes at once. Wait a minute and try again.',
   weCouldntReadPasteTryAgain: 'We couldn’t read that paste. Try again.',
-  thatPasteCouldntReadHttp: 'That paste couldn’t be read (HTTP {status}).',
+  thatPasteCouldntReadHttp: 'That paste couldn’t be read.',
   weGotAnswerWeCouldntReadTry: 'We got an answer we couldn’t read. Try again.',
   couldntReadPasteCheckConnectionSign: 'Couldn’t read that paste. Check your connection and sign-in, then try again.',
   couldntLoadMeetingSuggestions: 'Couldn’t load meeting suggestions.',

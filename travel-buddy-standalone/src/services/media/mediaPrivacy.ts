@@ -130,7 +130,7 @@ export const LOCATION_CHOICES: ReadonlyArray<{ mode: ComposerLocationMode; label
   { mode: 'trusted_circle_only', label: tr('profile.trustedCircle') },
 ];
 
-function clock(at: Date): string {
+const isTomorrow = (at: Date) => at > new Date() && at.toDateString() !== new Date().toDateString(); function clock(at: Date): string {
   return formatTime(at, { hour: '2-digit', minute: '2-digit' });
 }
 
@@ -155,7 +155,7 @@ export function locationPrivacyHint(
   }
   if (d.release === 'at_time') {
     return opts.scheduledTime
-      ? tr('profile.yourPostAppearsPlace', { clock: clock(opts.scheduledTime) })
+      ? tr(isTomorrow(opts.scheduledTime) ? 'profile.yourPostAppearsTomorrowPlace' : 'profile.yourPostAppearsPlace', { clock: clock(opts.scheduledTime) })
       : tr('profile.pickTimePostAppear');
   }
   if (applied === 'neighborhood_only') {
@@ -178,12 +178,12 @@ export function locationPrivacyHint(
  */
 export function locationRequestFields(
   mode: unknown,
-  scheduledTime: Date | null,
+  scheduledTime: Date | null, now = new Date(),
 ): { locationPrivacyMode: ComposerLocationMode | undefined; publishAfterTime: string | null } {
   const m = normalize(mode);
   return {
     locationPrivacyMode: m === 'none' ? undefined : m,
-    publishAfterTime: m === 'delayed_until_time' ? (scheduledTime?.toISOString() ?? null) : null,
+    publishAfterTime: m === 'delayed_until_time' ? (hourStillMeant(scheduledTime, now)?.toISOString() ?? null) : null,
   };
 }
 
@@ -213,4 +213,20 @@ export function locationChoices(opts: { neighborhoodOnly: boolean }): ReadonlyAr
     out.push(c);
   }
   return out;
+}
+
+/**
+ * The next moment at which the phone's clock shows this hour. Somebody who chooses 8:00 in the evening means tomorrow:
+ * taken as today, the hour has passed, and the post would appear at once, with the place they are still at.
+ */
+export function nextTimeAt(hour: Date, now = new Date()): Date {
+  const at = new Date(now);
+  at.setHours(hour.getHours(), hour.getMinutes(), 0, 0);
+  if (at.getTime() <= now.getTime()) at.setDate(at.getDate() + 1);
+  return at;
+}
+
+/** The hour as it is sent. More than an hour after it, the page lay open since, overnight for example: the next one is meant. */
+function hourStillMeant(at: Date | null, now: Date): Date | null {
+  return at && now.getTime() - at.getTime() > 60 * 60_000 ? nextTimeAt(at, now) : at;
 }

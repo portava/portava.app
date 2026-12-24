@@ -6,7 +6,7 @@
 import { useState, useCallback } from 'react';
 import type { PassportPostcard } from '../types/models.ts';
 import { updatePostcard, removePostcard, type PostcardPatch } from '../services/profile.ts';
-import { deletePost } from '../services/posts.ts'; import { tr } from '../i18n/index.ts';
+import { deletePost } from '../services/posts.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { tr } from '../i18n/index.ts';
 
 export interface PostcardActionsState {
   busy: string | null; // postcard id currently being mutated
@@ -33,7 +33,7 @@ export function usePostcardActions(
       setBusy(null);
       if (!result.ok) {
         setPostcards(rollback);
-        setError(result.message ?? tr('memories.actionFailed'));
+        setError(errorCopy(result.message, tr('memories.actionFailed')));
       }
     },
     [setPostcards],

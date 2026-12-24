@@ -6,9 +6,9 @@
  */
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  View, Text, Modal, ScrollView, Pressable, Switch,
+  View, Text, Modal, Pressable, Switch,
   TextInput, StyleSheet, ActivityIndicator, Alert,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { X, Shield, ChevronDown, ChevronUp, Info } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
@@ -341,7 +341,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
   }
 
   return (
-    <Modal visible={modalVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => { if (!saving) onClose(); }}>
+    <Modal visible={modalVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => { if (!saving) onClose(); }}><ClockRoom sheet />
       <KeyboardSafeScrollView offset={insets.top} style={styles.root}>
         {/* Header */}
         <View style={styles.header}>
@@ -354,7 +354,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
           </Pressable>
         </View>
 
-        <ScrollView
+        <FormScrollView
           style={styles.body}
           contentContainerStyle={{ paddingBottom: 40 }}
           showsVerticalScrollIndicator={false}
@@ -580,7 +580,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
             }
           </Pressable>
           </>}
-        </ScrollView>
+        </FormScrollView>
       </KeyboardSafeScrollView>
     </Modal>
   );

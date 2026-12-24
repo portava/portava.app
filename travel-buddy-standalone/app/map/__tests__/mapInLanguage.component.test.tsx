@@ -108,7 +108,7 @@ describe.each(['vi', 'ar'] as const)('the map in %s', (locale) => {
   const app = inLanguage(locale, () => (jest.spyOn((require('react-native') as typeof import('react-native')).Dimensions, 'get').mockReturnValue({ width: 390, height: 0, scale: 2, fontScale: 1 }), {
     Screen: (require('../index.tsx') as typeof import('../index.tsx')).default,
     ...require('../../../src/components/map/LivePlaceSheet.tsx') as typeof import('../../../src/components/map/LivePlaceSheet.tsx'),
-    ...require('../../../src/i18n/index.ts') as typeof import('../../../src/i18n/index.ts'),
+    ...require('../../../src/i18n/index.ts') as typeof import('../../../src/i18n/index.ts'), ...require('../../../src/lib/location/shownPlace.ts') as typeof import('../../../src/lib/location/shownPlace.ts'),
     gestures: require('../../../src/components/discovery/DiscoveryMapView').__gestures as {
       onSelectEntity: (entity: unknown) => void; onLongPressMap: (press: { lat: number; lng: number; screenX: number; screenY: number }) => void;
     },
@@ -135,7 +135,7 @@ describe.each(['vi', 'ar'] as const)('the map in %s', (locale) => {
 
     await fireEvent.press(screen.getAllByLabelText(words.share).at(-1)!); // the sheet's own, in front of the map's
     await waitFor(() => expect(share).toHaveBeenCalled(), SLOW);
-    expect((share.mock.calls[0][0] as { message: string }).message).toMatch(new RegExp(`^${words.shared}\\nhttps://\\S+/place/p1$`));
+    expect(share.mock.calls[0][0]).toEqual({ message: words.shared, url: expect.stringMatching(/^https:\/\/[^/]+\/place\/p1$/) });
 
     await fireEvent.press(screen.getAllByLabelText(words.report).at(-1)!);
     expect(await screen.findByText(words.question, {}, SLOW)).toBeTruthy();
@@ -155,7 +155,7 @@ describe.each(['vi', 'ar'] as const)('the map in %s', (locale) => {
   });
 
   it('names a spot on the bare map in its own words and saves a meeting there', async () => {
-    const { Screen, render, screen, act, fireEvent, waitFor, englishOnScreen, withoutMarks, gestures, sent, router } = app();
+    const { Screen, render, screen, act, fireEvent, waitFor, englishOnScreen, withoutMarks, shownName, gestures, sent, router } = app();
     await render(<Screen />);
     await screen.findByTestId('map-view', {}, SLOW);
     await act(async () => gestures.onLongPressMap({ lat: 16.05, lng: 108.22, screenX: 180, screenY: 400 }));
@@ -167,8 +167,9 @@ describe.each(['vi', 'ar'] as const)('the map in %s', (locale) => {
     expect(englishOnScreen('map')).toEqual([]);
     await fireEvent.press(screen.getByLabelText(words.create));
     await waitFor(() => expect(sent.createMeetup).toHaveBeenCalled(), SLOW);
-    // The name is a text of ours that others will read, so it stays in the language of the person who made it.
-    expect(sent.createMeetup.mock.calls[0][0]).toEqual({ title: words.pin, locationName: words.pin, visibility: 'friends' });
+    // The name is a text of ours that others will read, so it is sent in English and said in the language of each reader.
+    expect(sent.createMeetup.mock.calls[0][0]).toEqual({ title: 'Dropped pin', locationName: 'Dropped pin', visibility: 'friends' });
+    expect(shownName('Dropped pin')).toBe(words.pin);
     await waitFor(() => expect(router.push).toHaveBeenCalledWith('/meetup/m1'), SLOW);
   });
 });

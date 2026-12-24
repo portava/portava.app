@@ -6,7 +6,7 @@ export const profile: Translation<typeof en> = {
   networkUnavailable: 'الشبكة غير متاحة',
   pleaseSignIn: 'يُرجى تسجيل الدخول',
   reopenPassportEditLayout: 'يُرجى إعادة فتح جواز سفرك لتعديل هذا التخطيط.',
-  someFieldsCouldNotSaved: 'تعذّر حفظ بعض الحقول: {unsavedFields}',
+  someFieldsCouldNotSaved: 'تعذّر حفظ بعض الحقول: {unsavedFields}.',
   couldNotConfirmSavedLayoutPleaseTry: 'تعذّر التحقق من التخطيط المحفوظ. يُرجى إعادة المحاولة.',
   notSignedIn: 'لم يتم تسجيل الدخول',
   couldNotCheckUsername: 'تعذّر التحقق من اسم المستخدم',
@@ -99,7 +99,6 @@ export const profile: Translation<typeof en> = {
   alreadyAppealed: 'سبق تقديم طعن',
   youAlreadyHaveActiveAppealCheckBelow: 'لديك بالفعل طعن قائم بهذا الشأن. يمكنك الاطلاع على حالته أدناه.',
   couldNotSubmitAppealPleaseTryAgain: 'تعذّر تقديم الطعن. يُرجى إعادة المحاولة.',
-  back: '‹ رجوع',
   appeals: 'الطعون',
   appealModerationDecisionWeReviewEvery: 'الطعن في قرار إشراف — نراجع كل طعن بعناية.',
   explanation: 'التوضيح *',
@@ -896,4 +895,6 @@ export const profile: Translation<typeof en> = {
   youWillStopAppearingEvent: 'سيتوقف ظهورك في دائرة {label}. يمكنك إعادة التفعيل من شاشة تفاصيل الفعالية.',
   noCoTravelersCanSeeTrip: 'لا يمكن لأي من المسافرين معك رؤيتك في هذه الرحلة بعد.',
   noCoTravelersCanSeeEvent: 'لا يمكن لأي من المسافرين معك رؤيتك في هذه الفعالية بعد.',
+  whatYouCanDoWithPersonNotLoaded: 'تعذّر تحميل ما يمكنك فعله مع هذا الشخص.',
+  yourPostAppearsTomorrowPlace: 'سيظهر منشورك غدًا في الساعة {clock} مع المكان.',
 };

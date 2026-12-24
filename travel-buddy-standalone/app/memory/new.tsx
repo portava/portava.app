@@ -23,9 +23,9 @@
  */
 import React, { useState, useCallback, useRef } from 'react';
 import {
-  View, Text, ScrollView, Pressable, TextInput, Image,
+  View, Text, Pressable, TextInput, Image,
   StyleSheet, ActivityIndicator, Alert,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Globe, Users, Lock, MapPin, ChevronDown, ImagePlus } from 'lucide-react-native';
@@ -37,7 +37,7 @@ import {
 } from '../../src/services/memories';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
-import { placeToLocationFields } from '../../src/lib/location/locationPayload';
+import { placeToLocationFields } from '../../src/lib/location/locationPayload'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 import type { Place } from '../../src/lib/location/placeTypes'; import { MemoryTypePicker } from '../../src/features/memories/canonical/MemoryTypePicker.tsx'; import { occurrenceNameOfPick, shownPlace, type MemoryType } from '../../src/features/memories/canonical/memoryCanonical.ts'; import { tr } from '../../src/i18n/index.ts'; // H40/H71; on this line so no cited line moves
 
 /** Same ceiling the detail screen's "add media" uses. */
@@ -154,7 +154,7 @@ export default function NewMemoryScreen() {
           !result.ok && result.kind === 'network_unreachable'
             ? tr('memories.couldntReachPortavaCheckConnectionTry')
             : !result.ok
-              ? result.message
+              ? errorCopy(result.message, tr('memories.theMemoryNotSavedTryAgain'))
               : tr('memories.theMemoryCouldNotConfirmedTryAgain'),
         );
         return;
@@ -206,7 +206,7 @@ export default function NewMemoryScreen() {
         <View style={s.headerSide} />
       </View>
 
-      <ScrollView
+      <FormScrollView
         style={{ flex: 1 }}
         contentContainerStyle={[s.body, { paddingBottom: insets.bottom + space.xxl }]}
         keyboardShouldPersistTaps="handled"
@@ -380,7 +380,7 @@ export default function NewMemoryScreen() {
           {busy ? <ActivityIndicator size="small" color={color.onInk} /> : null}
           <Text style={s.submitText}>{submitLabel}</Text>
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
 
       <GlobalPlacePicker
         visible={placePickerOpen}

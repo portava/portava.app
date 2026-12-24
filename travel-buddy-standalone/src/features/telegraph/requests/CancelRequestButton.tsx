@@ -78,12 +78,12 @@ export function CancelRequestButton({ requestId, refreshing = false, onCancelled
         return onCancelled();
       }
       if (result && !result.ok && result.errorKind === 'invalid_payload'
-        && result.reason === 'request_answered') {
+        && (result.reason === 'request_answered' || (!result.reason && /^Request is already (accepted|declined)$/.test(result.message ?? '')))) { // no reason: a server from before the reasons
         showAlert(tr('telegraph.alreadyAnswered'), tr('telegraph.theyRespondedRequestBeforeCancelled'));
         return onCancelled();
       }
       if (result && !result.ok && result.errorKind === 'invalid_payload'
-        && result.reason === 'request_closed') {
+        && (result.reason === 'request_closed' || (!result.reason && /^Request is (no longer pending|already cancelled)$/.test(result.message ?? '')))) {
         showAlert(tr('telegraph.requestClosed'), tr('telegraph.thisRequestNoLongerPending'));
         return onCancelled();
       }

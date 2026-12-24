@@ -690,4 +690,5 @@ export const events = {
   categoryNature: 'Nature',
   maxAttendeesField: 'Max attendees',
   minimumTrustScoreField: 'Minimum trust score',
+  yourTripsCouldNotLoadedTapTry: 'Your trips could not be loaded. Tap to try again.',
 } as const;

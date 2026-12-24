@@ -532,4 +532,5 @@ export const trips = {
   kernelUnavailable: 'kernel unavailable',
   invitationNotAccepted: 'Invitation not accepted',
   invitationNotDeclined: 'Invitation not declined',
+  recapNotLoaded: 'The recap of this trip could not be loaded.',
 } as const;

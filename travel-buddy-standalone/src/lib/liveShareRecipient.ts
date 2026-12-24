@@ -14,7 +14,7 @@
  * what the SHARER is told, so a contact who was not notified is never presented
  * as one who was.
  */
-import { formatAgo, tr } from '../i18n/index.ts';
+import { errorCopy } from './errorCopy.ts'; import { formatAgo, tr } from '../i18n/index.ts';
 export interface RecipientShareData {
   shareId: string;
   status: 'active' | 'stopped' | 'expired';
@@ -51,7 +51,7 @@ export function classifyRecipientResponse(status: number | null, body: unknown):
     return { kind: 'disabled', message: tr('safety.liveLocationSharingNotAvailableRight') };
   }
   if (status === 404) { if (b.newerShareUnknown === true && !b.newerShareId) return { kind: 'error', message: NEWER_UNKNOWN_COPY };
-    if (typeof b.newerShareId === 'string' && UUID.test(b.newerShareId)) return { kind: 'ended', message: tr('safety.aNewerLiveShareOpen'), newerShareId: b.newerShareId }; const m = serverMessage ?? tr('safety.thisLiveShareNoLongerAvailable');
+    if (typeof b.newerShareId === 'string' && UUID.test(b.newerShareId)) return { kind: 'ended', message: tr('safety.aNewerLiveShareOpen'), newerShareId: b.newerShareId }; const m = errorCopy(serverMessage, tr('safety.thisLiveShareNoLongerAvailable'));
     return { kind: 'ended', message: m.endsWith('.') ? m : `${m}.` };
   }
   if (status === 403) {

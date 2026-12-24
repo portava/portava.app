@@ -11,10 +11,10 @@ const OLD_CHAT = ` ${tr('telegraph.ifAlreadyHaveChatThemUseOne')}`;
  *
  * With `inList`, the person's chat is in the list on this screen, so that is the way.
  */
-export function chatNotOpened(result: Pick<MsgResult<unknown>, 'errorKind' | 'refused' | 'reason'>, { inList = false } = {}): string {
+export function chatNotOpened(result: Pick<MsgResult<unknown>, 'errorKind' | 'refused' | 'reason' | 'message'>, { inList = false } = {}): string {
   if (result.errorKind === 'forbidden') {
     if (inList) return tr('telegraph.nothingSentAlreadyHaveChatPersonChoose');
-    return (result.reason === 'message_request_required'
+    return (result.reason === 'message_request_required' || (!result.reason && /message request/i.test(result.message ?? '')) // a server that gives no reasons yet answers in English
       ? tr('telegraph.takesMessageRequestFirst')
       : tr('telegraph.cantStartNewChat')) + OLD_CHAT;
   }

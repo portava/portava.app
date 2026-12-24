@@ -22,7 +22,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, Modal, Pressable, StyleSheet,
   ActivityIndicator, Alert, Image, ScrollView, PanResponder,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import { WritingAssistControl } from '../platform/input-assistance/compass/WritingAssistControl.tsx';
@@ -507,13 +507,13 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
         stopWatchingQueue();
         publicationRequested.current = false;
         resetUpload();
-        setError(e.job.lastError ?? tr('memories.uploadFailed'));
+        setError(uploadErrorOf(e.job) ?? tr('memories.uploadFailed'));
         return;
       }
       publicationRequested.current = true;
       setPhase('uploading');
       if (typeof e.progress === 'number') setProgress(e.progress);
-      if (e.paused || e.job.retryable) setError(e.job.lastError ?? tr('memories.uploadPausedReopenDraftRetry'));
+      if (e.paused || e.job.retryable) setError(uploadErrorOf(e.job) ?? tr('memories.uploadPausedReopenDraftRetry'));
     };
     const unsubscribe = queue.subscribe(receive);
     queueUnsubRef.current = unsubscribe;
@@ -556,8 +556,8 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
       animationType="slide"
       presentationStyle="pageSheet"
       onRequestClose={handleClose}
-    >
-      <View style={[s.root, { paddingTop: insets.top }]}>
+    ><ClockRoom sheet />
+      <View style={s.root}>
         {/* Header */}
         <View style={s.header}>
           <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.closePostcardComposer')} style={s.headerBtn} onPress={handleClose} hitSlop={8}>
@@ -579,8 +579,8 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
           )}
         </View>
 
-        {draft.error ? <Text accessibilityRole="alert">{draft.error}</Text> : null}
-        {phase === 'pick' && !checkingJob && draft.ready && postcardDraftNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.discardPostcardDraft')} onPress={() => void discardDraft()}><Text>{tr('memories.discardDraft')}</Text></Pressable> : null}
+        {draft.error ? <Text accessibilityRole="alert" style={[s.errorText, s.draftLine]}>{draft.error}</Text> : null}
+        {phase === 'pick' && !checkingJob && draft.ready && postcardDraftNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel={tr('memories.discardPostcardDraft')} style={s.draftLine} onPress={() => void discardDraft()}><Text style={s.discardText}>{tr('memories.discardDraft')}</Text></Pressable> : null}
         {checkingJob && (
           <View style={s.uploadingWrap}>
             {error ? (
@@ -1078,8 +1078,14 @@ const s = StyleSheet.create({
     backgroundColor: color.signal,
   },
   stampHint: { ...t.small, color: color.faint },
+  draftLine: { paddingHorizontal: space.lg, paddingVertical: space.md },
+  discardText: { ...t.small, fontWeight: '600', color: color.mute },
 });
 
 // §37 MD282 (census-media §37): device video compression seam. Imported at the TAIL so the
 // lines census-media cites in this file do not move; ESM hoists imports.
-import { compressVideoForUpload } from '../services/media/videoCompression.ts'; import { formatPercent, placeWithCountry, tr } from '../i18n/index.ts';
+import { compressVideoForUpload } from '../services/media/videoCompression.ts'; import { appLocale, formatPercent, placeWithCountry, tr } from '../i18n/index.ts';
+
+/** Why an upload stopped, unless the sentence was stored in the language the app had then. */
+const uploadErrorOf = ({ lastError, lastErrorIn = 'en' }: { lastError?: string | null; lastErrorIn?: string }): string | null =>
+  (lastErrorIn === appLocale() ? lastError : null) ?? null;

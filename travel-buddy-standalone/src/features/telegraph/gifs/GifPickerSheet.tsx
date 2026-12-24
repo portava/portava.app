@@ -4,11 +4,11 @@ import {Image} from 'expo-image';
 import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
 import {useMediaSurfaceActivity} from '../../../hooks/useMediaSurfaceActivity.ts';
 import {captureMessagingLogin,captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';import {showAlert} from '../../../lib/showAlert.ts';
-import {useTelegraphPalette} from '../theme/telegraphTheme.ts';
+import {useTelegraphPalette} from '../theme/telegraphTheme.ts';import {KeyboardSafeScrollView} from '../../../components/ui/KeyboardSafeView.tsx';
 import {sendTypedMessage} from '../kinds/kindsApi.ts';import {alreadyThere} from '../kinds/otherShares.ts';
 import {keptBack,UNCONFIRMED} from '../sharing/sendSharedCard.ts';
 import {gifProviderKey,searchGifs,type GifPage,type GifItem} from './giphyApi.ts';
-import {GiphyAttribution} from './GiphyAttribution.tsx'; import { tr } from '../../../i18n/index.ts';
+import {GiphyAttribution} from './GiphyAttribution.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts';
 interface Props {visible:boolean;threadId:string;/** What the open chat was told; when it does not know, the server is asked before the GIF is sent. */encrypted?:boolean|null;onClose:()=>void;onSent:()=>void;/** The GIF may be in the chat although no answer said so: read the chat again. */onUnconfirmed?:()=>void}
 export function GifPickerSheet(props:Props){const scope=usePrivateSurfaceKey();return props.visible?<OwnedPicker key={`${scope}:${props.threadId}`} {...props}/>:null;}
 function OwnedPicker({visible,threadId,encrypted,onClose,onSent,onUnconfirmed}:Props){
@@ -35,10 +35,10 @@ function OwnedPicker({visible,threadId,encrypted,onClose,onSent,onUnconfirmed}:P
   if(result.ok&&result.data.idempotentReplay){tell(tr('telegraph.alreadyInTheChat'),alreadyThere(result.data.createdAt));onSent();}
   else if(result.ok){locked.current=false;if(alive.current)setSending(false);onSent();onClose();}
   else if(result.unconfirmed){tell(UNCONFIRMED.title,UNCONFIRMED.message);onUnconfirmed?.();}
-  else tell(tr('telegraph.notSent2'),result.message&&!['network','unauthenticated'].includes(result.error)?result.message:tr('telegraph.theGifCouldNotSentTryAgain'));
+  else tell(tr('telegraph.notSent2'),errorCopy(['network','unauthenticated'].includes(result.error)?'':result.message,tr('telegraph.theGifCouldNotSentTryAgain')));
  }
  const button=(label:string,onPress:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={{minHeight:44,justifyContent:'center',padding:10}}><Text style={{color:p.recvText,fontWeight:'600'}}>{label}</Text></Pressable>;
- return <Modal visible={visible&&activity.active&&Boolean(owner?.isCurrent())} transparent animationType="slide" onRequestClose={()=>{if(!sending)onClose();/* like the Close button */}}><View style={{flex:1,justifyContent:'flex-end',backgroundColor:'rgba(0,0,0,.35)'}}><View style={{backgroundColor:p.surface,padding:20,maxHeight:'85%',gap:8,borderTopLeftRadius:24,borderTopRightRadius:24}}>
+ return <Modal visible={visible&&activity.active&&Boolean(owner?.isCurrent())} transparent animationType="slide" onRequestClose={()=>{if(!sending)onClose();/* like the Close button */}}><KeyboardSafeScrollView style={{justifyContent:'flex-end',backgroundColor:'rgba(0,0,0,.35)'}}><View style={{backgroundColor:p.surface,padding:20,maxHeight:'85%',gap:8,borderTopLeftRadius:24,borderTopRightRadius:24}}>
  <Text accessibilityRole="header" style={{color:p.recvText,fontSize:22,fontWeight:'700'}}>{tr('telegraph.chooseAGif')}</Text>{button(tr('telegraph.closeGifPicker'),onClose,sending)}
  {!gifProviderKey()?<Text style={{color:p.mute}}>{tr('telegraph.gifSearchNotAvailableRightNow')}</Text>:<>
  <Text style={{color:p.mute}}>{tr('telegraph.searchesImageLoadsConnectGiphyOnlyGif')}</Text>
@@ -51,5 +51,5 @@ function OwnedPicker({visible,threadId,encrypted,onClose,onSent,onUnconfirmed}:P
  </ScrollView>
  {selection&&<Text style={{color:p.recvText}}>{tr('telegraph.selected', { title: selection.title })}</Text>}{button(sending?tr('telegraph.sendingGif'):tr('telegraph.sendSelectedGif'),()=>void send(),!selection||sending)}<GiphyAttribution/>
  </>}{Boolean(error)&&<View><Text accessibilityLiveRegion="polite" style={{color:p.mute}}>{error}</Text>{!selection&&button(tr('telegraph.retryGifSearch'),()=>void load(searched),sending)}</View>}
- </View></View></Modal>;
+ </View></KeyboardSafeScrollView></Modal>;
 }

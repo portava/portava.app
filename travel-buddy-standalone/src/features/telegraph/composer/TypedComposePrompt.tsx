@@ -15,7 +15,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
-import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts'; import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
 import type { SendableKind } from '../kinds/kindsApi.ts'; import { formatSpan, tr } from '../../../i18n/index.ts';
 
 export type TypedComposeKind = 'LOCATION' | 'LOCATION_SCOPE' | 'MEMORY_NOTE'; // LOCATION_SCOPE: census-telegraph T106 — §9 Active's "optional location scope", a TIME-LIMITED share (see the foot of this file)
@@ -74,7 +74,7 @@ export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initial
 
   return (
     <Modal visible={kind !== null} transparent animationType="slide" onRequestClose={close}>
-      <View style={styles.backdrop}>
+      <KeyboardSafeView style={styles.backdrop} contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }} scrollViewProps={{ bounces: false }}>
         <View style={styles.sheet} testID="telegraph-typed-compose">
           <Text style={styles.heading}>
             {scoped ? tr('telegraph.shareWhereLimitedTime') : kind === 'LOCATION' ? tr('telegraph.shareALocation') : tr('telegraph.writeAMemoryNote')}
@@ -141,7 +141,7 @@ export function TypedComposePrompt({ kind, onCancel, onSubmit, authorId, initial
             </Pressable>
           </View>
         </View>
-      </View>
+      </KeyboardSafeView>
     </Modal>
   );
 }

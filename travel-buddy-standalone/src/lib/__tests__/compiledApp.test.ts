@@ -43,7 +43,6 @@ const FIRST_ANSWER_IS_RIGHT: Record<string, string> = {
 const SAME_FOR_EVER: Record<string, string> = {
   'src/features/map/time/timeMachine.ts dtfCache': 'one formatter for each time zone',
   'src/platform/input-assistance/paste/itineraryTimes.ts formatters': 'one formatter for each time zone',
-  'src/i18n/countries.ts codes': 'the list of countries in the code, by name: built once, on first use',
   'src/i18n/core.ts activeCatalog': 'the language of this run: set before the app loads, and choosing another one restarts it',
   'src/i18n/core.ts activeLocale': 'as activeCatalog',
   'src/i18n/core.ts deviceTag': 'as activeCatalog',
@@ -53,6 +52,7 @@ const SAME_FOR_EVER: Record<string, string> = {
   'src/i18n/typedNumbers.ts keypadSign': 'as clock24',
   'src/i18n/format.ts orders': 'the order of day and month of a region, asked once for each',
   'src/i18n/countries.ts codes': 'the code of every country name, made once',
+  'src/i18n/errorText.ts englishOf': 'the English of every text of ours, made once for the language of this run',
 };
 
 const HOOK = /^use[A-Z]/;

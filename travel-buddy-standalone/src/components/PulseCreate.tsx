@@ -15,7 +15,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, Pressable, Modal, ScrollView, StyleSheet, TextInput,
   Image, ActivityIndicator, Switch, Platform, Alert,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 // (KeyboardSafeScrollView is the bare KAV wrapper — the composer page brings
 // its own single ScrollView so the submit footer can sit below it, inside the
@@ -25,7 +25,7 @@ import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import type { AnyMentionSuggestion, TagSpan } from '../services/tagging.ts';
 import { router } from 'expo-router';
-import * as ImagePicker from 'expo-image-picker';
+import * as ImagePicker from 'expo-image-picker'; import { phonePicker } from '../lib/media/phonePicker.ts';
 import {
   X, Check, PenLine, Gem, Camera, Mail, UtensilsCrossed,
   MapPin, SlidersHorizontal, Video as VideoIcon, ImageIcon,
@@ -44,13 +44,13 @@ import type { Place } from '../lib/location/placeTypes.ts';
 import { HighlightComposer } from './HighlightComposer.tsx';
 import { MediaFilterEditor, type FilterApplyResult } from './MediaFilterEditor.tsx';
 import { useMediaPicker } from '../hooks/useMediaPicker.ts';
-import DateTimePicker from '@react-native-community/datetimepicker';
+import { DatePickerField } from './DateTimePickerField';
 import { createComposerDismissHandlers, createSubmitLock, createOnceGuard, handleSubmitResult, handleUploadResult, handleFilterApplyResult, TYPE_CATEGORY, CATEGORY_OPTIONS, resolveDefaultCategory, handleCategoryChipPress, resolveCreateCategory, validateCategoryGate } from './PulseCreate.machine';
 import { createFilterDismissHandlers } from './PulseFilterSheet.machine';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { loadLastCategory, saveLastCategory, clearLastCategory } from './pulseCreateCategoryStorage.ts';
 // §33/§34: what each location choice actually does comes from the client privacy module, not from copy here.
-import { locationChoices, NEIGHBORHOOD_ONLY_MODE_FLAG, locationPrivacyHint, locationRequestFields } from '../services/media/mediaPrivacy.ts'; import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx'; import { formatSpan, pickerLocale, uses24HourClock, tr } from '../i18n/index.ts';
+import { locationChoices, NEIGHBORHOOD_ONLY_MODE_FLAG, locationPrivacyHint, locationRequestFields, nextTimeAt } from '../services/media/mediaPrivacy.ts'; import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx'; import { errorCopy } from '../lib/errorCopy.ts'; import { formatSpan, tr } from '../i18n/index.ts';
 
 /* ── Types ── */
 
@@ -145,7 +145,7 @@ export function PulseFilterSheet({
   const dismiss = createFilterDismissHandlers(onClose);
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={dismiss.onRequestClose}>
-      <Pressable testID="filter-sheet-backdrop" style={fs.backdrop} onPress={dismiss.onBackdropPress} />
+      <Pressable accessible={false} testID="filter-sheet-backdrop" style={fs.backdrop} onPress={dismiss.onBackdropPress} />
       <View style={fs.sheet}>
         <View style={fs.grab} />
         <View style={fs.head}>
@@ -154,7 +154,7 @@ export function PulseFilterSheet({
           {active.length > 0 && (
             <Pressable onPress={onClear} hitSlop={layout.hitSlop}><Text style={fs.clear}>{tr('posts.clear', { count: active.length })}</Text></Pressable>
           )}
-          <Pressable testID="filter-sheet-close-btn" onPress={dismiss.onCloseButtonPress} hitSlop={layout.hitSlop} style={fs.x}><X size={18} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.close')} testID="filter-sheet-close-btn" onPress={dismiss.onCloseButtonPress} hitSlop={layout.hitSlop} style={fs.x}><X size={18} color={color.ink} /></Pressable>
         </View>
         <ScrollView contentContainerStyle={fs.chips}>
           {PULSE_FILTERS.map((f) => {
@@ -190,9 +190,9 @@ type UnifiedPostComposerProps = {
   initialBucket?: string | null; /** Post TO this trip (the trip page's Add Post): sent as `tripId`, so the post lands in the trip's own list. The server keeps trip posts out of the public feeds, and the composer says so. */ tripId?: string | null;
 };
 export function UnifiedPostComposer(props: UnifiedPostComposerProps) {
-  const scope = usePrivateSurfaceKey();
+  const scope = usePrivateSurfaceKey(); const cameraOpenedRef = useRef(false); // here and not in the draft, which starts again with every change of the viewer
   const { userId } = useSession();
-  return <PostDraft key={`${scope}:${userId ?? ''}:${props.tripId ?? ''}:${props.initialPlace?.id ?? ''}:${props.initialBucket ?? ''}`} {...props} />;
+  return <PostDraft cameraOpenedRef={cameraOpenedRef} key={`${scope}:${userId ?? ''}:${props.tripId ?? ''}:${props.initialPlace?.id ?? ''}:${props.initialBucket ?? ''}`} {...props} />;
 }
 function PostDraft({
   onClose,
@@ -200,8 +200,8 @@ function PostDraft({
   openCameraOnMount = false,
   initialPlace = null,
   initialText = '',
-  initialBucket = null, tripId = null,
-}: UnifiedPostComposerProps) {
+  initialBucket = null, tripId = null, cameraOpenedRef,
+}: UnifiedPostComposerProps & { cameraOpenedRef: React.MutableRefObject<boolean> }) {
   const insets = useSafeAreaInsets();
   const { create, submitting } = usePostActions();
   const { signOut, userId } = useSession();
@@ -343,12 +343,12 @@ function PostDraft({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedPlace, draft.ready]);
 
-  // Pre-fill scheduledTime when switching to "At a time" so the submit
-  // always has a value even if the user never touches the spinner.
+  // Pre-fill scheduledTime when switching to "At a time" so the submit always has a value even if the user never
+  // touches the hour. A draft kept from yesterday holds an hour that has passed: it means the next one, not "at once".
   useEffect(() => {
     if (!draft.ready) return;
-    if (locationPrivacyMode === 'delayed_until_time' && scheduledTime === null) {
-      setScheduledTime(new Date(Date.now() + 60 * 60 * 1_000));
+    if (locationPrivacyMode === 'delayed_until_time' && (scheduledTime === null || scheduledTime.getTime() <= Date.now())) {
+      setScheduledTime(scheduledTime ? nextTimeAt(scheduledTime) : new Date(Date.now() + 60 * 60 * 1_000));
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locationPrivacyMode, draft.ready]);
@@ -361,14 +361,13 @@ function PostDraft({
   const stamp = useRecordingStampDraft();
   const choicesLocked = submitting || inFlight || !!stamp.pending;
 
-  // Auto-open camera on mount (native only). Fires exactly once.
+  // Auto-open camera on mount (native only). Fires exactly once for each visit to the page.
   // If the user captures something, 'share_moment' is auto-selected and the
   // asset is fed into the filter-editor pipeline. Cancelling simply shows the
   // regular composer so the user can pick a type and add media manually.
-  const didAutoOpenCamera = useRef(false);
+  // A draft that starts again must not open a second one: after a sign-out it came while the page went away, and an iPhone then took no touch any more.
   useEffect(() => {
-    if (!openCameraOnMount || didAutoOpenCamera.current || Platform.OS === 'web') return;
-    didAutoOpenCamera.current = true;
+    if (!openCameraOnMount || cameraOpenedRef.current || Platform.OS === 'web') return;
     let mounted = true;
     (async () => {
       try {
@@ -376,11 +375,12 @@ function PostDraft({
         if (!mounted || !perm.granted) return;
         const capture = await beginCaptureSession();
         if (!mounted) { capture?.owner.invalidate(); return; }
-        const result = await ImagePicker.launchCameraAsync({ exif: true,
+        cameraOpenedRef.current = true; // not before: a draft that starts again until here, such as when the login is read late, still opens it
+        const result = await phonePicker(ImagePicker.launchCameraAsync({ exif: true,
           mediaTypes: ['images', 'videos'],
           quality: CAPTURE_QUALITY,
           videoMaxDuration: 60,
-        });
+        }));
         if (!mounted || result.canceled || !result.assets?.[0]) { capture?.owner.invalidate(); return; }
         const asset = await normalizeForUpload(result.assets[0]); // HEIC → JPEG, oversize photos fitted, the camera's .mov labelled QuickTime
         bindCameraRecording(capture, result.assets[0], asset);
@@ -524,7 +524,7 @@ function PostDraft({
         if (closed.current || !owner.isCurrent()) { void retryComposerUploadCleanup(owner, operation).catch(() => {}); return; }
         if (!up.ok) record('upload_failed', up.errorKind === 'invalid_type' || up.errorKind === 'too_large' ? 'unsupported_media' : up.errorKind === 'read_failed' ? 'storage' : up.errorKind === 'unauthenticated' ? 'rejected' : 'network');
         if (stamped && (!up.captureAccepted || !stamped.session.owner.isCurrent())) {
-          setError(up.message || tr('posts.recordingStampUploadNotAcceptedTryAgain')); return;
+          setError(errorCopy(up.message, tr('posts.recordingStampUploadNotAcceptedTryAgain'))); return;
         }
         const outcome = await handleUploadResult(up, {
           onClose: closeOnce,
@@ -698,8 +698,6 @@ function PostDraft({
 
   return (
     <View style={uc.page}>
-      {draft.error ? <Text accessibilityRole="alert">{draft.error}</Text> : null}
-      {draft.ready && postComposerNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel={tr('posts.discardPostDraft')} disabled={submitting} onPress={() => void discardLocalDraft()}><Text>{tr('posts.discardDraft')}</Text></Pressable> : null}
       {/* Full-screen page header — safe-area aware. Dismiss = X button
           (Android hardware back pops the /create route via the router). */}
       <View style={[uc.head, { paddingTop: Math.max(insets.top + 8, 60) }]}>
@@ -708,6 +706,8 @@ function PostDraft({
           <X size={18} color={color.ink} />
         </Pressable>
       </View>
+      {/* Under the header: above it the clock would lie over the words. "Discard draft" is at the end of the form. */}
+      {draft.error ? <View style={[uc.errorBox, uc.draftError]}><Text accessibilityRole="alert" style={uc.errorText}>{draft.error}</Text></View> : null}
 
       {/* Scrollable body — bare KAV + a single ScrollView, with the sticky
           submit footer as a sibling inside the KAV so it rises above the
@@ -715,7 +715,7 @@ function PostDraft({
           without a scroll container, which clipped the form.) */}
       <KeyboardSafeScrollView style={uc.body}>
         <View style={uc.bodyInner}>
-          <ScrollView
+          <FormScrollView
             style={uc.bodyScroll}
             contentContainerStyle={uc.scroll}
             keyboardShouldPersistTaps="handled"
@@ -999,13 +999,13 @@ function PostDraft({
                     </Text>
                     {locationPrivacyMode === 'delayed_until_time' && (
                       <>
-                        <DateTimePicker
-                          value={scheduledTime ?? new Date(Date.now() + 60 * 60 * 1_000)}
-                          mode="time" locale={pickerLocale('time')}
-                          is24Hour={uses24HourClock()}
-                          display="spinner"
-                          onChange={(_e: any, date?: Date) => { if (date) setScheduledTime(date); }}
-                          style={{ height: 100 }}
+                        {/* The field, not the bare wheel: on Android the wheel is a dialog, and it came up again
+                            with every letter typed into the text. */}
+                        <DatePickerField
+                          mode="time"
+                          value={scheduledTime}
+                          placeholder={tr('posts.chooseTheHour')}
+                          onChange={(hour) => setScheduledTime(nextTimeAt(hour))}
                         />
                       </>
                     )}
@@ -1047,7 +1047,13 @@ function PostDraft({
                 <Text accessibilityRole="alert" style={uc.errorText}>{error}</Text>
               </View>
             )}
-          </ScrollView>
+
+            {draft.ready && postComposerNonempty(draft.value) ? (
+              <Pressable accessibilityRole="button" accessibilityLabel={tr('posts.discardPostDraft')} accessibilityState={{ disabled: submitting }} style={uc.discard} disabled={submitting} onPress={() => void discardLocalDraft()}>
+                <Text style={uc.discardText}>{tr('posts.discardDraft')}</Text>
+              </Pressable>
+            ) : null}
+          </FormScrollView>
 
           {/* sticky submit — hidden for dedicated composers; sibling of the
               ScrollView inside the KAV so it stays above the keyboard */}
@@ -1287,6 +1293,11 @@ const uc = StyleSheet.create({
   /* error */
   errorBox: { backgroundColor: '#FEF2F2', borderRadius: radius.md, padding: space.md, borderWidth: 1, borderColor: '#FCA5A5' },
   errorText: { ...t.small, color: '#DC2626', fontWeight: '600' },
+
+  /* the draft kept on this device */
+  draftError: { marginHorizontal: space.lg, marginTop: space.sm },
+  discard: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md, marginTop: space.md },
+  discardText: { ...t.small, fontWeight: '600', color: color.mute },
 
   /* footer */
   footer: { paddingHorizontal: space.lg, paddingTop: 12, borderTopWidth: 1, borderTopColor: color.haze },

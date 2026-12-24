@@ -189,7 +189,7 @@ function WhatIfSandboxSheet({ tripId, amountsIn, visible, onClose }: SandboxShee
           </View>
           <Text style={styles.sandboxSub}>{tr('tripPayments.adjustTripParametersSeeHowCostEstimate')}</Text>
 
-          <ScrollView showsVerticalScrollIndicator={false}>
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             {/* Inputs */}
             <View style={styles.sandboxInputGroup}>
               <Text style={styles.inputLabel}>{tr('tripPayments.extraDays')}</Text>
@@ -488,14 +488,14 @@ function ManualBudgetRow({
     setEditing(problem !== null); if (problem) return; // the field stays open with what was typed, and says so
     const newAmount = parsed;
     const current = budget?.totalBudget ?? null;
-    if (newAmount === current) return;
+    if (newAmount === current || value === shown) return; // untouched: a stored 100.555 is not to become the 100.56 that the field shows
     setSaving(true);
     const confirmed = await onSave(newAmount);
     setFailed(!confirmed);
     setSaving(false);
   }
 
-  const currency = budget?.currency ?? 'USD';
+  const currency = budget?.currency ?? 'USD', shown = budget?.totalBudget != null ? asTyped(budget.totalBudget, decimalsOf(budget.currency)) : null;
 
   return (
     <>

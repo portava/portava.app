@@ -355,7 +355,7 @@ function CreateCollectionModal({
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={s.modalBackdrop} onPress={onClose} />
+      <Pressable accessible={false} style={s.modalBackdrop} onPress={onClose} />
       <KeyboardSafeView contentContainerStyle={s.modalContainer}>
       <View style={s.modalBox}>
         <View style={s.modalHeader}>
@@ -436,7 +436,7 @@ function RenameCollectionModal({ collection, onClose, onRenamed }: RenameCollect
 
   return (
     <Modal visible={!!collection} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={s.modalBackdrop} onPress={onClose} />
+      <Pressable accessible={false} style={s.modalBackdrop} onPress={onClose} />
       <KeyboardSafeView contentContainerStyle={s.modalContainer}>
       <View style={s.modalBox}>
         <View style={s.modalHeader}>

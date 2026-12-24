@@ -894,4 +894,7 @@ export const posts = {
   opensThisRecommendation: 'Opens this recommendation',
   opensThisBuddyProfile: 'Opens this buddy profile',
   opensThisItem: 'Opens this item',
+  chooseTheHour: 'Choose the hour',
+  thisPostCouldNotLoaded: 'This post could not be loaded.',
+  weWillTellWhenPlaceFree: 'We will tell you when a place is free.',
 } as const;

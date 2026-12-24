@@ -306,7 +306,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
   }, [afterBlock, onScreen]);
 
   return (
-    <ScrollView
+    <ScrollView keyboardShouldPersistTaps="handled"
       style={styles.page}
       contentContainerStyle={{ paddingBottom: tabBottomInset ?? (40 + insets.bottom) }}
       showsVerticalScrollIndicator={false}
@@ -335,7 +335,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
           <Search size={16} color={color.mute} />
           <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
             <Text
-              style={[styles.searchInput, !city && { color: color.haze }]}
+              style={[styles.searchInput, !city && { color: color.mute }]}
               numberOfLines={1}
             >
               {city || tr('buddy.enterCityOrDestination')}

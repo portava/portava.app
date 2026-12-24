@@ -29,7 +29,7 @@ import type { ComposerOutcomeEvent } from '../composerOutcome.ts';
 import type { NormalizedAsset } from './mediaProcessing.ts';
 import type { FileLike, ResumableEnv, ResumableTransport } from './resumableUpload.ts';
 import { abandonSlotSession, uploadSlotResumable } from './resumableUpload.ts';
-import { DEFAULT_RETRY, withRetry } from './uploadRetry.ts'; import { tr } from '../../i18n/index.ts';
+import { DEFAULT_RETRY, withRetry } from './uploadRetry.ts'; import { appLocale, tr } from '../../i18n/index.ts';
 
 export type PostcardUploadStage =
   | 'queued'
@@ -83,7 +83,7 @@ export interface PostcardUploadJob {
   fileSizeBytes?: number;
   thumbnailPath?: string | null;
   transport?: 'resumable' | 'single';
-  lastError?: string | null;
+  lastError?: string | null; /** The language of `lastError`. Absent: English. */ lastErrorIn?: string;
   /** True while paused on a transient failure; the next run resumes the same stage. */
   retryable?: boolean;
   /** A previous /complete may have landed. Do not offer a new post from this job. */
@@ -176,7 +176,7 @@ export async function runPostcardUpload(
       event_id: newClientEventId(), version: 1 as const, surface: 'postcard' as const, outcome: terminalOutcome as ComposerOutcomeEvent['outcome'],
       ...(terminalOutcome === 'upload_failed' ? { failure_code: 'unknown' as const } : {}),
     }].slice(-50) : job.pendingOutcomes;
-    job = { ...job, ...patch, pendingOutcomes, updatedAt: deps.now() };
+    job = { ...job, ...patch, ...(patch.lastError ? { lastErrorIn: appLocale() } : {}), pendingOutcomes, updatedAt: deps.now() };
     await deps.persist(job);
     if (job.stage !== 'done' || !cancelled()) hooks.onStage?.(job);
   };

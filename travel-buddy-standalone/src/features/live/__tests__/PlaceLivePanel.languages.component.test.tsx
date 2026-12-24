@@ -32,14 +32,14 @@ const TEXTS = {
     decision: 'Đi ngay', grounding: 'Dựa trên: nhiều nguồn xác nhận · gần đây · độ phủ vừa',
     claim: /: đông \(nhiều nguồn xác nhận, gần đây\)$/, wait: /: 10–20 phút \(nhiều nguồn xác nhận, gần đây\)$/,
     pulse: 'đông 60% · vắng 40% trên 3 địa điểm', going: 'Tôi sẽ đi', asExpected: 'Đúng như mong đợi', thanks: 'Cảm ơn bạn — đã ghi nhận.',
-    failed: 'Không thể tải quy luật thường thấy của địa điểm này — db_error. Đây không phải là câu trả lời trống, mà là không đọc được dữ liệu.',
+    failed: 'Không thể tải quy luật thường thấy của địa điểm này. Đây không phải là câu trả lời trống, mà là không đọc được dữ liệu.',
   },
   ar: {
     says: 'الوقت مناسب الآن.',
     decision: 'الذهاب الآن', grounding: 'استنادًا إلى: أكّدته عدة مصادر · حديث · التغطية: متوسطة',
     claim: /: مزدحم \(أكّدته عدة مصادر، حديث\)$/, wait: /: 10–20 دقيقة \(أكّدته عدة مصادر، حديث\)$/,
     pulse: 'مزدحم 60% · هادئ 40% — في 3 أماكن', going: 'سأذهب', asExpected: 'كما هو متوقع', thanks: 'شكرًا — تم التسجيل.',
-    failed: 'تعذّر تحميل النمط المعتاد لهذا المكان — db_error. هذه ليست إجابة فارغة، بل تعذّرت قراءتها.',
+    failed: 'تعذّر تحميل النمط المعتاد لهذا المكان. هذه ليست إجابة فارغة، بل تعذّرت قراءتها.',
   },
 };
 

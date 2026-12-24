@@ -191,7 +191,7 @@ export async function updateMyProfile(patch: UpdateProfileInput, layoutOwnerId?:
         ok: false,
         data,
         errorKind: 'partial_save',
-        message: (appLocale() === 'en' ? data.warning : null) ?? tr('profile.someFieldsCouldNotSaved', { unsavedFields: fieldNames(data.unsavedFields) }),
+        message: tr('profile.someFieldsCouldNotSaved', { unsavedFields: fieldNames(data.unsavedFields) }), // the server's warning speaks of its database
         unsavedFields: data.unsavedFields,
       };
     }
@@ -869,7 +869,7 @@ function accountReadLimit() {
 
 /** The server's warning and its field names are English. In another language the fields are called what the edit screens call them. */
 function fieldNames(fields: string[]): string {
-  if (appLocale() === 'en') return fields.join(', ');
+  const words = (field: string) => field.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase(); if (appLocale() === 'en') return fields.map(words).join(', ');
   const names: Record<string, string> = {
     displayName: tr('profile.displayName'), spokenLanguages: tr('profile.languagesISpeak'), travelStyles: tr('profile.travelStyle'),
     travelPace: tr('profile.travelPace'), budgetStyle: tr('profile.budgetStyle'), travelGroupStyle: tr('profile.iTravelAs'),
@@ -877,5 +877,5 @@ function fieldNames(fields: string[]): string {
     planningStyle: tr('profile.planningStyle'), coverUrl: tr('profile.coverPhoto2'), preferredLanguage: tr('profile.preferredLanguage'),
     passportHiddenSections: tr('profile.passportLayout'),
   };
-  return formatList(fields.map(field => names[field] ?? field));
+  return formatList(fields.map(field => names[field] ?? words(field)));
 }

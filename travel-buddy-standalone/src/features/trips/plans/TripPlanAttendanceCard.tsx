@@ -26,7 +26,7 @@ import { useLatestRead } from '../shared/latestRead.ts';
 import { fetchTripPlan, type TripPlanResult } from '../planning/tripPlan.ts';
 import { fetchTripStructure, type StructureRead } from '../planning/tripDecisions.ts';
 import { OFFERED_ATTENDANCE, myAttendance, goingCount, type AttendanceState, type OfferedAttendance } from './tripAttendancePayloads.ts';
-import { setAttendance, attendanceKey, type AttendanceResult } from './tripAttendance.ts'; import { tr, errorText } from '../../../i18n/index.ts'; import { TripPlanReadError } from '../shared/tripApi.ts'; import { noAnswerText } from '../shared/tripWords.ts';
+import { setAttendance, attendanceKey, type AttendanceResult } from './tripAttendance.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr, errorText } from '../../../i18n/index.ts'; import { TripPlanReadError } from '../shared/tripApi.ts'; import { noAnswerText } from '../shared/tripWords.ts'; import { shownName } from '../../../lib/location/shownPlace.ts';
 
 interface Props {
   tripId: string;
@@ -112,7 +112,7 @@ function ViewerAttendance({ tripId, currentUserId, loadPlans = fetchTripPlan, lo
           <Users size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>{tr('itinerary.whosGoing')}</Text>
-            <Text style={[s.detail, { color: color.signalStrong }]}>{tr('itinerary.couldntReadTripsPlansWhosGoingIsnt', { detail })}</Text>
+            <Text style={[s.detail, { color: color.signalStrong }]}>{tr('itinerary.couldntReadTripsPlansWhosGoingIsnt', { detail: errorCopy(detail, '') })}</Text>
             <Pressable onPress={readAll} style={s.button} testID="plan-attendance-reread" accessibilityRole="button" accessibilityLabel={tr('itinerary.readWhosGoingAgain')}>
               <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
             </Pressable>
@@ -138,7 +138,7 @@ function ViewerAttendance({ tripId, currentUserId, loadPlans = fetchTripPlan, lo
           <View key={plan.id} style={s.row} testID={`plan-attendance-${plan.id}`}>
             <Users size={14} color={color.deep} />
             <View style={{ flex: 1 }}>
-              <Text style={s.title}>{plan.title}</Text>
+              <Text style={s.title}>{shownName(plan.title)}</Text>
               <Text style={s.detail} testID={`plan-attendance-summary-${plan.id}`}>
                 {going === null ? tr('itinerary.noOneHasAnsweredYet') : tr('itinerary.going', { count: going })} · {mine ? tr('itinerary.you', { label: LABEL[mine] }) : tr('itinerary.youHaventAnswered')}
               </Text>
@@ -173,7 +173,7 @@ function ViewerAttendance({ tripId, currentUserId, loadPlans = fetchTripPlan, lo
                 <Text style={[s.detail, { color: color.signalStrong }]} testID={`plan-attendance-refused-${plan.id}`}>{tr('itinerary.notChanged', { detail: res.detail })}</Text>
               ) : res?.state === 'unavailable' ? (
                 <View testID={`plan-attendance-unavailable-${plan.id}`}>
-                  <Text style={[s.detail, { color: color.signalStrong }]}>{tr('itinerary.couldntReachTripNothingChanged', { detail: res.detail })}</Text>
+                  <Text style={[s.detail, { color: color.signalStrong }]}>{tr('itinerary.couldntReachTripNothingChanged', { detail: errorCopy(res.detail, '') })}</Text>
                   <Pressable onPress={() => void send(plan.id, a!.current, a!.target, a!.key)} style={s.button} testID={`plan-attendance-retry-${plan.id}`} accessibilityRole="button" accessibilityLabel={tr('itinerary.tryAnswerAgain', { title: plan.title })}>
                     <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
                   </Pressable>

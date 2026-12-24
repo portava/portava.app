@@ -28,7 +28,7 @@ import { shareEventLink } from '../lib/shareEventLink.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { getActiveSession, confirmSafe, extendTimer } from '../services/safeReturn.ts';
 import { isLivePulseSession } from '../services/pendingVisibleEvidence.ts';
-import { useRankOutcome } from '../hooks/useRankOutcome.ts'; import { codeText, tr } from '../i18n/index.ts';
+import { useRankOutcome } from '../hooks/useRankOutcome.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { codeText, tr } from '../i18n/index.ts';
 
 interface LivePulseCardProps {
   item: LivePulseItem;
@@ -181,8 +181,8 @@ async function handleAction(
       // same rule useEventRsvp applies on the event screen.
       const res = await rsvpEvent(item.item_id, 'going').catch(() => null);
       if (!current()) return;
-      if (!res?.ok) Alert.alert(tr('posts.couldNotRsvp'), res?.message ?? tr('posts.refreshEventTryAgain'));
-      else if (res.data?.status === 'waitlisted') Alert.alert(tr('posts.addedToWaitlist'), res.data.message);
+      if (!res?.ok) Alert.alert(tr('posts.couldNotRsvp'), errorCopy(res?.message, tr('posts.refreshEventTryAgain')));
+      else if (res.data?.status === 'waitlisted') Alert.alert(tr('posts.addedToWaitlist'), errorCopy(res.data.message, tr('posts.weWillTellWhenPlaceFree')));
       else if (res.data?.status === 'going' && res.data.eventId === item.item_id) onOutcome?.('rsvp');
       onDone?.();
       break;

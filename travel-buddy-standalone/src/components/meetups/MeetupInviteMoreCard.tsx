@@ -19,7 +19,7 @@ import {
 } from '../../services/friends.ts';
 import { canInviteMore, inviteCandidateSource, summarizeInviteResult } from '../../lib/meetupInvites.ts';
 import { Avatar } from '../ui.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   meetup: Pick<MeetupDetail, 'id' | 'isCreator' | 'canManage' | 'status' | 'tripId' | 'circleOwnerId' | 'creatorId'>;
@@ -54,7 +54,7 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
       const r = await getMyFriends();
       users = r.ok && r.data ? r.data.friends : null; message = r.message;
     }
-    if (!users) { setCandidates({ status: 'error', message: message ?? tr('meetups.weCouldntLoadWhoCanInvite') }); return; }
+    if (!users) { setCandidates({ status: 'error', message: errorCopy(message, tr('meetups.weCouldntLoadWhoCanInvite')) }); return; }
     setCandidates({ status: 'ready', users: users.filter((u) => u.id !== meetup.creatorId) });
   }, [source, meetup.tripId, meetup.circleOwnerId, meetup.creatorId]);
 
@@ -83,7 +83,7 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
     setResult(null);
     const r = await inviteToMeetup(meetup.id, [...selected]);
     setSending(false);
-    if (!r.ok || !r.data) { setError(r.message ?? tr('meetups.theInvitesWereNotSentPleaseTry')); return; }
+    if (!r.ok || !r.data) { setError(errorCopy(r.message, tr('meetups.theInvitesWereNotSentPleaseTry'), UNCONFIRMED_CHANGE)); return; }
     setResult(summarizeInviteResult(r.data));
     setSelected(new Set());
     onInvited?.();

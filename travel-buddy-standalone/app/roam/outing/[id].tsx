@@ -15,7 +15,10 @@ export default function OutingDetail() {
   const { userId } = useSession();
   return typeof id === 'string' && userId
     ? <Detail key={userId + id} id={id} viewer={userId} />
-    : <Text>{tr('gems.signViewOuting')}</Text>;
+    : <ScrollView contentContainerStyle={{ padding: 20 }}>
+        <Stack.Screen options={{ title: tr('gems.outingDetails'), headerShown: true }} />
+        <Text>{tr('gems.signViewOuting')}</Text>
+      </ScrollView>;
 }
 
 // The viewer's own request, while there is still something to withdraw.

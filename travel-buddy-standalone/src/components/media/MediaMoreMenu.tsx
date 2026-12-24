@@ -325,7 +325,7 @@ export function MediaMoreMenu({
       statusBarTranslucent
     >
       {/* Backdrop */}
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
 
       {/* Sheet */}
       <View style={[s.sheet, { paddingBottom: insets.bottom + space.md }]}>

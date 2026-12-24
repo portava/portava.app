@@ -1,4 +1,4 @@
-import type { OutboxEntry, OutboxScope, OutboxStorage } from './types.ts'; import { tr } from '../../../i18n/index.ts';
+import type { OutboxEntry, OutboxScope, OutboxStorage } from './types.ts'; import { appLocale, tr } from '../../../i18n/index.ts';
 export interface OutboxResult<T> { ok: boolean; data: T | null; errorKind?: string; message?: string; reason?: string; retryable?: boolean; retryAfterSeconds?: number | null; /** This device still holds the entry and replay sends it, whatever else the answer says. */ held?: boolean; /** The request never left this device. */ notSent?: true }
 export interface OutboxOwner extends OutboxScope { isCurrent(): boolean }
 const stale = <T>(): OutboxResult<T> => ({ ok: false, data: null, errorKind: 'unauthenticated', retryable: false });
@@ -81,7 +81,7 @@ export class MessageOutbox<T> {
     // A request that never left is no try, and there is nothing to spare the server: the next look or the person may try at once.
     const unsent = result.notSent === true && retryable; const attempts = entry.attempts + (unsent ? 0 : 1);
     const delay = Math.max(result.retryAfterSeconds ?? 0, Math.min(300, 2 ** Math.min(attempts, 8)));
-    try { await this.storage.put({ ...entry, attempts, state: retryable ? 'retryable' : 'blocked', nextAttemptAt: retryable && !unsent ? this.now() + delay * 1000 : 0, failure: result.message ?? tr('telegraph.messageWasNotSent'), failureReason: retryable ? undefined : result.reason }, true); } catch { /* the immutable queued payload remains recoverable */ }
+    try { await this.storage.put({ ...entry, attempts, state: retryable ? 'retryable' : 'blocked', nextAttemptAt: retryable && !unsent ? this.now() + delay * 1000 : 0, failure: result.message ?? tr('telegraph.messageWasNotSent'), failureIn: appLocale(), failureReason: retryable ? undefined : result.reason }, true); } catch { /* the immutable queued payload remains recoverable */ }
     return result;
   }
   async replay(owner: OutboxOwner, send: (entry: OutboxEntry, signal: AbortSignal) => Promise<OutboxResult<T>>, threadId?: string, /** False: start no further entry. One that is on its way still records its answer. */ goOn: () => boolean = () => true): Promise<number> {

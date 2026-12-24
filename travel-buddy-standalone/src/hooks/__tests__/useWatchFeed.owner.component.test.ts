@@ -50,3 +50,11 @@ it('unmount aborts pending response decoding and prevents stale feed adoption',a
   expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
   decode({items:[],sessionId:'stale',nextCursor:'stale'});await act(async()=>{await pending;});
 });
+it('tells a missing connection from a refusal of the server, whatever the error says',async()=>{
+  fetchMock.mockRejectedValueOnce(new TypeError('Network request failed')).mockResolvedValueOnce({ok:false,status:500,json:async()=>({})});
+  const h=await renderHook(()=>useWatchFeed());
+  await act(async()=>{await h.result.current.loadFeed();});
+  expect([h.result.current.error,h.result.current.offline]).toEqual(['Failed to load feed. Check your connection.',true]);
+  await act(async()=>{await h.result.current.loadFeed();});
+  expect([h.result.current.error,h.result.current.offline]).toEqual(['Failed to load feed',false]);
+});

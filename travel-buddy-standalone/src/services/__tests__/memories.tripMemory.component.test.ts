@@ -163,4 +163,10 @@ describe('Trip Memory read and create scope', () => {
       expect(!result.ok && result.kind).not.toBe('not_found');
     }
   });
+  it('tells a trip that is not there from a trip without a Memory, also where the server gives no reason yet', async()=>{
+    captureFetch({ok:false,status:404,body:{error:'not_found',message:'Trip not found'}});
+    expect(await getTripMemory(TRIP)).toMatchObject({ok:false,kind:'db_error'});
+    captureFetch({ok:false,status:404,body:{error:'not_found',message:'No memory for this trip'}});
+    expect(await getTripMemory(TRIP)).toMatchObject({ok:false,kind:'not_found'});
+  });
 });

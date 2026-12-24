@@ -94,7 +94,7 @@ export function MyWorldMediaScreen({ mode, onOpenMedia, center = null, onOpenClu
 
   return (
     <View style={styles.wrap}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipBar} contentContainerStyle={styles.chips}>
         <Pressable
           style={styles.searchChip}
           onPress={() => dispatch({ type: 'open_search' })}
@@ -173,7 +173,7 @@ export function MyWorldMediaScreen({ mode, onOpenMedia, center = null, onOpenClu
 
 const styles = StyleSheet.create({
   wrap: { flex: 1 },
-  chips: { gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.md },
+  chipBar: { flexGrow: 0, flexShrink: 0 }, chips: { gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.md },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',

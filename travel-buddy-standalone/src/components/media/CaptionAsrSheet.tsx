@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Modal, ScrollView, Text, Pressable, StyleSheet } from 'react-native';
-import { getCaptionAsrStatus, requestCaptionAsr, revokeCaptionAsr, type CaptionSource, type CaptionAsrStatus } from '../../services/media/captions.ts'; import { codeText, tr } from '../../i18n/index.ts'; import { shownError } from '../../lib/shownError.ts';
+import { getCaptionAsrStatus, requestCaptionAsr, revokeCaptionAsr, type CaptionSource, type CaptionAsrStatus } from '../../services/media/captions.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { codeText, tr } from '../../i18n/index.ts';
 
 export function CaptionAsrSheet({ source, onClose, onRevoked }: { source: CaptionSource; onClose: () => void; onRevoked: () => void }) {
   const [status, setStatus] = useState<CaptionAsrStatus | null>(null);
@@ -70,7 +70,7 @@ export function CaptionAsrSheet({ source, onClose, onRevoked }: { source: Captio
       if (isCurrent()) {
         setConsent(false);
         setStatus(null);
-        setMessage(shownError(error, tr('media.transcriptionActionCouldNotConfirmed')));
+        setMessage(errorCopy(error, tr('media.transcriptionActionCouldNotConfirmed')));
       }
     } finally { if (action.current === controller) action.current = null; if (isCurrent()) { pending.current = false; setBusy(false); } }
   }

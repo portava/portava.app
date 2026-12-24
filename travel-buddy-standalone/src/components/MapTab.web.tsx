@@ -21,7 +21,7 @@ import { HighlightRing } from './HighlightRing.tsx';
 import { HighlightViewer } from './HighlightViewer.tsx';
 import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
 import { listNearbyUsers, type NearbyUser } from '../services/map.ts';
-import { COUNTRY_CENTROIDS } from '../lib/countryCentroids.ts'; import { tr, ltrText, countryName } from '../i18n/index.ts'; import { commaList } from '../features/map/commaList.ts';
+import { COUNTRY_CENTROIDS } from '../lib/countryCentroids.ts'; import { tr, ltrText, countryName } from '../i18n/index.ts'; import { commaList } from '../features/map/commaList.ts'; import { firstName } from '../lib/inLine.ts';
 
 interface CountryPinData {
   country: string;
@@ -54,7 +54,7 @@ function NearbyUserChip({ user }: { user: NearbyUser }) {
           <Avatar uri={user.avatarUrl} name={user.name} size={44} />
         </HighlightRing>
         <Text style={mp.chipName} numberOfLines={1}>
-          {user.name}
+          {firstName(user.name)}
         </Text>
       </Pressable>
       {ringState?.highlights && (
@@ -245,7 +245,7 @@ export function MapTab({ postcards: _postcards, currentCity, currentUserId, sent
 }
             </Text>
           </View>
-          <Pressable onPress={() => setSelectedCountry(null)} hitSlop={8} style={mp.calloutClose}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.close')} onPress={() => setSelectedCountry(null)} hitSlop={8} style={mp.calloutClose}>
             <Text style={mp.calloutCloseText}>✕</Text>
           </Pressable>
         </View>
@@ -279,7 +279,7 @@ export function MapTab({ postcards: _postcards, currentCity, currentUserId, sent
               <ActivityIndicator size="small" color={color.deep} />
             </View>
           ) : (
-            <ScrollView
+            <ScrollView keyboardShouldPersistTaps="handled"
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={mp.nearbyStrip}

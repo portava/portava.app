@@ -39,7 +39,7 @@ import { CheckCircle2, Milestone } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import type { Place } from '../../../lib/location/placeTypes.ts';
 import { GlobalPlacePicker } from '../../../components/selectors/GlobalPlacePicker.tsx';
-import { GEO_FIELD_IDS } from '../../../platform/input-assistance/geographic/geoFields.ts';
+import { GEO_FIELD_IDS } from '../../../platform/input-assistance/geographic/geoFields.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import type { InputContext } from '../../../platform/input-assistance/types/inputContext.ts';
 import { fetchTripStructure, fetchTripDecisions, type StructureRead, type DecisionRead } from './tripDecisions.ts'; import { TripItineraryPaste } from './TripItineraryPaste.tsx'; // census G160
 import {
@@ -248,7 +248,7 @@ export function TripStructureComposer({
             ) : structure.state !== 'ok' ? (
               <View testID="structure-compose-read-failed">
                 <Text style={[s.detail, { color: color.signalStrong }]}>
-                  {tr('tripPayments.couldntReadTripsStages', { detail: structure.state === 'off' ? tr('tripPayments.notSignedIn') : structure.detail })}
+                  {tr('tripPayments.couldntReadTripsStages', { detail: structure.state === 'off' ? tr('tripPayments.notSignedIn') : errorCopy(structure.detail, tr('tripPayments.serverGaveNoUsableAnswer')) })}
                 </Text>
                 <Pressable onPress={() => { setStructure(undefined); void readStructure(); }} style={s.button} testID="structure-compose-reread" accessibilityRole="button" accessibilityLabel={tr('tripPayments.readTripsStagesAgain')}>
                   <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
@@ -360,7 +360,7 @@ export function TripStructureComposer({
                 </View>
               ) : (
                 <Text style={[s.detail, { color: color.signalStrong }]} testID="goal-list-failed">
-                  {tr('tripPayments.couldntReadTripsGoals', { detail: decisions.state === 'off' ? tr('tripPayments.notSignedIn') : decisions.detail })}
+                  {tr('tripPayments.couldntReadTripsGoals', { detail: decisions.state === 'off' ? tr('tripPayments.notSignedIn') : errorCopy(decisions.detail, tr('tripPayments.serverGaveNoUsableAnswer')) })}
                 </Text>
               )}
               <Text style={s.detail}>{tr('tripPayments.whatKindOfGoal')}</Text>
@@ -406,7 +406,7 @@ export function TripStructureComposer({
             <Text style={[s.detail, { color: color.signalStrong }]} testID="structure-compose-refused">{tr('tripPayments.notAdded', { detail: res.detail })}</Text>
           ) : res?.state === 'unavailable' ? (
             <View testID="structure-compose-unavailable">
-              <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripPayments.couldntReachTripNothingAdded', { detail: res.detail })}</Text>
+              <Text style={[s.detail, { color: color.signalStrong }]}>{tr('tripPayments.couldntReachTripNothingAdded', { detail: errorCopy(res.detail, '') })}</Text>
               <Pressable onPress={() => attempt && void send(attempt.sent, attempt.key, attempt.before)} style={s.button} testID="structure-compose-retry" accessibilityRole="button" accessibilityLabel={tr('tripPayments.tryAddingItAgain')}>
                 <Text style={s.buttonText}>{tr('common.tryAgain')}</Text>
               </Pressable>

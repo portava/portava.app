@@ -39,7 +39,7 @@ import { Archive as ArchiveIcon, RotateCcw, Trash2 } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../src/theme/tokens.ts';
 import { DisplayMediaImage } from '../src/components/ui/DisplayMediaImage.tsx';
 import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse.ts';
-import { deleteStory } from '../src/services/stories.ts'; import { forThisAccount } from '../src/services/forThisAccount.ts';
+import { deleteStory } from '../src/services/stories.ts'; import { forThisAccount } from '../src/services/forThisAccount.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../src/lib/errorCopy.ts';
 import {
   getStoryArchive,
   getRecoverableStories,
@@ -107,7 +107,7 @@ export default function StoryArchiveScreen() {
     // rows on screen under an error banner shows content that may no longer be
     // there and invites acting on it.
     setRows([]);
-    setError(res.message);
+    setError(errorCopy(res.message, tr('stories.yourStoriesCouldNotLoadedPlease')));
   }, []);
 
   useEffect(() => { load(tab); }, [load, tab]);
@@ -125,7 +125,7 @@ export default function StoryArchiveScreen() {
             setBusy(story.id);
             const res = await repostStory(story.id);
             setBusy(null);
-            if (!res.ok) { Alert.alert(tr('stories.couldNotPostAgain'), res.message); return; }
+            if (!res.ok) { Alert.alert(tr('stories.couldNotPostAgain'), errorCopy(res.message, tr('common.pleaseTryAgain'), UNCONFIRMED_CHANGE)); return; }
             // It is live again, so it is no longer archive content.
             setRows((list) => list.filter((r) => r.id !== story.id));
           }),
@@ -151,7 +151,7 @@ export default function StoryArchiveScreen() {
               // deleteStory reports the state it actually achieved. Removing the
               // row from the list on a failure would tell the owner a deletion
               // happened that did not.
-              Alert.alert(tr('stories.couldNotDeleteIt'), res.message ?? tr('common.pleaseTryAgain'));
+              Alert.alert(tr('stories.couldNotDeleteIt'), errorCopy(res.message, tr('common.pleaseTryAgain')));
               return;
             }
             setRows((list) => list.filter((r) => r.id !== story.id));
@@ -170,10 +170,10 @@ export default function StoryArchiveScreen() {
         // Nothing to retry. The row goes, because it is no longer recoverable
         // and leaving the button there would offer the same refusal again.
         setRows((list) => list.filter((r) => r.id !== story.id));
-        Alert.alert(tr('stories.tooLateToRestore'), res.message);
+        Alert.alert(tr('stories.tooLateToRestore'), errorCopy(res.message, tr('stories.theTimeRestoreStoryOver')));
         return;
       }
-      Alert.alert(tr('stories.couldNotRestoreIt'), res.message);
+      Alert.alert(tr('stories.couldNotRestoreIt'), errorCopy(res.message, tr('common.pleaseTryAgain'), UNCONFIRMED_CHANGE));
       return;
     }
     setRows((list) => list.filter((r) => r.id !== story.id));

@@ -4,7 +4,7 @@ import { showAlert } from '../../../lib/showAlert.ts';
 import { newClientEventId } from '../../../services/clientEventId.ts';
 import { sendMediaMessage } from '../../../services/messaging.ts';
 import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
-import { UNCONFIRMED, type SharedCardSend } from '../sharing/sendSharedCard.ts'; import { tr } from '../../../i18n/index.ts';
+import { UNCONFIRMED, type SharedCardSend } from '../sharing/sendSharedCard.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts';
 
 /** `why` is for tellNotSent. `removed`: it went out although it was taken out of the field, and these words say so; what is in the field now is another file. */
 export type ChosenMediaSend = { ok: true; removed?: { title: string; message: string } } | { ok: false; why: Exclude<SharedCardSend, { state: 'sent' }> };
@@ -110,7 +110,7 @@ export function useChosenMediaSend({ media, uploadResult, upload, onItsWay, uplo
     }
     over();
     if (removed) return null; // it did not arrive, as the person wants it
-    return { ok: false, why: { state: 'failed', title, message: sent.message && !/^API \d+$/.test(sent.message) ? sent.message : tr('common.pleaseTryAgain') } };
+    return { ok: false, why: { state: 'failed', title, message: errorCopy(sent.message, tr('common.pleaseTryAgain')) } };
   };
   const latest = useRef(sendOnce);
   latest.current = sendOnce;

@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Text, View } from "react-native";
 import { useMediaSurfaceActivity } from "../../hooks/useMediaSurfaceActivity.ts";
-import { watchRoamRecovery } from "../../services/roamRecovery.ts";
+import { watchRoamRecovery } from "../../services/roamRecovery.ts"; import { errorCopy } from "../../lib/errorCopy.ts";
 import {
   RoamResultUnknown,
   actOnOuting,
   myRoamWithdrawals,
   tripPartyAction,
   type RoamWithdrawal,
-} from "../../services/roamOutings.ts"; import { formatDateTime, tr } from '../../i18n/index.ts'; import { failureWords } from '../../lib/failureWords.ts'; import { roamWord } from './roamWords.ts';
+} from "../../services/roamOutings.ts"; import { receiptMessage } from "./receiptWords.ts"; import { formatDateTime, tr } from '../../i18n/index.ts';
 
 const outcomes: Record<string, string> = {
   withdrawn: tr('gems.yourRequestWasWithdrawn'),
@@ -101,7 +101,7 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
           { action: "withdraw", requestId: item.id },
         );
         outcome =
-          outcomes[receipt.outcome] ?? tr('gems.recordedResult', { outcome: roamWord(receipt.outcome) });
+          outcomes[receipt.outcome] ?? receiptMessage[receipt.outcome] ?? tr('gems.recordedResult');
       }
       if (alive.current) setMessage(outcome);
     } catch (err) {
@@ -109,7 +109,7 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
       if (err instanceof RoamResultUnknown) setUnsure(item);
       else
         setMessage(
-          err instanceof Error ? failureWords(err.message) : tr('gems.checkAgainBeforeRetrying'),
+          errorCopy(err, tr('gems.checkAgainBeforeRetrying')),
         );
     } finally {
       if (alive.current) await load();

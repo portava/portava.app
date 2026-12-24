@@ -21,7 +21,7 @@
  * when it skipped them).
  */
 import { liveRequest, type LiveCall } from '../../live/liveApi.ts';
-import { acceptProjection } from '../../../services/tripProjectionEnvelope.ts'; import { signedInAccount } from '../../../services/missingToken.ts'; import { codeText, formatClock, tr } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
+import { acceptProjection } from '../../../services/tripProjectionEnvelope.ts'; import { signedInAccount } from '../../../services/missingToken.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { codeText, formatClock, tr } from '../../../i18n/index.ts'; import { commaList } from '../../../lib/inLine.ts';
 
 type Failure = Exclude<LiveCall<unknown>, { kind: 'ok' }>;
 export type TripRead<T> = { state: 'ok'; value: T } | { state: 'off' } | { state: 'failed'; call: Failure };
@@ -172,7 +172,7 @@ export const FREE_TIME_REFUSAL_WORDS: Record<string, string> = {
   feature_disabled: tr('tripLive.thisIsntSwitchedBuild'),
 };
 export function writeLine(f: Extract<TripWrite<never>, { ok: false }>): string {
-  return FREE_TIME_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? (f.detail ? tr('tripLive.couldntReachPortavaNothingChangedDetail', { detail: f.detail }) : tr('tripLive.couldntReachPortavaNothingChanged')) : f.detail ? tr('tripLive.refusedWithDetail', { reason: f.reason, detail: f.detail }) : tr('tripLive.refused', { reason: f.reason }));
+  return FREE_TIME_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? tr('tripLive.couldntReachPortavaNothingChangedDetail', { detail: errorCopy(f.detail.replace(/^\w+ — /, ''), tr('stamps.tryAgain')) }) : tr('tripLive.refusedWithDetail', { detail: errorCopy(f.detail, tr('tripLive.refreshAndTryAgain')) }));
 }
 
 const deviceZone = (): string | null => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { return null; } };

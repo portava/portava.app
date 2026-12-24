@@ -51,7 +51,10 @@ function bookingStatus(item: Entry, reread: () => void) {
 
 export default function Calendar() {
   const { userId } = useSession();
-  return userId ? <Saved key={userId} viewer={userId} /> : <Text>{tr('gems.signSeeSavedOutings')}</Text>;
+  return userId ? <Saved key={userId} viewer={userId} /> : <View style={{ padding: 20 }}>
+    <Stack.Screen options={{ title: tr('gems.roamCalendar'), headerShown: true }} />
+    <Text>{tr('gems.signSeeSavedOutings')}</Text>
+  </View>;
 }
 
 function Saved({ viewer }: { viewer: string }) {

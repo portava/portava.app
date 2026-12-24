@@ -15,7 +15,7 @@ import { getProfileAnalytics, type ProfileAnalytics } from '../../src/services/p
 import { PP, PP_LABEL, fmtMonthYear } from '../../src/theme/passportTokens';
 import { space, type as t, radius, avatar, dot} from '../../src/theme/tokens';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
-import { ProfileViewersSheet } from '../../src/components/ProfileViewersSheet'; import { formatNumber, formatCompact, formatSpan, tr } from '../../src/i18n/index.ts';
+import { ProfileViewersSheet } from '../../src/components/ProfileViewersSheet'; import { errorCopy } from '../../src/lib/errorCopy'; import { formatNumber, formatCompact, formatSpan, tr } from '../../src/i18n/index.ts';
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
@@ -115,7 +115,7 @@ function PrivateAnalytics() {
         if (res.ok && res.data) {
           setData(res.data);
         } else {
-          setError(res.message ?? tr('profile.couldNotLoadAnalytics'));
+          setError(errorCopy(res.message, tr('profile.couldNotLoadAnalytics')));
         }
       })
       .catch(() => setError(tr('profile.couldNotLoadAnalytics')))
@@ -156,7 +156,7 @@ function PrivateAnalytics() {
               getProfileAnalytics()
                 .then((res) => {
                   if (res.ok && res.data) setData(res.data);
-                  else setError(res.message ?? tr('profile.couldNotLoadAnalytics'));
+                  else setError(errorCopy(res.message, tr('profile.couldNotLoadAnalytics')));
                 })
                 .catch(() => setError(tr('profile.couldNotLoadAnalytics')))
                 .finally(() => setLoading(false));

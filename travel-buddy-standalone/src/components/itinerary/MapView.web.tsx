@@ -9,7 +9,7 @@ import { View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator } from
 import { MapPin, Navigation } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory } from '../../types/models.ts';
 import { filterByDay } from '../../utils/planUtils.ts';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
+import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts'; import { shownName } from '../../lib/location/shownPlace.ts';
 
 export interface MapViewProps {
   items: TripPlanItem[];
@@ -63,7 +63,7 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
               <MapPin size={10} color="#fff" />
             </View>
             <View style={s.cardText}>
-              <Text style={s.cardTitle} numberOfLines={1}>{item.title}</Text>
+              <Text style={s.cardTitle} numberOfLines={1}>{shownName(item.title)}</Text>
               {item.locationName && (
                 <Text style={s.cardLoc} numberOfLines={1}>{item.locationName}</Text>
               )}

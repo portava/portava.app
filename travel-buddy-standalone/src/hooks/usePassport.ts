@@ -23,7 +23,7 @@ import { getMyProfile, getMyPassportPostcards } from '../services/profile.ts';
 import { getMyPassportMemories, getMyPassportSuggestions, getMyPassportStamps } from '../services/passportStamps.ts';
 import { toLegacyStamp } from '../services/passportStampMappers.ts';
 import { isSupabaseConfigured } from '../lib/supabase.ts';
-import { mockPassport } from '../data/passport.ts'; import { tr } from '../i18n/index.ts';
+import { mockPassport } from '../data/passport.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { tr } from '../i18n/index.ts';
 
 /**
  * QA round 2, bug 8 — cross-screen profile staleness signal.
@@ -312,7 +312,7 @@ export function usePassport(): PassportState {
         setProfile(pRes.data as OwnProfile);
       } else {
         hadErrorRef.current = true;
-        setError(pRes.message ?? tr('passport.couldNotLoadProfile'));
+        setError(errorCopy(pRes.message, tr('passport.couldNotLoadProfile')));
       }
       setLoading(false);
       return pRes;

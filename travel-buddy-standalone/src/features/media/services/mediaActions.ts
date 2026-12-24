@@ -35,7 +35,7 @@ import type {
   CompiledPlanStop,
   RouteStopRef,
   LinkableEventRef,
-} from '../types/mediaActions.ts'; import { tr, withoutMarks, errorText } from '../../../i18n/index.ts'; import { shownError } from '../../../lib/shownError.ts';
+} from '../types/mediaActions.ts'; import { tr, withoutMarks, errorText } from '../../../i18n/index.ts'; import { shownError } from '../../../lib/shownError.ts'; import { OWN_NAMES } from '../../../lib/location/shownPlace.ts';
 
 // ── Token seam (mirrors services/mediaProjection.ts) ──────────────────────────
 let _testToken: string | null = null;
@@ -181,7 +181,7 @@ function mapStop(raw: unknown): ExperiencePlanStop | null {
       'place',
     ),
     sourceId,
-    title: asString(raw.title) ?? withoutMarks(tr('media.stop')),
+    title: asString(raw.title) ?? OWN_NAMES.stop,
     category: asString(raw.category) ?? 'activity',
   };
 }
@@ -311,7 +311,7 @@ export function resolveMediaActionExecution(
         source: {
           id: sourceId,
           type: sType === 'place' ? 'place' : 'media',
-          title: paramStr(action, 'title') ?? refLabel(entityRefs, 'place') ?? withoutMarks(tr('media.savedPlace')),
+          title: paramStr(action, 'title') ?? refLabel(entityRefs, 'place') ?? OWN_NAMES.savedPlace,
           category: paramStr(action, 'category') ?? 'activity',
         },
       };
@@ -382,14 +382,14 @@ export function resolveMediaActionExecution(
           if (!isObj(raw)) return null;
           const sourceId = asString(raw.sourceId);
           if (!sourceId || raw.sourceType !== 'place') return null;
-          return { sourceType: 'place', sourceId, title: asString(raw.title) ?? withoutMarks(tr('media.stop')) };
+          return { sourceType: 'place', sourceId, title: asString(raw.title) ?? OWN_NAMES.stop };
         })
         .filter((x): x is RouteStopRef => x !== null);
       // The route endpoint requires two stops; a rail row that cannot succeed is hidden.
       if (stops.length < 2) return { kind: 'unsupported' };
       return {
         kind: 'save_route',
-        title: paramStr(action, 'title') ?? withoutMarks(tr('media.savedRoute')),
+        title: paramStr(action, 'title') ?? OWN_NAMES.savedRoute,
         stops,
         mediaId: refId(entityRefs, 'media'),
       };

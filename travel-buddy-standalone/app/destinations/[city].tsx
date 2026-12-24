@@ -186,12 +186,29 @@ export default function DestinationDetailScreen() {
     trips: stateOf(false, tripsUnreadable),
   };
 
+  const header = (
+    <View style={[s.header, { paddingTop: insets.top + 8 }]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} style={s.backButton} hitSlop={8}>
+        <ChevronLeft size={22} color={color.ink} />
+      </Pressable>
+      <View style={s.headerTitles}>
+        <Text style={s.headerCity} numberOfLines={1}>{group?.city ?? tr('trips.destination')}</Text>
+        {group?.country ? (
+          <Text style={s.headerCountry}>{countryName(group.country)}</Text>
+        ) : null}
+      </View>
+    </View>
+  );
+
   // The profile paints first; "not found" has to wait for the sections as well.
   const sectionsPending = sectionLoading.memories || sectionLoading.stamps || sectionLoading.postcards;
   if (loading || !tripsLoaded || (!group && sectionsPending)) {
     return (
-      <View style={[s.center, { paddingTop: insets.top }]}>
-        <ActivityIndicator color={color.ink} />
+      <View style={s.root}>
+        {header}
+        <View style={s.center}>
+          <ActivityIndicator color={color.ink} />
+        </View>
       </View>
     );
   }
@@ -220,18 +237,7 @@ export default function DestinationDetailScreen() {
 
   return (
     <View style={s.root}>
-      {/* Header */}
-      <View style={[s.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} style={s.backButton} hitSlop={8}>
-          <ChevronLeft size={22} color={color.ink} />
-        </Pressable>
-        <View style={s.headerTitles}>
-          <Text style={s.headerCity} numberOfLines={1}>{group.city}</Text>
-          {group.country ? (
-            <Text style={s.headerCountry}>{countryName(group.country)}</Text>
-          ) : null}
-        </View>
-      </View>
+      {header}
 
       {/* Hero image */}
       {group.heroImageUrl ? (

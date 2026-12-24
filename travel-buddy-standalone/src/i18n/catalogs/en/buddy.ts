@@ -385,4 +385,5 @@ export const buddy = {
   bookedBuddiesHaveAppHeadingBackNotice2: { one: 'Your booked Buddy has an in-app heading-back notice.', other: '{count} booked Buddies have an in-app heading-back notice.' },
   yourBuddyNoticeCouldNotConfirmedTime: 'Your Buddy notice could not be confirmed in time.',
   yourBookedBuddyCouldNotNotified: 'Your booked Buddy could not be notified.',
+  buddyProfile: 'Buddy profile',
 } as const;

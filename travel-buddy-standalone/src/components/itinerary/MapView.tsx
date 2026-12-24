@@ -16,7 +16,7 @@ import { color, radius, type as t, avatar } from '../../theme/tokens.ts';
 
 // ── Map tile style ─────────────────────────────────────────────────────────────
 
-import { MAP_STYLE_URL as MAP_STYLE, FALLBACK_MAP_STYLE_URL } from '../../constants/mapStyle.ts'; import { tr } from '../../i18n/index.ts'; import { ltrBox } from '../../i18n/direction.ts';
+import { MAP_STYLE_URL as MAP_STYLE, FALLBACK_MAP_STYLE_URL } from '../../constants/mapStyle.ts'; import { tr } from '../../i18n/index.ts'; import { ltrBox } from '../../i18n/direction.ts'; import { shownName } from '../../lib/location/shownPlace.ts';
 
 // ── Category pin colours ──────────────────────────────────────────────────────
 
@@ -68,7 +68,7 @@ function PinListCard({ item, onPress }: { item: TripPlanItem; onPress: () => voi
         <MapPin size={10} color="#fff" />
       </View>
       <View style={pl.text}>
-        <Text style={pl.title} numberOfLines={1}>{item.title}</Text>
+        <Text style={pl.title} numberOfLines={1}>{shownName(item.title)}</Text>
         {item.locationName && (
           <Text style={pl.loc} numberOfLines={1}>{item.locationName}</Text>
         )}
@@ -106,7 +106,7 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
   const viewport = computeViewport(coordItems);
 
   return (
-    <ScrollView contentContainerStyle={mv.wrap} showsVerticalScrollIndicator={false}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={mv.wrap} showsVerticalScrollIndicator={false}>
       {coordItems.length > 0 && viewport ? (
         <View style={mv.mapSection}>
           <Text style={mv.sectionLabel}>{tr('itinerary.onTheMap')}</Text>

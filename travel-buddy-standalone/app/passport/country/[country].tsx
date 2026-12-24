@@ -26,7 +26,7 @@ import { PassportScrollView } from '../../../src/components/passport/PassportScr
 import { StampGrid } from '../../../src/components/stamps/StampGrid.tsx';
 import { StampDetailModal } from '../../../src/components/stamps/StampDetailModal.tsx';
 import { getCountryEssentials, type CountryEssentials } from '../../../src/services/countryEssentials.ts';
-import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens.ts'; import { countryName, tr } from '../../../src/i18n/index.ts'; import { trx } from '../../../src/i18n/rich.ts';
+import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens.ts'; import { errorCopy } from '../../../src/lib/errorCopy.ts'; import { countryName, tr } from '../../../src/i18n/index.ts'; import { trx } from '../../../src/i18n/rich.ts';
 
 // ── Country essentials card ────────────────────────────────────────────────────
 
@@ -137,7 +137,7 @@ export default function CountryStampsScreen() {
     if (res.ok) {
       setStamps(res.data);
     } else {
-      setError(res.message ?? tr('passport.couldNotLoadStamps'));
+      setError(errorCopy(res.message, tr('passport.couldNotLoadStamps')));
     }
   }, [country]);
 

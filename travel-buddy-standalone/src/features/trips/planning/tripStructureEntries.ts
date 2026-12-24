@@ -38,7 +38,7 @@
  * AND the input it sent, so a retry after an unreachable kernel re-sends THAT
  * command and can never add the row twice.
  */
-import { intentKey } from '../shared/tripApi.ts'; import { tr } from '../../../i18n/index.ts';
+import { intentKey } from '../shared/tripApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts';
 import type { TripCommandRequest, TripCommandResult } from '../../../services/tripCommands.ts';
 import {
   legCommand, goalCommand,
@@ -90,7 +90,7 @@ function resultId(result: unknown): string | null {
 function toResult(r: TripCommandResult): StructureEntryResult {
   if (r.ok) return { state: 'recorded', duplicate: r.duplicate, id: resultId(r.result) };
   if (r.kind === 'unavailable') return { state: 'unavailable', detail: r.detail };
-  return { state: 'refused', reason: r.reason, detail: REFUSAL_TEXT[r.reason] ?? r.detail ?? r.reason };
+  return { state: 'refused', reason: r.reason, detail: REFUSAL_TEXT[r.reason] ?? errorCopy(r.detail, tr('tripPayments.entryNotAccepted')) };
 }
 
 async function send(tripId: string, cmd: StructureCommand | DetailedCommand, idempotencyKey: string): Promise<StructureEntryResult> {

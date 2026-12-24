@@ -7,12 +7,12 @@
  * created until the server answered 201 with the Trail.
  */
 import React, { useState } from 'react';
-import { View, Text, TextInput, Pressable, ActivityIndicator, ScrollView } from 'react-native';
+import { View, Text, TextInput, Pressable, ActivityIndicator } from 'react-native'; import { FormScrollView } from '../../../components/ui/FormScrollView.tsx';
 
 import { color, space } from '../../../theme/tokens.ts';
 import { ds } from '../shared/discoveryStyles.ts';
 import { proposeTrail, type ProposeResult, type Trail } from './trailsApi.ts';
-import { canonicalCheckCopy } from './trailModel.ts'; import { tr } from '../../../i18n/index.ts'; import { failureDetail } from '../../../lib/failureWords.ts';
+import { canonicalCheckCopy } from './trailModel.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { tr } from '../../../i18n/index.ts';
 
 interface Props {
   initialDestination?: string | null;
@@ -39,7 +39,7 @@ export function TrailCreateForm({ initialDestination = null, onCreated, propose 
   };
 
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" testID="trail-create">
+    <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets testID="trail-create">
       <TextInput style={ds.input} value={title} onChangeText={setTitle} placeholder={tr('gems.trailNameEGKyotoHiddenTemples')} maxLength={120} accessibilityLabel={tr('gems.trailName')} testID="trail-create-title" />
       <TextInput style={ds.input} value={destination} onChangeText={setDestination} placeholder={tr('gems.cityOptional')} maxLength={120} accessibilityLabel={tr('gems.city2')} testID="trail-create-destination" />
       <TextInput style={[ds.input, { minHeight: 88, textAlignVertical: 'top' }]} value={description} onChangeText={setDescription} placeholder={tr('gems.whatTrailAboutOptional')} multiline maxLength={2000} accessibilityLabel={tr('common.description')} testID="trail-create-description" />
@@ -61,10 +61,10 @@ export function TrailCreateForm({ initialDestination = null, onCreated, propose 
           ) : null}
         </View>
       ) : result?.state === 'refused' ? (
-        <Text style={[ds.warn, { padding: space.lg }]} testID="trail-create-error">{result.detail}</Text>
+        <Text style={[ds.warn, { padding: space.lg }]} testID="trail-create-error">{errorCopy(result.detail, tr('gems.thisTrailCouldNotStarted'))}</Text>
       ) : result?.state === 'unavailable' ? (
-        <Text style={[ds.warn, { padding: space.lg }]} testID="trail-create-error">{tr('gems.notStartedTryAgain', { detail: failureDetail(result.detail) })}</Text>
+        <Text style={[ds.warn, { padding: space.lg }]} testID="trail-create-error">{tr('gems.notStartedTryAgain', { detail: errorCopy(result.detail, '') })}</Text>
       ) : null}
-    </ScrollView>
+    </FormScrollView>
   );
 }

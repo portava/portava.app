@@ -64,7 +64,7 @@ import {
   storageNote,
   unsavedNote,
 } from './layoverConstraintFacts.ts';
-import { describeCautions, describeLandsideBadge } from './layoverVerdictFacts.ts'; import { tr } from '../../i18n/index.ts';
+import { describeCautions, describeLandsideBadge } from './layoverVerdictFacts.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts';
 
 interface Props {
   sessionId: string;
@@ -157,7 +157,7 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
       const read = await getLayoverConstraints(sessionId);
       if (read.ok) next = { kind: 'ready', answer: read.answer };
       else if (read.reason === 'unsupported') next = { kind: 'unsupported' };
-      else next = { kind: 'failed', message: read.message };
+      else next = { kind: 'failed', message: errorCopy(read.message, tr('layover.yourDetailsNotLoaded')) };
     } catch {
       // The service resolves in every case; this is the belt to that braces, so
       // a future throw becomes a stated failure and not a spinner for ever.
@@ -193,7 +193,7 @@ function SessionConstraintsCard({ sessionId, canEdit, refreshKey = 0, onChanged,
     if (!outcome.ok) {
       // The previous answer stays on screen: it is still the last thing the
       // server certified.
-      setSaveError(outcome.message);
+      setSaveError(errorCopy(outcome.message, tr('layover.yourDetailsCouldNotSavedPleaseTry')));
       return;
     }
     if (appliedReadTicket.current < ticket) setState({ kind: 'ready', answer: outcome.answer });

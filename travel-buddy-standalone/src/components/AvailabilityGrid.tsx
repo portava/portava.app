@@ -253,7 +253,7 @@ export function AvailabilityGrid({
         </View>
 
         {/* ── Scrollable day columns ── */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false}>
           <View>
             {/* Day headers */}
             <View style={[g.headerRow, { height: HEAD_H }]}>

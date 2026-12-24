@@ -15,7 +15,7 @@
  * invitation" — the one thing they had.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context'; import { ArrowLeft } from '../../src/components/icons/directional'; // on this line so no cited line moves
 import {
@@ -27,7 +27,7 @@ import { SharedMomentJoinPanel } from '../../src/features/sharedMoments/SharedMo
 import {
   ContributePanel, JoinRequestsPanel, MomentFeedPanel, PendingContributionsPanel,
 } from '../../src/features/sharedMoments/SharedMomentPanels.tsx';
-import { color, radius, space, type as t, typography } from '../../src/theme/tokens.ts'; import { tr } from '../../src/i18n/index.ts';
+import { color, radius, space, type as t, typography } from '../../src/theme/tokens.ts'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { tr } from '../../src/i18n/index.ts';
 
 type State =
   | { kind: 'loading' }
@@ -49,13 +49,13 @@ export default function SharedMomentDetailScreen() {
     const detail = await loadSharedMoment(momentId);
     if (detail.ok) { setState({ kind: 'member', detail: detail.data }); return; }
     if (detail.code !== 'not_member' && detail.code !== 'not_found' && detail.code !== 'forbidden') {
-      setState({ kind: 'error', message: detail.message });
+      setState({ kind: 'error', message: errorCopy(detail.message, tr('memories.thisMomentCouldNotLoaded')) });
       return;
     }
     const preview = await getSharedMomentPreview(momentId);
     if (preview.ok) setState({ kind: 'preview', preview: preview.data });
     else if (preview.code === 'not_found' || preview.code === 'forbidden') setState({ kind: 'unavailable' });
-    else setState({ kind: 'error', message: preview.message });
+    else setState({ kind: 'error', message: errorCopy(preview.message, tr('memories.thisMomentCouldNotLoaded')) });
   }, [momentId]);
 
   useEffect(() => { void load(); }, [load]);
@@ -98,7 +98,7 @@ export default function SharedMomentDetailScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
       <MomentHeader title={detail.moment.title} />
-      <ScrollView contentContainerStyle={styles.content} testID="moment-member-view">
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.content} testID="moment-member-view">
         <Text style={styles.heading}>{detail.moment.title}</Text>
         {detail.moment.description ? <Text style={styles.body}>{detail.moment.description}</Text> : null}
         <Text style={styles.member}>{tr('memories.peopleJoinedByChoice', { count: detail.members.length })}</Text>
@@ -115,7 +115,7 @@ export default function SharedMomentDetailScreen() {
               : <Pressable onPress={leave} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>{tr('memories.leaveMoment')}</Text></Pressable>}
           </View>
         ) : <Text style={styles.member}>{tr('memories.archived')}</Text>}
-      </ScrollView>
+      </FormScrollView>
     </SafeAreaView>
   );
 }

@@ -21,7 +21,7 @@ import { Copy, Merge } from 'lucide-react-native'; import { ArrowLeft } from '..
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { ErrorState } from '../../../src/components/ui/ErrorState'; import { ListNotRefreshed } from '../../../src/components/ui/ListNotRefreshed';
-import { color, space, radius, type as t } from '../../../src/theme/tokens';
+import { color, space, radius, type as t } from '../../../src/theme/tokens'; import { staffErrorCopy } from '../../../src/lib/errorCopy';
 import {
   getStampDuplicates,
   mergeCatalogEntry,
@@ -79,7 +79,7 @@ export default function StampDuplicatesScreen() {
                 prev.filter((p) => p.a.id !== source.id && p.b.id !== source.id)
               );
             } else {
-              Alert.alert('Error', res.error ?? 'Failed to merge entries');
+              Alert.alert('Error', staffErrorCopy(res.error, 'Failed to merge entries'));
             }
           },
         },
@@ -143,7 +143,7 @@ export default function StampDuplicatesScreen() {
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.title}>Duplicate Entries</Text>

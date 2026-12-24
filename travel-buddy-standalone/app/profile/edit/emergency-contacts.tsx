@@ -8,7 +8,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, Pressable,
   TextInput, Alert, ActivityIndicator, Modal,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView'; import { ltrInput } from '../../../src/i18n/direction'; import { ltrText, tr } from '../../../src/i18n';
@@ -161,7 +161,7 @@ function EditModal({
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
       <KeyboardSafeScrollView offset={insets.top} style={{ backgroundColor: color.paper }}>
         <View style={styles.modalHeader}>
           <Pressable onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel={tr('common.close')}>

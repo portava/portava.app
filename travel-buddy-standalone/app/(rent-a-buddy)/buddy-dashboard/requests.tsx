@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, FlatList, StyleSheet, Pressable, Alert,
   TextInput, Modal, RefreshControl, ScrollView, AppState,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { Star, X, Check, Edit2, AlertCircle } from 'lucide-react-native'; import { ArrowLeft } from '../../../src/components/icons/directional';
@@ -43,11 +43,11 @@ function DeclineSheet({
   const [custom, setCustom] = useState('');
   const insets = useSafeAreaInsets();
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
       <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={modal.header}>
           <Text style={modal.title}>{tr('buddyHost.declineBooking')}</Text>
-          <Pressable onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.close')} onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
@@ -71,7 +71,7 @@ function DeclineSheet({
               value={custom}
               onChangeText={setCustom}
               placeholder={tr('buddyHost.tellUsMoreOptional')}
-              placeholderTextColor={color.haze}
+              placeholderTextColor={color.mute}
               multiline
             />
           )}
@@ -148,11 +148,11 @@ function SuggestSheet({
   }
 
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
       <View style={[modal.wrap, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={modal.header}>
           <Text style={modal.title}>{tr('buddyHost.suggestChanges')}</Text>
-          <Pressable onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tr('common.close')} onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
@@ -161,7 +161,7 @@ function SuggestSheet({
 
           <Text style={modal.fieldLabel}>{tr('buddyHost.proposedDate')}</Text>
           <Pressable onPress={() => setDatePickerOpen(true)}>
-            <Text style={[modal.input, { marginBottom: space.lg }, !date && { color: color.haze }]} numberOfLines={1}>
+            <Text style={[modal.input, { marginBottom: space.lg }, !date && { color: color.mute }]} numberOfLines={1}>
               {date ? dateLabel : tr('buddyHost.selectDate')}
             </Text>
           </Pressable>
@@ -194,7 +194,7 @@ function SuggestSheet({
                 value={duration}
                 onChangeText={setDuration}
                 placeholder={tr('buddyHost.forExample', { value: 3 })}
-                placeholderTextColor={color.haze}
+                placeholderTextColor={color.mute}
                 keyboardType="numeric"
               />
             </View>
@@ -202,7 +202,7 @@ function SuggestSheet({
 
           <Text style={modal.fieldLabel}>{tr('buddyHost.meetupLocation')}</Text>
           <Pressable onPress={() => setLocationPickerOpen(true)}>
-            <Text style={[modal.input, { marginBottom: space.lg }, !location && { color: color.haze }]} numberOfLines={1}>
+            <Text style={[modal.input, { marginBottom: space.lg }, !location && { color: color.mute }]} numberOfLines={1}>
               {location || tr('buddyHost.cityOrSpecificSpot')}
             </Text>
           </Pressable>
@@ -221,7 +221,7 @@ function SuggestSheet({
             value={message}
             onChangeText={setMessage}
             placeholder={tr('buddyHost.explainTheSuggestedChange')}
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             multiline
           />
 
@@ -559,7 +559,7 @@ export default function BuddyRequests() {
   return (
     <View style={s.wrap}>
       <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-        <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')} onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <Text style={s.headerTitle}>{tr('buddyHost.bookingRequests2')}</Text>
@@ -673,9 +673,9 @@ const rc = StyleSheet.create({
   totalLabel: { ...t.bodyStrong, color: color.mute },
   totalValue: { ...t.heading, color: color.success },
   notesWrap: { backgroundColor: color.paper, borderRadius: radius.sm, padding: space.md, marginBottom: space.md },
-  notesLabel: { fontFamily: 'Courier', fontSize: 9, color: color.haze, letterSpacing: 1, marginBottom: 4 },
+  notesLabel: { fontFamily: 'Courier', fontSize: 9, color: color.mute, letterSpacing: 1, marginBottom: 4 },
   notesBody: { ...t.small, color: color.ink, lineHeight: 18 },
-  actions: { flexDirection: 'row', gap: space.xs, marginTop: space.xs, flexWrap: 'wrap' },
+  actions: { flexDirection: 'row', gap: space.xs, marginTop: space.xs },
 });
 
 const modal = StyleSheet.create({

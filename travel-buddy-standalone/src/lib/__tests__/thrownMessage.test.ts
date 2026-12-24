@@ -19,8 +19,8 @@ describe('what a person reads when a request threw', () => {
   for (const [locale, catalog] of [['vi', vi], ['ar', ar]] as const) {
     it(`never shows the phone's own English in ${locale}, and keeps a sentence of ours`, () => {
       setActiveLocale(locale, catalog as Catalog);
-      const { networkErrorPleaseTryAgain, somethingWentWrongPleaseTryAgain, networkError } = catalog.common;
-      for (const error of NO_ANSWER) assert.equal(thrownMessage(error), networkErrorPleaseTryAgain);
+      const { somethingWentWrongPleaseTryAgain, networkError } = catalog.common, { networkRequestFailed } = catalog.ui;
+      for (const error of NO_ANSWER) assert.equal(thrownMessage(error), networkRequestFailed);
       for (const error of SOMETHING_ELSE) assert.equal(thrownMessage(error), somethingWentWrongPleaseTryAgain);
       assert.equal(thrownMessage(new Error('Đã hủy yêu cầu.')), 'Đã hủy yêu cầu.');
       assert.equal(thrownMessage(undefined), networkError);

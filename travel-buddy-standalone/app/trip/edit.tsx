@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'; import { showAlert } from '../../src/lib/showAlert.ts';
 import {
   View, Text, TextInput, Pressable, ActivityIndicator,
-  ScrollView, StyleSheet, Image, Switch,
-} from 'react-native';
+  StyleSheet, Image, Switch,
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
@@ -22,13 +22,13 @@ import { formatDisplayDate, fromISODate } from '../../src/lib/dateTime/formatter
 import type { Place } from '../../src/lib/location/placeTypes';
 import { resolveCanonicalPlace } from '../../src/lib/location/resolveCanonical'; import { tripDestinationGeoForEdit } from '../../src/lib/tripDestinationGeo.ts';
 // Global Input Intelligence — Phase 2 (Geographic Core).
-import { registerGeographicFields, GEO_FIELD_IDS } from '../../src/platform/input-assistance/geographic/geoFields.ts';
+import { registerGeographicFields, GEO_FIELD_IDS } from '../../src/platform/input-assistance/geographic/geoFields.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts';
 import {
   hydrateTripDestination,
   prepareTripDestinationForSave,
 } from '../../src/platform/input-assistance/geographic/tripDestination.ts';
 import type { CanonicalPlaceBinding } from '../../src/platform/input-assistance/geographic/canonicalBinding.ts';
-import type { TripVisibility } from '../../src/types/models'; import { tr as trText } from '../../src/i18n/index.ts'; import { networkText, placeToShow } from '../../src/lib/tripEventWords.ts';
+import type { TripVisibility } from '../../src/types/models'; import { tr as trText } from '../../src/i18n/index.ts'; import { placeToShow } from '../../src/lib/tripEventWords.ts';
 
 const VISIBILITY_OPTIONS: { value: TripVisibility; label: string }[] = [
   { value: 'private', label: trText('common.private') },
@@ -194,7 +194,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
         const uploadMsg =
           upload.errorKind === 'rate_limited' ? trText('trips.tooManyUploadsPleaseWaitMomentTry') :
           upload.errorKind === 'invalid_payload' ? trText('trips.thisFileCouldntReadTryDifferentPhoto') :
-          (upload.message ?? trText('trips.couldNotUploadCoverPleaseTryAgain'));
+          errorCopy(upload.message, trText('trips.couldNotUploadCoverPleaseTryAgain'));
         showAlert(trText('trips.uploadFailed'), uploadMsg);
         return;
       }
@@ -288,7 +288,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
         router.replace(`/trip/${encodeURIComponent(id)}` as any);
       }
     } catch (e: any) {
-      setError(e?.message ? networkText(e) : trText('common.somethingWentWrong2'));
+      setError(errorCopy(e, trText('common.somethingWentWrong2'), UNCONFIRMED_CHANGE));
     } finally {
       setBusy(false);
       saveLock.current = false;
@@ -347,7 +347,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
   return (
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
       <AppHeader variant="detail" title={trText('trips.editTrip2')} onBack={leaveEditor} />
-      <ScrollView
+      <FormScrollView
         contentContainerStyle={{ padding: space.lg, gap: space.lg }}
         keyboardShouldPersistTaps="handled"
       >
@@ -572,7 +572,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
             ? <ActivityIndicator color={color.onInk} />
             : <Text style={styles.saveBtnText}>{trText('trips.saveChanges')}</Text>}
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
 
       <GlobalCalendarPicker
         mode="range"

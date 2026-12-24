@@ -221,7 +221,7 @@ export const circle: Translation<typeof en> = {
   notFound: 'Không tìm thấy',
   noTravelerFoundUsernameMakeSureFollow: 'Không tìm thấy du khách nào có tên người dùng “{handle}”. Hãy chắc chắn rằng bạn đã theo dõi họ trước.',
   couldNotAdd: 'Không thể thêm',
-  userNotFoundMustFollowThemFirst: 'Không tìm thấy người dùng, hoặc bạn phải theo dõi họ trước.',
+  userNotFoundMustFollowThemFirst: 'Hãy kiểm tra xem bạn có đang theo dõi người này không, rồi thử lại.',
   removeFromCloseFriends: 'Gỡ khỏi Bạn thân?',
   willNoLongerSeeCloseFriendsStories: '{name} sẽ không còn xem được các tin dành cho Bạn thân của bạn.',
   notRemoved: 'Chưa gỡ được',
@@ -423,4 +423,8 @@ export const circle: Translation<typeof en> = {
   extraDirectionsOrContext: 'Chỉ dẫn hoặc thông tin thêm…',
   searchMeetingPointVenue: 'Tìm địa điểm hẹn',
   searchBarCafeLandmark: 'Tìm quán bar, quán cà phê, điểm mốc…',
+  thisHistoryCouldNotLoaded: 'Không thể tải lịch sử này.',
+  thePeopleMemoriesCouldNotLoaded: 'Không thể tải những người trong kỷ niệm của bạn.',
+  yourMemoriesCouldNotLoaded: 'Không thể tải kỷ niệm của bạn.',
+  theAlbumCouldNotLinkedRefreshBefore: 'Không thể liên kết album. Hãy làm mới trước khi thử lại.',
 };

@@ -21,7 +21,7 @@ import { PP } from '../../../src/theme/passportTokens';
 import { space, radius, type as t, icon } from '../../../src/theme/tokens';
 import { PassportReorderRowIndex } from '../../../src/components/passport/PassportReorderRowIndex';
 import { getMyProfile, updateMyProfile } from '../../../src/services/profile';
-import { resolveProfileSaveOutcome } from '../../../src/services/profileSaveFlow';
+import { resolveProfileSaveOutcome } from '../../../src/services/profileSaveFlow'; import { errorCopy } from '../../../src/lib/errorCopy.ts';
 import {
   CANONICAL_SECTION_ORDER, SECTION_LABELS, isCanonicalOrder, moveSection, resolveSectionOrder,
   resolveHiddenSections,
@@ -89,7 +89,7 @@ function PassportLayoutEditor({ ownerId }: { ownerId: string }) {
         setBaselineHidden(resolvedHidden);
         setHidden(resolvedHidden);
       } else {
-        setLoadError(res.message ?? tr('passport.couldNotLoadPassportLayout'));
+        setLoadError(errorCopy(res.message, tr('passport.couldNotLoadPassportLayout')));
       }
     })();
     return () => { alive = false; };

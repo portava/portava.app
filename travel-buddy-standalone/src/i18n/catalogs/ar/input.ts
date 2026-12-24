@@ -86,7 +86,7 @@ export const input: Translation<typeof en> = {
   readingPastedPlacesIsntAvailableBuild: 'قراءة الأماكن الملصقة غير متاحة في هذا الإصدار.',
   tooManyPastesOnceWaitMinuteTry: 'عمليات لصق كثيرة جدًا دفعة واحدة. يُرجى الانتظار دقيقة وإعادة المحاولة.',
   weCouldntReadPasteTryAgain: 'تعذّرت قراءة النص الملصق. يُرجى إعادة المحاولة.',
-  thatPasteCouldntReadHttp: 'تعذّرت قراءة النص الملصق (HTTP {status}).',
+  thatPasteCouldntReadHttp: 'تعذّرت قراءة النص الملصق.',
   weGotAnswerWeCouldntReadTry: 'وصلت إجابة تعذّرت قراءتها. يُرجى إعادة المحاولة.',
   couldntReadPasteCheckConnectionSign: 'تعذّرت قراءة النص الملصق. يُرجى التحقق من الاتصال وتسجيل الدخول ثم إعادة المحاولة.',
   couldntLoadMeetingSuggestions: 'تعذّر تحميل اقتراحات أماكن اللقاء.',

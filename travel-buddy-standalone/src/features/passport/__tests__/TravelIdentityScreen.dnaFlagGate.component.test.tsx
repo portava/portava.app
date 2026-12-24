@@ -66,7 +66,7 @@ describe('TravelIdentityScreen — passport_travel_dna_enabled gate', () => {
     expect(screen.queryByText('Show')).toBeNull();
     expect(screen.queryByText('Hide')).toBeNull();
     expect(screen.queryByText('Not me')).toBeNull();
-    expect(screen.queryByLabelText('Visibility control for night_explorer')).toBeNull();
+    expect(screen.queryByLabelText('Visibility control for Night Explorer')).toBeNull();
     expect(screen.queryByText(/you can Show, Hide or mark it/)).toBeNull();
     expect(screen.getByText(/Choosing which are shown isn’t available yet\./)).toBeTruthy();
     expect(persist).not.toHaveBeenCalled();
@@ -76,7 +76,7 @@ describe('TravelIdentityScreen — passport_travel_dna_enabled gate', () => {
     mockFlagsOn.add('passport_travel_dna_enabled');
     const persist = jest.fn((input: { key: string; kind: string; state: string }) => Promise.resolve({ ok: true, data: { userId: 'me-123', ...input } } as any));
     await render(<TravelIdentityScreen identityOverride={IDENTITY} persistTravelDna={persist} />);
-    const control = await screen.findByLabelText('Visibility control for night_explorer');
+    const control = await screen.findByLabelText('Visibility control for Night Explorer');
     await fireEvent.press(within(control).getByText('Hide'));
     expect(persist).toHaveBeenCalledWith({ key: 'night_explorer', kind: 'trait', state: 'hidden' });
   });

@@ -40,9 +40,9 @@ describe.each(['en', 'vi', 'ar'] as const)('words that were stored in a message,
     const { failureWords, tr } = app();
     const ours = tr('telegraph.thisConversationChangedReopenContinue');
     expect(failureWords(new Error(ours))).toBe(ours);
-    for (const error of [new TypeError('Network request failed'), new Error('database is locked')]) {
-      expect(failureWords(error)).toBe(locale === 'en' ? error.message : undefined);
-    }
+    const [offline, locked] = [new TypeError('Network request failed'), new Error('database is locked')];
+    expect(failureWords(locked)).toBe(locale === 'en' ? locked.message : undefined);
+    expect(failureWords(offline)).toBe(tr('ui.networkRequestFailed'));
     expect(failureWords('no error at all')).toBeUndefined();
   });
 });

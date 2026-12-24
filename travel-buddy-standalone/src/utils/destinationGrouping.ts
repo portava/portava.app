@@ -10,7 +10,7 @@
  * Stamps are surfaced in the detail view by matching stamp.label (city stamps only).
  */
 
-import type { PassportMemory } from '../services/passportStamps.ts';
+import type { PassportMemory } from '../services/passportStamps.ts'; import { countryName } from '../i18n/index.ts';
 import type { PassportStamp, PassportPostcard } from '../types/models.ts';
 import type { TripRow } from '../services/trips.ts';
 
@@ -105,7 +105,7 @@ export function groupByDestination(
     // the display label for legacy stamps that only carry a label.
     // Labels can diverge from the city name (definition names, title overrides),
     // so `city` is the authoritative match key when present.
-    const candidates = [s.city, s.city ? null : s.country, s.label].filter(Boolean) as string[]; // a country's label is in the reader's language
+    const candidates = [s.city, s.country && s.label === countryName(s.country) ? s.country : s.label].filter(Boolean) as string[]; // a country's label is in the reader's language
     outer: for (const candidate of candidates) {
       for (const group of map.values()) {
         if (normCity(group.city) === normCity(candidate)) {

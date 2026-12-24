@@ -8,7 +8,7 @@
  */
 import { useEffect, useState, useRef, useCallback } from 'react';
 import type { DiscoveryItem, TravelerPick } from '../data/discovery.ts';
-import { getCommunityPlaces } from '../services/discovery.ts';
+import { getCommunityPlaces } from '../services/discovery.ts'; import { useReadOnReturn } from './useRefreshOnReturn.ts';
 import type { CommunityPlaceItem, DiscoveryPlace } from '../services/discovery.ts';
 import { communityBylineText } from '../features/discovery/communityByline.ts'; import { placeWord } from '../features/discovery/placeWords.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, type DiscoveryScope } from '../services/discoveryViewerScope.ts'; import { formatAgo, tr } from '../i18n/index.ts';
@@ -171,19 +171,19 @@ export function useCommunityDiscovery(city: string | null, sortBy?: string | nul
   const abortRef = useRef<AbortController | null>(null);
   const refreshRef = useRef(refreshKey);
 
-  const load = useCallback(async (c: string) => {
+  const load = useCallback(async (c: string, quiet = false) => {
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
 
-    setState((prev) => ({ ...prev, loading: true }));
+    if (!quiet) setState((prev) => ({ ...prev, loading: true }));
 
     try {
       const result = await getCommunityPlaces(c, 'all', 20, sortBy);
       if (ctrl.signal.aborted) return;
 
       if (!result.ok) {
-        setState((prev) => ({ ...prev, loading: false, refused: true }));
+        setState({ ...EMPTY, refused: true });
         return;
       }
 
@@ -234,7 +234,7 @@ export function useCommunityDiscovery(city: string | null, sortBy?: string | nul
       }
     } catch {
       if (!ctrl.signal.aborted) {
-        setState((prev) => ({ ...prev, loading: false, refused: true }));
+        setState({ ...EMPTY, refused: true });
       }
     }
   }, [sortBy, cKey]);
@@ -257,6 +257,14 @@ export function useCommunityDiscovery(city: string | null, sortBy?: string | nul
     }
     return () => { abortRef.current?.abort(); };
   }, [city, load, cKey, refreshKey]);
+
+  // Coming back asks again. What is shown stays until the answer is here, and
+  // goes when there is none: it may be from somebody who was blocked meanwhile.
+  useReadOnReturn(() => {
+    if (!city) return;
+    if (cKey) _communityCache.delete(cKey);
+    void load(city, true);
+  });
 
   // An account switch, sign-out or invalidation while this hook is MOUNTED:
   // the bylines and blocks on screen predate that scope, so they

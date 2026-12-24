@@ -26,7 +26,7 @@ import {
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
 import { Avatar } from '../ui/Avatar.tsx';
 import { primaryIdentityText } from '../../lib/displayIdentity.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts';
 
 type Load<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ok'; data: T };
 
@@ -68,7 +68,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
     if (res.ok && res.data && Array.isArray(res.data.members)) {
       setMembers({ state: 'ok', data: res.data.members });
     } else {
-      setMembers({ state: 'error', message: res.message ?? tr('circle.couldntLoadCircleMembers') });
+      setMembers({ state: 'error', message: errorCopy(res.message, tr('circle.couldntLoadCircleMembers')) });
     }
   }, [ownerId]);
 
@@ -78,7 +78,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
     if (res.ok && res.data && Array.isArray(res.data.friends)) {
       setFriends({ state: 'ok', data: res.data.friends });
     } else {
-      setFriends({ state: 'error', message: res.message ?? tr('circle.couldntLoadYourFriends') });
+      setFriends({ state: 'error', message: errorCopy(res.message, tr('circle.couldntLoadYourFriends')) });
     }
   }, []);
 
@@ -116,7 +116,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
       void loadMembers();
       return;
     }
-    showAlert(tr('circle.couldNotRemove'), res.message ?? tr('circle.theyStillCirclePleaseTryAgain'));
+    showAlert(tr('circle.couldNotRemove'), errorCopy(res.message, tr('circle.theyStillCirclePleaseTryAgain'), UNCONFIRMED_CHANGE));
   }
 
   async function invite(user: FriendRow) {
@@ -127,7 +127,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
     if (res.ok) {
       setInvited((prev) => new Set(prev).add(user.id));
     } else {
-      showAlert(tr('circle.inviteNotSent'), res.message ?? tr('common.pleaseTryAgain'));
+      showAlert(tr('circle.inviteNotSent'), errorCopy(res.message, tr('common.pleaseTryAgain')));
     }
   }
 

@@ -1,12 +1,12 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { ClockRoom } from '../ui/ClockRoom.tsx';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSession } from '../../context/SessionContext.tsx';
 import { capturePostDestinationOwner, listPostDestinationMemories } from '../../services/postDestinations.ts';
 import type { MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { loadPassportPeople, setPassportMemorySource, type PeopleMemory } from '../../services/passportMemoryPeople.ts';
 import type { Memory } from '../../services/memories.ts';
-import { color, space, radius } from '../../theme/tokens.ts'; import { tr } from '../../i18n/index.ts';
+import { color, space, radius } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { tr } from '../../i18n/index.ts';
 
 export function MemoryPeopleView() {
   const {userId}=useSession();
@@ -26,7 +26,7 @@ function OwnerPeople({ownerId}:{ownerId:string}) {
     if(!request||request.ownerId!==ownerId){setError(tr('circle.signAgainViewPeople'));setLoading(false);return;}
     const result=await loadPassportPeople(request);
     if(owner.current!==request||!request.isCurrent())return;
-    setLoading(false);if(result.ok)setPage({request,rows:result.data});else setError(result.message);
+    setLoading(false);if(result.ok)setPage({request,rows:result.data});else setError(errorCopy(result.message, tr('circle.thePeopleMemoriesCouldNotLoaded')));
   },[ownerId]);
   useFocusEffect(useCallback(()=>{
     void refresh();
@@ -66,7 +66,7 @@ function SourcePicker({row,owner,onClose,onChanged}:{row:PeopleMemory;owner:Mess
     if(!owner.isCurrent()||busy.current)return;busy.current=true;setLoading(true);setError(null);
     const result=await listPostDestinationMemories(owner,after);
     busy.current=false;if(!alive.current||!owner.isCurrent())return;setLoading(false);
-    if(result.ok){setAlbums(prev=>[...new Map([...(after?prev:[]),...result.data.memories].map(m=>[m.id,m])).values()]);setCursor(result.data.nextCursor);}else setError(result.message);
+    if(result.ok){setAlbums(prev=>[...new Map([...(after?prev:[]),...result.data.memories].map(m=>[m.id,m])).values()]);setCursor(result.data.nextCursor);}else setError(errorCopy(result.message, tr('circle.yourMemoriesCouldNotLoaded')));
   },[owner]);
   React.useEffect(()=>{alive.current=true;void load();return()=>{alive.current=false;};},[load]);
   const save=async(memoryId:string|null)=>{
@@ -78,9 +78,9 @@ function SourcePicker({row,owner,onClose,onChanged}:{row:PeopleMemory;owner:Mess
     if(result.ok){onChanged();return;}
     // Keep writes disabled after an uncertain outcome. Closing and refreshing
     // re-reads the actual association before any new command can be attempted.
-    setError(result.message);setSaving(false);
+    setError(errorCopy(result.message, tr('circle.theAlbumCouldNotLinkedRefreshBefore')));setSaving(false);
   };
-  return <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+  return <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
     <ScrollView contentContainerStyle={s.wrap}>
       <Text style={s.heading}>{tr('circle.linkAnAlbum')}</Text><Text>{tr('circle.thisChangesPrivatePeopleViewDoesNot')}</Text>
       {albums.map(album=><Pressable key={album.id} accessibilityRole="button" disabled={loading||saving||busy.current} onPress={()=>void save(album.id)} style={s.section}><Text>{album.title||tr('circle.untitledAlbum')}</Text></Pressable>)}

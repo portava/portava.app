@@ -1112,7 +1112,7 @@ describe("Withdrawing from an outing that is no longer shown", () => {
     await render(<InterruptedRoamActions />);
     expect(screen.getByText(`Withdraw this request · ${when}`)).toBeTruthy();
     await tap("Check interrupted request · abcdefgh");
-    expect(screen.getByText("Recorded result: checked in. This outing is no longer open to you.")).toBeTruthy();
+    expect(screen.getByText("Your party checked in. This outing is no longer open to you.")).toBeTruthy();
   });
 });
 

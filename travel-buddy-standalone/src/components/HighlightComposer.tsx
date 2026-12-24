@@ -7,9 +7,9 @@
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, Text, Pressable, Modal, ScrollView, StyleSheet,
+  View, Text, Pressable, Modal, StyleSheet,
   Image, ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import type { AnyMentionSuggestion } from '../services/tagging.ts';
@@ -33,7 +33,7 @@ import { useSession } from '../context/SessionContext.tsx';
 import { MediaFilterEditor, type FilterApplyResult } from './MediaFilterEditor.tsx';
 import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
-import { VIDEO_MAX_DURATION_SECONDS } from '../constants/mediaLimits.ts';
+import { VIDEO_MAX_DURATION_SECONDS } from '../constants/mediaLimits.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 /** POST /highlights accepts up to 500 characters. */
 const CAPTION_MAX = 500;
@@ -210,7 +210,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
           { surface: 'highlight', signal: request.signal }, owner);
         if (!current()) return;
         if (!receipt.ok || !receipt.url) {
-          setError(tr('stories.uploadFailed', { message: receipt.message ?? tr('stories.pleaseTryUploadAgain') })); return;
+          setError(tr('stories.uploadFailed', { message: errorCopy(receipt.message, tr('stories.pleaseTryUploadAgain')) })); return;
         }
         uploadReceipt.current = { key, value: receipt };
       }
@@ -235,7 +235,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
       const result = await createHighlight({ ...intent, operationId: publishIntent.current.operationId }, owner, request.signal);
       if (!current()) return;
       if (!result.ok || !result.data) {
-        setError(tr('stories.uploadCompleteCouldntPublishHighlight', { message: result.message ?? tr('stories.tryAgain') })); return;
+        setError(tr('stories.uploadCompleteCouldntPublishHighlight', { message: errorCopy(result.message, tr('stories.tryAgain'), UNCONFIRMED_CHANGE) })); return;
       }
       uploadReceipt.current = null; publishIntent.current = null;
       setMediaUri(null); setMimeType('image/jpeg'); setIsVideo(false); setVideoDuration(null); setFileSize(null);
@@ -271,7 +271,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
           {/* Content-sized, shrinking only past the sheet's 90% cap. `flex: 1` (basis 0) inside this content-sized
               sheet laid out to 0pt on iOS: "New Highlight" opened as a title and a disabled Share button with no
               media picker, caption or place — no highlight could be created. */}
-          <ScrollView
+          <FormScrollView
             style={s.form}
             contentContainerStyle={s.scroll}
             keyboardShouldPersistTaps="handled"
@@ -405,7 +405,7 @@ function HighlightDraft({ visible, onClose, onSuccess, userId }: Props & { userI
                 <Text style={s.errorText}>{error}</Text>
               </View>
             )}
-          </ScrollView>
+          </FormScrollView>
 
           <View style={s.footer}>
             <Pressable

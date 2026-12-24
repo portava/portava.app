@@ -86,7 +86,7 @@ export const input: Translation<typeof en> = {
   readingPastedPlacesIsntAvailableBuild: 'Bản này không hỗ trợ đọc các địa điểm được dán.',
   tooManyPastesOnceWaitMinuteTry: 'Dán quá nhiều lần cùng lúc. Hãy đợi một phút rồi thử lại.',
   weCouldntReadPasteTryAgain: 'Không đọc được nội dung đã dán. Hãy thử lại.',
-  thatPasteCouldntReadHttp: 'Không đọc được nội dung đã dán (HTTP {status}).',
+  thatPasteCouldntReadHttp: 'Không đọc được nội dung đã dán.',
   weGotAnswerWeCouldntReadTry: 'Đã nhận được phản hồi nhưng không đọc được. Hãy thử lại.',
   couldntReadPasteCheckConnectionSign: 'Không đọc được nội dung đã dán. Hãy kiểm tra kết nối và trạng thái đăng nhập rồi thử lại.',
   couldntLoadMeetingSuggestions: 'Không thể tải gợi ý điểm hẹn.',

@@ -179,6 +179,7 @@ function makePlaceEntity(overrides: Partial<MapEntity> = {}): MapEntity {
     lat: 10,
     lng: 20,
     payload: { id: 'p1', name: 'Museu do Azulejo', city: 'Lisbon' },
+    detailRoute: '/place/p1',
     actionCapabilities: ['save', 'share', 'directions'],
     ...overrides,
   };
@@ -236,9 +237,9 @@ describe('MapEntityActionRow', () => {
     ['ar', 'إليك Museu do Azulejo على Portava!'], // without the invisible marks of an Arabic screen
   ] as const)('Share writes in the language of the person who shares (%s)', async (locale, text) => {
     const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
-    await render(<MapEntityActionRow entity={{ ...makePlaceEntity({ actionCapabilities: ['share'] }), detailRoute: '/place/p1' } as MapEntity} />);
+    await speaking(locale, () => render(<MapEntityActionRow entity={{ ...makePlaceEntity({ actionCapabilities: ['share'] }), detailRoute: '/place/p1' } as MapEntity} />));
     await speaking(locale, () => fireEvent.press(screen.getByTestId('map-action-share')));
-    expect(share.mock.calls).toEqual([[{ message: `${text}\n${canonicalUrl('/place/p1')}` }]]);
+    expect(share.mock.calls).toEqual([[{ message: text, url: canonicalUrl('/place/p1') }]]);
     share.mockRestore();
   });
 

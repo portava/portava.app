@@ -77,7 +77,7 @@ export default function BecomeABuddy() {
     >
       {/* Hero */}
       <View style={[s.hero, { paddingTop: insets.top + space.md }]}>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityLabel={tr('common.back')}
           onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any)}
           style={s.back}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -254,7 +254,7 @@ const s = StyleSheet.create({
   stepTitle: { ...t.bodyStrong, color: color.ink },
   stepBody: { ...t.small, color: color.mute, lineHeight: 17, marginTop: 2 },
   ctaSection: { paddingHorizontal: space.lg, marginTop: space.xxl, gap: space.md },
-  policyNote: { ...t.small, color: color.haze, textAlign: 'center', lineHeight: 17 },
+  policyNote: { ...t.small, color: color.mute, textAlign: 'center', lineHeight: 17 },
 });
 
 const faq = StyleSheet.create({

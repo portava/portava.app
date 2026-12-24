@@ -27,7 +27,7 @@
  * The pure helpers (`isWindowExpired`, `pickCurrentWindow`, `pickInferredPrompt`,
  * `defaultTonightWindow`) are exported for direct unit/component testing.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
 import {
   getMyAvailability,
   patchMyAvailability,
@@ -248,7 +248,7 @@ export function useAvailabilityEditor(): UseAvailabilityEditorResult {
       if (!gridRes.ok || !winRes.ok) {
         const message = [gridRes.ok ? null : gridRes.message, winRes.ok ? null : winRes.message]
           .find((value): value is string => typeof value === 'string' && value.trim().length > 0);
-        setError(message ?? tr('passport.couldNotLoadAvailability'));
+        setError(errorCopy(message, tr('passport.couldNotLoadAvailability')));
         return;
       }
 
@@ -336,7 +336,7 @@ export function useAvailabilityEditor(): UseAvailabilityEditorResult {
       const gridRes = await patchMyAvailability({ weeklyDays });
       if (!isCurrent()) return refused;
       if (!gridRes.ok) {
-        return { ok: false, enabled: windowsEnabled, message: gridRes.message };
+        return { ok: false, enabled: windowsEnabled, message: errorCopy(gridRes.message, tr('passport.yourAvailabilityNotSavedPleaseTry'), UNCONFIRMED_CHANGE) };
       }
 
       // 2. Current §8 window. Patch the existing explicit window in place; else
@@ -355,7 +355,7 @@ export function useAvailabilityEditor(): UseAvailabilityEditorResult {
           visibility: draft.visibility,
         });
         if (!isCurrent()) return refused;
-        if (!res.ok) return { ok: false, enabled, message: res.message };
+        if (!res.ok) return { ok: false, enabled, message: errorCopy(res.message, tr('passport.notEverythingSavedPleaseTryAgain'), UNCONFIRMED_CHANGE) };
         if (res.data && res.data.enabled === false) enabled = false;
       } else {
         const res = await createMyAvailabilityWindow({
@@ -371,7 +371,7 @@ export function useAvailabilityEditor(): UseAvailabilityEditorResult {
           source: 'explicit',
         });
         if (!isCurrent()) return refused;
-        if (!res.ok) return { ok: false, enabled, message: res.message };
+        if (!res.ok) return { ok: false, enabled, message: errorCopy(res.message, tr('passport.notEverythingSavedPleaseTryAgain'), UNCONFIRMED_CHANGE) };
         if (res.data && res.data.enabled === false) enabled = false;
       }
 

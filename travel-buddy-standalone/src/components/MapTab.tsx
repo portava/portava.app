@@ -33,7 +33,7 @@ import { COUNTRY_CENTROIDS } from '../lib/countryCentroids.ts';
 
 // ── Map style ──────────────────────────────────────────────────────────────────
 
-import { MAP_STYLE_URL, FALLBACK_MAP_STYLE_URL } from '../constants/mapStyle.ts'; import { tr, ltrText, countryName } from '../i18n/index.ts'; import { ltrBox } from '../i18n/direction.ts'; import { commaList } from '../features/map/commaList.ts';
+import { MAP_STYLE_URL, FALLBACK_MAP_STYLE_URL } from '../constants/mapStyle.ts'; import { tr, ltrText, countryName } from '../i18n/index.ts'; import { ltrBox } from '../i18n/direction.ts'; import { commaList } from '../features/map/commaList.ts'; import { firstName } from '../lib/inLine.ts';
 const MAP_STYLE = MAP_STYLE_URL;
 
 // ── Country-level aggregation ─────────────────────────────────────────────────
@@ -71,7 +71,7 @@ function NearbyUserChip({ user }: { user: NearbyUser }) {
           <Avatar uri={user.avatarUrl} name={user.name} size={44} />
         </HighlightRing>
         <Text style={mp.chipName} numberOfLines={1}>
-          {user.name}
+          {firstName(user.name)}
         </Text>
       </Pressable>
       {ringState?.highlights && (
@@ -347,7 +347,7 @@ export function MapTab({ postcards, currentCity, currentUserId, sentinel }: MapT
               <ActivityIndicator size="small" color={color.deep} />
             </View>
           ) : (
-            <ScrollView
+            <ScrollView keyboardShouldPersistTaps="handled"
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={mp.nearbyStrip}

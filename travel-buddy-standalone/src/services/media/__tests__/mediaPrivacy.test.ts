@@ -16,7 +16,7 @@ import {
   locationChoices,
   disclosureFor,
   effectiveMode,
-  locationPrivacyHint,
+  locationPrivacyHint, nextTimeAt,
   locationRequestFields,
 } from '../mediaPrivacy.ts';
 
@@ -87,7 +87,7 @@ describe('locationRequestFields — the wire is unchanged', () => {
     const at = new Date('2026-09-26T21:30:00.000Z');
     assert.deepEqual(locationRequestFields('none', at), { locationPrivacyMode: undefined, publishAfterTime: null });
     assert.deepEqual(locationRequestFields('hidden', at), { locationPrivacyMode: 'hidden', publishAfterTime: null });
-    assert.deepEqual(locationRequestFields('delayed_until_time', at), {
+    assert.deepEqual(locationRequestFields('delayed_until_time', at, at), {
       locationPrivacyMode: 'delayed_until_time',
       publishAfterTime: '2026-09-26T21:30:00.000Z',
     });
@@ -119,5 +119,33 @@ describe('§34 "Show neighborhood only" (census-media §36)', () => {
   it('is sent as itself (not dropped like `none`)', () => {
     assert.equal(locationRequestFields('neighborhood_only', null).locationPrivacyMode, 'neighborhood_only');
     assert.equal(effectiveMode('neighborhood_only', true), 'neighborhood_only');
+  });
+});
+
+describe('nextTimeAt — an hour that has passed today means tomorrow, never "at once"', () => {
+  const at = (h: number, m = 0) => new Date(2000, 0, 1, h, m); // as the hour field hands it over: only the hour counts
+  const said = (d: Date) => [d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()];
+  it('is today while the hour is still ahead, else tomorrow', () => {
+    const now = new Date(2026, 11, 31, 18, 30, 20);
+    assert.deepEqual(said(nextTimeAt(at(21, 15), now)), [12, 31, 21, 15, 0]);
+    assert.deepEqual(said(nextTimeAt(at(8), now)), [1, 1, 8, 0, 0]);
+    assert.deepEqual(said(nextTimeAt(at(18, 30), now)), [1, 1, 18, 30, 0]);
+    assert.deepEqual(said(nextTimeAt(at(0), now)), [1, 1, 0, 0, 0]);
+  });
+  it('is looked at once more when the post is sent: a page left open overnight waits for the next such hour', () => {
+    const now = new Date(2026, 11, 31, 8, 0, 0);
+    const sent = (at: Date | null) => locationRequestFields('delayed_until_time', at, now).publishAfterTime;
+    const lastNight = new Date(2026, 11, 30, 21, 0, 0), justPassed = new Date(2026, 11, 31, 7, 55, 0), ahead = new Date(2026, 11, 31, 9, 0, 0);
+    assert.deepEqual(said(new Date(sent(lastNight)!)), [12, 31, 21, 0, 0]);
+    assert.equal(sent(justPassed), justPassed.toISOString()); // five minutes over it: at once is what was asked for
+    assert.equal(sent(ahead), ahead.toISOString());
+    assert.equal(sent(null), null);
+  });
+  it('is said with its day', () => {
+    const now = new Date(), hint = (d: Date) => locationPrivacyHint('delayed_until_time', { hasPlace: true, scheduledTime: d });
+    const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1); tomorrow.setHours(0, 5, 0, 0);
+    assert.match(hint(tomorrow), /^Your post appears tomorrow at 0?12:05/);
+    const passed = new Date(now.getTime() - 60_000);
+    assert.match(hint(passed), /^Your post appears at /);
   });
 });

@@ -12,8 +12,8 @@
  * classifyIdentitySaveFailure to additionally route username/DOB failures
  * to their field-level banners without ever swallowing partial_save.
  */
-import type { ProfileResult } from './profile.ts'; import { tr } from '../i18n/index.ts';
-
+import type { ProfileResult } from './profile.ts';
+import { errorCopy } from '../lib/errorCopy.ts'; import { tr } from '../i18n/index.ts';
 export type ProfileSaveOutcome =
   | { kind: 'saved' }
   | { kind: 'error'; message: string };
@@ -28,7 +28,7 @@ export function resolveProfileSaveOutcome<T>(
   fallbackMessage = tr('profile.failedToSaveProfile'),
 ): ProfileSaveOutcome {
   if (res.ok) return { kind: 'saved' };
-  return { kind: 'error', message: res.message ?? fallbackMessage };
+  return { kind: 'error', message: errorCopy(res.message, fallbackMessage) };
 }
 
 /** Alert copy for the onboarding finish step. */
@@ -45,8 +45,8 @@ export const ONBOARDING_SAVE_FALLBACK_MESSAGE =
 export function buildOnboardingSaveAlert(
   res: Pick<ProfileResult<unknown>, 'ok' | 'message'>,
 ): { title: string; message: string } {
-  const message = res.message
-    ? tr('profile.youCanUpdateProfileSettings', { message: res.message })
+  const said = errorCopy(res.message, ''), message = said
+    ? tr('profile.youCanUpdateProfileSettings', { message: said })
     : ONBOARDING_SAVE_FALLBACK_MESSAGE;
   return { title: ONBOARDING_SAVE_ALERT_TITLE, message };
 }
@@ -70,16 +70,16 @@ export function classifyIdentitySaveFailure(
   const msg = res.message ?? '';
   // The server names the field by a code; its words come in the reader's language.
   if (kind === 'rate_limited') {
-    return { field: 'username', status: 'cooldown', message: msg || tr('profile.usernameCannotChangedYet') };
+    return { field: 'username', status: 'cooldown', message: errorCopy(msg, tr('profile.usernameCannotChangedYet')) };
   }
-  if ((kind === 'invalid_payload' || kind === 'conflict') && res.reason === 'username_refused') {
-    return { field: 'username', status: 'taken', message: msg || tr('profile.usernameNotAvailable') };
+  if ((kind === 'invalid_payload' || kind === 'conflict') && (res.reason === 'username_refused' || (!res.reason && /username/i.test(msg)))) { // no reason: a server from before the reasons
+    return { field: 'username', status: 'taken', message: errorCopy(msg, tr('profile.usernameNotAvailable')) };
   }
   if (
     kind === 'invalid_payload' &&
-    res.reason === 'date_of_birth_refused'
+    (res.reason === 'date_of_birth_refused' || (!res.reason && /dateofbirth|13 years|date of birth/i.test(msg)))
   ) {
-    return { field: 'dob', message: msg || tr('profile.invalidDateOfBirth') };
+    return { field: 'dob', message: errorCopy(msg, tr('profile.invalidDateOfBirth')) };
   }
-  return { field: 'form', message: msg || tr('profile.failedToSaveProfile') };
+  return { field: 'form', message: errorCopy(msg, tr('profile.failedToSaveProfile')) };
 }

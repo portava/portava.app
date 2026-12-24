@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native'; import { FormScrollView } from '../../../components/ui/FormScrollView.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '../../../context/SessionContext.tsx';
@@ -7,11 +7,11 @@ import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../
 import { currentDiscoveryScope } from '../../../services/discoveryViewerScope.ts';
 import { searchUsers, type TravelerSearchResult } from '../../../services/follows.ts';
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
-import { loadWindowSignal, nearbyIdentity, nearbyRequest, NearbyUnavailable, saveWindowSignal, type Audience, type EtaGrant, type Geography, type Proximity, type ReachablePeople, type SharingWindow } from './nearbyApi.ts'; import { failureWords } from '../lib/failureWords.ts'; import { codeText, formatDateTime, latinDigits, tr } from '../../../i18n/index.ts';
+import { loadWindowSignal, nearbyIdentity, nearbyRequest, NearbyUnavailable, saveWindowSignal, type Audience, type EtaGrant, type Geography, type Proximity, type ReachablePeople, type SharingWindow } from './nearbyApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { codeText, formatDateTime, latinDigits, tr } from '../../../i18n/index.ts';
 
 interface Context { owner: MessagingOwnerRequest; signal: AbortSignal; revision: number }
 const current = (ctx: Context) => ctx.owner.isCurrent() && !ctx.signal.aborted;
-const errorText = (error: unknown) => failureWords(error) ?? tr('telegraph.couldNotCompleteRequestTryAgain');
+const errorText = (error: unknown) => errorCopy(error, tr('telegraph.couldNotCompleteRequestTryAgain'));
 const personName = (person: TravelerSearchResult) => person.username ? `@${person.username}` : person.displayName || tr('telegraph.traveler'); const dateText = (value: string) => Number.isFinite(Date.parse(value)) ? formatDateTime(value, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : tr('telegraph.timeUnavailable');
 
 function useRead<T>(ctx: Context, read: () => Promise<T>, deps: React.DependencyList) {
@@ -172,9 +172,9 @@ export function NearbyScreen() {
     return () => { clearInterval(timer); sub.remove(); retire(); };
   }, [userId]));
   const ctx = useMemo(() => context && context.owner.ownerId === userId && current(context) ? context : null, [context, userId]);
-  return <View style={{ flex: 1, backgroundColor: p.surface, paddingTop: insets.top }}><View style={styles.header}><Button label={tr('common.back')} onPress={() => router.back()} /><Copy title>{tr('telegraph.nearbyAvailability')}</Copy></View><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 32, gap: 16 }}>
+  return <View style={{ flex: 1, backgroundColor: p.surface, paddingTop: insets.top }}><View style={styles.header}><Button label={tr('common.back')} onPress={() => router.back()} /><Copy title>{tr('telegraph.nearbyAvailability')}</Copy></View><FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 32, gap: 16 }}>
     {ctx ? <View key={ctx.revision} style={styles.choices}><Consent ctx={ctx} /><Windows ctx={ctx} now={now} /><EtaPermissions ctx={ctx} now={now} /><Reachable ctx={ctx} now={now} /></View> : <Copy>{tr('telegraph.signManageNearby')}</Copy>}
-  </ScrollView></View>;
+  </FormScrollView></View>;
 }
 
 const styles = StyleSheet.create({

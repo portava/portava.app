@@ -114,8 +114,8 @@ export function bookingRefusalAction(
  *
  * Unknown codes fall back to generic copy rather than being echoed: apiFetch
  * yields either a server error code (`snake_case`, no spaces), an `HTTP <status>`
- * placeholder, or a caught network-error message. Only the last is human text,
- * so anything without a space is treated as a code and never shown raw.
+ * placeholder, or the text of a request without an answer ("Load failed").
+ * None of them is written for a person: errorCopy() finds and replaces them.
  *
  * `fallback` is the caller's own sentence for "no usable copy from the server".
  * Many call sites already had one — `'Could not accept booking.'`, and in the
@@ -173,7 +173,7 @@ export function classifyBookingRefusal(
   if (action) return { kind: 'actionable', body: bookingErrorCopy(code), action };
   if (isBookingUnavailable(code)) return { kind: 'unavailable', body: bookingErrorCopy(code) };
   if (isBookingIneligible(code)) return { kind: 'ineligible', body: bookingErrorCopy(code) };
-  return { kind: 'failure', body: bookingErrorCopy(code, fallback) };
+  return { kind: 'failure', body: (code && REQUEST_REFUSED_COPY[code]) || bookingErrorCopy(code, fallback) };
 }
 
 // ── The fourth class: a requirement this account does not meet ───────────────
@@ -304,3 +304,62 @@ export async function findLate<T>(find: () => Promise<T | null | undefined>, gav
     await new Promise<void>((done) => { setTimeout(done, LOOK_AGAIN_MS); });
   }
 }
+
+/**
+ * Why a request for a new booking was refused, as the checkout says it. Each of these was told as "Something went wrong on
+ * our side ... Please try again", although trying again cannot help. For a note with forbidden words it did harm: the
+ * server counts every try, and limits the account of whoever goes on.
+ *
+ * Only for a new request: elsewhere the same code can be about something else, and the caller has its own words.
+ */
+const REQUEST_REFUSED_COPY: Record<string, string> = {
+  policy_violation: tr('buddyBooking.refusedPolicyViolation'),
+  access_limited: tr('buddyBooking.refusedAccessLimited'),
+  duration_exceeded: tr('buddyBooking.refusedDurationExceeded'),
+  invalid_group_size: tr('buddyBooking.refusedInvalidGroupSize'),
+  group_bookings_unavailable: tr('buddyBooking.refusedGroupBookingsUnavailable'),
+  buddy_unavailable: tr('buddyBooking.refusedBuddyUnavailable'),
+  category_not_approved: tr('buddyBooking.refusedCategoryNotApproved'),
+  category_not_available: tr('buddyBooking.refusedCategoryNotAvailable'),
+  nightlife_disabled: tr('buddyBooking.refusedNightlifeDisabled'),
+  packages_unavailable: tr('buddyBooking.refusedPackagesUnavailable'),
+  layover_specialist_required: tr('buddyBooking.refusedLayoverSpecialistRequired'),
+  invalid_location: tr('buddyBooking.refusedInvalidLocation'),
+  private_meetup_unavailable: tr('buddyBooking.refusedPrivateMeetupUnavailable'),
+  public_meetup_required: tr('buddyBooking.refusedPublicMeetupRequired'),
+  cash_payment_unavailable: tr('buddyBooking.refusedCashPaymentUnavailable'),
+  payment_mode_required: tr('buddyBooking.refusedPaymentModeRequired'),
+  location_unavailable: tr('buddyBooking.refusedLocationUnavailable'),
+  verification_unsupported_market: tr('buddyBooking.refusedVerificationUnsupportedMarket'),
+  verification_market_unknown: tr('buddyBooking.refusedVerificationMarketUnknown'),
+  self_booking: tr('buddyBooking.refusedSelfBooking'),
+  blocked: tr('buddyBooking.refusedBlocked'),
+  nightlife_not_approved: tr('buddyBooking.refusedNightlifeNotApproved'),
+  account_restricted: tr('buddyBooking.refusedAccountRestricted'),
+  cash_balance_paused: tr('buddyBooking.refusedCashBalancePaused'),
+  full_payment_required: tr('buddyBooking.refusedFullPaymentRequired'),
+  trip_time_conflict: tr('buddyBooking.refusedTripTimeConflict'),
+  trip_fit_unverified: tr('buddyBooking.refusedTripFitUnverified'),
+  invalid_appointment_time: tr('buddyBooking.refusedInvalidAppointmentTime'),
+  invalid_appointment: tr('buddyBooking.refusedInvalidAppointment'),
+  invalid_settlement_terms: tr('buddyBooking.refusedInvalidSettlementTerms'),
+  booking_terms_changed: tr('buddyBooking.refusedBookingTermsChanged'),
+  inventory_refresh_required: tr('buddyBooking.refusedInventoryRefreshRequired'),
+  invalid_market_offer: tr('buddyBooking.refusedInvalidMarketOffer'),
+  market_offer_changed: tr('buddyBooking.refusedMarketOfferChanged'),
+  offers_unavailable: tr('buddyBooking.refusedOffersUnavailable'),
+  offer_already_replaced: tr('buddyBooking.refusedOfferAlreadyReplaced'),
+  cannot_reissue_quote: tr('buddyBooking.refusedCannotReissueQuote'),
+  rescue_changed: tr('buddyBooking.refusedRescueChanged'),
+  booking_party_unavailable: tr('buddyBooking.refusedBookingPartyUnavailable'),
+  party_eligibility_changed: tr('buddyBooking.refusedPartyEligibilityChanged'),
+  invalid_appointment_key: tr('buddyBooking.refusedInvalidAppointmentKey'),
+  action_key_conflict: tr('buddyBooking.refusedActionKeyConflict'),
+  city_not_available: tr('buddyBooking.refusedCityNotAvailable'),
+  city_paused: tr('buddyBooking.refusedCityPaused'),
+  not_open_for_bookings: tr('buddyBooking.refusedNotOpenForBookings'),
+  internal_testing: tr('buddyBooking.refusedNotOpenForBookings'),
+  city_beta_access_required: tr('buddyBooking.refusedCityBetaAccessRequired'),
+  beta_access_required: tr('buddyBooking.refusedBetaAccessRequired'),
+  admin_only: tr('buddyBooking.refusedAdminOnly'),
+};
