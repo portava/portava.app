@@ -485,3 +485,6 @@ function RecoveryNavigation({ request }: { request: number }) {
 import { installWebAlert } from '../src/lib/webAlert';
 import { WebAlertHost } from '../src/components/WebAlertHost';
 installWebAlert();
+// Android's own dialog shows only three buttons of a question (src/lib/androidAlert.ts). Elsewhere this does nothing.
+import { installAndroidAlert } from '../src/lib/androidAlert';
+installAndroidAlert();

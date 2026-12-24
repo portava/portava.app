@@ -43,6 +43,9 @@ it('preserves exact currency units and rejects unrepresentable budgets', () => {
   expect(displayAmount(125, 'KWD')).toBe('0.125');
   expect(() => minorAmount('1.1', 'JPY')).toThrow();
   expect(() => minorAmount('9007199254740992', 'USD')).toThrow();
+  // The server's decimals, whatever the device's Intl says of them: an iPhone 2 for IDR, Node and new browsers 0.
+  expect(minorAmount('150000', 'IDR')).toBe(15000000);
+  expect(displayAmount(15000000, 'IDR')).toBe('150000.00');
 });
 
 if (process.env.EVENT_MENU_CLIENT_PORT)

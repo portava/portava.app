@@ -11,14 +11,13 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View 
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { listBookingPayments, refundBookingPayment, refundIsAnswered, type AdminBookingPayment } from '../../services/rentABuddyAdmin.ts';
 import { closeOpenRefund, keepOpenRefund, readOpenRefund, type OpenRefund } from '../../services/openRefund.ts';
+import { currencyDigits, formatMinorUnits } from '../../lib/currencyDigits.ts';
 
-const format = (currency: string) => new Intl.NumberFormat('en', { style: 'currency', currency });
-const digitsOf = (currency: string) => format(currency).resolvedOptions().maximumFractionDigits ?? 2;
-const money = (minor: number, currency: string) => format(currency).format(minor / 10 ** digitsOf(currency));
+const money = (minor: number, currency: string) => formatMinorUnits(minor, currency, 'en');
 
 /** What was typed, in minor units, with a point or a comma before the decimals. Null where it is no amount of this currency. */
 export function toMinor(text: string, currency: string): number | null {
-  const digits = digitsOf(currency), m = /^(\d{1,9})(?:[.,](\d+))?$/.exec(text.trim());
+  const digits = currencyDigits(currency), m = /^(\d{1,9})(?:[.,](\d+))?$/.exec(text.trim());
   if (!m || (m[2]?.length ?? 0) > digits) return null;
   const minor = Number(m[1] + (m[2] ?? '').padEnd(digits, '0'));
   return minor > 0 ? minor : null;
