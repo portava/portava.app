@@ -532,12 +532,13 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
         </View>
       ) : null}
 
-      {/* Place detail sheet — shown when a STOP pin is tapped */}
+      {/* Place detail sheet, shown when a STOP pin is tapped. A stop belongs to this layover and is no place of the app's
+          list: its id can be neither bookmarked nor put into a trip, and it is in the plan already. */}
       <PlaceDetailSheet
         place={selectedPlace}
         visible={placeSheetVisible}
         onClose={() => setPlaceSheetVisible(false)}
-        onAddToPlan={() => setPlaceSheetVisible(false)}
+        saveId={null}
       />
     </View>
   );

@@ -237,7 +237,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   const [circles, setCircles] = useState<CircleRow[]>([]);
   const [trips, setTrips] = useState<TripRow[]>([]);
   const [circlesLoading, setCirclesLoading] = useState(false);
-  const [tripsLoading, setTripsLoading] = useState(false);
+  const [tripsLoading, setTripsLoading] = useState(false); const [tripsUnread, setTripsUnread] = useState(false); const [tripsAsked, askTripsAgain] = useState(0);
   // Show cover to non-members — only relevant for non-public events.
   // Auto-set to true when visibility is public; user controls it for private.
   const [showHeaderPublicly, setShowHeaderPublicly] = useState(false);
@@ -383,10 +383,10 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       getMyCircles().then((c) => { setCircles(c); setCirclesLoading(false); });
     }
     if (canChoose('trip') && trips.length === 0 && !tripsLoading) {
-      setTripsLoading(true);
-      listMyTrips().then((t) => { setTrips(t); setTripsLoading(false); });
+      setTripsLoading(true); setTripsUnread(false);
+      listMyTrips().then(setTrips, () => setTripsUnread(true)).finally(() => setTripsLoading(false));
     }
-  }, [step]);
+  }, [step, tripsAsked]);
 
   // ── Cover photo picker ───────────────────────────────────────────────────────
   async function handlePickCoverPhoto() {
@@ -1395,6 +1395,11 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   <Text style={styles.label}>Which trip?</Text>
                   {tripsLoading ? (
                     <ActivityIndicator size="small" color={color.signal} style={{ marginTop: space.sm }} />
+                  ) : tripsUnread ? (
+                    <Pressable accessibilityRole="button" style={styles.infoBox} onPress={() => askTripsAgain((n) => n + 1)}>
+                      <MapPin size={14} color={color.mute} />
+                      <Text style={styles.infoText}>Your trips could not be loaded. Tap to try again.</Text>
+                    </Pressable>
                   ) : trips.length === 0 ? (
                     <View style={styles.infoBox}>
                       <MapPin size={14} color={color.mute} />

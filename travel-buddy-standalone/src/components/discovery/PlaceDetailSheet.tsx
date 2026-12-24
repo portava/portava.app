@@ -42,7 +42,7 @@ interface PlaceDetailSheetProps {
   place: DiscoveryPlace | null;
   visible: boolean;
   onClose: () => void;
-  onAddToPlan: (place: DiscoveryPlace) => void;
+  onAddToPlan?: (place: DiscoveryPlace) => void; /* without it, "Plan" is not offered */
   /**
    * @deprecated Explore's city context. It no longer disambiguates the live
    * open-now lookup: the place's own coordinates do (lead ruling D-67).
@@ -579,10 +579,10 @@ export function PlaceDetailSheet({ place, visible, onClose, onAddToPlan, rankSur
             <ListPlus size={18} color={color.deep} />
             <Text style={styles.wishlistText}>Save to Trip</Text>
           </Pressable>}
-          <Pressable style={styles.addBtn} onPress={() => onAddToPlan(place)}>
+          {onAddToPlan ? <Pressable style={styles.addBtn} onPress={() => onAddToPlan(place)}>
             <Plus size={18} color={color.onInk} />
             <Text style={styles.addText}>Plan</Text>
-          </Pressable>
+          </Pressable> : null}
         </View>
       </View>
 
