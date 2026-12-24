@@ -1336,6 +1336,11 @@ router.get("/rent-a-buddy/buddies/:buddyId", async (req, res) => {
       .limit(30),
   ]);
 
+  // Whom a block parts finds no page here, as in search: it carries a name, photos and reviews. Unreadable is not "not there".
+  const parted = profileRes.error ? null : userId ? await fetchBlockedSet(serviceClient as any, userId) : new Set<string>();
+  if (!parted) return sendError(res, "degraded_unavailable", "This profile could not be loaded. Please try again.");
+  if (parted.has((profileRes.data as any)?.user_id)) return res.json({ buddy: null, packages: [], addons: [], reviews: [], availability: [], savedByMe: false });
+
   // reviewee_id references profiles.id (user_id), not rent_buddy_profiles.id
   const buddyUserIdForReviews: string = profileRes.data ? (profileRes.data as any).user_id : "";
 
@@ -1466,6 +1471,8 @@ router.get("/rent-a-buddy/by-user/:userId", async (req, res) => {
     .maybeSingle();
 
   if (error || !data) return res.json({ buddy: null });
+  const viewer = (await optionalUser(req))?.user.id;
+  if (viewer && await isBlockedBetween(serviceClient, viewer, userId)) return res.json({ buddy: null });
 
   return res.json({ buddy: mapProfile(data) });
 });
@@ -5753,12 +5760,16 @@ router.get("/rent-a-buddy/saved", async (req, res) => {
   const serviceClient = sc(auth.client);
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
-  const { data } = await serviceClient
+  // Whom a block parts is not on this list either, as in search and in /me/saved-buddies: a card carries a name and a photo.
+  const { data, error } = await serviceClient
     .from("rent_buddy_saved")
-    .select("buddy_id, rent_buddy_profiles(*)")
+    .select(`buddy_id, rent_buddy_profiles(${BUDDY_PUBLIC_COLUMNS})`)
     .eq("user_id", auth.user.id);
+  const blocked = await fetchBlockedSet(serviceClient as any, auth.user.id);
+  if (error || !blocked) return sendError(res, "degraded_unavailable", "Your saved Buddies could not be loaded. Please try again."); // never "none saved"
 
-  return res.json({ saved: (data ?? []).map((row: any) => mapProfile(row.rent_buddy_profiles)) });
+  const cards = (data ?? []).map((row: any) => row.rent_buddy_profiles).filter((buddy: any) => buddy && !blocked.has(buddy.user_id));
+  return res.json({ saved: cards.map((buddy: any) => mapProfile(buddy)) });
 });
 
 router.post("/rent-a-buddy/saved/:buddyId", async (req, res) => {
