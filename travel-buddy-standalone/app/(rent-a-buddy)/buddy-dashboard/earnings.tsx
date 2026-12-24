@@ -12,6 +12,7 @@ import {
 } from '../../../src/components/primitives';
 import { Stamp } from '../../../src/components/ui';
 import { color, space, radius, type as t, shadow } from '../../../src/theme/tokens';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyEarnings, BuddyBooking } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, changeNotice } from '../../../src/services/rentABuddyBookingErrors';
@@ -57,7 +58,7 @@ function BookingRow({ booking }: { booking: BuddyBooking }) {
     <Pressable style={bk.row} accessibilityRole="button" accessibilityHint="Opens the booking" onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: booking.id } })}>
       <View style={{ flex: 1 }}>
         <Text style={bk.date}>{date}</Text>
-        <Text style={bk.meta}>{booking.category} · {booking.durationH}h · {booking.city}</Text>
+        <Text style={bk.meta}>{buddyServiceName(booking.category)} · {booking.durationH}h · {booking.city}</Text>
       </View>
       <View style={{ alignItems: 'flex-end' }}>
         <Text style={bk.amount}>${booking.totalUsd.toFixed(2)}</Text>

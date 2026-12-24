@@ -13,6 +13,7 @@ import {
 } from 'lucide-react-native';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, shadow, layout, avatar, dot, icon } from '../../../src/theme/tokens';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import { TravelLoadingState, TravelErrorState, TravelCard } from '../../../src/components/primitives';
 import { ServiceReceiptPanel } from '../../../src/components/rentabuddy/ServiceReceiptPanel';
 import { ApproachPanel } from '../../../src/components/rentabuddy/ApproachPanel';
@@ -666,7 +667,7 @@ function BookingForViewer() {
 
         {/* Category */}
         <View style={{ paddingHorizontal: space.lg, marginTop: space.md }}>
-          <Stamp label={booking.category} tone="deep" rotate={0} />
+          <Stamp label={buddyServiceName(booking.category)} tone="deep" rotate={0} />
         </View>
 
         {!!booking.quoteVersion&&['scheduled','confirmed'].includes(booking.status)&&<ApproachPanel key={booking.id} booking={booking}/>}

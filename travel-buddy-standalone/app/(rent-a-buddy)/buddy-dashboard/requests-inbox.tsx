@@ -6,6 +6,7 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Clock, Users, DollarSign, MapPin } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../../src/components/primitives';
 import { bookingErrorCopy, getMatchingRequests, type BuddyRequest } from '../../../src/services/rentABuddy';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
@@ -25,7 +26,7 @@ function RequestCard({ item, onPress }: { item: BuddyRequest; onPress: () => voi
     <Pressable style={c.card} onPress={onPress}>
       <View style={c.header}>
         <View style={c.categoryBadge}>
-          <Text style={c.categoryText}>{item.category}</Text>
+          <Text style={c.categoryText}>{buddyServiceName(item.category)}</Text>
         </View>
         {timeLeft != null ? (
           <View style={[c.timeBadge, expiringSoon && c.timeBadgeUrgent]}>

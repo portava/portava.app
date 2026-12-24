@@ -13,6 +13,8 @@ import {
 } from '../../services/rentABuddy.ts';
 import { noReply } from '../../services/rentABuddyBookingErrors.ts';
 import { color, space, type as typography } from '../../theme/tokens.ts';
+import { buddyServiceName } from '../../lib/buddyServices.ts';
+import { formatISODay } from '../../lib/dateTime/formatters.ts';
 
 const money = (minor: number) => 'USD ' + (minor / 100).toFixed(2);
 const dateTime = (value: string, zone?: string) =>
@@ -373,7 +375,7 @@ export function ServicePlanPanel({
           {choices.map((b) => (
             <Action
               key={b.id}
-              label={`${picked.includes(b.id) ? 'Selected' : 'Select'} · ${b.bookingDate} ${b.startTime ?? ''} · ${b.category} · ${money(b.totalMinor ?? Math.round(b.totalUsd * 100))}`}
+              label={`${picked.includes(b.id) ? 'Selected' : 'Select'} · ${formatISODay(b.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })} ${b.startTime ?? ''} · ${buddyServiceName(b.category)} · ${money(b.totalMinor ?? Math.round(b.totalUsd * 100))}`}
               onPress={() =>
                 setPicked((ids) =>
                   ids.includes(b.id)
@@ -387,7 +389,7 @@ export function ServicePlanPanel({
           ))}
           {kind!=='handoff' && picked.length>0 && [booking,...choices.filter(b=>picked.includes(b.id))].map(b=>{
             const position=roles[b.id]??{name:b.category,essential:true};
-            return <View key={b.id}><Text>{b.bookingDate} · {b.category} · {b.meetingPlace}</Text>
+            return <View key={b.id}><Text>{formatISODay(b.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · {buddyServiceName(b.category)} · {b.meetingPlace}</Text>
               <TextInput accessibilityLabel={'Service role for '+b.id} maxLength={80} value={position.name} onChangeText={name=>setRoles(r=>({...r,[b.id]:{...position,name}}))}/>
               <Action label={position.essential?'Required · make optional':'Optional · make required'} onPress={()=>setRoles(r=>({...r,[b.id]:{...position,essential:!position.essential}}))}/>
             </View>;

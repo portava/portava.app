@@ -9,6 +9,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Check, X, Clock, DollarSign, MapPin } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
+import { buddyServiceName } from '../../src/lib/buddyServices.ts';
 import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../src/components/primitives';
 import {
   getRequestOffers, acceptOffer, declineOffer,
@@ -218,7 +219,7 @@ function RequestOffers({ requestId }: { requestId?: string }) {
         <View style={{ flex: 1 }}>
           <Text style={s.title}>Buddy Offers</Text>
           {request && (
-            <Text style={s.sub}>{request.city} · {request.category} · {request.durationMinutes / 60}h</Text>
+            <Text style={s.sub}>{request.city} · {buddyServiceName(request.category)} · {request.durationMinutes / 60}h</Text>
           )}
         </View>
         {pendingCount > 0 && !error && (

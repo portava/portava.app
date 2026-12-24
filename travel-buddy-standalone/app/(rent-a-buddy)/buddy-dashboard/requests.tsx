@@ -18,6 +18,7 @@ import { DatePickerField } from '../../../src/components/DateTimePickerField';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { formatISODay, toISODate, fromISODate } from '../../../src/lib/dateTime/formatters';
 import { color, space, radius, type as t, icon, avatar, dot } from '../../../src/theme/tokens';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyBooking } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, changeNotice, findLate, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
@@ -285,7 +286,7 @@ function RequestCard({
           </View>
         </View>
         <View style={[rc.pill, { backgroundColor: '#EEF6FF' }]}>
-          <Text style={[rc.pillText, { color: color.deep }]}>{booking.category.toUpperCase()}</Text>
+          <Text style={[rc.pillText, { color: color.deep }]}>{buddyServiceName(booking.category)}</Text>
         </View>
       </View>
 

@@ -13,6 +13,8 @@ import {
 import { Stamp } from '../../../src/components/ui';
 import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, avatar } from '../../../src/theme/tokens';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
+import { countOf } from '../../../src/features/trips/shared/tripWords.ts';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyPackage, BuddyCategory } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, changeNotice, findLate, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
@@ -216,7 +218,7 @@ function PackageCard({
       <View style={pc.row}>
         <View style={{ flex: 1 }}>
           <Text style={pc.title}>{pkg.title}</Text>
-          <Text style={pc.meta}>{pkg.category} · {pkg.durationH}h · up to {pkg.maxGroup} pax</Text>
+          <Text style={pc.meta}>{buddyServiceName(pkg.category)} · {pkg.durationH}h · up to {countOf(pkg.maxGroup, 'person', 'people')}</Text>
         </View>
         <Text style={pc.price}>${pkg.priceUsd}</Text>
       </View>

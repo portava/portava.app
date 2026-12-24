@@ -21,6 +21,9 @@ import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { ArrowLeft, Play, CheckCircle, ChevronRight } from 'lucide-react-native';
 import { color, space, radius, type as t, layout } from '../../../src/theme/tokens';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
+import { countOf } from '../../../src/features/trips/shared/tripWords.ts';
+import { formatISODay } from '../../../src/lib/dateTime/formatters.ts';
 import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../../src/components/primitives';
 import {
   listMyBuddySessions, startBooking, completeBooking, bookingErrorCopy, type BuddyBooking,
@@ -153,8 +156,8 @@ export default function BuddySessions() {
                 onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: item.id } })}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={s.date}>{item.bookingDate}{item.startTime ? ` · ${item.startTime.slice(0, 5)}` : ''}</Text>
-                  <Text style={s.meta}>{item.category} · {item.city} · {item.durationH}h · {item.groupSize} pax</Text>
+                  <Text style={s.date}>{formatISODay(item.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })}{item.startTime ? ` · ${item.startTime.slice(0, 5)}` : ''}</Text>
+                  <Text style={s.meta}>{buddyServiceName(item.category)} · {item.city} · {item.durationH}h · {countOf(item.groupSize, 'person', 'people')}</Text>
                 </View>
                 <Text style={s.status}>{bookingStatusLabel(item.status)}</Text>
                 <ChevronRight size={16} color={color.mute} />

@@ -15,6 +15,8 @@ import {
 } from '../../../src/components/primitives';
 import { Stamp } from '../../../src/components/ui';
 import { color, space, radius, type as t, shadow, avatar } from '../../../src/theme/tokens';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
+import { countOf } from '../../../src/features/trips/shared/tripWords.ts';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyDashboardSummary, BuddyBooking, ChecklistItem } from '../../../src/services/rentABuddy';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
@@ -336,7 +338,7 @@ export default function BuddyDashboard() {
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <View>
                   <Text style={s.bkDate}>{formatISODay(bk.bookingDate, 'en-US', { month: 'short', day: 'numeric', weekday: 'short' })}</Text>
-                  <Text style={s.bkCat}>{bk.category} · {bk.durationH}h · {bk.groupSize} pax</Text>
+                  <Text style={s.bkCat}>{buddyServiceName(bk.category)} · {bk.durationH}h · {countOf(bk.groupSize, 'person', 'people')}</Text>
                 </View>
                 <View style={[s.statusPill, { backgroundColor: bk.status === 'scheduled' ? '#E8F5EE' : '#FFF8ED' }]}>
                   <Text style={[s.statusText, { color: bk.status === 'scheduled' ? color.success : color.warn }]}>
