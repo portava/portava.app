@@ -223,7 +223,7 @@ export function MediaSourceSheet({
     const isVideo = asset.type === 'video' || (asset.mimeType ?? '').startsWith('video/');
     if (storyVideoTrim && isVideo && Platform.OS !== 'web') {
       // Keep the source sheet visible (so its scrim remains) and
-      // show the trim preview on top — VideoStoryTrimSheet is a separate Modal.
+      // show the trim preview on top — VideoStoryTrimSheet is a Modal inside it.
       setPendingVideoAsset(asset);
       return;
     }
@@ -253,7 +253,6 @@ export function MediaSourceSheet({
   const mediaLabel = allowsVideo ? 'photo or video' : 'photo';
 
   return (
-    <>
     <Modal
       visible={visible}
       transparent
@@ -352,16 +351,10 @@ export function MediaSourceSheet({
           <Text style={s.cancelText}>Cancel</Text>
         </Pressable>
       </View>
-    </Modal>
 
-    {/* Post-pick 9:16 crop-preview for story videos */}
-    <VideoStoryTrimSheet
-      visible={pendingVideoAsset !== null}
-      asset={pendingVideoAsset}
-      onConfirm={handleTrimConfirm}
-      onReject={handleTrimReject}
-    />
-    </>
+      {/* Post-pick 9:16 crop-preview for story videos. Inside, and drawn only while open: iOS shows no sheet beside an open one. */}
+      {pendingVideoAsset ? <VideoStoryTrimSheet visible asset={pendingVideoAsset} onConfirm={handleTrimConfirm} onReject={handleTrimReject} /> : null}
+    </Modal>
   );
 }
 
