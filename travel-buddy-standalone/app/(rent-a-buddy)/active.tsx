@@ -182,7 +182,7 @@ export default function RentABuddyActive() {
   const [loading, setLoading] = useState(!!bookingId);
   const [error, setError] = useState<string | null>(null);
 
-  const [elapsed, setElapsed] = useState(0);
+  const [now, setNow] = useState(Date.now);
   const [addedH, setAddedH] = useState(0), [stale, setStale] = useState<'old' | 'checking' | null>(null); // as on the booking page: until the booking was read, no more time
   const [safeReturn, setSafeReturn] = useState(false);
   const [shareOwner] = useState(captureMessagingOwnerRequest);
@@ -224,7 +224,7 @@ export default function RentABuddyActive() {
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
-    timerRef.current = setInterval(() => setElapsed(e => e + 1), 1000);
+    timerRef.current = setInterval(() => setNow(Date.now()), 1000);
     return () => { if (timerRef.current) clearInterval(timerRef.current); };
   }, []);
 
@@ -303,9 +303,12 @@ export default function RentABuddyActive() {
     }
   });
 
-  const totalDurationS = ((booking?.durationH ?? 1) + addedH) * 3600;
-  const remaining = Math.max(0, totalDurationS - elapsed);
-  const cashBalance = booking ? Math.round(booking.totalUsd * 0.7) : 0;
+  // The server's start counts, not the moment this page was opened. A page opened before the start, or after the end, runs no clock.
+  const running = booking?.status === 'in_progress', from = Date.parse(booking?.startedAt ?? ''), to = running ? now : Date.parse(booking?.completedAt ?? '');
+  const elapsed = Number.isFinite(from) && Number.isFinite(to) ? Math.max(0, Math.floor((to - from) / 1000)) : null;
+  const totalDurationS = ((booking?.durationH ?? 0) + addedH) * 3600;
+  // As on the booking page: what the server says is due, and only until one of the two has confirmed it.
+  const cashBalance = !booking || booking.settlementHold || booking.cashBalanceConfirmedByBuddy || booking.cashBalanceConfirmedByTraveler ? 0 : booking.cashBalanceUsd ?? 0;
 
   // "End session" COMPLETES the booking on the server (the traveller's completion
   // is final; the buddy's opens the traveller's confirmation window). It used to
@@ -411,6 +414,7 @@ export default function RentABuddyActive() {
   };
 
   const withHelp = (state: React.ReactNode) => <View style={{ flex: 1, paddingBottom: insets.bottom, backgroundColor: color.paper }}><BuddyPageHeader title="Session" /><View style={{ flex: 1 }}>{state}</View><SafetyAlertPanel bookingId={bookingId || null} /></View>; if (loading) return withHelp(<TravelLoadingState label="Loading session…" />);
+  if (!bookingId) return withHelp(<TravelErrorState title="No session is open" sub="Open it from your booking." />);
   if (gate && !booking) return withHelp(<RabGateRefusalState refusal={gate} onRetry={() => { setGate(null); void load(); }} />);
   if (error) return withHelp(<TravelErrorState title="Couldn't load session" sub={error} onRetry={load} />);
 
@@ -426,8 +430,8 @@ export default function RentABuddyActive() {
         </Pressable>
         <View style={styles.headerCenter}>
           <View style={styles.liveBadge}>
-            <Zap size={10} color={color.success} fill={color.success} />
-            <Text style={styles.liveText}>LIVE SESSION</Text>
+            {running ? <Zap size={10} color={color.success} fill={color.success} /> : null}
+            <Text style={[styles.liveText, !running && { color: color.onInk }]}>{running ? 'LIVE SESSION' : booking?.startedAt ? 'SESSION OVER' : 'NOT STARTED'}</Text>
           </View>
           <Text style={styles.headerTitle}>{booking?.category?.toUpperCase() ?? 'MEETUP'}</Text>
         </View>
@@ -463,23 +467,23 @@ export default function RentABuddyActive() {
             <Text style={styles.buddyName}>Your Buddy</Text>
             <Text style={styles.buddyCity}>{booking?.city ?? '—'}</Text>
           </View>
-          <View style={styles.verifiedPill}>
-            <CheckCircle size={12} color={color.success} />
-            <Text style={styles.verifiedText}>Verified</Text>
-          </View>
         </View>
 
         {/* Timer */}
         <View style={styles.timerBlock}>
           <Text style={styles.timerLabel}>TIME ELAPSED</Text>
-          <Text style={styles.timerElapsed}>{formatElapsed(elapsed)}</Text>
-          <View style={styles.timerRow}>
-            <Text style={styles.timerRemainingLabel}>Remaining</Text>
-            <Text style={styles.timerRemaining}>{formatElapsed(remaining)}</Text>
-          </View>
-          <View style={styles.timerBarBg}>
-            <View style={[styles.timerBarFill, { width: `${Math.min(100, (elapsed / totalDurationS) * 100)}%` as any }]} />
-          </View>
+          <Text style={styles.timerElapsed}>{elapsed === null ? '--:--' : formatElapsed(elapsed)}</Text>
+          {elapsed === null ? (
+            <Text style={styles.timerRemainingLabel}>{running || booking?.startedAt ? 'The start time could not be read' : 'The time runs from the start of the session'}</Text>
+          ) : running && totalDurationS > 0 ? (<>
+            <View style={styles.timerRow}>
+              <Text style={styles.timerRemainingLabel}>Remaining</Text>
+              <Text style={styles.timerRemaining}>{formatElapsed(Math.max(0, totalDurationS - elapsed))}</Text>
+            </View>
+            <View style={styles.timerBarBg}>
+              <View style={[styles.timerBarFill, { width: `${Math.min(100, (elapsed / totalDurationS) * 100)}%` as any }]} />
+            </View>
+          </>) : null}
         </View>
 
         {/* Cash reminder */}
@@ -487,7 +491,7 @@ export default function RentABuddyActive() {
           <View style={[styles.cashBanner, { marginHorizontal: space.lg }]}>
             <AlertTriangle size={16} color={color.warn} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.cashTitle}>Cash balance: ${cashBalance}</Text>
+              <Text style={styles.cashTitle}>Cash balance: ${cashBalance.toFixed(2)}</Text>
               <Text style={styles.cashSub}>Pay your Buddy in cash at the end of the session. Never pay upfront.</Text>
             </View>
           </View>
@@ -555,7 +559,6 @@ export default function RentABuddyActive() {
                 // The alert is about the session the person has open. The end of the session comes after it and is told apart:
                 // an alert must not depend on it, and what became of the alert is said as soon as it is known.
                 // Only a session that was read as running can be ended.
-                const running = !!bookingId && booking?.status === 'in_progress';
                 askAndAlert(bookingId || null, running ? ' about this session, and end the session' : bookingId ? ' about this booking' : '', (told) => { if (running) void endAfterAlert(told); },
                   // It was started after this screen read it: the server says so with the alert, and the end is offered then.
                   (about) => (!running && about.bookingId === bookingId && about.status === 'in_progress'
@@ -695,8 +698,6 @@ const styles = StyleSheet.create({
   buddyInitial: { fontSize: 20, fontWeight: '700', color: color.onInk },
   buddyName: { ...t.bodyStrong, color: color.ink },
   buddyCity: { ...t.small, color: color.mute },
-  verifiedPill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#EEF8F3', borderRadius: 999, paddingHorizontal: space.sm, paddingVertical: 4 },
-  verifiedText: { fontSize: 10, fontWeight: '700', color: color.success, fontFamily: 'Courier' },
   timerBlock: {
     backgroundColor: color.ink, padding: space.xl,
     alignItems: 'center', gap: space.sm,
