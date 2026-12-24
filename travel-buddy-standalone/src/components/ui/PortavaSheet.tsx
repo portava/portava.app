@@ -123,7 +123,7 @@ export function PortavaSheet({
         testID={testID ? `${testID}-backdrop` : undefined}
       />
       {avoidKeyboard
-        ? <KeyboardSafeScrollView style={[s.keyboardWrap, { paddingTop: insets.top }]}>{sheet}</KeyboardSafeScrollView>
+        ? <KeyboardSafeScrollView pointerEvents="box-none" style={[s.keyboardWrap, { paddingTop: insets.top }]}>{sheet}</KeyboardSafeScrollView>
         : sheet}
     </Modal>
   );

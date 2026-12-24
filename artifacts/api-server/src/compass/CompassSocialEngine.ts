@@ -37,7 +37,7 @@ import {
   resolveInteractionPermissions,
   type RelationshipLabel,
 } from "../services/interactionPermissions.js";
-import { nameVisibilitySet } from "../lib/publicIdentity.js";
+import { nameVisibilitySet } from "../lib/publicIdentity.js"; import { statusForOthers } from "../lib/circleResponseShaper.js";
 // census-compass CT-02 — "stop duplicating Trip semantics". `activeContexts`
 // used to re-derive the membership union with its own role list; it now takes
 // it from the ONE seam, where that role list is a named constant.
@@ -350,7 +350,7 @@ export interface WhosAroundEntry {
   /** @handle, or opted-in real name. */
   label: string;
   handle: string | null;
-  status: string;
+  status: string | null; // null: a call for help, which is the host's alone
   /** UGC-wrapped user status text, or null. */
   statusLabel: string | null;
   /** Approximate area ONLY (visibility mode approximate_area). Never precise. */
@@ -588,7 +588,7 @@ async function collectPresence(
         entry: {
           label: realName ?? handle ?? "A traveler",
           handle,
-          status: String(row["status"] ?? "active"),
+          status: statusForOthers(row["status"]),
           statusLabel: row["status_label"] ? wrapUgc(String(row["status_label"])) : null,
           approximateArea:
             mode === "approximate_area" && row["approximate_label"]
@@ -685,7 +685,7 @@ function buildMeetupOpportunity(f: PresenceFinding, nowMs: number): MeetupOpport
     occasion = `meet ${e.label} somewhere around ${e.approximateArea}`;
   } else {
     reasonCodes.push("STATUS_ONLY");
-    why.push(`they are sharing a status (${e.status}) and not a location`);
+    why.push(e.status ? `they are sharing a status (${e.status}) and not a location` : "they are sharing that they are around, and not a location");
     // No place is named, because none was shared. Proposing one would be this
     // module inventing the only fact the occasion turns on.
     occasion = `message ${e.label} to agree where and when`;

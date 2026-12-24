@@ -40,7 +40,7 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
     ? STALE_CHIP
     : member.presenceAbsent
     ? STATUS_CONFIG['unknown']
-    : STATUS_CONFIG[member.status] ?? null;
+    : STATUS_CONFIG[member.status ?? ''] ?? null; // a call for help comes without a status: no chip
 
   // Visibility-aware location label
   let locationLabel: string | null = null;

@@ -1052,7 +1052,7 @@ router.get("/circle/contexts/:type/:id/my-presence", async (req, res) => {
   const shaped = shapePresence(snippet, effectivePresence, visibilityMode, isStale, { type, id });
   // Override: viewer always has full access to their own row
   shaped.canMessage = false;
-  shaped.canViewProfile = true;
+  shaped.canViewProfile = true; if (effectivePresence?.status) shaped.status = effectivePresence.status as string; // their own call for help too, which others never read
 
   res.status(200).json(shaped);
 });
@@ -1754,9 +1754,9 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
       // notified".
       //
       // The presence row (needs_help = true) IS written and checked before the
-      // response, so the circle can still SEE the state; what vanished silently
-      // was the push to the host. That failure is now stated at ERROR, which is
-      // what this file's own logCircleFanoutFailure exists for.
+      // response, but no other member ever reads the call there (statusForOthers):
+      // the alert to the host is all there is. Its failure is now stated at ERROR,
+      // which is what this file's own logCircleFanoutFailure exists for.
       let hostId: string | null = null;
       if (type === "trip") {
         const { data: trip, error: tripErr } = await needHelpWithin(stepEnds, sc
@@ -1808,7 +1808,7 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
   // IMPORTANT: response MUST NOT expose needs_help bool, GPS, or emergency details.
   res.status(200).json({
     acknowledged: hostAlert === "stored", hostAlerted: hostAlert === "stored", reason: NEED_HELP_REASON[hostAlert],
-    message: await needHelpMessage(sc, hostAlert, user.id, type as ContextType, id), // TM-create: the block above alerts the HOST only
+    message: NEED_HELP_MESSAGE[hostAlert], // TM-create: the block above alerts the HOST only
   });
 });
 
@@ -2312,7 +2312,7 @@ export default router;
 import { invalidateFeatureFlagCache } from "../lib/hotPathCache.js";
 
 /** What the asker is told when no host alert could be stored. Wording is provisional: the owner has not seen it. */
-const NEED_HELP_NOBODY_ALERTED = "Your request for help is saved and your circle can see it, but we could not alert your host. Please contact them directly.";
+const NEED_HELP_NOBODY_ALERTED = "Your request for help is saved, but we could not alert your host. Please contact them directly.";
 const NEED_HELP_STORE_TRIES = 3;
 const NEED_HELP_STORE_WAIT_MS = 150;
 /** The wait before the last read of a notice nobody could confirm, and the store step's time limit. Tests shorten them. */
@@ -2402,21 +2402,12 @@ function needHelpFailure(err: unknown): NeedHelpHostAlert {
   // Not confirmed, or still being stored when the time limit ran out: the host may hold the alert.
   return e?.unconfirmed || e?.stillTrying ? "uncertain" : "nobody";
 }
-/** One sentence per outcome, for a client that shows `message`. It never contradicts `reason`. */
+/** One sentence per outcome, for a client that shows `message`. It never contradicts `reason`, and never says that the circle sees the call: only the host is told. */
 const NEED_HELP_MESSAGE: Readonly<Record<NeedHelpHostAlert, string>> = {
   stored: "We're alerting your host. Only the host is notified, not the rest of your circle. Stay safe.",
   self: "You are the host here, so no host alert was sent. Open Safe Return or contact someone you trust directly.",
   no_host: "No host is linked here, so no host alert was sent. Open Safe Return or contact someone you trust directly.",
   nobody: NEED_HELP_NOBODY_ALERTED,
-  uncertain: "Your request for help is saved and your circle can see it, but we could not confirm whether your host was alerted. Please contact them directly.",
-  unreachable: "Your request for help is saved and your circle can see it, but your host can't receive alerts right now. Please contact them directly.",
+  uncertain: "Your request for help is saved, but we could not confirm whether your host was alerted. Please contact them directly.",
+  unreachable: "Your request for help is saved, but your host can't receive alerts right now. Please contact them directly.",
 };
-
-const CIRCLE_CAN_SEE_IT = " and your circle can see it";
-/** Whoever is across a block with the host can still ask for help, but no circle sees it: then it is not said. Nor when that cannot be read in a second. */
-async function needHelpMessage(sc: any, outcome: NeedHelpHostAlert, userId: string, type: ContextType, id: string): Promise<string> {
-  const message = NEED_HELP_MESSAGE[outcome];
-  if (!message.includes(CIRCLE_CAN_SEE_IT)) return message;
-  const inIt = await needHelpWithin(needHelpDeadline(1_000), isAcceptedMember(sc, userId, type, id)).catch(() => false);
-  return inIt ? message : message.replace(CIRCLE_CAN_SEE_IT, "");
-}

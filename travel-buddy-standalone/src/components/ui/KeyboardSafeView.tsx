@@ -80,12 +80,13 @@ export function KeyboardSafeScrollView({
   offset = 0,
   style,
   hangsAtBottom = false,
-}: KeyboardSafeScrollViewProps & { hangsAtBottom?: boolean }) {
+  pointerEvents,
+}: KeyboardSafeScrollViewProps & { hangsAtBottom?: boolean; /** 'box-none': a tap beside what it holds goes to what lies behind it. */ pointerEvents?: 'box-none' }) {
   return (
     <KeyboardRoom
       behavior={hangsAtBottom ? 'padding' : BEHAVIOR}
       keyboardVerticalOffset={Platform.OS === 'ios' ? offset : 0}
-      pointerEvents={hangsAtBottom ? 'box-none' : undefined}
+      pointerEvents={hangsAtBottom ? 'box-none' : pointerEvents}
       style={hangsAtBottom ? style : [{ flex: 1 }, style]}
     >
       {children}

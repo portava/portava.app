@@ -1207,15 +1207,15 @@ describe("how many people are there: the live feed and the suggestions count as 
       assert.equal((await counted(w))[0], null, table);
     }
   });
-  it("a call for help that did not reach the host names the circle only to whoever is in it", async () => {
+  it("a call for help that did not reach the host never says that the circle sees it, in the circle or across a block with the host", async () => {
     const help = async (act: (w: World) => void, over: Parameters<typeof world>[0] = {}) => { const w = trip({ rpc: () => ({ data: null, error: { code: "57P01", message: "no answer" } }), ...over }); act(w); _resetRateLimit(); return (await call(w, BEN, "POST", `/circle/contexts/trip/${TRIP}/need-help`, {})).body as Row; };
     const inIt = await help(() => {});
-    assert.match(inIt.message, /^Your request for help is saved and your circle can see it, but /);
+    assert.match(inIt.message, /^Your request for help is saved, but /);
     for (const [who, by, whom] of BLOCKS) {
       const out = await help((w) => w.block(by, whom));
-      assert.deepEqual([out.hostAlerted, out.reason, out.message], [inIt.hostAlerted, inIt.reason, inIt.message.replace(" and your circle can see it", "")], who);
+      assert.deepEqual([out.hostAlerted, out.reason, out.message], [inIt.hostAlerted, inIt.reason, inIt.message], who);
     }
-    assert.doesNotMatch((await help(() => {}, { fail: DOWN })).message, /circle/, "nor when that cannot be read");
+    assert.equal((await help(() => {}, { fail: DOWN })).message, inIt.message, "nor when the blocks cannot be read");
   });
 });
 
