@@ -214,11 +214,6 @@ export function parseRetryAfterSeconds(raw: string | null | undefined): number |
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-/** A no that concerns the sender's own account. Only these are told in the server's words. A
- * no because of the other person has no reason beside it, and it must not be told that
- * somebody blocked them: that row keeps the words it always had. */
-const ABOUT_THE_ACCOUNT: ReadonlySet<string> = new Set(['account_deletion_started', 'account_banned', 'account_suspended', 'account_restricted']);
-
 /** The failure a send result carries, or null when it carries no stated reason. */
 export function sendFailureFrom(res: { ok: boolean; errorKind?: string; retryAfterSeconds?: number | null; refused?: true; reason?: string; message?: string }): SendFailure | null {
   if (!res.ok && res.refused && ABOUT_THE_ACCOUNT.has(res.reason ?? '') && res.message && /\S\s+\S/.test(res.message)) return { kind: 'refused', message: res.message }; /* one word is a code and explains nothing */ if (res.ok || res.errorKind !== 'rate_limited') return null;
@@ -241,3 +236,8 @@ export function failedSendCopy(failure: SendFailure | null | undefined): string 
   if (s < 60) return 'Sending too fast · try again in under a minute';
   return `Sending too fast · try again in about ${Math.ceil(s / 60)} min`;
 }
+
+/** A no that concerns the sender's own account. Only these are told in the server's words. A
+ * no because of the other person has no reason beside it, and it must not be told that
+ * somebody blocked them: that row keeps the words it always had. */
+const ABOUT_THE_ACCOUNT: ReadonlySet<string> = new Set(['account_deletion_started', 'account_banned', 'account_suspended', 'account_restricted']);

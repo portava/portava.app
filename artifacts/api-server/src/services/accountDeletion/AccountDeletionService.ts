@@ -77,10 +77,9 @@ import { eraseAccountComposerUploads } from './composerUploads.js';
  *     named steps — see ACCOUNT_FILE_COLUMNS in accountFiles.ts
  *
  *   NOT COLLECTED:
- *     events.cover_url, trips.cover_url, circles.cover_image_url, the photos of a
- *     discovery_places row — the row stays, and whether the picture goes is the
- *     owner's question. So do the photos that a report needs. Such a file stays
- *     also if a post or a message of theirs names it (setAsideNeeded). One that has
+ *     events.cover_url, trips.cover_url, circles.cover_image_url, discovery_places.photos
+ *     — the row stays, and whether the picture goes is the owner's question. Nor what a
+ *     report needs. It stays also if a post of theirs names it (setAsideNeeded). One with
  *     a media_assets row goes with that row, and the column then leads nowhere.
  *     Files that no row names (a replaced photo, an upload never attached): the last step before the identity reads the person's folders for them, see ownFolders.ts.
  *

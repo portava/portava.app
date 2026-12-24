@@ -220,7 +220,7 @@ While testing this, one older gap was found and closed: an answer with neither r
 **What to know when reviewing:**
 
 - An attempt that stops at `confirm_file_names` was claimed, so recovery is closed, as with every stop after the claim. By then the files that were found are gone, and their media records with them. The rows that name any other file are still there.
-- The worker is `2026-12-22.1`. It refuses every deletion on a database without 4411.
+- The worker was `2026-12-22.1` then, and is `2026-12-24.1` since the [three steps of 24 December](#three-steps-of-24-december). It refuses every deletion on a database without 4411.
 - **4411 needs the 4395 in which an operator can record returned money**, the one with `trail_fare_open_case` and `trail_fare_return_owed`. On an older one it stops with an error that names the function. **The cases in `accountDeletionInterruption.db.test.ts` need the version `dfa4f749da37`**, which works out what still has to go back for each refund and credit by itself, and also counts a credit that nobody asked for. On an earlier one some of them fail, so the two are to be integrated together. Neither 4395 nor 4403 is changed here.
 - **Correcting an entry stops a deletion until the moment in which the identity is handed over to be removed.** After that nothing can. 4395 then tells the operator that the account is going (`leaving`), and the payment stays on their list. If both happen in the same moment, one waits for the other: 4395 locks a payment before it changes anything about it, and the guard of 4411 locks the payments of the person before it asks. Without that both could go through, and the operator would not hear that the account is gone. No payment function locks a deletion request, so over one payment the two cannot block each other. **4395 must not start to do that.** The guard takes several payments of one person in the order of their ids. A payment function that changes several of them in another order can meet it halfway, and PostgreSQL then ends one of the two after about a second. Tried on purpose, with the deletion as the one that is ended. At the claim nothing changes and the request stays open. At the last step the attempt counts as failed and the identity stays. Trying again finished the deletion.
 - **A credit that the payer saw holds them until it is settled, also when they never ask for it.** The owner decided on 23 December 2026 that such a credit goes back by itself. 4395 keeps it when the payment is read for the payer, and it is owed from then on. As long as the payer can take it, nobody else has to decide anything, so it is not on the operators' list. It becomes a question for an operator, and is on the list, when the carrier states another credit, when the payer's bank took money, or when the payment is read again after an operator closed a case of it. While the bank has not decided a dispute, the payer cannot take it either. Two limits are left: a credit that nobody has read yet is stored nowhere and holds nobody, and nothing sends one by itself yet (point 9 under [Not closed](#not-closed-and-needed-before-deletion-is-on)).
@@ -229,7 +229,7 @@ While testing this, one older gap was found and closed: an answer with neither r
 - **One refund can hold somebody for longer than it should.** If a refund of a part was refused and the carrier grants it again under a new number, 4395 counts both as owed until somebody says that they are the same money. An operator can say so (`trail_fare_operator_replaced`). The hold then follows the second refund, and it begins again if the operator corrects that.
 - **Two new columns name the operator**, `trail_fare_outside_returns.recorded_by` and `corrected_by`. `deletionCoverage.test.ts` asks for a ruling. Proposed: kept with the payment, like `operator_canceled_by`. The lines go into `leftoverIds.ts` together with that 4395.
 - 4411 and the proposal 4409 on `claude/rc-erasure-declined-bookings-r2` do not touch each other's functions, and either can come first. The two branches meet in two source files, which merge by themselves, and in tests, fixtures and this page, where both lines are needed.
-- It covers the files that the lists named. A story or post made while the deletion runs, after its list was read, loses its row and leaves its file, without a mark. See point 5 under [Not closed](#not-closed-and-needed-before-deletion-is-on).
+- It covers the files that the lists named. A file that no list names is taken since 24 December by the step that reads the person's [folders](#three-steps-of-24-december).
 - A mark that an older worker left without a name stays without one.
 - `DeletionExecutor` keeps no receipt. A file in doubt always stops it.
 
@@ -292,7 +292,7 @@ The same stop covers our own tables. Most failed steps cost nothing, because the
 | Stands in no row and is only worked out: another name Storage may have for the file, its copies, or the original of a copy | Removed if no record and no post of somebody else has it. Otherwise it stops the deletion of a media record before the claim, and from any other row the file stays and the receipt is marked |
 | Any file the database lists for a media record of theirs, if it is neither their own nor one of that record's private files | The deletion stops before the claim. The account can still be recovered |
 
-A test reads the live schema and fails when a column that can name a file is neither collected nor given a reason.
+A test reads the live schema and fails when a column that can name a file is neither collected nor given a reason. Before the first removal by name, the worker asks which of these files a row that stays still needs, and leaves those (`set_aside_needed_files`, see [below](#three-steps-of-24-december)). If that cannot be read, none is removed.
 
 A stop over a media record has one of three reasons. What can be put right today is narrow, because 4041 fixes whose a post's file is, and whose a record is once it was taken down or restored:
 
@@ -328,6 +328,7 @@ Without 4397, a person with a Buddy profile is held before the claim, because on
 | `storage-unconfirmed` | An object may remain, and no row names it any more. Since worker `2026-12-22.1` its name is in `account_deletion_files_unconfirmed` until an administrator closes the receipt. |
 | `identity-copy-unconfirmed` | The vendor never confirmed, and may still hold its copy. Its reference is in `identity_copies_unconfirmed`, and nothing connects the two. |
 | `identity-requests-unrecorded` | An earlier worker may have asked the vendor and kept no record. It is not asked again. |
+| `generated-copy-unconfirmed` | The AI provider never confirmed that it deleted its copy of a draft. The record that led to the copy is gone. Only the provider can tell. |
 
 Every erasing step follows one marker row in the database. Where it is missing, no attempt reached such a step, so there is nothing to be unsure of. The next attempt and the report then ignore the marks of earlier ones.
 
@@ -344,6 +345,43 @@ Every erasing step follows one marker row in the database. Where it is missing, 
 
 **Report.** `GET /admin/deletion-requests/:id/reconciliation`, where `:id` is the request. It returns the phase, whether the account can still be recovered, what each count means (`total`, `at_least` or `unknown`), the open reasons, the next safe action, and the decision needed if there is one. It writes nothing to the request, calls no provider, and leaves out tokens, people, paths and vendor references. Opening it adds the usual admin access-log row. That row is filed under `profile` with the request id, because a type of its own needs a migration.
 
+### Three steps of 24 December
+
+The first closes point 6, the second most of point 2 and the third point 5 of [Not closed](#not-closed-and-needed-before-deletion-is-on), as those points stood until then. All of it runs only when deletion is on, except the write block, which asks about a deletion that has started and so finds none today, and the repairs of the generation worker, which hold for everybody.
+
+**1. AI drafts.** A row in `media_generation_jobs` has no foreign key to its owner, so nothing cascades, and it is all that names the file here and the copy at the provider. The step `erase_generated_media` ([generatedMedia.ts](../../../artifacts/api-server/src/services/accountDeletion/generatedMedia.ts)) takes each draft away from the generation worker with the worker's own lease, removes the file, asks the provider to delete its copy, and removes the row last. What is not settled keeps its row, and the reply says why. The other drafts go.
+
+| The provider | What happens |
+|---|---|
+| Says `deleted` | The draft goes |
+| Is still making it (409) | The draft stays and the attempt stops there. It says so |
+| Does not know the request (404), refuses, is silent, or the answer that names the request was lost | The draft stays for 24 hours after the last request. Then it goes. The receipt gets the mark `generated-copy-unconfirmed`, stored before the row goes. A 404 after that time needs no mark |
+
+Every request tells the provider to delete by itself three hours after the picture is finished (`Hf-Expires-After`). How long a request may wait for its turn there is not published. The 24 hours are an estimate that is meant to cover the waiting. That the deletion goes on without a yes follows the first [decision](#two-decisions-of-the-owner) on the identity vendor. Nobody has decided it for this provider.
+
+**Keep the provider's settings on the server while it has copies.** Without them nobody can ask: `SELECT count(*) FROM public.media_generation_jobs WHERE provider_receipt IS NOT NULL AND NOT provider_cleaned;`
+
+**2. Files that no row names.** Nothing leads to a profile photo that was replaced, an upload that was never attached or a voice message that was never sent. So the last step before the identity, `erase_unnamed_files`, reads the person's own folders ([ownFolders.ts](../../../artifacts/api-server/src/services/accountDeletion/ownFolders.ts)), with everything inside and the id also in capital letters: `<id>/`, `stories/<id>/`, `memories/<id>/`, `avatars/<id>/`, `covers/<id>/` and `message-upload-parts/<id>/` in `post-media` and `profile-media`, and `<id>/` in `generated-media-private`. It reads all of them, asks who needs each file, removes the rest, has that confirmed, and looks again, four times at most.
+
+| The file | What happens |
+|---|---|
+| Is the cover of an event, a trip or a circle that stays, or a photo of a place that the person sent in for everybody | Stays with its smaller copies. The reply counts it. No mark (decision 5) |
+| Is evidence for a report that stays: `moderation_reports`, `moderation_report_captures`, `telegraph_report_evidence` | The same |
+| Is named by a media record or a post of somebody else, in any spelling | Stays. Its name is kept and the receipt is marked |
+| Was not confirmed gone, or its name could lead out of the folder | The same |
+| Is needed by nobody | Goes |
+
+The first two also hold when a row of the person names the same file, such as the message with a reported photo. A file with a media record of theirs is the exception: the record can go only after its file, so that file goes in the first minutes.
+
+It stops, with the identity still there, when a folder or the question who needs a file cannot be read (`own_folders_unread`, `needed_files_unread`), when a media record was made in the meantime (`media_record_made`), and when there are more than 5,000 names (`more_files_in_own_folders`; the next attempt goes on). [storageWriters.ts](../../../artifacts/api-server/src/test/helpers/storageWriters.ts) lists every place in the source that writes to Storage, and a test fails when a new one is not on the list.
+
+**3. What the person can still save while it runs.** From the claim on, also after an attempt that failed, the account saves nothing new. Every request that is not `GET`, `HEAD` or `OPTIONS` is answered with 403 `forbidden`, the reason `account_deletion_started` and "This account is being deleted, so nothing new can be saved." Reading stays as it is, and somebody who only asked notices nothing. [accountErasureGate.ts](../../../artifacts/api-server/src/lib/accountErasureGate.ts) holds the rule and the list of what stays open, each entry with its reason: calls for help, ending a call or a Safe Return, being back from a layover, taking one's position away, reporting abuse, signing out, two reads that are sent as `POST`, and the routes about the deletion itself. A route added later is refused by itself, and a test sends a request to every route that writes. Only an account that is not `active` is asked about, so nobody else pays for it. If the answer cannot be read, only a call for help is served, and everything else is answered with 503.
+
+- *The start.* Another server may take an account for active for up to 34 seconds, so nothing starts in the first minute after somebody asked. The first step, `close_account`, closes an account that is still `active` (a request from before 4040) and waits those 34 seconds. Any doubt stops it before the first removal.
+- *What was let in just before the claim.* `erase_late_records` runs the five lasting removals again, from one definition. Then the person's folders are read, and the last step before the dispatch looks once more. A late photo, draft, post or comment stops the attempt before its only dispatch, and the next one removes it.
+- *Afterwards.* A server that still remembers the sign-in asks the sign-in service before somebody without a profile saves anything.
+- *Without a request.* A note derived from a chat is checked right before it is saved, a delayed post is held, and opening the chat of their circle no longer creates one.
+
 ## Every interruption
 
 [accountDeletionInterruption.db.test.ts](../../../artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts) kills a real worker process with SIGKILL at each point, over real PostgreSQL. A synthetic provider keeps its own file, written to disk before it replies, so what it did survives the worker. Two new workers then replay at the same time. Each case also checks which effects had happened at the kill, and which had not been asked for.
@@ -359,6 +397,7 @@ Every erasing step follows one marker row in the database. Where it is missing, 
 | Vendor erasure: recorded, not sent | held, vendor outcome unknown | Not sent; one completes, the reference is kept once |
 | Vendor erasure: sent, answer not recorded | held, vendor outcome unknown | Sent once; one completes, the reference is kept once |
 | Vendor erasure: answer recorded | held | One completes; sent once |
+| Each new step of 24 December: before and after each outside call | held, partly erased | One completes; each file and each copy at the AI provider is removed once |
 | Before the identity fence | held | One completes |
 | Identity deletion: recorded, or about to be sent | held, identity present | Never sent (decision 2) |
 | Identity deletion: sent, before or after settlement, at the finish | confirm the result | Two confirmations, one completion |
@@ -384,7 +423,9 @@ A worker holding an old request, or waking after another finished, changes nothi
    - Two captions in somebody else's moment that would become the same nameless row.
    - An unresolved dispute on a booking they made. This one stops the deletion only because nobody has ruled on it. **Some can never clear today.** Either person can report a booking, which opens a dispute and leaves the booking as it was. The only way to resolve one refuses a booking that is not `disputed`. The same tool refuses a `disputed` booking with two open disputes, or with none until one of them reports it. One such report holds the traveller's account until somebody corrects the record.
    - A booking that is agreed, under way or waiting for confirmation. **Decided:** it stops the deletion of both people, see [above](#two-decisions-of-the-owner).
-   - A cover photo on an event, trip or circle that stays without the person. The file stays with it. Should it go? Today it depends on chance: a cover that also has a `media_assets` row goes with that row, and the event's `cover_url` then points to nothing.
+   - A cover photo on an event, trip or circle that stays without the person. The file stays with it. Should it go? Today it depends on chance: a cover that also has a `media_assets` row goes with that row, and the event's `cover_url` then points to nothing. **Most covers that stay are seen by nobody:** once the owner is gone, the media rules open such a cover to the crew only of a trip that was handed over before. So either the crew may see it, or it could go everywhere else.
+   - Photos of a place that the person sent in for everybody. The place stays, and they stay with it. No screen shows them today.
+   - A photo that only the evidence of somebody else's report still names. It stays, and nothing ends that. The admin screens do not show it to a moderator today. How long is it needed?
    - **An open report against the person.** The report stays and leads to nobody once the account is gone. It stops nothing today; the admin report shows it (`open_reports`). Should it hold the deletion until somebody has reviewed it?
 6. **An identity vendor that never answered.** **Decided:** the deletion finishes, and only a reference that leads to nobody is kept, see [above](#two-decisions-of-the-owner). A vendor that keeps **refusing** now ends the same way, after three times. Is that what you meant? Is three right?
 7. **Old receipts.** May one with no confirmed result be closed by hand after checking the identity provider? And is a finished one from a worker that kept no record checked, or accepted as it is? The report holds both until you say.
@@ -427,16 +468,16 @@ The December 19 integration addresses two paths that could lose the reference to
 
 ## Not closed, and needed before deletion is on
 
-The third review named the first six, and the seventh is left from answering it. The eighth came up on 22 December 2026, and the ninth a day later. None is built here, and each is a condition for turning deletion on.
+The third review named the first six, and the seventh is left from answering it. The eighth came up on 22 December 2026, and the ninth a day later. Points 5 and 6 are closed, and point 2 names what is left of it. Each of the others is a condition for turning deletion on.
 
 1. **A refused Storage call still ends as completed**, with a mark and with the name of the file. Nobody is assigned to look at those names. Decision 4. A list that cannot be read stops the deletion now.
-2. **Files that no row names.** A cover or photo that was replaced, an upload that was never attached, an album that was never sent, a photo in a withdrawn message that only the evidence of a report still names. Listing the person's own folders before the identity goes would find them.
+2. **A file that arrives after the last look, and a kept file that nobody needs any more.** The [folders](#three-steps-of-24-december) are read until just before the identity goes. An address for an upload stays valid for two hours, so a changed app can still send a file after that. A cover or the evidence of a report stays for good once its row is gone, because nothing looks for it. Three ways are open, and none is built: start a deletion only two hours after it was asked for, look again some hours later, or a regular job that clears the folders of ids without an account. The last one closes both.
 3. **Content that stays while the receipt is clean.** Trip notes, event reviews, a trip with its private notes, reports the person filed with their photo, `locate_friends_positions`, `map_telemetry_events`. `check:deletion-coverage` counts 312 tables without a ruling (D6), of the 507 in the old dump. The schema has about 270 more now. That backlog has to be worked off first, and so have the ids in [leftoverIds.ts](../../../artifacts/api-server/src/lib/deletion/leftoverIds.ts).
 4. **An open report against the person does not hold the deletion.** It is in the report. Decision 5. The number counts reports about the account. An older report about one of their posts names only the post, so it is not counted.
-5. **A message written between the messages step and the removal of the identity stays.** From reading the code, `requireUser` still serves an account that is being deleted. For the same reason a story or post made after the lists of files were read loses its row, and its file stays. Refusing every write of a claimed account would close both.
-6. **`media_generation_jobs` and its private bucket have no deletion step.**
+5. **Closed on 24 December:** an account that is being deleted [saves nothing new](#three-steps-of-24-december). What is left is under [Known limits](#known-limits).
+6. **Closed on 24 December:** [AI drafts](#three-steps-of-24-december) and their private bucket have a step.
 7. **36 columns are listed, not cleared.** In [accountFileColumns.ts](../../../artifacts/api-server/src/test/helpers/accountFileColumns.ts) they carry the reason "nothing was seen to put a file in, but not every writer was read". Read every writer of each. Collect the column if one of them can store a file's name.
-8. **A server without the off switch.** [The off switch](#the-off-switch) keeps deletion off on servers of this version only. One from `main` (`9cb623a50`) or PR 827 (`6417cb3cc`) does not know it. Every server needs this version before anybody turns deletion on, and until then no administrator may start one.
+8. **A server without the off switch.** [The off switch](#the-off-switch) keeps deletion off on servers of this version only. One from `main` (`9cb623a50`) or PR 827 (`6417cb3cc`) does not know it. Every server needs this version before anybody turns deletion on, and until then no administrator may start one. The same holds for a server that only makes AI drafts: one without this version stops for everybody at the first event for a draft that a deletion took.
 9. **A credit that only its payer can settle.** An operator has no direct way: closing the payment and recording money for that credit are both refused. If the carrier cannot be read any more, the payer is not offered it either. The deletion then stays refused until the whole payment went back. The payment is not on the operators' list, and the refusal says so and why. Sending such a credit by itself, and a way for an operator, are a change of their own in 4395.
 
 ## Known limits
@@ -470,6 +511,12 @@ The third review named the first six, and the seventh is left from answering it.
 - If Storage refuses a removal and another list then cannot be read, the attempt stops. A retry removes every object, but the `storage-unconfirmed` mark can stay. It asks for a check that is not needed. It never hides a leftover.
 - **A reference that cannot be opened holds the deletion for good**, until somebody corrects the key or the reference. Recovery is closed by then. The same holds for a list of more than 500,000 rows, because reading ends there. No account comes near that.
 - PostgreSQL rechecks a row that loses two references in one deletion, and refuses if its parent has already gone. Which goes first depends on the order the keys were created in. Eleven tables have that shape. The moment contributions were the only ones an ordinary person could reach, and they are fixed. A test lists the other ten with the reason each is safe, and fails if a new one appears.
+
+- **What a running request saves between the last look and the removal of the identity can stay.** Those are milliseconds. A post or a message loses its author with the identity. A note of the assistant or an AI draft would stay for good, because their tables have no foreign key to the person. A foreign key with a cascade for `compass_memories.user_id`, and a check of the owner in `media_generation_reserve`, would close it. Neither is written.
+- **A changed app can upload straight into its own folder** in `post-media` after the claim, and for up to an hour after the account is gone, as long as its sign-in is valid. A rule on `storage.objects` that asks for an active profile would close it. It is not written.
+- **A running Safe Return goes with the account**, and the people who wait are not told. A Buddy alert that names the person's own booking holds the deletion.
+- **The pictures of official posts go with the administrator who made them.** Such a post belongs to @portava, and its media records belong to the administrator. When that person is deleted, the post stays up without its picture. Older than this work. Until it is changed, move the pictures first.
+- **Files in quarantine are not read.** An operator can move files that nothing names to `_quarantine/<date>/` in the same bucket ([planStorageQuarantine.ts](../../../artifacts/api-server/src/scripts/planStorageQuarantine.ts)). The person's folder is then further down in the name, and the step does not look there. They go when the quarantine is swept, 90 days later, if somebody does that. The bucket `rent-buddy-landmarks` is not read either: no code of the server writes to it.
 
 ## What Storage says about a file that is gone
 

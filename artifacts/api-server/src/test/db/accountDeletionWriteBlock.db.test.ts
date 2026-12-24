@@ -189,6 +189,8 @@ describe('an account that is being deleted for good', { skip: PRESSED_SKIP_REASO
     ['a post', (s: People) => `INSERT INTO posts(author_id,content,visibility,status) VALUES('${s.user}','SYNTHETIC late ${s.user}','public','active')`, (s: People) => `posts WHERE content='SYNTHETIC late ${s.user}'`],
     ['a comment', (s: People) => `INSERT INTO posts_comments(post_id,user_id,body) VALUES('${s.thread}','${s.user}','SYNTHETIC late ${s.user}')`, (s: People) => `posts_comments WHERE body='SYNTHETIC late ${s.user}'`],
     ['a photo', (s: People) => `INSERT INTO media_assets(owner_user_id,uploader_user_id,storage_bucket,storage_path,media_type,mime_type,size_bytes,width,height,moderation_status,processing_status) VALUES('${s.user}','${s.user}','post-media','${s.user}/late.jpg','image','image/jpeg',100,10,10,'approved','ready')`, (s: People) => `media_assets WHERE storage_path='${s.user}/late.jpg'`],
+    // It is announced over Realtime, which this database has not. No trigger, then.
+    ['an AI draft', (s: People) => `BEGIN; SET LOCAL session_replication_role=replica; INSERT INTO media_generation_jobs(owner_user_id,client_request_id,request_hash,kind,model,provider_input,consent_version,estimated_cost_usd) VALUES('${s.user}','${randomUUID()}','${'0'.repeat(64)}','image','synthetic','{}','synthetic',0.01); COMMIT`, (s: People) => `media_generation_jobs WHERE owner_user_id='${s.user}'`],
   ] as const) it(`${what} that came in late stops the attempt before the identity, and the next one removes it`, async () => {
     const s = await people();
     const first = await erase(s, { before: 'POST user_account_states', run: async () => { if (what === 'a photo') h.objects.add(`post-media/${s.user}/late.jpg`); await db.exec(late(s)); } });
