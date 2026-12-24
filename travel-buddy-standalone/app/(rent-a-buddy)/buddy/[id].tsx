@@ -26,6 +26,7 @@ import { useStickyBarInset } from '../../../src/hooks/useBottomInset';
 import { UserOverflowMenu } from '../../../src/components/interaction/UserOverflowMenu';
 import { MeetupAreaPreview } from '../../../src/components/location/MeetupAreaPreview';
 import { formatAwayRange, upcomingAwayRanges } from '../../../src/lib/awayDates';
+import { formatISODay } from '../../../src/lib/dateTime/formatters';
 
 function ReviewSection({ buddyId, initialReviews, total, avgRating }: {
   buddyId: string;
@@ -388,9 +389,8 @@ export default function BuddyProfileScreen() {
             )}
             <View style={styles.availGrid}>
               {data.availability.slice(0, 14).map(av => {
-                const d = new Date(av.date);
-                const dayName = d.toLocaleDateString('en', { weekday: 'short' });
-                const dayNum = d.getDate();
+                const dayName = formatISODay(av.date, 'en', { weekday: 'short' });
+                const dayNum = formatISODay(av.date, 'en', { day: 'numeric' });
                 return (
                   <View key={av.id} style={[styles.availCell, av.isAvailable && styles.availCellActive]}>
                     <Text style={[styles.availDay, av.isAvailable && styles.availDayActive]}>{dayName}</Text>

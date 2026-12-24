@@ -60,7 +60,7 @@ export interface StateCommitment {
 }
 export interface ImpactState {
   plans: StatePlan[];
-  reservations: StateReservation[]; reservationsIncomplete?: boolean; // there are bookings that the reader is not shown (across a block), or they could not be read
+  reservations: StateReservation[]; reservationsIncomplete?: boolean; // there are bookings that the reader is not shown (across a block, or not yet confirmed), or they could not be read
   transport: StateTransport[];
   commitments: StateCommitment[];
   /** Whose Safe Return is active, as far as the reader may know. */

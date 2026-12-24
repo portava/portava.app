@@ -11,6 +11,7 @@ import { Shield, ExternalLink, Clock, MapPin, Plus, Languages } from 'lucide-rea
 import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
 import { getBooking, type BuddyBooking } from '../../services/rentABuddy.ts';
 import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
+import { formatISODay } from '../../lib/dateTime/formatters.ts';
 
 // Ordered lifecycle stages used by the status progress bar
 const STAGES: Array<{ key: string; label: string }> = [
@@ -94,10 +95,6 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
   const currentStageIdx = STAGES.findIndex((s) => s.key === booking.status);
   const isLinearStatus = currentStageIdx !== -1;
 
-  function fmtDate(iso: string) {
-    return new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  }
-
   return (
     <View style={styles.wrap}>
       {/* ── Status badge + meta row ── */}
@@ -111,7 +108,7 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
           <View style={styles.metaItem}>
             <Clock size={11} color={color.mute} />
             <Text style={styles.metaText}>
-              {fmtDate(booking.bookingDate)}
+              {formatISODay(booking.bookingDate, undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
               {booking.startTime ? ` · ${booking.startTime.slice(0, 5)}` : ''}
             </Text>
           </View>

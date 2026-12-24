@@ -7,7 +7,7 @@ import React from 'react';
 import { act, render, screen } from '@testing-library/react-native';
 
 jest.mock('expo-router', () => ({
-  ...jest.requireActual('expo-router'), router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true }, useLocalSearchParams: () => ({}),
+  ...jest.requireActual('expo-router'), router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true }, useLocalSearchParams: () => ({ id: 'bp' }), useFocusEffect: (effect: () => void | (() => void)) => require('react').useEffect(effect, [effect]),
 }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -18,6 +18,7 @@ jest.mock('../../../src/services/rentABuddyAdmin', () => ({ ...jest.requireActua
 jest.mock('../../../src/services/rentABuddy', () => ({
   ...jest.requireActual('../../../src/services/rentABuddy'), getDashboardRequests: jest.fn(), getDashboardEarnings: jest.fn(), listMyBuddyBookings: jest.fn(),
   getBuddyDashboard: jest.fn(), getProfileChecklist: jest.fn(), getDashboardAvailability: jest.fn(),
+  getBooking: jest.fn(), getBuddyProfile: jest.fn(), getBuddyBlockedDates: jest.fn(),
 }));
 
 import * as admin from '../../../src/services/rentABuddyAdmin';
@@ -26,6 +27,8 @@ import AdminBookings from '../admin/bookings';
 import Dashboard from '../buddy-dashboard/index';
 import Earnings from '../buddy-dashboard/earnings';
 import Requests from '../buddy-dashboard/requests';
+import BuddyDetail from '../buddy/[id]';
+import { RentABuddyThreadHeader } from '../../../src/components/rentabuddy/BookingThreadHeader';
 
 const booking = {
   id: 'bk-1', buddyId: 'bp', travelerId: 't', packageId: null, tripId: null, bookingDate: '2099-03-01', startTime: '10:00', durationH: 2, groupSize: 1, city: 'Lisbon', category: 'city_tour', notes: null,
@@ -48,4 +51,23 @@ it.each([
   await render(<Screen />);
   await act(async () => { for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0)); });
   expect(screen.getAllByText(day).length).toBeGreaterThan(0);
+});
+
+const show = async (element: React.ReactElement) => { await render(element); await act(async () => { for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0)); }); };
+
+it('the day of the booking stands above its chat', async () => {
+  answers({ getBooking: { booking } });
+  await show(<RentABuddyThreadHeader bookingId="bk-1" />);
+  expect(screen.getByText(new RegExp(new Date(2099, 2, 1).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })))).toBeTruthy();
+});
+
+it('the days a buddy has time stand on their page', async () => {
+  const free = (id: string, date: string) => ({ id, buddyId: 'bp', date, isAvailable: true, timeSlots: [] });
+  answers({
+    getBuddyProfile: { buddy: { id: 'bp', userId: 'u', displayName: 'Ana', city: 'Lisbon', country: 'Portugal', categories: [], languages: [], verified: true, averageRating: null, reviewCount: 0, hourlyRateUsd: 20, status: 'active', tagline: null, bio: null, coverPhotoUrl: null, responseTimeH: null, distanceKm: null, buddyLevel: null, meetupBaseLat: null, meetupBaseLng: null }, packages: [], addons: [], reviews: [], savedByMe: false, availability: [free('a', '2099-03-01'), free('b', '2099-03-09')] },
+    getBuddyBlockedDates: { blocked: [] },
+  });
+  await show(<BuddyDetail />);
+  expect(['Sun', '1', 'Mon', '9'].map((text) => screen.queryAllByText(text).length)).toEqual([1, 1, 1, 1]);
+  expect(['Sat', '28', '8'].map((text) => screen.queryAllByText(text).length)).toEqual([0, 0, 0]);
 });

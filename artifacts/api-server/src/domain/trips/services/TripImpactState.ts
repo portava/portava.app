@@ -101,8 +101,9 @@ function safeReturnFor(tripId: string, viewerId: string, crewIds: readonly strin
 }
 import { liveEnvelope } from "../contracts/TripProjectionEnvelope.js";
 
-/** The state as every crew member may know it, for an answer that can end up in front of the crew. */
+/** The state as every crew member may know it, for an answer that can end up in front of the crew. That a waiting booking is left out is said; a dismissed one counts for nobody. */
 export function crewView(state: ImpactState): ImpactState {
   const onlyReader = state.safeReturnKnownOnlyTo ?? [];
-  return { ...state, reservations: state.reservations.filter((r) => !isUnsettledBooking(r)), safeReturnActiveFor: state.safeReturnActiveFor.filter((id) => !onlyReader.includes(id)), safeReturnKnownOnlyTo: [] };
+  const reservations = state.reservations.filter((r) => !isUnsettledBooking(r));
+  return { ...state, reservations, reservationsIncomplete: state.reservationsIncomplete || state.reservations.some((r) => r.status === "pending_confirm"), safeReturnActiveFor: state.safeReturnActiveFor.filter((id) => !onlyReader.includes(id)), safeReturnKnownOnlyTo: [] };
 }

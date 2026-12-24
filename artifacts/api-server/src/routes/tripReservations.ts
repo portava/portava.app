@@ -227,9 +227,9 @@ router.post("/trips/:tripId/reservations/import", asyncHandler(async (req, res) 
   // a duplicate a member can delete. An ambiguous ref therefore inserts, and
   // the response says so rather than picking.
   //
-  // STATUS IS NEVER PATCHED. Re-reading the email does not un-confirm a
-  // booking the member already confirmed, and does not resurrect one they
-  // dismissed — only the FACTS move, and `updated_at` with them.
+  // Re-reading the email does not un-confirm a booking the member already
+  // confirmed: only the FACTS move, and `updated_at` with them. One that they
+  // dismissed waits for them again (waitingAgain): they have just asked for it.
   // One key per (reference, type). JSON rather than a joined string so a
   // reference that happens to contain the separator cannot collide with a
   // different pair — a booking reference is whatever the airline printed.
@@ -319,7 +319,7 @@ router.post("/trips/:tripId/reservations/import", asyncHandler(async (req, res) 
   if(error?.code==='P4127')return sendError(res,'conflict','This confirmation matches a linked booking. Review the occurrence on the original trip.');
   if(error)return sendError(res,'degraded_unavailable','Could not save these reservations.');
   if(!data || data.error)return sendError(res,data?.error==='forbidden'?'forbidden':'conflict','Review current reservations before importing again.');
-  res.status(201).json(Array.isArray(data.reservations)?{...data,reservations:(await withBookingZones(sc,trip.id,data.reservations)).map(b=>bookingAnswer(userId,b))}:data);
+  const pasted=Array.isArray(data.reservations)?await waitingAgain(sc,userId,data.reservations):undefined; if(pasted===null)return sendError(res,'degraded_unavailable','Could not save these reservations.'); res.status(201).json(pasted?{...data,reservations:(await withBookingZones(sc,trip.id,pasted)).map(b=>bookingAnswer(userId,b))}:data);
 }));
 
 // ── POST /trips/:tripId/reservations (manual create) ──────────────────────────
@@ -694,7 +694,7 @@ router.delete("/trips/:tripId/reservations/:id", asyncHandler(async (req, res) =
   const history = await reservationHistoryGate(sc);
   if (history.enabled || history.reason === "flag_off") {
     const match = readIfMatch(req);
-    if (history.enabled && match !== null && match !== reservation.version && reservation.status !== "cancelled") {
+    if (history.enabled && match !== null && match !== reservation.version && !["cancelled", "dismissed"].includes(reservation.status)) {
       return sendTripRefusal(res, "conflict", "TRIP_VERSION_CONFLICT", "Review the latest reservation before cancelling.");
     }
     // Pre-history deployments lack both reviewed versions and the v2 writer.
@@ -816,4 +816,15 @@ async function storeMoments(ctx: { sc: any; userId: string; trip: any }, id: str
   const {data,error}=await ctx.sc.from('trip_reservations').update({...times,updated_at:new Date().toISOString()})
     .eq('id',id).eq('trip_id',ctx.trip.id).eq('user_id',ctx.userId).eq('status','confirmed').eq('version',version).select('version').maybeSingle();
   return error?'degraded_unavailable':data?Number(data.version):'conflict';
+}
+
+/** What is pasted again has been asked for again: a booking that its owner had dismissed waits for their confirmation once more. Null: that could not be saved. */
+async function waitingAgain(sc: any, userId: string, bookings: any[]): Promise<any[] | null> {
+  const dismissed = bookings.filter((b) => b.status === "dismissed").map((b) => b.id);
+  if (dismissed.length === 0) return bookings;
+  const { data, error } = await sc.from("trip_reservations").update({ status: "pending_confirm", updated_at: new Date().toISOString() })
+    .in("id", dismissed).eq("user_id", userId).eq("status", "dismissed").select("*");
+  if (error || !Array.isArray(data)) return null;
+  const again = new Map(data.map((b) => [b.id, b]));
+  return bookings.map((b) => again.get(b.id) ?? b);
 }

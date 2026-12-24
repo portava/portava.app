@@ -680,7 +680,7 @@ const STATE_REVEALING: Array<[TelegraphObjectType, string, () => Record<string, 
   ["HIGHLIGHT", HL, () => { const d = tables(); d.highlights = d.highlights!.map((x) => ({ ...x, archived_at: "2026-10-01T00:00:00.000Z" })); return d; }, "deleted"],
   ["PROFILE", BOB, () => { const d = tables(); d.profiles = d.profiles!.map((x) => (x.id === BOB ? { ...x, account_status: "suspended" } : x)); return d; }, "deleted"],
   ["POST", POST_PUBLISHED, () => { const d = tables(); d.posts = d.posts!.map((x) => ({ ...x, status: "deleted", deleted_at: "2026-10-01T00:00:00.000Z" })); return d; }, "deleted"],
-  ["RESERVATION", RES, () => { const d = withCrew(tables()); d.trip_reservations = d.trip_reservations!.map((x) => ({ ...x, status: "dismissed" })); return d; }, "deleted"],
+  ["RESERVATION", RES, () => { const d = withCrew(tables()); d.trip_reservations = d.trip_reservations!.map((x) => ({ ...x, status: "dismissed" })); return d; }, "not_found"],
   ["LAYOVER_PLAN", LAY, () => { const d = withLayoverShared(tables()); d.layover_sessions = d.layover_sessions!.map((x) => ({ ...x, status: "cancelled" })); return d; }, "deleted"],
   ["MEMORY", M_ONLY_ME_STALE, tables, "private"],
 ];

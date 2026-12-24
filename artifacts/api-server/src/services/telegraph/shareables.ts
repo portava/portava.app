@@ -49,7 +49,7 @@ import { readCanonicalPlaceVisibility } from "../../lib/places/placeGovernance.j
 import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { gemWithdrawn } from "../hiddenGems/gemWithdrawal.js";
 import { canReadMemory } from "../memory/memoryReadPolicy.js"; import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies } from "../../lib/memoryPrecisionGate.js"; import { memoryPlaceLabelsForNonOwner } from "../../lib/memoryLocationPrecision.js"; // §10 on the Memory card (lane R, 2026-10-07); on this line so no cited line moves
 import { sequenceStateEnabled, applySequenceWindow, withinSequenceWindow } from "./sequenceState.js";
-import { applyHistoryWindow, historyBoundEnabled, visibleFromOf } from "../groupChatHistoryBound.js"; import { bookingStartText } from "../../server/trips/planItemTimes.js"; // the hour without a zone it does not have
+import { applyHistoryWindow, historyBoundEnabled, visibleFromOf } from "../groupChatHistoryBound.js"; import { bookingStartText } from "../../server/trips/planItemTimes.js"; import { isUnsettledBooking } from "../../server/trips/bookingAnswer.js"; // the hour without a zone it does not have
 import { decideHighlightViewAccess } from "../../routes/highlights.js";
 import { checkEventEligibility } from "../../routes/events.js"; import { readEventViewAccess } from "../../lib/eventViewAccess.js"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
 import { isFlagEnabled } from "../../lib/featureFlags.js"; import { storageImageOrNull } from "./messageTreeImages.js"; // census-telegraph T446 (B58 TM-1): on this line so no cited line moves
@@ -1055,8 +1055,8 @@ const loadReservation: Loader = async (client, id, viewerId) => {
     const block = await readBlockBetween(client, viewerId, r.user_id);
     if (block !== "clear") return refusedByBlock(block);
   }
-  if (r.status === "dismissed") return { state: UNAVAILABLE("deleted"), projection: null };
-  if (r.user_id !== viewerId) {
+  if (r.status === "dismissed" && r.user_id === viewerId) return { state: UNAVAILABLE("deleted"), projection: null };
+  if (r.user_id !== viewerId) { if (isUnsettledBooking(r)) return { state: UNAVAILABLE("not_found"), projection: null }; // the others were never told of it
     // The grant below is trip crew, and the trip's own ladder refuses a block
     // before it looks at crew (canViewTrip): read first, above. Lane R N1 sweep.
     const { data: member, error: mErr } = await client

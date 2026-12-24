@@ -12,6 +12,6 @@ export function reservationImportFixture(from:(table:string)=>any) {
       }else rows.push((await table.insert(facts).select('*').single()).data);
     }
     const updatedCount=batch.changes.filter((change:{id?:string})=>change.id).length;
-    return {data:{reservations:rows,updatedCount,createdCount:rows.length-updatedCount,ambiguousReferences:batch.ambiguous,needsConfirmation:true},error:null};
+    return {data:{reservations:rows.map(row=>({...row})),updatedCount,createdCount:rows.length-updatedCount,ambiguousReferences:batch.ambiguous,needsConfirmation:true},error:null};
   };
 }

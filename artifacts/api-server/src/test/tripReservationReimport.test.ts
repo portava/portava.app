@@ -21,8 +21,8 @@
  *    exactly ONE live row. One PNR routinely covers an outbound and a return;
  *    collapsing two flights into one is worse than a duplicate a member can
  *    delete, so an ambiguous reference INSERTS and says it did.
- *  - `status` is never patched. Re-reading the email does not un-confirm a
- *    booking the member confirmed, nor resurrect one they dismissed.
+ *  - re-reading the email does not un-confirm a booking the member confirmed.
+ *    One that they dismissed waits for them again: they just asked for it.
  *  - an unreadable lookup REFUSES. supabase-js resolves on a database error,
  *    so an unbound error reads exactly like "no booking has this reference"
  *    and would duplicate every booking on the trip.
@@ -77,15 +77,15 @@ function makeFakeClient(tables: Record<string, Row[]>, errorOn: string[] = []) {
         return { data: one ? made[0] ?? null : made, error: null };
       }
       if (op === "update") {
-        let last: Row | null = null;
+        let last: Row | null = null; const hit: Row[] = [];
         for (const r of rows()) {
           if (filters.every((f) => f(r))) {
             Object.assign(r, payload);
             r.version = Number(r.version ?? 0) + 1;
-            last = r;
+            last = r; hit.push(r);
           }
         }
-        return { data: one ? last : null, error: null };
+        return { data: one ? last : hit, error: null };
       }
       if (op === "delete") { tables[table] = rows().filter((r) => !filters.every((f) => f(r))); return { data: null, error: null }; }
       const m = matched();
@@ -177,7 +177,7 @@ interface ImportResponseBody {
   updatedCount?: number;
   createdCount?: number;
   needsConfirmation?: boolean;
-  ambiguousReferences?: unknown;
+  ambiguousReferences?: unknown; reservations?: Row[];
   error?: string;
 }
 
@@ -222,17 +222,35 @@ describe("§15.2 a re-import is a new VERSION of a booking (TR290)", () => {
     assert.equal(r.body.createdCount, 0);
   });
 
-  it("a re-import does NOT un-confirm a confirmed booking, and does not resurrect a dismissed one", async () => {
-    for (const status of ["confirmed", "dismissed"]) {
-      const tables = baseTables([flight({ status })]);
+  it("a re-import does NOT un-confirm a confirmed booking, and a dismissed one waits for its owner again", async () => {
+    for (const [status, after, version] of [["confirmed", "confirmed", 1], ["pending_confirm", "pending_confirm", 1], ["dismissed", "pending_confirm", 2]] as const) {
+      const other = flight({ id: "other", confirmation_ref: "PNR000", status: "dismissed" });
+      const tables = baseTables([flight({ status, version: 0 }), other]);
       _setTestClient(makeFakeClient(tables) as any, true);
       _setTestOpenAI(openAI(extractionOf([RESCHEDULED])));
       const r = await importText();
       assert.equal(r.status, 201);
-      assert.equal(tables.trip_reservations[0].status, status,
-        "only the FACTS take a new version; the member's decision is theirs");
-      assert.equal(tables.trip_reservations[0].created_from, "paste");
+      const [row, untouched] = tables.trip_reservations;
+      assert.deepEqual([row.status, row.version, row.starts_at, row.created_from], [after, version, "2026-08-14T13:00:00.000Z", "paste"], "only the FACTS of a confirmed one take a new version; the member's decision is theirs");
+      assert.deepEqual(r.body.reservations?.map((b) => [b.id, b.status, b.version]), [[row.id, after, version]], "the answer names the version that can be confirmed now");
+      assert.equal(untouched.status, "dismissed", "another booking stays where it was put");
     }
+  });
+
+  it("a dismissed one that could not be set back is not answered as if it waited", async () => {
+    const tables = baseTables([flight({ status: "dismissed" })]);
+    const client: any = makeFakeClient(tables), from = client.from; let down = true;
+    client.from = (table: string) => {
+      const b = from(table), update = b.update.bind(b);
+      b.update = (patch: Row) => { if (!down || patch.status !== "pending_confirm") return update(patch); const failed: any = { in: () => failed, eq: () => failed, select: async () => ({ data: null, error: { message: "unreachable" } }) }; return failed; };
+      return b;
+    };
+    _setTestClient(client, true); _setTestOpenAI(openAI(extractionOf([RESCHEDULED])));
+    const r = await importText();
+    assert.deepEqual([r.status, tables.trip_reservations[0].status], [503, "dismissed"]);
+    down = false;
+    const again = await importText();
+    assert.deepEqual([again.status, again.body.reservations?.[0]?.status, tables.trip_reservations.length], [201, "pending_confirm", 1], "and the next try sets it back");
   });
 
   it("a booking with a reference this trip does not hold is still a NEW booking", async () => {

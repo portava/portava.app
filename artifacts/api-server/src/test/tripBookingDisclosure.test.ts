@@ -18,6 +18,7 @@ import reservationsRouter from "../routes/tripReservations.js";
 import projectionsRouter from "../server/trips/readRoutes/tripProjections.js";
 import { toolReplanDay, toolSimulatePlan } from "../compass/CompassTools.js";
 import { bookingAnswer, sideEffectsForCrew } from "../server/trips/bookingAnswer.js";
+import { resolveShareProjections } from "../services/telegraph/shareables.js";
 import type { BookingSideEffects } from "../domain/trips/services/TripImpactPreview.js";
 
 type Row = Record<string, any>;
@@ -133,6 +134,7 @@ describe("the answer with a booking", () => {
       { name: "a cancellation", flags: HISTORY, method: "DELETE", who: ["owner"], status: "cancelled" },
       { name: "a cancellation with its plan item", flags: HISTORY, plan: inPlan, method: "DELETE", who: ["owner"], status: "cancelled" },
       { name: "a second cancellation", flags: HISTORY, row: { status: "cancelled", cancelled_at: inHours(-1) }, method: "DELETE", who: ["owner"], status: "cancelled" },
+      { name: "a deletion that got no reply, sent again", flags: HISTORY, row: { status: "dismissed", version: 2 }, method: "DELETE", who: [], headers: { "if-match": "1" }, status: "dismissed" },
     ];
     rpcs = {
       trip_confirm_reviewed_reservation: () => ({ reservation: db.trip_reservations![0], planItem: { id: id(70) }, tripVersion: 2 }),
@@ -209,6 +211,14 @@ describe("a booking that waits for its owner's confirmation, or was dismissed", 
       assert.deepEqual([r.status, r.body.reservation.status, r.body.idempotent ?? false, "cancelled_at" in db.trip_reservations[0]!], [200, after, status === "dismissed", after === "cancelled"], status);
       for (const who of ["ben", "owner"]) assert.deepEqual((await list(who)).body.reservations.map((b: Row) => b.id), others, `${status} ${who}`);
       assert.equal((await list("ana")).body.reservations.length, 1, status);
+    }
+  });
+
+  it("opens as a card in a chat for its owner alone, and a dismissed one for nobody", async () => {
+    const card = async (who: string) => { const [r]: any[] = await resolveShareProjections(client(), PEOPLE[who]!, id(95), [{ objectType: "RESERVATION", objectId: STAY }]); return r.available ? r.projection.title : r.reason; };
+    for (const [status, own, others] of [["pending_confirm", "Hotel Azul", "not_found"], ["dismissed", "deleted", "not_found"], ["confirmed", "Hotel Azul", "Hotel Azul"], ["cancelled", "Hotel Azul", "Hotel Azul"]] as const) {
+      db.trip_reservations = [stay({ status })];
+      for (const who of ["ana", "ben", "owner", "host"]) assert.equal(await card(who), who === "ana" ? own : others, `${status} ${who}`);
     }
   });
 
@@ -371,11 +381,14 @@ describe("Compass, whose verdict becomes the reason of a proposal that the crew 
       const entry = replanned.replan.entries.find((e: Row) => e.planId === id(70) && e.bookingSideEffects);
       return [[simulated, simulated.simulation.bookingSideEffects], [replanned, entry.bookingSideEffects]] as const;
     };
-    for (const [status, atRisk] of [["confirmed", 1], ["pending_confirm", 0]] as const) {
+    db.trip_reservations = [stay({ user_id: BEN })]; block(BEN, ANA);
+    for (const [, effects] of await read()) assert.ok(effects.explanation.includes("not every booking was looked at"), "one across a block is still said to be missing");
+    db.blocks = [];
+    for (const [status, atRisk, said] of [["confirmed", 1, ["1 booking(s) at risk"]], ["dismissed", 0, ["no booking is at risk"]], ["pending_confirm", 0, ["no booking that was looked at is at risk", "not every booking was looked at"]]] as const) {
       db.trip_reservations = [stay({ status, cancellation_deadline_at: deadline, extraction: { type: "stay", startsAt: "2031-05-10T15:00Z", endsAt: "2031-05-12T11:00Z" } })];
       for (const [answer, effects] of await read()) {
         assert.equal(effects.bookingsAtRisk.length, atRisk, `${status}: ${JSON.stringify(effects)}`);
-        assert.equal(effects.explanation[0], atRisk ? "1 booking(s) at risk" : "no booking is at risk");
+        assert.deepEqual(effects.explanation.filter((line: string) => /at risk|looked at/.test(line)), said, status);
         assert.doesNotMatch(JSON.stringify(answer), atRisk ? /Hotel Azul|2031-05-09/ : /Hotel Azul|2031-05-09|1 reservation|00000006-/, status);
       }
     }

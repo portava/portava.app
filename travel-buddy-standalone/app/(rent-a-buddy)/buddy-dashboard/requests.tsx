@@ -505,7 +505,8 @@ export default function BuddyRequests() {
     const found = await findLate(async () => { const res = await rentABuddy.getBookingChangeRequests(id); return res.ok ? rentABuddy.sentSuggestion(res, last.payload, last.at) : undefined; }, last.gaveUpAt);
     setLooking((ids) => ids.filter((one) => one !== id));
     const keep = () => { unsure.current.delete(id); unsent.current.set(id, last.payload); };
-    const later = `Close this form first, then press “Suggest changes” on the request for ${requestDay(booking)}.`, kept = `What you typed is kept. ${later}`;
+    const which = `the request for ${requestDay(booking)}${booking.startTime ? ` at ${booking.startTime.slice(0, 5)}` : ''}`;
+    const later = `Send or close this form first, then press “Suggest changes” on ${which}. If you close the form, what you typed in it is lost.`, kept = `That suggestion is kept. ${later}`;
     const reopen = () => { keep(); if (formOpen.current) Alert.alert('Another form is open', kept); else setSuggestBooking(booking); };
     if (found === undefined) { Alert.alert('No reply yet', 'Your suggestion may or may not have been sent, and that could not be checked. Try again to check it.'); return; }
     if (typeof found === 'string') {
@@ -515,11 +516,11 @@ export default function BuddyRequests() {
       return;
     }
     if (found) {
-      if (formOpen.current) { Alert.alert('Not known yet', `Portava did not answer. It has a suggestion of yours for a request, but that may be an earlier one. ${later}`); return; }
+      if (here.current && formOpen.current) { Alert.alert('Not known yet', `Portava did not answer. It has a suggestion of yours for a request, but that may be an earlier one. ${later}`); return; }
       Alert.alert('Not known yet', 'Portava did not answer. It has a suggestion of yours for this request, but that may be an earlier one. Open the booking and look before you send another.', [
         { text: 'Not now', style: 'cancel' },
         { text: 'Open booking', onPress: () => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id } }) },
-        { text: 'Send another', onPress: reopen },
+        ...(here.current ? [{ text: 'Send another', onPress: reopen }] : []),
       ]);
       return;
     }

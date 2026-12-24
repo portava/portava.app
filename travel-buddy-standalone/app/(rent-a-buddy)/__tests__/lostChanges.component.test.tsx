@@ -363,7 +363,7 @@ describe('what the server would file twice', () => {
     await press(screen.getAllByText(button)[1]!); if (!send) await press(screen.getByText('Other'));
     await fireEvent.changeText(screen.getByPlaceholderText(field), 'For the second one');
     await lookToTheEnd();
-    expect([alerts(), calls()[0]![2]]).toEqual([[expect.stringMatching(/^Suggestion not sent: .*What you typed is kept\. Close this form first, then press “Suggest changes” on the request for Monday, Jun 1\.$/)], undefined]);
+    expect([alerts(), calls()[0]![2]]).toEqual([[expect.stringMatching(/^Suggestion not sent: .*That suggestion is kept\. Send or close this form first, then press “Suggest changes” on the request for Monday, Jun 1 at 10:00\. If you close the form, what you typed in it is lost\.$/)], undefined]);
     expect(screen.getByDisplayValue('For the second one')).toBeTruthy();
     if (!send) return;
     await press(screen.getByText(send));
@@ -390,14 +390,54 @@ describe('what the server would file twice', () => {
     await act(async () => { again[1]!(); });
     await act(async () => { again[0]!(); });
     expect(screen.getByDisplayValue('For the second one')).toBeTruthy();
-    expect(alerts().at(-1)).toMatch(/^Another form is open: What you typed is kept\. Close this form first, .* the request for Monday, Jun 1\.$/);
+    expect(alerts().at(-1)).toMatch(/^Another form is open: That suggestion is kept\. Send or close this form first, .* the request for Monday, Jun 1 at 10:00\. If you close the form, what you typed in it is lost\.$/);
 
     await press(screen.getByText('Send suggestion')); // of the second; the first is opened while it is looked for
     await press(screen.getAllByText('Suggest changes')[0]!);
     on('getBookingChangeRequests').mockResolvedValue(stored({ ...on('suggestChanges').mock.calls[1]![1] }, Date.now() - 600_000));
     await lookToTheEnd();
-    expect([alerts().at(-1), calls().at(-1)![2]]).toEqual([expect.stringMatching(/^Not known yet: .* the request for Tuesday, Jul 7\.$/), undefined]);
+    expect([alerts().at(-1), calls().at(-1)![2]]).toEqual([expect.stringMatching(/^Not known yet: .* may be an earlier one\. Send or close this form first, .* the request for Tuesday, Jul 7 at 10:00\. If you close the form, what you typed in it is lost\.$/), undefined]);
     expect(screen.getByDisplayValue('Rain in the morning')).toBeTruthy();
+  });
+
+  it('a suggestion that may be an earlier one can be sent once more as it was typed', async () => {
+    on('getDashboardRequests').mockResolvedValue(ok({ requests: [row({ status: 'pending' })] }));
+    on('suggestChanges').mockResolvedValue(unanswered);
+    on('getBookingChangeRequests').mockResolvedValue({ ...ok({ changeRequests: [] }), serverMs: Date.now() });
+    await render(<Requests />); await settle();
+    await press(screen.getByText('Suggest changes')); await fireEvent.changeText(screen.getByPlaceholderText('Explain the suggested change…'), 'Rain in the morning'); await press(screen.getByText('Send suggestion'));
+    on('getBookingChangeRequests').mockResolvedValue(stored({ ...on('suggestChanges').mock.calls[0]![1] }, Date.now() - 600_000));
+    await lookToTheEnd();
+    expect(alerts().at(-1)).toMatch(/^Not known yet/);
+    await answerAlert('Send another');
+    expect(screen.getByDisplayValue('Rain in the morning')).toBeTruthy();
+  });
+
+  it('of two requests on one day the hour says which one is meant', async () => {
+    on('getDashboardRequests').mockResolvedValue(ok({ requests: [row({ status: 'pending' }), row({ id: 'bk-2', status: 'pending', startTime: '15:30:00' }), row({ id: 'bk-3', status: 'pending', startTime: null })] }));
+    on('suggestChanges').mockResolvedValue(unanswered);
+    on('getBookingChangeRequests').mockResolvedValue({ ...ok({ changeRequests: [] }), serverMs: Date.now() });
+    await render(<Requests />); await settle();
+    for (const nth of [1, 2]) { await press(screen.getAllByText('Suggest changes')[nth]!); await press(screen.getByText('Send suggestion')); }
+    await press(screen.getAllByText('Suggest changes')[0]!);
+    await lookToTheEnd();
+    expect(alerts().map((a) => /on the request for (.*?)\. If you close the form/.exec(a)?.[1])).toEqual(['Monday, Jun 1 at 15:30', 'Monday, Jun 1']);
+  });
+
+  it.each([['Not known yet', true], ['Suggestion not sent', false]] as const)('a page that was left with an open form does not speak of the form: %s', async (title, older) => {
+    on('getDashboardRequests').mockResolvedValue(ok({ requests: [row({ status: 'pending' }), row({ id: 'bk-2', status: 'pending' })] }));
+    on('suggestChanges').mockResolvedValue(unanswered);
+    on('getBookingChangeRequests').mockResolvedValue({ ...ok({ changeRequests: [] }), serverMs: Date.now() });
+    await render(<Requests />); await settle();
+    await press(screen.getAllByText('Suggest changes')[0]!); await press(screen.getByText('Send suggestion'));
+    await press(screen.getAllByText('Suggest changes')[1]!);
+    expect(screen.getByText('Send suggestion')).toBeTruthy();
+    if (older) on('getBookingChangeRequests').mockResolvedValue(stored({ ...on('suggestChanges').mock.calls[0]![1] }, Date.now() - 600_000));
+    await screen.unmount();
+    await lookToTheEnd();
+    expect(alerts()).toEqual([expect.stringMatching(new RegExp(`^${title}`))]);
+    expect(alerts()[0]).not.toMatch(/form/);
+    expect(((calls()[0]![2] ?? []) as Array<{ text: string }>).map((b) => b.text)).toEqual(older ? ['Not now', 'Open booking'] : []); // nothing here can open a form
   });
 
   it('a suggestion that is stored after the first look was sent; and one that never comes is told without the form when the page is gone', async () => {
