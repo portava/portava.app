@@ -52,9 +52,7 @@ type PlaceState = { status: 'loading' } | { status: 'ready'; place: Contribution
 
 export function MediaContributionScreen({ placeId, deviceGps = null, pickMedia, onDone }: MediaContributionScreenProps) {
   const [placeState, setPlaceState] = useState<PlaceState>({ status: 'loading' });
-  const delayed = useDelayedPosting();
-  const [draft, dispatch] = useReducer(contributionReducer, { ...INITIAL_CONTRIBUTION_DRAFT, precision: startingPrecision('reading') });
-  useEffect(() => { dispatch({ type: 'start_precision', precision: startingPrecision(delayed) }); }, [delayed]);
+  const delayed = useDelayedPosting(); const [draft, dispatch] = useReducer(contributionReducer, { ...INITIAL_CONTRIBUTION_DRAFT, precision: startingPrecision('reading') }); useEffect(() => { dispatch({ type: 'start_precision', precision: startingPrecision(delayed) }); }, [delayed]);
   const [phase, setPhase] = useState<ContributionPhase>({ kind: 'editing' }); const { isEnabled } = useFeatureFlags(); // census-media §36
 
   useEffect(() => {

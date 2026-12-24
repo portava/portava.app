@@ -4476,7 +4476,7 @@ can serve, and it was not previously true for video.
    where you are" was shown while no audience sees the place. "Now" published
    nothing now: the composer omits the field for `none`, and the create route's
    default for a tagged post is after-exit
-   (`artifacts/api-server/src/routes/posts.ts:666#const privacyMode: LocationPrivacyMode = reqPrivacyMode ?? defaultPrivacyMode(locationSource, sens);`).
+   (`artifacts/api-server/src/routes/posts.ts:666#const { mode: privacyMode, waits } = await newPostMode(flagSc!, user.id, parsed.data);`).
    The words are now true (MD321). **The labels "Now", "Hidden" and "Trusted
    circle" are an owner decision and were not changed.** So is whether "Now"
    should send `none` explicitly: that would publish a tagged place at once,

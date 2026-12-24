@@ -27,8 +27,7 @@ import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { SaveToCollectionSheet } from '../SaveToCollectionSheet.tsx';
 import { WatchFeedList } from './WatchFeedList.tsx';
 import { MediaCommentSheet } from './MediaCommentSheet.tsx';
-import { MediaMoreMenu } from './MediaMoreMenu.tsx';
-import { isHiddenCard, useHiddenChoices } from '../../services/hiddenChoices.ts';
+import { MediaMoreMenu } from './MediaMoreMenu.tsx'; import { isHiddenCard, useHiddenChoices } from '../../services/hiddenChoices.ts';
 import { WhyThisSheet } from './WhyThisSheet.tsx';
 import type { WatchFeedType } from '../../types/media.ts';
 import { color, type as t, space } from '../../theme/tokens.ts'; import { getOverlayHeaderTotalHeight } from '../ui/AppHeader.tsx';
@@ -228,9 +227,7 @@ function WatchFeedForViewer() {
     </View>
   ) : null;
 
-  const hidden = useHiddenChoices();
-  const shown = useMemo(() => (hidden.topic.size === 0 ? feed.items : feed.items.filter((item) => !isHiddenCard(hidden, { topics: item.hashtags }))), [feed.items, hidden]);
-
+  const hidden = useHiddenChoices(); const shown = useMemo(() => (hidden.topic.size === 0 ? feed.items : feed.items.filter((item) => !isHiddenCard(hidden, { topics: item.hashtags }))), [feed.items, hidden]);
   // ── More-menu active item ────────────────────────────────────────────────
   const moreMenuItem = feed.items.find((i) => i.id === moreMenuItemId) ?? null;
   const whyThisItem = feed.items.find((i) => i.id === whyThisItemId) ?? null;
@@ -368,8 +365,7 @@ function WatchFeedForViewer() {
           !!moreMenuItem &&
           moreMenuItem.creator?.id === currentUserId
         }
-        isGems={false}
-        hideable={{ topics: moreMenuItem?.hashtags }}
+        isGems={false} hideable={{ topics: moreMenuItem?.hashtags }}
         onWhyThis={() => {
           setMoreMenuItemId(null);
           setWhyThisItemId(moreMenuItemId);

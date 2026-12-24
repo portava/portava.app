@@ -39,8 +39,7 @@ import { useSession } from '../../context/SessionContext.tsx';
 import { GemsFilterBar } from './GemsFilterBar.tsx';
 import { GemsItemOverlay } from './GemsItemOverlay.tsx';
 import { MediaCommentSheet } from './MediaCommentSheet.tsx';
-import { MediaMoreMenu } from './MediaMoreMenu.tsx';
-import { isHiddenCard, useHiddenChoices } from '../../services/hiddenChoices.ts';
+import { MediaMoreMenu } from './MediaMoreMenu.tsx'; import { isHiddenCard, useHiddenChoices } from '../../services/hiddenChoices.ts';
 import { WhyThisSheet } from './WhyThisSheet.tsx';
 import { recordMediaShare, mediaSignalRecorder } from '../../services/mediaInteractions.ts'; import { emitMediaSignal } from '../../features/media/telemetry/mediaTelemetry.ts';
 
@@ -153,9 +152,7 @@ function GemsFeedForViewer({
     city: resolvedCity,
     userLat: resolvedLat,
     userLng: resolvedLng,
-  });
-  const hidden = useHiddenChoices();
-  const items = useMemo(() => served.filter((item) => !isHiddenCard(hidden, { topics: item.tags })), [served, hidden]);
+  }); const hidden = useHiddenChoices(); const items = useMemo(() => served.filter((item) => !isHiddenCard(hidden, { topics: item.tags })), [served, hidden]);
 
   // ── Seed interaction state when feed items arrive ─────────────────────────
   useEffect(() => {
@@ -360,8 +357,7 @@ function GemsFeedForViewer({
           !!moreMenuItem &&
           moreMenuItem.creator?.id === currentUserId
         }
-        isGems={true}
-        hideable={{ topics: moreMenuItem?.tags }}
+        isGems={true} hideable={{ topics: moreMenuItem?.tags }}
         gemId={moreMenuItem?.gemId}
         onWhyThis={() => {
           setMoreMenuItemId(null);

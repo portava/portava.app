@@ -16,7 +16,7 @@ import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/use
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
 import { navigateToProfile } from '../../src/lib/navigateToProfile.ts';
-import { ShareSheet } from '../../src/components/ShareSheet.tsx'; import { useHideRows } from '../../src/components/compass/useHideRows.ts'; import type { HideableCard } from '../../src/services/hiddenChoices.ts';
+import { ShareSheet } from '../../src/components/ShareSheet.tsx'; import { useHideRows, type HideRow } from '../../src/components/compass/useHideRows.ts'; import type { HideableCard } from '../../src/services/hiddenChoices.ts';
 import {
   MoreVertical, Flag, Flag as FlagFill,
   MapPin, MessageCircle, Pencil, BookmarkPlus, Trash2, EyeOff, BellOff,
@@ -55,8 +55,7 @@ function PostOverflowSheet({
   onReport,
   onEdit,
   onWrongPlace, onSaveToMemory, onDelete, onImageUnderstanding, hideable = {}, onHidden,
-}: {
-  /** Its category and hashtags. */ hideable?: HideableCard; onHidden?: () => void;
+}: { /** Its category and hashtags. */ hideable?: HideableCard; onHidden?: () => void;
   onImageUnderstanding?: () => void;
   visible: boolean;
   onClose: () => void;
@@ -65,8 +64,7 @@ function PostOverflowSheet({
   onEdit?: () => void;
   onWrongPlace?: () => void; /** MD385: own post with media, flag on. */ onSaveToMemory?: () => void; /** Own post only. */ onDelete?: () => void;
 }) {
-  const { rows: hideRows, choosing } = useHideRows(hideable, visible);
-  const pending = useRef<(() => void) | null>(null);
+  const { rows: hideRows, choosing } = useHideRows(hideable, visible); const pending = useRef<(() => void) | null>(null);
   const dismissWith = (action: () => void) => {
     if (Platform.OS === 'ios') pending.current = action;
     onClose();
@@ -77,16 +75,7 @@ function PostOverflowSheet({
       <View style={ov.overlay}>
         <Pressable style={{ flex: 1 }} accessibilityRole="button" accessibilityLabel="Close post options" onPress={onClose} />
         <View style={ov.sheet}>
-          <View style={ov.handle} />
-          {hideRows.map((row) => (
-            <React.Fragment key={row.key}>
-              <Pressable accessibilityRole="button" style={ov.row} onPress={() => { if (row.choose) row.choose(); else dismissWith(() => { void row.hide!(); onHidden?.(); }); }}>
-                {row.key === 'hide-category' ? <EyeOff size={20} color={color.ink} /> : <BellOff size={20} color={color.ink} />}
-                <Text style={ov.rowLabel}>{row.label}</Text>
-              </Pressable>
-              <View style={ov.divider} />
-            </React.Fragment>
-          ))}
+          <View style={ov.handle} /><HideRows rows={hideRows} dismissWith={dismissWith} onHidden={onHidden} />
           {choosing ? null : <>{onEdit && (
             <>
               <Pressable accessibilityRole="button" style={ov.row} onPress={() => dismissWith(onEdit)}>
@@ -510,8 +499,7 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
             onEdit={isOwnPost ? () => router.push(`/post/edit/${post.id}` as any) : undefined}
             onDelete={isOwnPost ? confirmDelete : undefined}
             onImageUnderstanding={isOwnPost && post.media?.length ? () => setImageUnderstandingOpen(true) : undefined}
-            onReport={!isOwnPost ? () => setReportOpen(true) : undefined}
-            hideable={isOwnPost ? undefined : { category: post.category, topics: post.hashtagUsages.map((tag) => tag.slug) }} onHidden={leavePost}
+            onReport={!isOwnPost ? () => setReportOpen(true) : undefined} hideable={isOwnPost ? undefined : { category: post.category, topics: post.hashtagUsages.map((tag) => tag.slug) }} onHidden={leavePost}
             onWrongPlace={!isOwnPost && !!post.locationName ? () => setWrongPlaceOpen(true) : undefined} onSaveToMemory={canSaveToMemory ? () => setSaveToMemoryOpen(true) : undefined}
           />{canSaveToMemory && userId ? <SaveOwnPostToMemorySheet visible={saveToMemoryOpen} post={post} viewerId={userId} onClose={() => setSaveToMemoryOpen(false)} /> : null}
           {imageUnderstandingOpen && isOwnPost && post.media?.length ? <ImageUnderstandingSheet media={post.media} onClose={() => setImageUnderstandingOpen(false)} /> : null}
@@ -653,3 +641,20 @@ const ov = StyleSheet.create({
 });
 import { refPlaysAsVideo, derivedVideoPosterRef } from '../../src/lib/media/videoPosterRef.ts'; // 2026-10-24 video playback: the one ref rule
 import { useScreenFocused } from '../../src/hooks/useScreenFocused.ts'; // 2026-11-04: autoplay stops while the post is covered
+
+/** "Hide this category" and "Mute #topic". Afterwards there is nothing left to read here, so the page closes. */
+function HideRows({ rows, dismissWith, onHidden }: { rows: HideRow[]; dismissWith: (action: () => void) => void; onHidden?: () => void }) {
+  return (
+    <>
+      {rows.map((row) => (
+        <React.Fragment key={row.key}>
+          <Pressable accessibilityRole="button" style={ov.row} onPress={() => { if (row.choose) row.choose(); else dismissWith(() => { void row.hide!(); onHidden?.(); }); }}>
+            {row.key === 'hide-category' ? <EyeOff size={20} color={color.ink} /> : <BellOff size={20} color={color.ink} />}
+            <Text style={ov.rowLabel}>{row.label}</Text>
+          </Pressable>
+          <View style={ov.divider} />
+        </React.Fragment>
+      ))}
+    </>
+  );
+}
