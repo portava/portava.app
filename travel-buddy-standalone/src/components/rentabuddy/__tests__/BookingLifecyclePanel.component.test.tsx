@@ -100,6 +100,7 @@ describe('BookingLifecyclePanel', () => {
     const { getByTestId, findByTestId } = await render(<BookingLifecyclePanel booking={booking('scheduled')} party="buddy" onChanged={onChanged} />);
     await fireEvent.press(getByTestId('lifecycle-start'));
     await act(async () => { pressAlertButton('Start session'); });
+    await fireEvent.press(await findByTestId('lifecycle-gate-details'));
     const gate = await findByTestId('lifecycle-gate-gate');
     expect(gate.props.children).toBe('rent_buddy_enabled');
     expect(getByTestId('lifecycle-gate-unblock').props.children).toMatch(/Admin → Feature flags/);

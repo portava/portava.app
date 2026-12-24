@@ -101,6 +101,7 @@ describe('My sessions', () => {
   it('B3 a gate refusal is its own state', async () => {
     mockList.mockResolvedValue({ ok: false, error: 'feature_disabled', gate: 'rent_buddy_enabled' });
     const { findByTestId } = await render(<BuddySessions />);
+    await fireEvent.press(await findByTestId('sessions-gate-details', {}, { timeout: 5000 }));
     expect((await findByTestId('sessions-gate-gate', {}, { timeout: 5000 })).props.children).toBe('rent_buddy_enabled');
   });
 

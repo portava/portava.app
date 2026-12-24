@@ -96,6 +96,7 @@ describe('active session', () => {
     const { findAllByText, getAllByText, findByTestId } = await render(<RentABuddyActive />);
     await findAllByText('End session', {}, { timeout: 5000 });
     await pressEnd(getAllByText);
+    await fireEvent.press(await findByTestId('active-gate-details', {}, { timeout: 5000 }));
     expect((await findByTestId('active-gate-gate', {}, { timeout: 5000 })).props.children).toBe('rent_buddy_enabled');
     expect(router.replace).not.toHaveBeenCalled();
   });

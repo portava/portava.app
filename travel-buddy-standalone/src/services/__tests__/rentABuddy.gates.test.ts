@@ -17,10 +17,13 @@
  *   G4  the actionable gate (`verification_required`) carries the same route
  *       the checkout door already uses.
  *
+ *   G6  what a traveller reads first names no switch, table or admin page.
+ *
  * Run: pnpm --dir travel-buddy-standalone test
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describeGateRefusal, isGateRefusal, masterSwitchOffRefusal } from '../rentABuddyGates.ts';
 import { bookingRefusalAction } from '../rentABuddyBookingErrors.ts';
 
@@ -111,5 +114,24 @@ describe('G5 N-1 (2026-10-06): the identity gate offers no bypass', () => {
     assert.doesNotMatch(text, /turns? .* on|for testing/i, 'no copy may suggest switching verification off');
     assert.match(g.body, /no override/, 'it says plainly that there is no override');
     assert.match(g.unblock, /live key/, 'what unblocks it is a real provider');
+  });
+});
+
+describe('G6 plain words first', () => {
+  const source = readFileSync(new URL('../rentABuddyGates.ts', import.meta.url), 'utf8');
+  const codes = [...source.slice(source.indexOf('const BY_CODE')).matchAll(/^ {2}(\w+): \(/gm)].map(m => m[1]!);
+  const refusals = [describeGateRefusal('feature_disabled'), describeGateRefusal('feature_disabled', 'disable_rab_bookings'), ...codes.map(code => describeGateRefusal(code))];
+
+  it('every refusal has them', () => {
+    assert.ok(codes.length > 20, 'not vacuous');
+    for (const g of refusals) {
+      assert.ok(g && g.plain.title && g.plain.body, g?.gate);
+      const text = `${g.plain.title} ${g.plain.body}`;
+      assert.doesNotMatch(text, /\w_\w|\badmins?\b|\bserver\b|\bflag|kill switch|rollout|launch control|\bMVP\b|deployment|database|→/i, text);
+    }
+  });
+
+  it('a pause says that bookings one already has go on', () => {
+    for (const g of [describeGateRefusal('feature_disabled', 'disable_rab_bookings'), describeGateRefusal('globally_paused'), describeGateRefusal('city_paused')]) assert.match(g!.plain.body, /already have keep working/);
   });
 });
