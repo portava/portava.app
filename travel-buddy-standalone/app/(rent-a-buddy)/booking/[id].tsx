@@ -425,6 +425,10 @@ export default function BookingDetail() {
   const {id}=useLocalSearchParams<{id:string}>();
   return <BookingForViewer key={[userId,id].join('/')} />;
 }
+/** Whether this page offers "Add time": a booking with an agreed price takes no more hours. */
+function canAddTime(booking: BuddyBooking): boolean {
+  return !booking.quoteVersion && ['in_progress', 'scheduled'].includes(booking.status);
+}
 /** The statuses this page offers "Cancel booking" for. */
 function cancellable(booking: BuddyBooking): boolean {
   return ['pending', 'requested', 'confirmed', 'scheduled'].includes(booking.status); // the server's CANCELLABLE_STATUSES (a rebook is pending)
@@ -499,6 +503,14 @@ function BookingForViewer() {
     if (booking.cancelTerms?.basis === 'unavailable') Alert.alert('Refund terms unavailable', 'Refresh this booking before cancelling.');
     else if (cancellable(booking)) setCancelReview(booking);
     else Alert.alert('Cannot cancel this booking', 'This booking can no longer be cancelled. Its current status is shown on this page.');
+  }, [booking, id]);
+  // `intent=add-time`: "Add Time" above the chat with the Buddy opens this page's own window for it.
+  const addTimeArrival = useRef(intent === 'add-time');
+  useEffect(() => {
+    if (!addTimeArrival.current || !booking || booking.id !== id) return;
+    addTimeArrival.current = false;
+    if (canAddTime(booking)) setAddTimeVisible(true);
+    else Alert.alert('Cannot add time', 'This booking can no longer take more time. Its current status is shown on this page.');
   }, [booking, id]);
 
   // Auto-dismiss the post-checkout confirmation banner after 4 seconds.
@@ -799,7 +811,7 @@ function BookingForViewer() {
             </Pressable>
           )}
 
-          {!booking.quoteVersion && (isActive || booking.status === 'scheduled') && (
+          {canAddTime(booking) && (
             <Pressable
               style={({ pressed }) => [styles.actionBtn, (pressed || !!stale) && { opacity: layout.pressedOpacity }]}
               disabled={!!stale} accessibilityState={{ disabled: !!stale }}

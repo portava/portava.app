@@ -4,7 +4,8 @@
  * @jest-environment ./src/jest.timeZoneEnv.js
  */
 import React from 'react';
-import { act, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { router } from 'expo-router';
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'), router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true }, useLocalSearchParams: () => ({ id: 'bp' }), useFocusEffect: (effect: () => void | (() => void)) => require('react').useEffect(effect, [effect]),
@@ -70,4 +71,15 @@ it('the days a buddy has time stand on their page', async () => {
   await show(<BuddyDetail />);
   expect(['Sun', '1', 'Mon', '9'].map((text) => screen.queryAllByText(text).length)).toEqual([1, 1, 1, 1]);
   expect(['Sat', '28', '8'].map((text) => screen.queryAllByText(text).length)).toEqual([0, 0, 0]);
+});
+
+it.each([
+  ['the hours are open', {}, true],
+  ['the price is agreed', { quoteVersion: 1 }, false],
+] as const)('"Add Time" above the chat asks the booking page for its window when %s', async (_, more, offered) => {
+  answers({ getBooking: { booking: { ...booking, status: 'scheduled', ...more } } });
+  await show(<RentABuddyThreadHeader bookingId="bk-1" />);
+  if (!offered) { expect(screen.queryByText('Add Time')).toBeNull(); return; }
+  await fireEvent.press(screen.getByText('Add Time'));
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/(rent-a-buddy)/booking/[id]', params: { id: 'bk-1', intent: 'add-time' } });
 });

@@ -172,10 +172,10 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
           <Text style={styles.btnText}>View Booking</Text>
         </Pressable>
 
-        {showSafety && (
+        {showSafety && !booking.quoteVersion && (
           <Pressable
             style={styles.btn}
-            onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId, action: 'add-time' } })}
+            onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId, intent: 'add-time' } })}
           >
             <Plus size={13} color={color.ink} />
             <Text style={styles.btnText}>Add Time</Text>
