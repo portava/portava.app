@@ -6,6 +6,7 @@
  * the file. Run it after a migration that brings a table or a key to a person, read the
  * difference, and commit it. It is evidence and decides nothing. */
 import { writeFileSync } from 'node:fs';
+import './withoutRulings.js'; // measured is what a deletion does without the rulings: the evidence under the proposals
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { TABLE_FATES_PATH, type KnownFate } from '../../lib/deletion/tableFates.js';

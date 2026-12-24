@@ -11,6 +11,7 @@
  * these stands a table of the same shape without a yes, and everywhere a row of somebody
  * else. What is left is read over a connection of its own. */
 import { after, before, describe, it as test } from 'node:test';
+import '../helpers/withoutRulings.js'; // the deletion as it is without what the owner decided for single tables
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
@@ -23,6 +24,7 @@ import { approvedRulingsReady, carryOutApprovedRulings, ROWS_AT_ONCE, RULING_STO
 import { interruptionHarness, type Row } from '../helpers/accountDeletionInterruption.js';
 import { enableSyntheticDeletion } from '../helpers/permanentDeletionRollout.js';
 import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js';
+import { takeBackRulingChanges } from '../helpers/withoutRulingChanges.js';
 
 const it = (name: string, run: () => Promise<void>) => test(name, { timeout: 120_000 }, run);
 const proposal = (table: string, group: string, fate: Fate, ...steps: RulingStep[]): TableProposal => ({ table, group, fate, steps, holds: 'synthetic', why: 'synthetic', evidence: 'synthetic' });
@@ -59,6 +61,7 @@ describe('approved rulings inside a real deletion', { skip: PRESSED_SKIP_REASON 
   let db: Awaited<ReturnType<typeof openPressedLayoverDb>>, h: ReturnType<typeof interruptionHarness>, apart: pg.Pool;
   before(async () => {
     db = await openPressedLayoverDb();
+    await takeBackRulingChanges(async sql => { if (/^SELECT /.test(sql)) return { rows: await db.query(sql) }; await db.exec(sql); return { rows: [] }; }); // they are there once they have a number
     await db.exec(renderTableRulings(LIST)); // the migration as it is proposed, with the made-up list
     await installed(true);
     const admin = (await db.seedUser('rulings-operator')).id;

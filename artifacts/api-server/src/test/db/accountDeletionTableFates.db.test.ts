@@ -10,6 +10,7 @@
  * hangs on another one of theirs goes with it. helpers/tableFatesSnapshot.ts measures
  * all of them alone, and writes the file. */
 import { after, before, describe, it } from 'node:test';
+import '../helpers/withoutRulings.js'; // the deletion as it is without what the owner decided for single tables
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LOCAL_DB_URL, HAVE_DB } from './localDb.ts';

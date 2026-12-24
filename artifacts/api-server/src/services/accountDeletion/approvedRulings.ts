@@ -48,7 +48,15 @@ import { PROPOSAL_GROUPS, stepsDigest, TABLE_PROPOSALS, takesEveryRow, type Prop
 
 /** What is proposed, what the owner said yes to, and the words of the questions. */
 export interface Rulings { proposals: readonly TableProposal[]; approvals: readonly Approval[]; groups?: readonly ProposalGroup[] }
-const TODAY: Rulings = { proposals: TABLE_PROPOSALS, approvals: APPROVALS };
+let today: Rulings = { proposals: TABLE_PROPOSALS, approvals: APPROVALS };
+/** What the owner said yes to, as the code has it. */
+export const rulingsToday = (): Rulings => today;
+/** Test seam: other rulings for a test of the deletion around them. Gives back how to undo it. */
+export function _setRulingsForTest(instead: Rulings): () => void {
+  const before = today;
+  today = instead;
+  return () => { today = before; };
+}
 
 /** `first`: right after the claim, only what is marked so. `last`: just before the identity goes, everything. */
 export type Moment = 'first' | 'last';
@@ -75,7 +83,7 @@ const MORE_ROWS = 'more rows than one attempt takes';
 /** The approved tables where something is done, in the order it has to be done, the other
  * questions that the approved tables have for the database, and every reason why nothing
  * may start. */
-export function approvedWork({ proposals, approvals, groups = PROPOSAL_GROUPS }: Rulings = TODAY): { work: TableProposal[]; asks: string[]; problems: string[] } {
+export function approvedWork({ proposals, approvals, groups = PROPOSAL_GROUPS }: Rulings = today): { work: TableProposal[]; asks: string[]; problems: string[] } {
   if (approvals.length === 0) return { work: [], asks: [], problems: [] };
   const { approved, problems: unfit } = approvedProposals(proposals, approvals), problems = [...unfit], work: TableProposal[] = [];
   const waiting = approved.filter(({ steps }) => steps.length > 0), asks = [...new Set(approved.flatMap(one => one.asks ?? []))];
@@ -120,7 +128,7 @@ function circleIn(waiting: readonly TableProposal[]): string[] {
 /** Whether a deletion may start. Without an approval there is nothing to ask. With one, the
  * database has to have exactly the approved steps of every approved table, and then every
  * other change that one of these tables needs. Only `true` is a yes. */
-export async function approvedRulingsReady(sc: any, given: Rulings = TODAY): Promise<boolean> {
+export async function approvedRulingsReady(sc: any, given: Rulings = today): Promise<boolean> {
   const { work, asks, problems } = approvedWork(given);
   if (problems.length > 0) { logger.error({ problems }, 'account deletion: the approvals do not fit the proposals'); return false; }
   const saysYes = async (asked: string, answer: PromiseLike<{ data: unknown; error: any }>): Promise<boolean> => {
@@ -140,7 +148,7 @@ export async function approvedRulingsReady(sc: any, given: Rulings = TODAY): Pro
  * many in each. It throws at the first table that is not finished, with its name. Every call
  * is committed by itself and looks for what still names the person, so the next attempt goes
  * on where this one stopped. */
-export async function carryOutApprovedRulings(sc: any, userId: string, { request, token }: { request: string; token: string }, moment: Moment, given: Rulings = TODAY): Promise<Record<string, number>> {
+export async function carryOutApprovedRulings(sc: any, userId: string, { request, token }: { request: string; token: string }, moment: Moment, given: Rulings = today): Promise<Record<string, number>> {
   const { work, problems } = approvedWork(given), touched: Record<string, number> = {};
   if (problems.length > 0) throw new Error(`${APPROVALS_UNFIT}:${problems.join('; ')}`);
   const now = moment === 'first' ? work.filter(({ first }) => first) : work;

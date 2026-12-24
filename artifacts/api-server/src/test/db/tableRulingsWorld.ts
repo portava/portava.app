@@ -8,6 +8,7 @@ import { stepsDigest, type RulingStep, type TableProposal } from "../../lib/dele
 import { readSchema, rowMaker } from "../helpers/syntheticRows.js";
 import { HINTS } from "../helpers/tableFates.js";
 import { command, exec, LOCAL_DB_URL, useDatabase } from "./localDb.js";
+import { takeBackRulingChanges } from "../helpers/withoutRulingChanges.js";
 
 export type Json = Record<string, any>;
 export interface Claim { user: string; request: string; token: string; generation: string }
@@ -34,6 +35,7 @@ export function tableRulingsWorld(list: readonly TableProposal[]) {
       catch (error) { if (tries === 100 || !/being accessed by other users/.test(String(error))) throw error; await new Promise((done) => setTimeout(done, 100)); }
     }
     for (const [as, max] of Object.entries({ owner: 4, server: 4, witness: 2 })) (made[as] = new pg.Pool({ connectionString: urlFor(name), max, application_name: `rulings-${as}` })).on("error", () => {});
+    await takeBackRulingChanges((sql) => owner.query(sql)); // they are there once they have a number
     await person("operator", operator); await owner.query("UPDATE public.profiles SET role='admin' WHERE id=$1", [operator]); return catalog();
   }
   async function close(): Promise<void> { await Promise.all(Object.values(made).map((each) => each.end())); admin(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`); }

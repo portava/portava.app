@@ -10,6 +10,7 @@
  * What is there afterwards is read over a connection of its own, and the whole database is
  * searched for the id, the handle and the address of whoever left. */
 import { after, before, describe, it as test } from 'node:test';
+import '../helpers/withoutRulings.js'; // the deletion as it is without what the owner decided for single tables
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -25,6 +26,7 @@ import type { Json, Theirs } from '../helpers/syntheticRows.js';
 import { openFates, personLinks, searchEverywhere, type Fate } from '../helpers/tableFates.js';
 import { databaseCopy, syntheticSettings } from '../helpers/tableFatesSnapshot.js';
 import { HAVE_DB, LOCAL_DB_URL } from './localDb.js';
+import { takeBackRulingChanges } from '../helpers/withoutRulingChanges.js';
 
 const it = (name: string, run: () => Promise<void>, timeout = 120_000) => test(name, { timeout }, run);
 const proposed = (name: string) => readFileSync(new URL(`./proposals/${name}`, import.meta.url), 'utf8');
@@ -50,7 +52,9 @@ const NEEDED = `rent_buddy_bookings rent_buddy_tips rent_buddy_payouts rent_budd
 describe('PROPOSED: booking records without the person who left', { skip: HAVE_DB ? false : 'LOCAL_DB_URL is not set', concurrency: 1 }, () => {
   let copy: Awaited<ReturnType<typeof databaseCopy>>, world: Awaited<ReturnType<typeof openFates>>, witness: pg.Client;
   before(async () => {
-    syntheticSettings(); copy = await databaseCopy(LOCAL_DB_URL, 'booking_records'); world = await openFates(copy.url);
+    syntheticSettings(); copy = await databaseCopy(LOCAL_DB_URL, 'booking_records');
+    const plain = new pg.Client({ connectionString: copy.url }); await plain.connect(); try { await takeBackRulingChanges(sql => plain.query(sql)); } finally { await plain.end(); } // they are there once they have a number
+    world = await openFates(copy.url);
     witness = new pg.Client({ connectionString: copy.url, application_name: 'booking-witness' }); await witness.connect();
   });
   after(async () => { try { await witness?.end(); await world?.close(); } finally { await copy?.drop(); } });

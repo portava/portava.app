@@ -8,6 +8,7 @@
  * the door is there. The last test runs a whole deletion by the service.
  */
 import { after, before, describe, it as test } from "node:test";
+import '../helpers/withoutRulings.js'; // the deletion as it is without what the owner decided for single tables
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";

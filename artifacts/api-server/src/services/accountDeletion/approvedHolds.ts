@@ -30,9 +30,9 @@
  * steps. So they only stop holding when every text of theirs goes at the first moment. An open
  * dispute, a booking under way and an open payment are asked for by themselves and hold as
  * before. */
-import { APPROVALS, approvedProposals } from '../../lib/deletion/approvals.js';
-import { TABLE_PROPOSALS, type RulingStep, type TableProposal } from '../../lib/deletion/proposals/index.js';
-import { approvedWork, type Rulings } from './approvedRulings.js';
+import { approvedProposals } from '../../lib/deletion/approvals.js';
+import type { RulingStep, TableProposal } from '../../lib/deletion/proposals/index.js';
+import { approvedWork, rulingsToday, type Rulings } from './approvedRulings.js';
 import type { REFUSING_REFERENCES } from './erasureHolds.js';
 
 export type Refusal = typeof REFUSING_REFERENCES[number];
@@ -75,7 +75,7 @@ const letsGo = (steps: readonly RulingStep[], table: string, column: string, own
 });
 
 /** What still holds, in the same order and the same shape. `can` answers the questions of rule 3. */
-export function stillHeld(references: readonly Refusal[], can: (question: string) => boolean, given: Rulings = { proposals: TABLE_PROPOSALS, approvals: APPROVALS }): StillHeld {
+export function stillHeld(references: readonly Refusal[], can: (question: string) => boolean, given: Rulings = rulingsToday()): StillHeld {
   // With a yes that does not fit, no step is carried out.
   if (given.approvals.length === 0 || approvedWork(given).problems.length > 0) return { references, contributions: true };
   const approved = new Map(approvedProposals(given.proposals, given.approvals).approved.map(proposal => [proposal.table, proposal]));

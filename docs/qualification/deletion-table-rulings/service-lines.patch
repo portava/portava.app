@@ -70,7 +70,7 @@ index 68c47c79b..655d3905b 100644
      doubt: 'Every trip gets a chat when it is made (src/routes/trips.ts:428), and a trip with a chat refuses its own delete (src/migrations/3770_trip_hard_delete_thread_guard.sql:84). So the owner has to say yes to the chats and the trips together (OD-1012-DEL-1). Without a yes for the chats almost every trip stays, and the second sentence of the reason is not true. Somebody who left the trip still counts as somebody else, because a condition cannot look at the state of a membership; such a trip stays without its organizer. Whether the cover goes was left open by the owner (TRI-13). Title and notes can contain a name, and nobody can tell. When the last person leaves a trip whose organizer is already gone, the trip stays with nobody.',
    },
 diff --git a/artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts b/artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts
-index 73031295b..8afda5227 100644
+index 39db8fceb..b894c66b9 100644
 --- a/artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts
 +++ b/artifacts/api-server/src/services/accountDeletion/AccountDeletionService.ts
 @@ -1,5 +1,5 @@
@@ -80,11 +80,13 @@ index 73031295b..8afda5227 100644
  /**
   * AccountDeletionService
   *
-@@ -141,7 +141,7 @@ const REFERENCE_BUCKETS: readonly string[] = [POST_MEDIA_BUCKET, PROFILE_MEDIA_B
+@@ -140,8 +140,8 @@ const REFERENCE_BUCKETS: readonly string[] = [POST_MEDIA_BUCKET, PROFILE_MEDIA_B
+  * to, or because the worker of the day had a bug. Bump the worker version when
   * the STEPS change; bump the policy version when the RULES do.
   */
- export const DELETION_POLICY_VERSION = "d6-2026-08-23";
+-export const DELETION_POLICY_VERSION = "d6-2026-08-23";
 -export const DELETION_WORKER_VERSION = "2026-12-24.1";
++export const DELETION_POLICY_VERSION = "d6-2026-12-24";
 +export const DELETION_WORKER_VERSION = "2026-12-24.2";
  
  /** Per-step outcome. Steps are independent so one failure cannot hide another. */
@@ -126,7 +128,7 @@ index 73031295b..8afda5227 100644
  function heldOrReply<T extends { error?: any }>(reply: T): T { const held = heldInDatabase(reply?.error); if (held) throw new Error(held); return reply; }
  
 diff --git a/artifacts/api-server/src/services/accountDeletion/erasureHolds.ts b/artifacts/api-server/src/services/accountDeletion/erasureHolds.ts
-index 4554b2c33..234a69247 100644
+index dc8ed743c..16c121e38 100644
 --- a/artifacts/api-server/src/services/accountDeletion/erasureHolds.ts
 +++ b/artifacts/api-server/src/services/accountDeletion/erasureHolds.ts
 @@ -26,7 +26,7 @@
@@ -187,8 +189,375 @@ index 4554b2c33..234a69247 100644
  const holdsIn = (error: string) => error.slice(ERASURE_HELD.length + 1).split(',') as ErasureHold[];
  const toDecide = (error: string) => holdsIn(error).filter(hold => !(hold in ENDING_HOLDS)).join(', ').replaceAll('_', ' ');
  const heldBy = (error: string) => (error.startsWith(`${ERASURE_HELD}:`)
+diff --git a/artifacts/api-server/src/test/accountDeletionAcceptedBy.test.ts b/artifacts/api-server/src/test/accountDeletionAcceptedBy.test.ts
+index 1b3e3d3f2..f52f7e35c 100644
+--- a/artifacts/api-server/src/test/accountDeletionAcceptedBy.test.ts
++++ b/artifacts/api-server/src/test/accountDeletionAcceptedBy.test.ts
+@@ -19,7 +19,7 @@
+  *
+  * Run: node --import tsx/esm --test src/test/accountDeletionAcceptedBy.test.ts
+  */
+-import { describe, it } from "node:test";
++import { describe, it } from "node:test"; import './helpers/withoutRulings.js';
+ import assert from "node:assert/strict";
+ import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
+ import { executeAccountDeletion } from "../services/accountDeletion/AccountDeletionService.js";
+diff --git a/artifacts/api-server/src/test/accountDeletionCascade.test.ts b/artifacts/api-server/src/test/accountDeletionCascade.test.ts
+index 5388ac5ab..1d4920b18 100644
+--- a/artifacts/api-server/src/test/accountDeletionCascade.test.ts
++++ b/artifacts/api-server/src/test/accountDeletionCascade.test.ts
+@@ -1,4 +1,4 @@
+-import { mediaObjectPurgeFixture, purgePathsFixture } from './helpers/mediaObjectPurgeFixture.js'; import { withFolders } from "./helpers/storageFolders.js";
++import { mediaObjectPurgeFixture, purgePathsFixture } from './helpers/mediaObjectPurgeFixture.js'; import { withFolders } from "./helpers/storageFolders.js"; import './helpers/withoutRulings.js';
+ /**
+  * Account deletion cascade + scheduled worker (audit P1 item 7)
+  *
+diff --git a/artifacts/api-server/src/test/accountDeletionClosing.test.ts b/artifacts/api-server/src/test/accountDeletionClosing.test.ts
+index 641e4c4e6..5f3855eb9 100644
+--- a/artifacts/api-server/src/test/accountDeletionClosing.test.ts
++++ b/artifacts/api-server/src/test/accountDeletionClosing.test.ts
+@@ -15,7 +15,7 @@
+  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
+  *   node --import tsx/esm --test src/test/accountDeletionClosing.test.ts
+  */
+-import { PERMANENT_DELETION_TEST_OPTIONS } from './helpers/accountDeletionAuthorizationFixture.js';
++import { PERMANENT_DELETION_TEST_OPTIONS } from './helpers/accountDeletionAuthorizationFixture.js'; import './helpers/withoutRulings.js';
+ import { describe, it, beforeEach, afterEach } from 'node:test';
+ import assert from 'node:assert/strict';
+ import { executeAccountDeletion } from '../services/accountDeletion/AccountDeletionService.js';
+diff --git a/artifacts/api-server/src/test/accountDeletionEvidenceMedia.test.ts b/artifacts/api-server/src/test/accountDeletionEvidenceMedia.test.ts
+index 035a10cd0..e38cd4952 100644
+--- a/artifacts/api-server/src/test/accountDeletionEvidenceMedia.test.ts
++++ b/artifacts/api-server/src/test/accountDeletionEvidenceMedia.test.ts
+@@ -36,7 +36,7 @@
+  *
+  * Run: node --import tsx/esm --test src/test/accountDeletionEvidenceMedia.test.ts
+  */
+-import { describe, it } from "node:test";
++import { describe, it } from "node:test"; import './helpers/withoutRulings.js';
+ import assert from "node:assert/strict";
+ import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
+ import {
+diff --git a/artifacts/api-server/src/test/accountDeletionLayover.test.ts b/artifacts/api-server/src/test/accountDeletionLayover.test.ts
+index 90bb9bfc9..9ccc0e72b 100644
+--- a/artifacts/api-server/src/test/accountDeletionLayover.test.ts
++++ b/artifacts/api-server/src/test/accountDeletionLayover.test.ts
+@@ -21,7 +21,7 @@
+  *
+  * Run: node --import tsx/esm --test src/test/accountDeletionLayover.test.ts
+  */
+-import { describe, it } from "node:test";
++import { describe, it } from "node:test"; import './helpers/withoutRulings.js';
+ import assert from "node:assert/strict";
+ import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
+ import { executeAccountDeletion, LAYOVER_AUDIT_RETENTION_DAYS } from "../services/accountDeletion/AccountDeletionService.js";
+diff --git a/artifacts/api-server/src/test/accountDeletionMediaDebt.test.ts b/artifacts/api-server/src/test/accountDeletionMediaDebt.test.ts
+index 30b2c4c5e..43cc81915 100644
+--- a/artifacts/api-server/src/test/accountDeletionMediaDebt.test.ts
++++ b/artifacts/api-server/src/test/accountDeletionMediaDebt.test.ts
+@@ -1,4 +1,4 @@
+-import { PERMANENT_DELETION_TEST_OPTIONS } from './helpers/accountDeletionAuthorizationFixture.js';
++import { PERMANENT_DELETION_TEST_OPTIONS } from './helpers/accountDeletionAuthorizationFixture.js'; import './helpers/withoutRulings.js';
+ import assert from 'node:assert/strict';
+ import { after, test } from 'node:test';
+ import { executeAccountDeletion } from '../services/accountDeletion/AccountDeletionService.js';
+diff --git a/artifacts/api-server/src/test/accountDeletionMediaLifecycle.test.ts b/artifacts/api-server/src/test/accountDeletionMediaLifecycle.test.ts
+index 70fcc8c69..32db81f89 100644
+--- a/artifacts/api-server/src/test/accountDeletionMediaLifecycle.test.ts
++++ b/artifacts/api-server/src/test/accountDeletionMediaLifecycle.test.ts
+@@ -1,4 +1,4 @@
+-import { PERMANENT_DELETION_TEST_OPTIONS } from './helpers/accountDeletionAuthorizationFixture.js';
++import { PERMANENT_DELETION_TEST_OPTIONS } from './helpers/accountDeletionAuthorizationFixture.js'; import './helpers/withoutRulings.js';
+ import assert from 'node:assert/strict';
+ import { after, before, mock, test } from 'node:test';
+ import { executeAccountDeletion } from '../services/accountDeletion/AccountDeletionService.js';
+diff --git a/artifacts/api-server/src/test/accountDeletionOrphanedMedia.test.ts b/artifacts/api-server/src/test/accountDeletionOrphanedMedia.test.ts
+index 6a910ca51..f24c6bb2e 100644
+--- a/artifacts/api-server/src/test/accountDeletionOrphanedMedia.test.ts
++++ b/artifacts/api-server/src/test/accountDeletionOrphanedMedia.test.ts
+@@ -71,7 +71,7 @@
+  *
+  * Run: node --import tsx/esm --test src/test/accountDeletionOrphanedMedia.test.ts
+  */
+-import { describe, it } from "node:test";
++import { describe, it } from "node:test"; import './helpers/withoutRulings.js';
+ import assert from "node:assert/strict";
+ import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
+ import {
+diff --git a/artifacts/api-server/src/test/accountDeletionOwnFolders.test.ts b/artifacts/api-server/src/test/accountDeletionOwnFolders.test.ts
+index 5eda0e608..40f225224 100644
+--- a/artifacts/api-server/src/test/accountDeletionOwnFolders.test.ts
++++ b/artifacts/api-server/src/test/accountDeletionOwnFolders.test.ts
+@@ -2,7 +2,7 @@
+  * which folders are read, what stays, and when the deletion has to stop. The folders
+  * answer like Storage's own function does, see helpers/storageFolders.ts. Real deletions
+  * over PostgreSQL are in db/accountDeletionLeftoverFiles.db.test.ts. */
+-import { PERMANENT_DELETION_TEST_OPTIONS } from './helpers/accountDeletionAuthorizationFixture.js';
++import { PERMANENT_DELETION_TEST_OPTIONS } from './helpers/accountDeletionAuthorizationFixture.js'; import './helpers/withoutRulings.js';
+ import assert from 'node:assert/strict';
+ import { readFileSync } from 'node:fs';
+ import { after, before, describe, it } from 'node:test';
+diff --git a/artifacts/api-server/src/test/accountDeletionPagination.test.ts b/artifacts/api-server/src/test/accountDeletionPagination.test.ts
+index ccf6a18a6..f104fe3ea 100644
+--- a/artifacts/api-server/src/test/accountDeletionPagination.test.ts
++++ b/artifacts/api-server/src/test/accountDeletionPagination.test.ts
+@@ -1,4 +1,4 @@
+-import { mediaObjectPurgeFixture, purgePathsFixture } from './helpers/mediaObjectPurgeFixture.js'; import { withFolders } from "./helpers/storageFolders.js";
++import { mediaObjectPurgeFixture, purgePathsFixture } from './helpers/mediaObjectPurgeFixture.js'; import { withFolders } from "./helpers/storageFolders.js"; import './helpers/withoutRulings.js';
+ /**
+  * Account deletion — the storage collectors must PAGE
+  *
+diff --git a/artifacts/api-server/src/test/accountDeletionPostMediaUrls.test.ts b/artifacts/api-server/src/test/accountDeletionPostMediaUrls.test.ts
+index 6149e5c3d..0aafb22c9 100644
+--- a/artifacts/api-server/src/test/accountDeletionPostMediaUrls.test.ts
++++ b/artifacts/api-server/src/test/accountDeletionPostMediaUrls.test.ts
+@@ -26,7 +26,7 @@
+  *
+  * Run: node --import tsx/esm --test src/test/accountDeletionPostMediaUrls.test.ts
+  */
+-import { describe, it } from "node:test";
++import { describe, it } from "node:test"; import './helpers/withoutRulings.js';
+ import assert from "node:assert/strict";
+ import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
+ import {
+diff --git a/artifacts/api-server/src/test/accountDeletionReconciliation.test.ts b/artifacts/api-server/src/test/accountDeletionReconciliation.test.ts
+index a208887c8..8f97f1ad8 100644
+--- a/artifacts/api-server/src/test/accountDeletionReconciliation.test.ts
++++ b/artifacts/api-server/src/test/accountDeletionReconciliation.test.ts
+@@ -2,7 +2,7 @@
+  * vendor journal, the schema holds, the read-only report and its admin route.
+  * The same behaviour over real PostgreSQL and killed processes is in
+  * db/accountDeletionInterruption.db.test.ts. Nothing here reaches a provider. */
+-import { after, before, describe, it } from 'node:test';
++import { after, before, describe, it } from 'node:test'; import './helpers/withoutRulings.js';
+ import assert from 'node:assert/strict';
+ import http from 'node:http';
+ import express from 'express';
+diff --git a/artifacts/api-server/src/test/accountDeletionRowPagination.test.ts b/artifacts/api-server/src/test/accountDeletionRowPagination.test.ts
+index 221777357..acae2ee40 100644
+--- a/artifacts/api-server/src/test/accountDeletionRowPagination.test.ts
++++ b/artifacts/api-server/src/test/accountDeletionRowPagination.test.ts
+@@ -57,7 +57,7 @@
+  *
+  * Run: node --import tsx/esm --test src/test/accountDeletionRowPagination.test.ts
+  */
+-import { describe, it } from "node:test";
++import { describe, it } from "node:test"; import './helpers/withoutRulings.js';
+ import assert from "node:assert/strict";
+ import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
+ import {
+diff --git a/artifacts/api-server/src/test/accountDeletionRpcFailure.test.ts b/artifacts/api-server/src/test/accountDeletionRpcFailure.test.ts
+index de40cab0b..25b317b42 100644
+--- a/artifacts/api-server/src/test/accountDeletionRpcFailure.test.ts
++++ b/artifacts/api-server/src/test/accountDeletionRpcFailure.test.ts
+@@ -19,7 +19,7 @@
+  *
+  * Run: node --import tsx/esm --test src/test/accountDeletionRpcFailure.test.ts
+  */
+-import { describe, it } from "node:test";
++import { describe, it } from "node:test"; import './helpers/withoutRulings.js';
+ import assert from "node:assert/strict";
+ import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
+ import { executeAccountDeletion } from "../services/accountDeletion/AccountDeletionService.js";
+diff --git a/artifacts/api-server/src/test/accountDeletionRulings.test.ts b/artifacts/api-server/src/test/accountDeletionRulings.test.ts
+index dee49e839..5b0ed5e73 100644
+--- a/artifacts/api-server/src/test/accountDeletionRulings.test.ts
++++ b/artifacts/api-server/src/test/accountDeletionRulings.test.ts
+@@ -10,7 +10,7 @@
+  * Ruling 3 — a completed deletion receipt stops naming a person, and carries the
+  *            policy and worker versions plus per-domain counts.
+  */
+-import { describe, it } from "node:test";
++import { describe, it } from "node:test"; import './helpers/withoutRulings.js';
+ import assert from "node:assert/strict";
+ import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
+ import {
+diff --git a/artifacts/api-server/src/test/accountDeletionSensingCapability.test.ts b/artifacts/api-server/src/test/accountDeletionSensingCapability.test.ts
+index ae160e8ee..cd2f94e64 100644
+--- a/artifacts/api-server/src/test/accountDeletionSensingCapability.test.ts
++++ b/artifacts/api-server/src/test/accountDeletionSensingCapability.test.ts
+@@ -16,7 +16,7 @@
+  *
+  * Run: node --import tsx/esm --test src/test/accountDeletionSensingCapability.test.ts
+  */
+-import { describe, it } from "node:test";
++import { describe, it } from "node:test"; import './helpers/withoutRulings.js';
+ import assert from "node:assert/strict";
+ import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
+ import { executeAccountDeletion } from "../services/accountDeletion/AccountDeletionService.js";
+diff --git a/artifacts/api-server/src/test/accountDeletionSensingRevocationReach.test.ts b/artifacts/api-server/src/test/accountDeletionSensingRevocationReach.test.ts
+index c12200026..7ee2cba6d 100644
+--- a/artifacts/api-server/src/test/accountDeletionSensingRevocationReach.test.ts
++++ b/artifacts/api-server/src/test/accountDeletionSensingRevocationReach.test.ts
+@@ -17,7 +17,7 @@
+  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
+  *      node --import tsx/esm --test src/test/accountDeletionSensingRevocationReach.test.ts
+  */
+-import { describe, it, beforeEach } from "node:test";
++import { describe, it, beforeEach } from "node:test"; import './helpers/withoutRulings.js';
+ import assert from "node:assert/strict";
+ import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
+ import {
+diff --git a/artifacts/api-server/src/test/adminProfileActions.test.ts b/artifacts/api-server/src/test/adminProfileActions.test.ts
+index e0bdc7903..af232a17a 100644
+--- a/artifacts/api-server/src/test/adminProfileActions.test.ts
++++ b/artifacts/api-server/src/test/adminProfileActions.test.ts
+@@ -1,4 +1,4 @@
+-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
++import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js"; import './helpers/withoutRulings.js';
+ /**
+  * Admin profile action tests — Phase 3 additions
+  *
+diff --git a/artifacts/api-server/src/test/db/accountDeletionGeneratedMedia.db.test.ts b/artifacts/api-server/src/test/db/accountDeletionGeneratedMedia.db.test.ts
+index 0edb02827..3779108b2 100644
+--- a/artifacts/api-server/src/test/db/accountDeletionGeneratedMedia.db.test.ts
++++ b/artifacts/api-server/src/test/db/accountDeletionGeneratedMedia.db.test.ts
+@@ -8,7 +8,7 @@
+  *
+  * `release` stands in for a decision the owner has not made, and `leasesEnd` and `later`
+  * for the time that passes. They are SQL in a disposable database, and nothing in the product does them. */
+-import { after, before, describe, it as test } from 'node:test';
++import { after, before, describe, it as test } from 'node:test'; import '../helpers/withoutRulings.js';
+ import assert from 'node:assert/strict';
+ import { randomUUID } from 'node:crypto';
+ import { mkdtempSync, rmSync } from 'node:fs';
+diff --git a/artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts b/artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts
+index eab6ee9ec..eea0a62b5 100644
+--- a/artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts
++++ b/artifacts/api-server/src/test/db/accountDeletionInterruption.db.test.ts
+@@ -1,4 +1,4 @@
+-import { pr827Root } from './replayHistory.js';
++import { pr827Root } from './replayHistory.js'; import '../helpers/withoutRulings.js';
+ /** Account deletion interrupted by real process death, then replayed.
+  *
+  * Each worker is its own process with its own database sessions. It is killed
+diff --git a/artifacts/api-server/src/test/db/accountDeletionLeftoverFiles.db.test.ts b/artifacts/api-server/src/test/db/accountDeletionLeftoverFiles.db.test.ts
+index 29618174b..0152db9d4 100644
+--- a/artifacts/api-server/src/test/db/accountDeletionLeftoverFiles.db.test.ts
++++ b/artifacts/api-server/src/test/db/accountDeletionLeftoverFiles.db.test.ts
+@@ -5,7 +5,7 @@
+  * How the folders answer is Storage's own function, storage.search. The last cases ask it
+  * and the stand-in of all these tests the same questions, and run the removal over it.
+  * Nothing here reaches a provider. */
+-import assert from 'node:assert/strict';
++import assert from 'node:assert/strict'; import '../helpers/withoutRulings.js';
+ import { randomUUID } from 'node:crypto';
+ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+ import { tmpdir } from 'node:os';
+diff --git a/artifacts/api-server/src/test/db/accountDeletionRecovery.db.test.ts b/artifacts/api-server/src/test/db/accountDeletionRecovery.db.test.ts
+index eb5a6b19e..89fc811c4 100644
+--- a/artifacts/api-server/src/test/db/accountDeletionRecovery.db.test.ts
++++ b/artifacts/api-server/src/test/db/accountDeletionRecovery.db.test.ts
+@@ -4,7 +4,7 @@
+  * step. Claim contention across independent sessions and the individual SQL
+  * owners are covered by accountRecovery.db.test.ts. Results and limits:
+  * docs/qualification/claude-account-deletion-recovery-dec18.md. */
+-import { after, before, describe, it } from 'node:test';
++import { after, before, describe, it } from 'node:test'; import '../helpers/withoutRulings.js';
+ import assert from 'node:assert/strict';
+ import { executeAccountDeletion, reconcileAccountDeletion, DELETION_WORKER_VERSION } from '../../services/accountDeletion/AccountDeletionService.js';
+ import { processDueDeletions } from '../../lib/accountDeletionScheduler.js';
+diff --git a/artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts b/artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts
+index f1ac7d116..719bbb387 100644
+--- a/artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts
++++ b/artifacts/api-server/src/test/db/accountDeletionTargetCheck.db.test.ts
+@@ -1,7 +1,7 @@
+ /** The read-only target check names every leftover that makes a database unsafe
+  * for the current deletion worker. Each world is built inside one transaction
+  * and rolled back, so nothing here survives. */
+-import { describe, it } from 'node:test';
++import { describe, it } from 'node:test'; import '../helpers/withoutRulings.js';
+ import assert from 'node:assert/strict';
+ import { createHash, randomUUID } from 'node:crypto';
+ import { readFileSync } from 'node:fs'; import { RECEIPT_CAVEATS } from '../../services/accountDeletion/receiptEvidence.js';
+diff --git a/artifacts/api-server/src/test/db/accountDeletionWriteBlock.db.test.ts b/artifacts/api-server/src/test/db/accountDeletionWriteBlock.db.test.ts
+index 712aad802..af5715def 100644
+--- a/artifacts/api-server/src/test/db/accountDeletionWriteBlock.db.test.ts
++++ b/artifacts/api-server/src/test/db/accountDeletionWriteBlock.db.test.ts
+@@ -19,7 +19,7 @@
+  * Run: PATH=/usr/lib/postgresql/16/bin:$PATH LOCAL_DB_URL=… PRESSED_SNAPSHOT_ROOT=… \
+  *   node --import tsx/esm --test src/test/db/accountDeletionWriteBlock.db.test.ts
+  */
+-import assert from 'node:assert/strict';
++import assert from 'node:assert/strict'; import '../helpers/withoutRulings.js';
+ import { randomUUID } from 'node:crypto';
+ import { createServer, type Server } from 'node:http';
+ import { after, before, beforeEach, describe, test } from 'node:test';
+diff --git a/artifacts/api-server/src/test/db/accountRecovery.db.test.ts b/artifacts/api-server/src/test/db/accountRecovery.db.test.ts
+index 96d8b9bdb..3ba9a9e6b 100644
+--- a/artifacts/api-server/src/test/db/accountRecovery.db.test.ts
++++ b/artifacts/api-server/src/test/db/accountRecovery.db.test.ts
+@@ -1,4 +1,4 @@
+-import { installMediaDeliveryFixture } from "../helpers/mediaDeliveryFixture.js";
++import { installMediaDeliveryFixture } from "../helpers/mediaDeliveryFixture.js"; import '../helpers/withoutRulings.js';
+ /** Account recovery and permanent deletion contend on one existing receipt. */
+ import { after, before, describe, it } from 'node:test';
+ import assert from 'node:assert/strict';
+diff --git a/artifacts/api-server/src/test/failOpenAccountDeletionReads.test.ts b/artifacts/api-server/src/test/failOpenAccountDeletionReads.test.ts
+index 1b2674d2a..d1a6bc172 100644
+--- a/artifacts/api-server/src/test/failOpenAccountDeletionReads.test.ts
++++ b/artifacts/api-server/src/test/failOpenAccountDeletionReads.test.ts
+@@ -1,4 +1,4 @@
+-import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
++import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js"; import './helpers/withoutRulings.js';
+ /**
+  * FAIL-OPEN unchecked reads — the account-deletion tombstone decision.
+  *
+diff --git a/artifacts/api-server/src/test/failedReadFabricatesSafety.test.ts b/artifacts/api-server/src/test/failedReadFabricatesSafety.test.ts
+index 028d066fe..e00dfc128 100644
+--- a/artifacts/api-server/src/test/failedReadFabricatesSafety.test.ts
++++ b/artifacts/api-server/src/test/failedReadFabricatesSafety.test.ts
+@@ -1,4 +1,4 @@
+-import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
++import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js"; import './helpers/withoutRulings.js';
+ /**
+  * A failed read must not fabricate a safety verdict.
+  *
+diff --git a/artifacts/api-server/src/test/helpers/erasureWorker.ts b/artifacts/api-server/src/test/helpers/erasureWorker.ts
+index e1048c43f..64fbd0730 100644
+--- a/artifacts/api-server/src/test/helpers/erasureWorker.ts
++++ b/artifacts/api-server/src/test/helpers/erasureWorker.ts
+@@ -6,7 +6,7 @@
+  * The HTTP handlers are installed here, in every worker, because a handler set
+  * in the parent does not exist in a child. They send each call to the database,
+  * to the synthetic providers, or nowhere: any other host is refused. */
+-import { createClient } from '@supabase/supabase-js';
++import { createClient } from '@supabase/supabase-js'; import './withoutRulings.js';
+ import pg from 'pg';
+ import { _markPostgrestBackedForTest } from '../../lib/supabase.js';
+ import { executeAccountDeletion, reconcileAccountDeletion } from '../../services/accountDeletion/AccountDeletionService.js';
+diff --git a/artifacts/api-server/src/test/intelEvidenceReference.test.ts b/artifacts/api-server/src/test/intelEvidenceReference.test.ts
+index 541fc66d7..89913b704 100644
+--- a/artifacts/api-server/src/test/intelEvidenceReference.test.ts
++++ b/artifacts/api-server/src/test/intelEvidenceReference.test.ts
+@@ -1,4 +1,4 @@
+-import {activeMediaAccountRead} from './helpers/mediaAccountReadFixture.js'; import { withFolders } from "./helpers/storageFolders.js";
++import {activeMediaAccountRead} from './helpers/mediaAccountReadFixture.js'; import { withFolders } from "./helpers/storageFolders.js"; import './helpers/withoutRulings.js';
+ import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+ /**
+  * intel_evidence.reference names no account — census-map §45.
+diff --git a/artifacts/api-server/src/test/mediaEventPrivacy.test.ts b/artifacts/api-server/src/test/mediaEventPrivacy.test.ts
+index 5474999a6..97cccd4b8 100644
+--- a/artifacts/api-server/src/test/mediaEventPrivacy.test.ts
++++ b/artifacts/api-server/src/test/mediaEventPrivacy.test.ts
+@@ -1,4 +1,4 @@
+-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
++import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import './helpers/withoutRulings.js';
+ import assert from 'node:assert/strict';
+ import { test } from 'node:test';
+ import { eraseAccountMediaEvents } from '../services/accountDeletion/mediaEvents.js';
+diff --git a/artifacts/api-server/src/test/verificationProviderErasure.test.ts b/artifacts/api-server/src/test/verificationProviderErasure.test.ts
+index cd9297e8e..a591564cc 100644
+--- a/artifacts/api-server/src/test/verificationProviderErasure.test.ts
++++ b/artifacts/api-server/src/test/verificationProviderErasure.test.ts
+@@ -1,4 +1,4 @@
+-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
++import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js"; import './helpers/withoutRulings.js';
+ /**
+  * ERASURE MUST ASK THE PROVIDER TO DELETE ITS COPY OF THE GOVERNMENT ID.
+  *
 diff --git a/docs/qualification/deletion-table-rulings/proposals/chats.md b/docs/qualification/deletion-table-rulings/proposals/chats.md
-index 6d914209f..fbae4b45f 100644
+index 35a2b61fa..10f3dcf6e 100644
 --- a/docs/qualification/deletion-table-rulings/proposals/chats.md
 +++ b/docs/qualification/deletion-table-rulings/proposals/chats.md
 @@ -101,7 +101,6 @@ Would go.
@@ -200,7 +569,7 @@ index 6d914209f..fbae4b45f 100644
  - **Shown by:** measured: forwarder_id left, it has no key; source_message_id unnamed: a row of somebody else who forwarded a photo of this person only loses that link. Written at src/migrations/4016_telegraph_attachment_forwards.sql:76. The names of the copied files begin with the forwarder's id (src/services/telegraph/forwardAttachments.ts:55). Once an hour a job removes the files of every copy whose message is gone, and then the row (src/services/telegraph/forwardAttachments.ts:103, src/lib/telegraphForwardMediaSweep.ts:18). The step takes only finished copies: their message names the files, and the deletion removes those together with the messages (src/services/accountDeletion/AccountDeletionService.ts:814, src/services/accountDeletion/accountFiles.ts:171). When several photos were forwarded at once and the message is taken back, its text is emptied, and with it the names of the files (src/routes/groupChat.ts:616, src/migrations/4022_telegraph_receipt_and_window_compatibility.sql:135). For an unfinished copy this row is the only list of its files, so the job has to remove those first. src/lib/deletion/leftoverIds.ts:85.
  
 diff --git a/docs/qualification/deletion-table-rulings/proposals/gatherings.md b/docs/qualification/deletion-table-rulings/proposals/gatherings.md
-index 19bac78fd..652fa13fc 100644
+index 2e0880fc2..e90bbe962 100644
 --- a/docs/qualification/deletion-table-rulings/proposals/gatherings.md
 +++ b/docs/qualification/deletion-table-rulings/proposals/gatherings.md
 @@ -32,7 +32,6 @@ Would stay without the person. One of the 312 undecided tables.
@@ -220,7 +589,7 @@ index 19bac78fd..652fa13fc 100644
  - **Not certain:** 1. Whoever has a role or has answered can still open such an event (src/lib/eventViewAccess.ts:78), and it is offered to nobody new (src/routes/events.ts:776). 2. An event that is still to come stays open, and only our team can call it off then (src/routes/events.ts:2909, 5043). Whether it is called off when the host leaves is a question for the owner. 3. Whether the cover goes is an open question of the owner (TRI-13). A cover that was restored once does not carry the person's number, and no step finds it. 4. Title, description, exact place, ticket link and safety notes stay as the host wrote them. They can hold a home address or a phone number. 5. A report whose author has already left names nobody, so it does not keep the event. 6. The chat of an event that goes stays behind, with the title of the event and nobody in it.
  - **Shown by:** measured: host_id unnamed by its key, so it needs no step; all texts stay; circle_id left: it is the number of a circle's owner, also on an event of somebody else (src/routes/events.ts:8047). Written at src/routes/events.ts:983, 2292, 2794. The address of an uploaded cover begins with the uploader's number (events.ts:870, src/services/accountDeletion/accountFiles.ts:22), so the step empties every cover that holds it, also one that the person put on somebody else's event as a co-host (events.ts:2796). A cover of a co-host, and one that the app drew (src/lib/visuals/service.ts:579), stay. Nobody else means: no answer, seat in the queue, request, role, text, photo, review or report of another person, and nobody else in its chat. An invitation nobody answered does not count, because it goes with the host who sent it, and neither does a bookmark or a reminder. Emptying circle_id opens an event to nobody: the readers that ask for a circle refuse an empty one (src/lib/eventViewAccess.ts:87), the schema knows only public, friends_only and invite_only, and the one reader that wants it empty takes public events only (src/migrations/4294_trip_reusable_events.sql:18). Rulings EVE-1 and MOD-15, rule 3, src/lib/deletion/leftoverIds.ts:196.
 diff --git a/docs/qualification/deletion-table-rulings/proposals/knowledge.md b/docs/qualification/deletion-table-rulings/proposals/knowledge.md
-index b3490a8b7..c11e4d0e1 100644
+index a0ed7dd67..0023468f5 100644
 --- a/docs/qualification/deletion-table-rulings/proposals/knowledge.md
 +++ b/docs/qualification/deletion-table-rulings/proposals/knowledge.md
 @@ -48,7 +48,6 @@ Would stay without the person. One of the 312 undecided tables.
@@ -232,7 +601,7 @@ index b3490a8b7..c11e4d0e1 100644
  - **Shown by:** measured: submitted_by is emptied by the database. Description, tip and tag stay, and by the code so do the stars and the photos. A member writes them at src/routes/discovery.ts:3317-3343, in the app under "Share a Place" (travel-buddy-standalone/src/components/discovery/SubmitPlaceSheet.tsx:146). The address of an upload begins with the number of the account (src/routes/posts.ts:231), so today the number stays in photos. No route gives the photos out again (the list of shared places passes on another picture, src/routes/discovery.ts:3078), so nobody misses them. Places that came from the map have no member in them (src/routes/wishlist.ts:51). The place stays: ruling 2, PLA-5, and if it went, what other people saved would go with it (keys of saved_places and discovery_place_saves). The photos go: ruling 1, and the public policy says so (PRO-1, PRO-2).
  
 diff --git a/docs/qualification/deletion-table-rulings/proposals/own.md b/docs/qualification/deletion-table-rulings/proposals/own.md
-index dab264cb7..cfcd2f25e 100644
+index 5e90cb75c..2846441ee 100644
 --- a/docs/qualification/deletion-table-rulings/proposals/own.md
 +++ b/docs/qualification/deletion-table-rulings/proposals/own.md
 @@ -96,9 +96,9 @@ Would go.
@@ -248,7 +617,7 @@ index dab264cb7..cfcd2f25e 100644
  ## `media_stamp_reactions`
  
 diff --git a/docs/qualification/deletion-table-rulings/proposals/trips.md b/docs/qualification/deletion-table-rulings/proposals/trips.md
-index f575efc39..579af3d43 100644
+index 4da461747..07d7445ac 100644
 --- a/docs/qualification/deletion-table-rulings/proposals/trips.md
 +++ b/docs/qualification/deletion-table-rulings/proposals/trips.md
 @@ -279,7 +279,6 @@ Would stay without the person. One of the 312 undecided tables.
