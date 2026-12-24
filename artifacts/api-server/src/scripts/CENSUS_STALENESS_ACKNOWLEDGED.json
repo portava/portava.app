@@ -4877,6 +4877,9 @@
         "artifacts/api-server/src/test/db/paidDayViews.db.test.ts",
         "artifacts/api-server/src/test/db/proposals/rab_lost_dispute_receipt.rollback.sql",
         "artifacts/api-server/src/test/db/proposals/rab_lost_dispute_receipt.sql",
+        "artifacts/api-server/src/test/db/proposals/rab_trip_projection_overlap.rollback.sql",
+        "artifacts/api-server/src/test/db/proposals/rab_trip_projection_overlap.sql",
+        "artifacts/api-server/src/test/db/rabTripProjectionOverlap.db.test.ts",
         "artifacts/api-server/src/test/db/proposals/trail_withdrawal_fence.rollback.sql",
         "artifacts/api-server/src/test/db/proposals/trail_withdrawal_fence.sql",
         "artifacts/api-server/src/test/db/rabAppointmentBridge.db.test.ts",
@@ -5316,6 +5319,9 @@
         "artifacts/api-server/src/test/db/paidDayViews.db.test.ts": "cd024c7ed84ae836590e7e5187b7193bbf01f2a8",
         "artifacts/api-server/src/test/db/proposals/rab_lost_dispute_receipt.rollback.sql": "9b53065648523837ce0e56759fbb85441432b83c",
         "artifacts/api-server/src/test/db/proposals/rab_lost_dispute_receipt.sql": "b09a57c00e494c3c8494eabf8b6a3e8ccd498c1e",
+        "artifacts/api-server/src/test/db/proposals/rab_trip_projection_overlap.rollback.sql": "45875c8c793dd196644de0fa9cdea58c4b22480a",
+        "artifacts/api-server/src/test/db/proposals/rab_trip_projection_overlap.sql": "576232f749112bde515810ce54cf11ef0fc56451",
+        "artifacts/api-server/src/test/db/rabTripProjectionOverlap.db.test.ts": "9527f6be94f3c57e4a3df89f3e73e08b1c334df0",
         "artifacts/api-server/src/test/db/proposals/trail_withdrawal_fence.rollback.sql": "f62d32cc999c471ad6a3311b9075ac585906eee1",
         "artifacts/api-server/src/test/db/proposals/trail_withdrawal_fence.sql": "dab95fc7d52bf425c5d130690f82d4ec7ce43007",
         "artifacts/api-server/src/test/db/rabAppointmentBridge.db.test.ts": "7748904c228b00ce872ff7d489a41e81a5c334ce",
@@ -5704,7 +5710,7 @@
       "review20261224BuddyPayments": "The unnumbered drafts of Finance and of a further charge for a Buddy booking, their rollbacks and their database tests are in their latest form: bank transfers that Finance confirmed, money that a traveller has twice, and a second payment in place of a first one, run together on disposable databases. What a payment was taken for is looked up without reading the whole payments table, with the same answers. They are in the Trips scope by their folder only. No trip route, plan item or permission changed, nothing of it is installed anywhere, and no rating moves.",
       "review20261224HiddenPages": "An invitation from the trip page carries its link once: beside the message on an iPhone, inside it on Android. The trip page writes a stored day in words through the shared formatter, which gives the same day in every zone. A test of the plan list covers an old trip in a zone that has moved its clocks since. The cards, commands, roles and requests are unchanged.",
       "review20261224PhoneFaults": "A refusal or a fault is told in plain words where a raw code or an English technical text could appear before; the server's own sentence for a person stays. This holds for plan settings, adding to a plan, members, the check-in with the crew and the card of today. The trip page shows its way back also while it loads. Names of people are no longer squeezed away, the head of a plan breaks into two lines where \"Add\" lay beyond the edge of a phone, and icon buttons have names. Five tests follow these changes. The commands, the roles, the days and hours and the requests are unchanged.",
-      "review20261224Overlaps": "A plan is compared with what is on each day that it runs into, and not only with what is on its first day, so the timeline and the plan also mark the overlap of a plan that began the day before. A stay is compared on its first day only, as going out during a stay is no conflict. Two plans that share several days are one conflict. What a time means, and whether it is known exactly, is unchanged. TR129 and TR130 are met more fully, and no verdict moves."
+      "review20261224Overlaps": "A plan is compared with what is on each day that it runs into, and not only with what is on its first day, so the timeline and the plan also mark the overlap of a plan that began the day before. A stay is compared on its first day only, as going out during a stay is no conflict. Two plans that share several days are one conflict. What a time means, and whether it is known exactly, is unchanged. TR129 and TR130 are met more fully, and no verdict moves. An unnumbered proposal lets the function that copies a confirmed Buddy appointment to its trip say override_conflicts, with its rollback and a database test in a copy of the database."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
