@@ -280,7 +280,7 @@ const buddyQuoteColumns = [
   "rent_buddy_bookings.rab_quote_retired",
   "rent_buddy_bookings.rab_quote_version",
   "rent_buddy_bookings.rab_starts_at",
-] as const;
+] as const; const placeInUse = ["discovery_menu_visits.place_id", "event_menu_contexts.id", "event_menu_contexts.origin", "event_menu_source_terms.place_id"] as const; // asked before a post's place is deleted (lib/places/postPlace)
 const dependencies: Record<string, readonly string[]> = {
   telegraph_idempotent_send_enabled: [
     "notification_dispatch_pending",
@@ -307,8 +307,8 @@ const dependencies: Record<string, readonly string[]> = {
   PORTAVA_PUBLISHER_BOOST_ENABLED: entityMentions,
   discovery_trend_rediscovery_retest_enabled: ["rank_events.first_visible_at"],
   find_your_circle_enabled: buddyQuoteColumns,
-  media_neighborhood_only_mode_enabled: entityMentions,
-  media_perspective_vantage_enabled: entityMentions,
+  media_neighborhood_only_mode_enabled: [...entityMentions, ...placeInUse],
+  media_perspective_vantage_enabled: [...entityMentions, ...placeInUse],
   memory_public_feed_projection_enabled: ["memory_public_feed_scoped()"],
   push_notifications_enabled: ["notification_insert_unless_duplicate()", "push_retry_queue.claim_nonce", "auth_sessions_ended()", "notification_devices.auth_session_at", "notification_devices.auth_session_id"],
   stories_enabled: ["publish_story()"],
@@ -340,7 +340,7 @@ const dependencies: Record<string, readonly string[]> = {
     "event_menu_kernel_add()",
     "trip_invitation_response_once()",
   ],
-  trip_kernel_enabled: [
+  trip_kernel_enabled: [ ...placeInUse,
     "event_menu_kernel_add()",
     "trip_invitation_response_once()",
     "event_menu_legacy_add()",

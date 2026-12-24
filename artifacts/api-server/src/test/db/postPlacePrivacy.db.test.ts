@@ -26,6 +26,7 @@ import { _setTestClient } from "../../lib/http.js";
 import { _resetRateLimit } from "../../lib/rateLimit.js";
 import { openPressedLayoverDb, PRESSED_SKIP_REASON, type PressedDb, type PressedUser } from "./pressedLayoverDb.js";
 import { lit } from "./postgrestSqlBridge.js";
+import { withV2SchemaCapability } from "../../lib/capability/v2SchemaCapability.js";
 import { DELETE_ALL_PLACES, KEEPING_KEYS, KEEPS_A_PLACE, KEYS_THAT_GO_WITH_IT, KEYS_THE_SERVER_CANNOT_SEE } from "./placeDependents.js";
 import postsRouter from "../../routes/posts.js";
 import mediaFeedRouter from "../../routes/mediaFeed.js";
@@ -410,14 +411,27 @@ describe("only a post everybody may see puts a point on the shared places list",
   });
 
   it("on a database that does not have the newest tables yet, a place is still taken away", async () => {
-    const post = await createPost();
+    const rest = (db.client as any).rest;
+    const real = rest.fetch;
+    // Our own client asks the ledger before it sends such a request; here the ledger knows none of them.
+    const url = String(rest.url).replace(/\/rest\/v1\/?$/, "");
+    rest.fetch = withV2SchemaCapability(url, async (input, init) => (String(input).includes("/schema_migration_ledger?") ? Response.json([]) : real(input, init)));
     await db.exec("ALTER TABLE public.discovery_menu_visits RENAME TO discovery_menu_visits_later; ALTER TABLE public.event_menu_contexts RENAME TO event_menu_contexts_later");
+    let post: { id: string };
     try {
-      await intercepting((_method, table) => (["discovery_menu_visits", "event_menu_contexts"].includes(table) ? "absent" : undefined), () => call("POST", `/posts/${post.id}/publish-now-without-location`, {}, 200));
+      post = await createPost();
+      assert.deepEqual((await places()).map((r) => r.name), [VENUE.name], "and a public post still adds its place");
+      assert.equal((await db.client.from("discovery_menu_visits" as any).select("place_id").limit(1)).error?.code, "SCHEMA_MISSING", "the guard is really in the way");
+      await call("POST", `/posts/${post.id}/publish-now-without-location`, {}, 200);
     } finally {
+      rest.fetch = real;
       await db.exec("ALTER TABLE public.discovery_menu_visits_later RENAME TO discovery_menu_visits; ALTER TABLE public.event_menu_contexts_later RENAME TO event_menu_contexts");
     }
     await assertNothingAdded(post.id);
+
+    const second = await createPost(); // and where PostgREST itself answers, without our client's guard
+    await intercepting((_method, table) => (/^(event_menu|discovery_menu)/.test(table) ? "absent" : undefined), () => call("POST", `/posts/${second.id}/publish-now-without-location`, {}, 200));
+    await assertNothingAdded(second.id);
   });
 
   it("whatever points at a place is known to keep it, or to go with it", async () => {

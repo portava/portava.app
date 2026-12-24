@@ -262,13 +262,14 @@ async function standsAlone(db: any, placeId: string, postId: string): Promise<bo
     bySomebodyElse(db.from("media_view_requests").select("id").eq("subject_id", placeId), "requester_id"),
   ]);
   // Tables of later migrations: one that a database does not have yet holds nothing.
+  // SCHEMA_MISSING is our own client's word for that (lib/capability/v2SchemaCapability).
   // (The venue bulletins of 4241 are not asked about: this role may not read them.)
   const later = await Promise.all([
     db.from("discovery_menu_visits").select("place_id").eq("place_id", placeId).limit(1),
     db.from("event_menu_source_terms").select("place_id").eq("place_id", placeId).limit(1),
     bySomebodyElse(db.from("event_menu_contexts").select("id").eq("origin", placeId), "viewer"),
   ]);
-  found.push(...later.map((result) => (isTableAbsentError(result?.error) ? { data: [], error: null } : result)));
+  found.push(...later.map((result) => (isTableAbsentError(result?.error) || result?.error?.code === "SCHEMA_MISSING" ? { data: [], error: null } : result)));
   return found.every((result) => (must<unknown[] | null>("place use read", result) ?? []).length === 0);
 }
 
