@@ -17,11 +17,11 @@ Files in `artifacts/api-server/src/test/db/proposals/`: `voted_plan_visible.sql`
 - **It is the proposer's.** They wrote it; accepting only closes the vote. If they are no longer on the trip or their account is gone, it goes to whoever accepted, as before. The trip's owner can change it either way.
 - **Replacements.** One for a solo plan stays with the owner of the original. One whose original has become private is refused, as before.
 
-## Search on public trips: a decision for the owner
+## Search on public trips
 
 On a public trip that is shown in Discover, `GET /api/discovery/search` finds the crew's plans for any signed-in person, title included (`artifacts/api-server/src/lib/inputAssistance/searchCandidates.ts:970#async function searchPlans(`). That holds today for every plan somebody adds, and `discoverySearch.test.ts` expects it. A voted plan was missing there only because of the fault; with the proposal it is found like the others (test B2). It is never found on a private trip, or when it is private.
 
-If strangers should find only plans whose scope is public, that is a change to search for all plans, and best made before this proposal is applied.
+**Decided by the owner on 2026-12-24:** strangers may still find them, unless the trip has opted out. Search is not changed. The opt-out is the trip setting `show_in_discovery`: only the trip's owner can change it, and while it is off a stranger finds none of the trip's plans, voted or added (test B2). It is off when a trip is created (`artifacts/api-server/src/migrations/0077_trips_expansion.sql:27#show_in_discovery`).
 
 ## Who creates such proposals
 

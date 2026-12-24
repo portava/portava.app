@@ -219,13 +219,22 @@ describe("a plan the group voted for is the group's", { skip: PRESSED_SKIP_REASO
     assert.deepEqual(await finds(stranger, "Zanzibarplan"), []);
   });
 
-  it("B2 on a public trip that is shown in Discover, search treats it as a plan that somebody added: a stranger finds both, and neither when it is private", async () => {
+  it("B2 on a public trip that is shown in Discover, search treats it as a plan that somebody added: a stranger finds both until the trip's owner switches that off, and never a private one", async () => {
     const w = await world(), stranger = await db.seedUser("stranger");
     await db.exec(`UPDATE public.trips SET visibility = 'public', show_in_discovery = true, status = 'upcoming' WHERE id = '${w.tripId}'`);
     await voted(w, { ...DINNER, title: "Samarkandplan voted" });
     await voted(w, { ...DINNER, title: "Samarkandplan voted, private", privacy_scope: "private" });
     for (const [title, privacy_scope] of [["Samarkandplan added", "crew"], ["Samarkandplan added, private", "private"]]) await kernel(w.tripId, w.ben, "ADD_PLAN", { ...DINNER, title, privacy_scope, location_is_private: false, override_conflicts: true });
-    assert.deepEqual(await finds(stranger, "Samarkandplan"), ["Samarkandplan added", "Samarkandplan voted"]);
+    const both = ["Samarkandplan added", "Samarkandplan voted"];
+    assert.deepEqual(await finds(stranger, "Samarkandplan"), both);
+    // The trip's owner decides whether strangers find them, with one switch in the trip's settings.
+    const show = async (who: PressedUser, showInDiscovery: boolean) => {
+      const { status } = await app.call("PATCH", `/api/trips/${w.tripId}`, who, { showInDiscovery });
+      return [status, (await one(`SELECT show_in_discovery AS shown FROM public.trips WHERE id = '${w.tripId}'`)).shown];
+    };
+    assert.deepEqual([await show(w.host, false), await finds(stranger, "Samarkandplan")], [[200, false], []]);
+    assert.deepEqual([await show(w.ben, true), await finds(stranger, "Samarkandplan")], [[403, false], []], "a member cannot");
+    assert.deepEqual([await show(w.host, true), await finds(stranger, "Samarkandplan")], [[200, true], both]);
   });
 
   for (const [how, leave] of Object.entries({
